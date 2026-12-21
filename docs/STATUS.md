@@ -10,7 +10,7 @@
 | ARCH-02 | Agent definitions & CLAUDE.md | architect | M0 | S | ARCH-01 | review | закладено стартовим набором; architect перевіряє після ARCH-01 |
 | SPIKE-01 | Pen pressure in Electron + tldraw on Linux/Wayland | board-engine | M0 | M | ARCH-01 | done | PR #4 (tldraw no-go; тиск — у SPIKE-04) |
 | SPIKE-02 | agy acp + MCP roundtrip | agent-bridge | M0 | M | ARCH-01 | done | PR #3 |
-| SPIKE-03 | Claude Code (+Codex) via ACP adapters | agent-bridge | M0 | S | SPIKE-02 | todo |  |
+| SPIKE-03 | Claude Code (+Codex) via ACP adapters | agent-bridge | M0 | S | SPIKE-02 | in-progress | task/SPIKE-03-claude-codex-acp |
 | SPIKE-04 | Own board engine (MIT stack) | board-engine | M0 | M | SPIKE-01 | in-progress | task/SPIKE-04-own-board-engine |
 | CONTRACT-01 | Board primitives schemas | architect | M0 | M | ARCH-01 | done | PR #2 |
 | CONTRACT-02 | Events, IPC, config | architect | M0 | S | ARCH-01 | todo |  |

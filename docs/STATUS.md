@@ -14,7 +14,7 @@
 | SPIKE-04 | Own board engine (MIT stack) | board-engine | M0 | M | SPIKE-01 | done | PR #7 (дослідження; основа — Excalidraw, SPIKE-05) |
 | SPIKE-05 | Excalidraw integration + tutor layer | board-engine | M0 | M | SPIKE-04 | done | PR #9 (Excalidraw go) |
 | CONTRACT-01 | Board primitives schemas | architect | M0 | M | ARCH-01 | done | PR #2 |
-| CONTRACT-02 | Events, IPC, config | architect | M0 | S | ARCH-01 | todo |  |
+| CONTRACT-02 | Events, IPC, config | architect | M0 | S | ARCH-01 | in-progress | Antigravity → task/CONTRACT-02-events-ipc-config |
 | CONTRACT-03 | SQLite schema | architect | M0 | M | ARCH-01 | done | PR #8 (Antigravity) |
 | CONTRACT-04 | MCP tool catalog + AgentProvider | architect | M0 | M | CONTRACT-01, SPIKE-02 | done | PR #5 (Antigravity) |
 | CONTRACT-05 | Lesson, task, verdict, concepts, plan schemas | architect | M0 | M | ARCH-01 | done | PR #10 (Antigravity) |
@@ -32,12 +32,12 @@
 | BOARD-06 | Answer frame + confidence + frame snapshot | board-engine | M1 | M | BOARD-02, BOARD-04, CONTRACT-05 | todo |  |
 | BOARD-07 | Verdict overlay | board-engine | M1 | S | BOARD-06 | todo |  |
 | AGENT-01 | ACP client core + chat stream | agent-bridge | M1 | M | SPIKE-02, CONTRACT-04 | done | PR #11 |
-| AGENT-02 | Providers: antigravity, claude-code | agent-bridge | M1 | S | AGENT-01, SPIKE-03 | todo |  |
+| AGENT-02 | Providers: antigravity, claude-code | agent-bridge | M1 | S | AGENT-01, SPIKE-03 | in-progress | task/AGENT-02-providers |
 | AGENT-03 | MCP server skeleton + renderer bridge | agent-bridge | M1 | M | CONTRACT-04, CONTRACT-02 | todo |  |
 | AGENT-04 | MCP board tools (M1) | agent-bridge | M1 | S | AGENT-03, BOARD-04, BOARD-05, BOARD-06 | todo |  |
 | AGENT-05 | Check flow: snapshot → verdict | agent-bridge | M1 | M | AGENT-01, AGENT-04, BOARD-07, CHECK-01 | todo |  |
 | CHECK-01 | Local checkers | learning-engine | M1 | S | CONTRACT-05 | done | PR #12 (Antigravity) |
-| LESSON-01 | Template loader + minimal runner | learning-engine | M1 | M | CONTRACT-05, CONTRACT-04 | todo |  |
+| LESSON-01 | Template loader + minimal runner | learning-engine | M1 | M | CONTRACT-05, CONTRACT-04 | in-progress | task/LESSON-01-template-runner |
 | UI-01 | Design system, themes, lesson layout | ui-pet | M1 | M | SHELL-01 | todo |  |
 | UI-02 | Chat panel | ui-pet | M1 | M | UI-01, AGENT-01 | todo |  |
 | QA-01 | Testkit: fake ACP agent + e2e harness | qa | M1 | M | CONTRACT-04, SHELL-01 | todo |  |

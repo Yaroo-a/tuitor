@@ -1,0 +1,16 @@
+{
+  "name": "spike-acp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SPIKE-02: ACP client -> agy acp -> our MCP server roundtrip. Not part of the pnpm workspace.",
+  "scripts": {
+    "roundtrip": "node roundtrip.ts",
+    "check": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.15.0",
+    "@modelcontextprotocol/server": "2.6.0",
+    "zod": "^4.6.7"
+  }
+}

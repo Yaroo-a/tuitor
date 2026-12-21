@@ -28,7 +28,7 @@ Dec 21, 2026 · @Yaro
                  Зовнішні джерела: Moodle, YouTube, World Bank, FRED, НБУ
 ```
 
-Провайдер за замовчуванням для студентів — Antigravity CLI (`agy acp`), бо в усіх є освітній Gemini. Gemini CLI не підходить: [він перестав обслуговувати тарифи Google AI Pro/Ultra з 18 червня 2026](https://developers.google.cn/gemini-code-assist/resources/faqs?hl=en). Агент діє лише в інтерактивних сесіях, які запустив студент; фонових викликів моделі немає ([обговорення дозволеного використання `agy acp`](https://discuss.ai.google.dev/t/personal-study-app-using-agy-acp-with-a-google-ai-subscription-permitted-uses/202796)).
+Провайдер за замовчуванням для студентів — Antigravity CLI (`agy acp`), з особистим Google-акаунтом. Освітній (Workspace) акаунт не гарантує доступу: якщо адміністратор організації вимкнув Google Cloud Platform, `agy` не автентифікується (SPIKE-02, `docs/adr/0002-acp.md`). Застосунок розпізнає невдалий вхід (`-32000 Authentication required`) і радить увійти особистим акаунтом або обрати іншого провайдера. Gemini CLI не підходить: [він перестав обслуговувати тарифи Google AI Pro/Ultra з 18 червня 2026](https://developers.google.cn/gemini-code-assist/resources/faqs?hl=en). Агент діє лише в інтерактивних сесіях, які запустив студент; фонових викликів моделі немає ([обговорення дозволеного використання `agy acp`](https://discuss.ai.google.dev/t/personal-study-app-using-agy-acp-with-a-google-ai-subscription-permitted-uses/202796)).
 
 ## Сценарій уроку і шаблони методу
 
@@ -162,7 +162,7 @@ Dec 21, 2026 · @Yaro
 | --- | --- |
 | Оболонка | Electron |
 | UI | React, Tailwind, shadcn/ui або Radix, Motion |
-| Дошка | tldraw (тиск пера) + власний layout-рушій |
+| Дошка | Власний рушій на MIT-бібліотеках: React/SVG для елементів тютора, Canvas2D/Konva + perfect-freehand для пера (тиск), власний layout-рушій. tldraw відкинуто через ліцензію (SPIKE-01, ADR 0005) |
 | Формули / PDF | KaTeX / pdf.js |
 | Агент | ACP-клієнт (TS SDK) + MCP-сервер (TS SDK) |
 | Синк | Playwright, yt-dlp, LibreOffice (опційно) |

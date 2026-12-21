@@ -156,6 +156,14 @@ zod-схеми всіх примітивів і `BoardApi`, експорт JSON 
 - [ ] приклад дефолтного шаблону (5 етапів) валідний
 - [ ] `plan.json` підтримує порядок, пропуск, статус, `locked` для пройденого, привʼязку до дедлайнів
 
+**CONTRACT-06 · Provider contract alignment after SPIKE-03** — architect · M0 · S · CONTRACT-04, SPIKE-03
+`contract-change` у `provider.ts`/`mcp.ts` за знахідками SPIKE-03 і ревʼю PR #5/#6 (ADR 0002 «Відмінності провайдерів»).
+- [ ] `claudeCodeCommand`: запуск адаптера як `node <adapter>/dist/index.js` + env з ADR 0002; `command` з пробілами в шляху (Windows `Program Files`) дозволений, без shell
+- [ ] ідентичність інструмента: Claude-форма `mcp__<server>__<tool>` (з `_meta.claudeCode.toolName`, пріоритетніша за title), окремий екстрактор на провайдера, порівняння з точними іменами allowlist
+- [ ] `requiredMode: 'default'` (fail closed, якщо режим недоступний) і типізовані `sessionMeta` (`_meta.claudeCode.options`: settingSources, strictMcpConfig, tools, skills, persistSession)
+- [ ] `quotaStatus` для Claude + схема `QuotaStatus` (five_hour/seven_day), `cachedWriteTokens` у `TurnUsage`; `-32603 org_config_required_unavailable` — транзитна помилка з повтором, не auth
+- [ ] таймаути на `initialize`/`session/new`; env агента = allowlist + env провайдера; `FrameSnapshot.image.data` з `.max()`; рішення щодо `parentId` фрейму відповіді (з ADR 0005)
+
 ### M1 — вертикальний зріз
 
 **SHELL-01 · Electron skeleton** — architect · M1 · M · ARCH-01, SPIKE-01

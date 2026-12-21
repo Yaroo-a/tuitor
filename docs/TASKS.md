@@ -237,6 +237,8 @@ Spawn CLI, initialize, session/new з MCP, prompt (текст + image), стрі
 Реєстр провайдерів, команди з конфігу (`agy acp` дефолт), детекція наявності і auth-статусу.
 - [ ] перемикання провайдера лише через конфіг
 - [ ] відсутній CLI → зрозуміле повідомлення
+- [ ] (CONTRACT-06) прибрати `TODO(CONTRACT-06)`: контрактні екстрактори ідентичності (snake_case-імена наших інструментів проходять), `buildAgentEnv`, `classifyAcpError` з лімітом `CLAUDE_ORG_CONFIG_RETRY`, передавати `cwd`
+- [ ] `requiredMode`/`sessionMeta` брати з `PROVIDER_SESSION_DEFAULTS` (fail closed: без них Claude лишається в `auto`) — тест
 
 **AGENT-03 · MCP server skeleton + renderer bridge** — agent-bridge · M1 · M · CONTRACT-04, CONTRACT-02
 MCP TS SDK, транспорт з ADR 0002, реєстрація інструментів з каталогу, проксі викликів дошки в renderer через IPC з поверненням `BoardElementId`/помилки валідації.

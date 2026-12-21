@@ -12,7 +12,7 @@
 | SPIKE-02 | agy acp + MCP roundtrip | agent-bridge | M0 | M | ARCH-01 | done | PR #3 |
 | SPIKE-03 | Claude Code (+Codex) via ACP adapters | agent-bridge | M0 | S | SPIKE-02 | done | PR #6 (Claude go; Codex жовтий — codex login) |
 | SPIKE-04 | Own board engine (MIT stack) | board-engine | M0 | M | SPIKE-01 | done | PR #7 (дослідження; основа — Excalidraw, SPIKE-05) |
-| SPIKE-05 | Excalidraw integration + tutor layer | board-engine | M0 | M | SPIKE-04 | in-progress | task/SPIKE-05-excalidraw |
+| SPIKE-05 | Excalidraw integration + tutor layer | board-engine | M0 | M | SPIKE-04 | review | PR #9 (go; XWayland fps — ручна перевірка) |
 | CONTRACT-01 | Board primitives schemas | architect | M0 | M | ARCH-01 | done | PR #2 |
 | CONTRACT-02 | Events, IPC, config | architect | M0 | S | ARCH-01 | todo |  |
 | CONTRACT-03 | SQLite schema | architect | M0 | M | ARCH-01 | done | PR #8 (Antigravity) |

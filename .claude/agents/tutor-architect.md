@@ -1,5 +1,5 @@
 ---
-name: architect
+name: tutor-architect
 description: "Інтеграція і фундамент: монорепо, контракти (packages/contracts), Electron main/preload, конфіг, шина подій, IPC, хост сервісів, хоткеї, CI, ADR. Також ревʼюер усіх PR. Використовуй для задач ARCH-*, CONTRACT-*, SHELL-* і для ревʼю."
 ---
 

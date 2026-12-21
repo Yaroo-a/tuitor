@@ -9,7 +9,7 @@
 | Шлях | Що це |
 |---|---|
 | `CLAUDE.md` | Правила для всіх агентів: ролі, цикл задачі, правила продукту, DoD |
-| `.claude/agents/` | 7 сабагентів: architect, board-engine, agent-bridge, data-ingest, learning-engine, ui-pet, qa |
+| `.claude/agents/` | 7 сабагентів: tutor-architect (роль architect), board-engine, agent-bridge, data-ingest, learning-engine, ui-pet, qa |
 | `.claude/commands/` | Команди оркестратора: `/next`, `/run`, `/review`, `/status`, `/ask` |
 | `.claude/settings.json` | Дозволи (git, pnpm, gh) і хук, що не пускає секрети в репо |
 | `.claude/ownership.json` | Які папки належать якій ролі |

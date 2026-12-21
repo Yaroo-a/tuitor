@@ -14,7 +14,7 @@
 
 Головна сесія = **оркестратор**. Він не пише продуктовий код: роздає задачі сабагентам, мерджить, веде STATUS.md.
 
-Сабагенти (`.claude/agents/`): `architect`, `board-engine`, `agent-bridge`, `data-ingest`, `learning-engine`, `ui-pet`, `qa`. Кожен змінює лише файли своєї зони (`.claude/ownership.json`). CI це перевіряє (`scripts/check-ownership.mjs`).
+Сабагенти (`.claude/agents/`): `tutor-architect` (роль `architect`; назва відрізняється, щоб не конфліктувати з глобальним агентом `architect`), `board-engine`, `agent-bridge`, `data-ingest`, `learning-engine`, `ui-pet`, `qa`. Кожен змінює лише файли своєї зони (`.claude/ownership.json`). CI це перевіряє (`scripts/check-ownership.mjs`).
 
 ## Цикл задачі
 

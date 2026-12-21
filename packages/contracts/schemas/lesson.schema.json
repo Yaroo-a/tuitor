@@ -1,0 +1,1106 @@
+{
+  "LessonTemplate": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "schemaVersion": {
+        "type": "number",
+        "const": 1
+      },
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,127}$",
+        "description": "Identifier of a lesson template file, e.g. \"default\" or \"exam-prep\"."
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "description": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2000
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "standard",
+          "exam_prep"
+        ]
+      },
+      "allowQuestionsAnytime": {
+        "type": "boolean",
+        "const": true,
+        "description": "Chat stays open during every lesson stage (SPEC)."
+      },
+      "stages": {
+        "minItems": 1,
+        "maxItems": 20,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "description": "Stage id from the active lesson template, e.g. \"recap\", \"overview\", \"case\"."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "goal": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "repeatable": {
+              "type": "boolean"
+            },
+            "actions": {
+              "minItems": 1,
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "recap_tasks",
+                      "bridge_to_topic",
+                      "explain_overview",
+                      "present_theory",
+                      "show_example",
+                      "highlight_nuances",
+                      "ask_micro_task",
+                      "show_live_data",
+                      "animate_curve",
+                      "summarize",
+                      "preview_next",
+                      "drill_weak_concepts",
+                      "review_misconceptions"
+                    ]
+                  },
+                  "instruction": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "repeat": {
+                    "description": "Optional [min, max] repetition range for this action.",
+                    "type": "object",
+                    "properties": {
+                      "min": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10
+                      },
+                      "max": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10
+                      }
+                    },
+                    "required": [
+                      "min",
+                      "max"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "instruction"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "questionMoments": {
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                  },
+                  "trigger": {
+                    "type": "string",
+                    "enum": [
+                      "stage_start",
+                      "after_theory",
+                      "after_example",
+                      "after_nuances",
+                      "after_action",
+                      "stage_end",
+                      "anytime"
+                    ]
+                  },
+                  "afterActionId": {
+                    "description": "Action id when trigger is \"after_action\".",
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                  },
+                  "promptHint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "checkTypes": {
+                    "description": "Preferred micro-task check types at this moment.",
+                    "minItems": 1,
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "number",
+                        "direction",
+                        "choice",
+                        "freehand"
+                      ]
+                    }
+                  },
+                  "count": {
+                    "description": "Optional [min, max] number of micro-tasks.",
+                    "type": "object",
+                    "properties": {
+                      "min": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10
+                      },
+                      "max": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10
+                      }
+                    },
+                    "required": [
+                      "min",
+                      "max"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "id",
+                  "trigger"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "goal",
+            "actions",
+            "questionMoments"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "schemaVersion",
+      "id",
+      "name",
+      "description",
+      "mode",
+      "allowQuestionsAnytime",
+      "stages"
+    ],
+    "additionalProperties": false
+  },
+  "LessonTemplateStage": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+        "description": "Stage id from the active lesson template, e.g. \"recap\", \"overview\", \"case\"."
+      },
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "goal": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+      },
+      "repeatable": {
+        "type": "boolean"
+      },
+      "actions": {
+        "minItems": 1,
+        "maxItems": 20,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,32}$"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "recap_tasks",
+                "bridge_to_topic",
+                "explain_overview",
+                "present_theory",
+                "show_example",
+                "highlight_nuances",
+                "ask_micro_task",
+                "show_live_data",
+                "animate_curve",
+                "summarize",
+                "preview_next",
+                "drill_weak_concepts",
+                "review_misconceptions"
+              ]
+            },
+            "instruction": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "repeat": {
+              "description": "Optional [min, max] repetition range for this action.",
+              "type": "object",
+              "properties": {
+                "min": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10
+                }
+              },
+              "required": [
+                "min",
+                "max"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "instruction"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "questionMoments": {
+        "maxItems": 10,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,32}$"
+            },
+            "trigger": {
+              "type": "string",
+              "enum": [
+                "stage_start",
+                "after_theory",
+                "after_example",
+                "after_nuances",
+                "after_action",
+                "stage_end",
+                "anytime"
+              ]
+            },
+            "afterActionId": {
+              "description": "Action id when trigger is \"after_action\".",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,32}$"
+            },
+            "promptHint": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "checkTypes": {
+              "description": "Preferred micro-task check types at this moment.",
+              "minItems": 1,
+              "maxItems": 4,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "direction",
+                  "choice",
+                  "freehand"
+                ]
+              }
+            },
+            "count": {
+              "description": "Optional [min, max] number of micro-tasks.",
+              "type": "object",
+              "properties": {
+                "min": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10
+                }
+              },
+              "required": [
+                "min",
+                "max"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "id",
+            "trigger"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "id",
+      "title",
+      "goal",
+      "actions",
+      "questionMoments"
+    ],
+    "additionalProperties": false
+  },
+  "TutorAction": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{1,32}$"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "recap_tasks",
+          "bridge_to_topic",
+          "explain_overview",
+          "present_theory",
+          "show_example",
+          "highlight_nuances",
+          "ask_micro_task",
+          "show_live_data",
+          "animate_curve",
+          "summarize",
+          "preview_next",
+          "drill_weak_concepts",
+          "review_misconceptions"
+        ]
+      },
+      "instruction": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+      },
+      "repeat": {
+        "description": "Optional [min, max] repetition range for this action.",
+        "type": "object",
+        "properties": {
+          "min": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "max": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          }
+        },
+        "required": [
+          "min",
+          "max"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "kind",
+      "instruction"
+    ],
+    "additionalProperties": false
+  },
+  "QuestionMoment": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{1,32}$"
+      },
+      "trigger": {
+        "type": "string",
+        "enum": [
+          "stage_start",
+          "after_theory",
+          "after_example",
+          "after_nuances",
+          "after_action",
+          "stage_end",
+          "anytime"
+        ]
+      },
+      "afterActionId": {
+        "description": "Action id when trigger is \"after_action\".",
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{1,32}$"
+      },
+      "promptHint": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      },
+      "checkTypes": {
+        "description": "Preferred micro-task check types at this moment.",
+        "minItems": 1,
+        "maxItems": 4,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "number",
+            "direction",
+            "choice",
+            "freehand"
+          ]
+        }
+      },
+      "count": {
+        "description": "Optional [min, max] number of micro-tasks.",
+        "type": "object",
+        "properties": {
+          "min": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "max": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          }
+        },
+        "required": [
+          "min",
+          "max"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "id",
+      "trigger"
+    ],
+    "additionalProperties": false
+  },
+  "MicroTask": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of the micro-task this answer frame belongs to."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of the course concept practiced by this task."
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "Task statement shown to the student."
+          },
+          "hints": {
+            "description": "Optional ordered hint ladder (hint -> direction -> solved_step).",
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "level": {
+                  "type": "string",
+                  "enum": [
+                    "hint",
+                    "direction",
+                    "solved_step"
+                  ]
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "level",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "check": {
+            "type": "string",
+            "const": "number"
+          },
+          "unit": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "tolerance": {
+            "description": "Allowed absolute tolerance for numeric check.",
+            "type": "number",
+            "minimum": 0
+          },
+          "expectedAnswer": {
+            "type": "object",
+            "properties": {
+              "check": {
+                "type": "string",
+                "const": "number"
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "check",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "conceptId",
+          "prompt",
+          "check",
+          "expectedAnswer"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of the micro-task this answer frame belongs to."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of the course concept practiced by this task."
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "Task statement shown to the student."
+          },
+          "hints": {
+            "description": "Optional ordered hint ladder (hint -> direction -> solved_step).",
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "level": {
+                  "type": "string",
+                  "enum": [
+                    "hint",
+                    "direction",
+                    "solved_step"
+                  ]
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "level",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "check": {
+            "type": "string",
+            "const": "direction"
+          },
+          "directions": {
+            "minItems": 2,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "left",
+                "right",
+                "up",
+                "down",
+                "none"
+              ]
+            },
+            "description": "Direction buttons offered to the student."
+          },
+          "expectedAnswer": {
+            "type": "object",
+            "properties": {
+              "check": {
+                "type": "string",
+                "const": "direction"
+              },
+              "value": {
+                "type": "string",
+                "enum": [
+                  "left",
+                  "right",
+                  "up",
+                  "down",
+                  "none"
+                ]
+              }
+            },
+            "required": [
+              "check",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "conceptId",
+          "prompt",
+          "check",
+          "directions",
+          "expectedAnswer"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of the micro-task this answer frame belongs to."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of the course concept practiced by this task."
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "Task statement shown to the student."
+          },
+          "hints": {
+            "description": "Optional ordered hint ladder (hint -> direction -> solved_step).",
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "level": {
+                  "type": "string",
+                  "enum": [
+                    "hint",
+                    "direction",
+                    "solved_step"
+                  ]
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "level",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "check": {
+            "type": "string",
+            "const": "choice"
+          },
+          "options": {
+            "minItems": 2,
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Options offered to the student."
+          },
+          "expectedAnswer": {
+            "type": "object",
+            "properties": {
+              "check": {
+                "type": "string",
+                "const": "choice"
+              },
+              "optionId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,32}$"
+              }
+            },
+            "required": [
+              "check",
+              "optionId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "conceptId",
+          "prompt",
+          "check",
+          "options",
+          "expectedAnswer"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of the micro-task this answer frame belongs to."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of the course concept practiced by this task."
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "Task statement shown to the student."
+          },
+          "hints": {
+            "description": "Optional ordered hint ladder (hint -> direction -> solved_step).",
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "level": {
+                  "type": "string",
+                  "enum": [
+                    "hint",
+                    "direction",
+                    "solved_step"
+                  ]
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "level",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "check": {
+            "type": "string",
+            "const": "freehand"
+          },
+          "rubric": {
+            "description": "Optional grading guidance used by the model when checking the snapshot.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "id",
+          "conceptId",
+          "prompt",
+          "check"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  },
+  "Verdict": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "taskId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+        "description": "Id of the micro-task this answer frame belongs to."
+      },
+      "frameId": {
+        "description": "Answer frame id being graded, if present.",
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "correct",
+          "partial",
+          "wrong"
+        ]
+      },
+      "summary": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000,
+        "description": "Short feedback shown to the student."
+      },
+      "comments": {
+        "maxItems": 20,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000,
+              "description": "Short feedback comment."
+            },
+            "targetId": {
+              "description": "Optional element id inside the answer frame.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+            },
+            "region": {
+              "description": "Optional normalized [0..1] rectangle on the answer-frame snapshot image the model received (allowed only for verdict comments; never used to place board elements). If omitted, the comment applies to the whole frame.",
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "y": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "width": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1
+                },
+                "height": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "width",
+                "height"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "checkedBy": {
+        "type": "string",
+        "enum": [
+          "code",
+          "model"
+        ]
+      },
+      "nextHintAvailable": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "taskId",
+      "status",
+      "summary",
+      "checkedBy"
+    ],
+    "additionalProperties": false
+  },
+  "VerdictRegion": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "x": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "y": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "width": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 1
+      },
+      "height": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 1
+      }
+    },
+    "required": [
+      "x",
+      "y",
+      "width",
+      "height"
+    ],
+    "additionalProperties": false,
+    "description": "Normalized [0..1] rectangle inside the answer-frame snapshot image the model received. Allowed only for verdict comments; never used to place board elements."
+  },
+  "VerdictComment": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000,
+        "description": "Short feedback comment."
+      },
+      "targetId": {
+        "description": "Optional element id inside the answer frame.",
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+      },
+      "region": {
+        "description": "Optional normalized [0..1] rectangle on the answer-frame snapshot image the model received (allowed only for verdict comments; never used to place board elements). If omitted, the comment applies to the whole frame.",
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "y": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "width": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1
+          },
+          "height": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false
+  },
+  "HintLevel": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": [
+      "none",
+      "hint",
+      "direction",
+      "solved_step"
+    ]
+  },
+  "LessonStatus": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": [
+      "active",
+      "paused",
+      "completed"
+    ]
+  }
+}

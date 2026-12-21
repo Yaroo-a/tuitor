@@ -440,6 +440,38 @@ export const invalidToolInputs: Array<{ tool: McpToolName; caseName: string; inp
   },
   {
     tool: 'concepts_save',
+    caseName: 'rejects duplicate edges',
+    input: {
+      courseId: 'course-1',
+      version: 1,
+      concepts: [
+        { id: 'concept-a', title: 'Concept A' },
+        { id: 'concept-b', title: 'Concept B' },
+      ],
+      edges: [
+        { from: 'concept-a', to: 'concept-b' },
+        { from: 'concept-a', to: 'concept-b', relation: 'prerequisite' },
+      ],
+    },
+  },
+  {
+    tool: 'concepts_save',
+    caseName: 'rejects duplicate edges with different relations',
+    input: {
+      courseId: 'course-1',
+      version: 1,
+      concepts: [
+        { id: 'concept-a', title: 'Concept A' },
+        { id: 'concept-b', title: 'Concept B' },
+      ],
+      edges: [
+        { from: 'concept-a', to: 'concept-b', relation: 'prerequisite' },
+        { from: 'concept-a', to: 'concept-b', relation: 'related' },
+      ],
+    },
+  },
+  {
+    tool: 'concepts_save',
     caseName: 'rejects duplicate concept ids',
     input: {
       courseId: 'course-1',

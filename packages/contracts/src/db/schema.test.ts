@@ -5,7 +5,8 @@ import type * as NodeSqlite from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import * as publicContracts from '../index.js';
 import { MaterialKind } from '../material.js';
-import { ConfidencePlaceholder, HintLevelPlaceholder } from '../mcp-placeholders.internal.js';
+import { Confidence } from '../learning.js';
+import { HintLevel } from '../lesson.js';
 import { SearchMaterialsInput } from '../mcp.js';
 import {
   ConceptEdgeRow,
@@ -159,18 +160,31 @@ describe('migration registry and row schema exports', () => {
     expect(leaked).toEqual([]);
   });
 
-  it('does not re-export temporary CONTRACT-05 enum aliases from the public entrypoint', () => {
-    const internalAliases = [
-      'ConceptStatus',
+  it('does not leak removed internal DB enum aliases while exposing real CONTRACT-05 names', () => {
+    const internalOnly = ['ConceptStatus', 'VerdictKind', 'ConfidenceLevel'] as const;
+    const leaked = internalOnly.filter((name) => name in publicContracts);
+    expect(leaked).toEqual([]);
+
+    const publicContract05 = [
+      'ConceptState',
       'PlanItemStatus',
       'LessonStatus',
-      'VerdictKind',
-      'ConfidenceLevel',
+      'VerdictStatus',
+      'Confidence',
       'HintLevel',
       'ReviewFormat',
+      'LessonTemplate',
+      'MicroTask',
+      'Verdict',
+      'ConceptsFile',
+      'CoursePlanFile',
+      'ReviewItem',
     ] as const;
-    const leaked = internalAliases.filter((name) => name in publicContracts);
-    expect(leaked).toEqual([]);
+    for (const name of publicContract05) {
+      expect(name in publicContracts, `${name} should be exported from @tutor/contracts`).toBe(
+        true,
+      );
+    }
   });
 
   it('shares a single MaterialKind enum across material.ts, mcp.ts, and MaterialRow', () => {
@@ -212,14 +226,14 @@ describe('migration registry and row schema exports', () => {
     );
   });
 
-  it('aligns internal confidence and hint-level enums with CONTRACT-04', () => {
-    expect(ConfidencePlaceholder.options).toEqual(['confident', 'unsure', 'guessing']);
-    expect(ConfidencePlaceholder.safeParse('sure').success).toBe(false);
-    expect(ConfidencePlaceholder.safeParse('guess').success).toBe(false);
+  it('aligns confidence and hint-level enums with CONTRACT-04 and CONTRACT-05', () => {
+    expect(Confidence.options).toEqual(['confident', 'unsure', 'guessing']);
+    expect(Confidence.safeParse('sure').success).toBe(false);
+    expect(Confidence.safeParse('guess').success).toBe(false);
 
-    expect(HintLevelPlaceholder.options).toEqual(['none', 'hint', 'direction', 'solved_step']);
-    expect(HintLevelPlaceholder.safeParse(0).success).toBe(false);
-    expect(HintLevelPlaceholder.safeParse(3).success).toBe(false);
+    expect(HintLevel.options).toEqual(['none', 'hint', 'direction', 'solved_step']);
+    expect(HintLevel.safeParse(0).success).toBe(false);
+    expect(HintLevel.safeParse(3).success).toBe(false);
   });
 
   it('enforces exact ISO-8601 UTC millisecond timestamps in zod', () => {

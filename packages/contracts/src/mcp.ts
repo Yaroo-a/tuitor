@@ -15,8 +15,7 @@
 // - Every MCP/IPC boundary must re-parse with zod via `parseToolInput`/`parseToolOutput` because
 //   refinements (year order, unique ids, safe paths, cross-references) cannot be expressed in
 //   JSON Schema.
-// - Temporary CONTRACT-05 placeholders live in `./mcp-placeholders.internal.ts` and are NOT
-//   re-exported from `index.ts`.
+// - Real lesson and learning schemas are imported from `./lesson.js` and `./learning.js`.
 import { z } from 'zod';
 import {
   AddElementResult,
@@ -34,22 +33,25 @@ import {
   SlidePrimitive,
   TextPrimitive,
 } from './board.js';
+import { EntityId } from './ids.js';
 import {
-  ConceptEdgePlaceholder,
-  ConceptIdPlaceholder,
-  ConceptMasteryPlaceholder,
-  ConceptNodePlaceholder,
-  ConfidencePlaceholder,
-  HintLevelPlaceholder,
-  LessonIdPlaceholder,
-  LessonStatusPlaceholder,
-  MisconceptionRecordPlaceholder,
-  PlanItemPlaceholder,
-  ReviewItemPlaceholder,
-  StageIdPlaceholder,
-  VerdictCommentPlaceholder,
-  VerdictStatusPlaceholder,
-} from './mcp-placeholders.internal.js';
+  ConceptEdge,
+  ConceptId,
+  ConceptMastery,
+  ConceptNode,
+  Confidence,
+  MisconceptionRecord,
+  PlanItem,
+  ReviewItem,
+} from './learning.js';
+import {
+  HintLevel,
+  LessonId,
+  LessonStatus,
+  StageId,
+  VerdictComment,
+  VerdictStatus,
+} from './lesson.js';
 import { MaterialKind } from './material.js';
 import { MAX_IMAGE_BASE64_CHARS } from './provider.js';
 
@@ -99,10 +101,6 @@ export const PngImage = z.strictObject({
 });
 export type PngImage = z.infer<typeof PngImage>;
 
-const EntityId = z
-  .string()
-  .regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/, 'expected 1–128 chars: letters, digits, "_.:-"');
-
 const TargetFrameId = BoardElementId.describe(
   'Id of the target tutor frame, as returned by board_add_frame.',
 );
@@ -119,7 +117,7 @@ export const PlanItemProposal = z
   .strictObject({
     id: EntityId,
     topic: z.string().trim().min(1).max(300),
-    conceptIds: z.array(ConceptIdPlaceholder).max(100),
+    conceptIds: z.array(ConceptId).max(100),
     lessonTitle: z.string().trim().min(1).max(300).optional(),
     order: z.int().min(0),
     deadline: IsoDate.optional().describe('Optional linked deadline or exam date (YYYY-MM-DD).'),
@@ -130,7 +128,7 @@ export const PlanItemProposal = z
 export type PlanItemProposal = z.infer<typeof PlanItemProposal>;
 
 const ConceptNodeInput = z.strictObject({
-  ...ConceptNodePlaceholder.shape,
+  ...ConceptNode.shape,
   sources: z.array(SafeMaterialPath).max(50).optional(),
 });
 
@@ -187,16 +185,16 @@ export const SubmitVerdictInput = z.strictObject({
   frameId: BoardElementId.optional().describe(
     'Answer frame id being graded (as returned by board_add_answer_frame), if present.',
   ),
-  status: VerdictStatusPlaceholder,
+  status: VerdictStatus,
   summary: z.string().trim().min(1).max(1000).describe('Short feedback shown to the student.'),
-  comments: z.array(VerdictCommentPlaceholder).max(20).optional(),
+  comments: z.array(VerdictComment).max(20).optional(),
 });
 export type SubmitVerdictInput = z.infer<typeof SubmitVerdictInput>;
 
 export const SubmitVerdictOutput = z.strictObject({
   accepted: z.boolean(),
   taskId: MicroTaskId,
-  status: VerdictStatusPlaceholder,
+  status: VerdictStatus,
   recordedEvidence: z.boolean(),
 });
 export type SubmitVerdictOutput = z.infer<typeof SubmitVerdictOutput>;
@@ -274,33 +272,33 @@ export type GetSlideImageOutput = z.infer<typeof GetSlideImageOutput>;
 // Lesson tools
 
 export const LessonGetStateInput = z.strictObject({
-  lessonId: LessonIdPlaceholder.optional().describe('Omit to read the currently active lesson.'),
+  lessonId: LessonId.optional().describe('Omit to read the currently active lesson.'),
 });
 export type LessonGetStateInput = z.infer<typeof LessonGetStateInput>;
 
 export const LessonStageInfo = z.strictObject({
-  id: StageIdPlaceholder,
+  id: StageId,
   title: z.string().trim().min(1).max(200),
   completed: z.boolean(),
 });
 export type LessonStageInfo = z.infer<typeof LessonStageInfo>;
 
 export const LessonGetStateOutput = z.strictObject({
-  lessonId: LessonIdPlaceholder,
+  lessonId: LessonId,
   courseId: CourseId,
   templateId: z.string().trim().min(1).max(128),
-  status: LessonStatusPlaceholder,
-  currentStage: StageIdPlaceholder,
+  status: LessonStatus,
+  currentStage: StageId,
   stages: z.array(LessonStageInfo).min(1),
   activeMicroTaskId: MicroTaskId.nullable(),
-  currentHintLevel: HintLevelPlaceholder,
-  lastConfidence: ConfidencePlaceholder.nullable(),
+  currentHintLevel: HintLevel,
+  lastConfidence: Confidence.nullable(),
 });
 export type LessonGetStateOutput = z.infer<typeof LessonGetStateOutput>;
 
 export const LessonSetStageInput = z.strictObject({
-  lessonId: LessonIdPlaceholder,
-  stageId: StageIdPlaceholder,
+  lessonId: LessonId,
+  stageId: StageId,
   completedStageSummary: z
     .string()
     .trim()
@@ -312,26 +310,26 @@ export const LessonSetStageInput = z.strictObject({
 export type LessonSetStageInput = z.infer<typeof LessonSetStageInput>;
 
 export const LessonSetStageOutput = z.strictObject({
-  lessonId: LessonIdPlaceholder,
-  previousStage: StageIdPlaceholder,
-  currentStage: StageIdPlaceholder,
-  status: LessonStatusPlaceholder,
+  lessonId: LessonId,
+  previousStage: StageId,
+  currentStage: StageId,
+  status: LessonStatus,
 });
 export type LessonSetStageOutput = z.infer<typeof LessonSetStageOutput>;
 
 export const LessonSaveSummaryInput = z.strictObject({
-  lessonId: LessonIdPlaceholder,
+  lessonId: LessonId,
   summary: z.string().trim().min(1).max(8000),
   keyTakeaways: z.array(z.string().trim().min(1).max(500)).min(1).max(20),
   nextLessonPreview: z.string().trim().min(1).max(2000).optional(),
-  coveredConceptIds: z.array(ConceptIdPlaceholder).max(50).optional(),
+  coveredConceptIds: z.array(ConceptId).max(50).optional(),
 });
 export type LessonSaveSummaryInput = z.infer<typeof LessonSaveSummaryInput>;
 
 export const LessonSaveSummaryOutput = z.strictObject({
-  lessonId: LessonIdPlaceholder,
+  lessonId: LessonId,
   saved: z.boolean(),
-  status: LessonStatusPlaceholder,
+  status: LessonStatus,
 });
 export type LessonSaveSummaryOutput = z.infer<typeof LessonSaveSummaryOutput>;
 
@@ -339,23 +337,23 @@ export type LessonSaveSummaryOutput = z.infer<typeof LessonSaveSummaryOutput>;
 
 export const LearnerGetStateInput = z.strictObject({
   courseId: CourseId,
-  conceptIds: z.array(ConceptIdPlaceholder).max(200).optional(),
+  conceptIds: z.array(ConceptId).max(200).optional(),
   includeMisconceptions: z.boolean().optional(),
 });
 export type LearnerGetStateInput = z.infer<typeof LearnerGetStateInput>;
 
 export const LearnerGetStateOutput = z.strictObject({
   courseId: CourseId,
-  concepts: z.array(ConceptMasteryPlaceholder),
-  weakConceptIds: z.array(ConceptIdPlaceholder),
-  fadingConceptIds: z.array(ConceptIdPlaceholder),
-  misconceptions: z.array(MisconceptionRecordPlaceholder),
+  concepts: z.array(ConceptMastery),
+  weakConceptIds: z.array(ConceptId),
+  fadingConceptIds: z.array(ConceptId),
+  misconceptions: z.array(MisconceptionRecord),
 });
 export type LearnerGetStateOutput = z.infer<typeof LearnerGetStateOutput>;
 
 export const LearnerRecordMisconceptionInput = z.strictObject({
   courseId: CourseId,
-  conceptId: ConceptIdPlaceholder,
+  conceptId: ConceptId,
   description: z.string().trim().min(1).max(1000),
   taskId: MicroTaskId.optional(),
 });
@@ -363,7 +361,7 @@ export type LearnerRecordMisconceptionInput = z.infer<typeof LearnerRecordMiscon
 
 export const LearnerRecordMisconceptionOutput = z.strictObject({
   id: EntityId,
-  conceptId: ConceptIdPlaceholder,
+  conceptId: ConceptId,
   recorded: z.boolean(),
 });
 export type LearnerRecordMisconceptionOutput = z.infer<typeof LearnerRecordMisconceptionOutput>;
@@ -375,7 +373,7 @@ export const ConceptsSaveInput = z
     courseId: CourseId,
     version: z.int().min(1),
     concepts: z.array(ConceptNodeInput).min(1).max(500),
-    edges: z.array(ConceptEdgePlaceholder).max(2000),
+    edges: z.array(ConceptEdge).max(2000),
   })
   .superRefine((graph, ctx) => {
     const ids = new Set<string>();
@@ -389,6 +387,7 @@ export const ConceptsSaveInput = z
       }
       ids.add(concept.id);
     }
+    const edgeKeys = new Set<string>();
     for (const [i, edge] of graph.edges.entries()) {
       if (!ids.has(edge.from)) {
         ctx.addIssue({
@@ -411,6 +410,15 @@ export const ConceptsSaveInput = z
           path: ['edges', i, 'to'],
         });
       }
+      const edgeKey = `${edge.from}\0${edge.to}`;
+      if (edgeKeys.has(edgeKey)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `duplicate edge "${edge.from}" -> "${edge.to}"`,
+          path: ['edges', i],
+        });
+      }
+      edgeKeys.add(edgeKey);
     }
   });
 export type ConceptsSaveInput = z.infer<typeof ConceptsSaveInput>;
@@ -458,14 +466,14 @@ export const PlanSaveOutput = z.strictObject({
   courseId: CourseId,
   itemCount: z.int().min(0),
   lockedCount: z.int().min(0),
-  items: z.array(PlanItemPlaceholder).optional(),
+  items: z.array(PlanItem).optional(),
 });
 export type PlanSaveOutput = z.infer<typeof PlanSaveOutput>;
 
 export const ReviewItemsSaveInput = z
   .strictObject({
     courseId: CourseId,
-    items: z.array(ReviewItemPlaceholder).min(1).max(50),
+    items: z.array(ReviewItem).min(1).max(50),
   })
   .superRefine((payload, ctx) => {
     const ids = new Set<string>();

@@ -2,25 +2,22 @@
 //
 // Column names stay in `snake_case` to match raw rows returned by `better-sqlite3` and
 // `node:sqlite`, so repositories in `packages/storage` can parse query results directly.
-// Reuses shared enums/atoms from `material.ts`, `board.ts`, `mcp.ts`, and internal CONTRACT-04
-// placeholders from `mcp-placeholders.internal.ts` (never re-exported publicly).
+// Reuses shared enums/atoms from `material.ts`, `board.ts`, `mcp.ts`, `lesson.ts`, and `learning.ts`.
 import { z } from 'zod';
 import { BoardElementId, CheckType, ChoiceOption, MicroTaskId, ShiftDirection } from '../board.js';
+import { EntityId, LocalId } from '../ids.js';
+import {
+  ConceptEdgeRelation,
+  ConceptId,
+  ConceptState,
+  Confidence,
+  PlanItemStatus,
+  ReviewFormat,
+  ReviewItem,
+} from '../learning.js';
+import { HintLevel, LessonId, LessonStatus, StageId, VerdictStatus } from '../lesson.js';
 import { MaterialKind } from '../material.js';
 import { CourseId, SafeMaterialPath } from '../mcp.js';
-import {
-  ConceptIdPlaceholder,
-  ConceptStatePlaceholder,
-  ConfidencePlaceholder,
-  HintLevelPlaceholder,
-  LessonIdPlaceholder,
-  LessonStatusPlaceholder,
-  PlanItemStatusPlaceholder,
-  ReviewFormatPlaceholder,
-  ReviewItemPlaceholder,
-  StageIdPlaceholder,
-  VerdictStatusPlaceholder,
-} from '../mcp-placeholders.internal.js';
 
 // ---------------------------------------------------------------------------
 // Shared column atoms
@@ -35,16 +32,6 @@ export type IsoTimestamp = z.infer<typeof IsoTimestamp>;
 /** SQLite boolean stored as INTEGER `0` or `1`. */
 export const SqliteBool = z.union([z.literal(0), z.literal(1)]);
 export type SqliteBool = z.infer<typeof SqliteBool>;
-
-/** Matches `EntityId` in `mcp.ts` and `mcp-placeholders.internal.ts`. */
-const EntityId = z
-  .string()
-  .regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/, 'expected 1–128 chars: letters, digits, "_.:-"');
-
-/** Matches `LocalId` in `board.ts` and `mcp-placeholders.internal.ts`. */
-const LocalId = z
-  .string()
-  .regex(/^[A-Za-z0-9_-]{1,32}$/, 'expected 1–32 chars: letters, digits, "_" or "-"');
 
 function jsonText(expectedType: 'object' | 'array'): z.ZodString {
   return z.string().refine((raw) => {
@@ -61,7 +48,7 @@ function jsonText(expectedType: 'object' | 'array'): z.ZodString {
 const JsonObjectText = jsonText('object');
 const JsonArrayText = jsonText('array');
 const SafeMaterialPathArray = z.array(SafeMaterialPath);
-const ConceptIdArray = z.array(ConceptIdPlaceholder);
+const ConceptIdArray = z.array(ConceptId);
 
 const MaterialRefsJsonText = z.string().refine((raw) => {
   try {
@@ -88,20 +75,14 @@ const CountryCode = z
 const Year = z.int().min(1800).max(2100);
 
 // ---------------------------------------------------------------------------
-// Column enums (aligned with CONTRACT-04; temporary CONTRACT-05 aliases and `*Placeholder` names stay internal)
+// Column enums (aligned with CONTRACT-04 and CONTRACT-05)
 // ---------------------------------------------------------------------------
 
 export const TranscriptStatus = z.enum(['manual', 'auto', 'missing', 'reconciled']);
 export type TranscriptStatus = z.infer<typeof TranscriptStatus>;
 
-const ConceptStatus = ConceptStatePlaceholder;
-type ConceptStatus = z.infer<typeof ConceptStatus>;
-
 export const ConceptManualOverride = z.enum(['skip', 'deepen']);
 export type ConceptManualOverride = z.infer<typeof ConceptManualOverride>;
-
-export const ConceptEdgeRelation = z.enum(['prerequisite', 'related']);
-export type ConceptEdgeRelation = z.infer<typeof ConceptEdgeRelation>;
 
 export const DeadlineKind = z.enum(['assignment', 'midterm', 'final', 'quiz', 'other']);
 export type DeadlineKind = z.infer<typeof DeadlineKind>;
@@ -111,21 +92,6 @@ export type DeadlineSource = z.infer<typeof DeadlineSource>;
 
 export const PlanItemKind = z.enum(['topic', 'lesson']);
 export type PlanItemKind = z.infer<typeof PlanItemKind>;
-
-const PlanItemStatus = PlanItemStatusPlaceholder;
-type PlanItemStatus = z.infer<typeof PlanItemStatus>;
-
-const LessonStatus = LessonStatusPlaceholder;
-type LessonStatus = z.infer<typeof LessonStatus>;
-
-const VerdictKind = VerdictStatusPlaceholder;
-type VerdictKind = z.infer<typeof VerdictKind>;
-
-const ConfidenceLevel = ConfidencePlaceholder;
-type ConfidenceLevel = z.infer<typeof ConfidenceLevel>;
-
-const HintLevel = HintLevelPlaceholder;
-type HintLevel = z.infer<typeof HintLevel>;
 
 export const CheckedBy = z.enum(['code', 'model']);
 export type CheckedBy = z.infer<typeof CheckedBy>;
@@ -140,9 +106,6 @@ export type FsrsRating = z.infer<typeof FsrsRating>;
 
 export const MisconceptionStatus = z.enum(['open', 'resolved', 'dismissed']);
 export type MisconceptionStatus = z.infer<typeof MisconceptionStatus>;
-
-const ReviewFormat = ReviewFormatPlaceholder;
-type ReviewFormat = z.infer<typeof ReviewFormat>;
 
 export const SyncSourceKind = z.enum([
   'moodle_file',
@@ -291,10 +254,10 @@ export type MaterialFtsRow = z.infer<typeof MaterialFtsRow>;
 
 export const ConceptRow = z.strictObject({
   course_id: CourseId,
-  id: ConceptIdPlaceholder,
+  id: ConceptId,
   title: z.string().min(1),
   description: z.string(),
-  status: ConceptStatus,
+  status: ConceptState,
   understanding: z.number().min(0).max(100),
   manual_override: ConceptManualOverride.nullable(),
   sources_json: JsonArrayText,
@@ -306,8 +269,8 @@ export type ConceptRow = z.infer<typeof ConceptRow>;
 export const ConceptEdgeRow = z
   .strictObject({
     course_id: CourseId,
-    concept_id: ConceptIdPlaceholder,
-    prerequisite_id: ConceptIdPlaceholder,
+    concept_id: ConceptId,
+    prerequisite_id: ConceptId,
     relation: ConceptEdgeRelation,
     created_at: IsoTimestamp,
   })
@@ -363,13 +326,13 @@ export const PlanItemRow = z.strictObject({
 export type PlanItemRow = z.infer<typeof PlanItemRow>;
 
 export const LessonRow = z.strictObject({
-  id: LessonIdPlaceholder,
+  id: LessonId,
   course_id: CourseId,
   plan_item_id: EntityId.nullable(),
   template_id: z.string().trim().min(1).max(128),
   title: z.string().min(1),
   status: LessonStatus,
-  current_stage: StageIdPlaceholder.nullable(),
+  current_stage: StageId.nullable(),
   provider_id: z.string().nullable(),
   lesson_rel_path: SafeMaterialPath.nullable(),
   summary_text: z.string().nullable(),
@@ -382,11 +345,11 @@ export type LessonRow = z.infer<typeof LessonRow>;
 export const EvidenceRow = z.strictObject({
   id: z.int(),
   course_id: CourseId,
-  concept_id: ConceptIdPlaceholder,
-  lesson_id: LessonIdPlaceholder.nullable(),
+  concept_id: ConceptId,
+  lesson_id: LessonId.nullable(),
   micro_task_id: MicroTaskId.nullable(),
-  verdict: VerdictKind,
-  confidence: ConfidenceLevel,
+  verdict: VerdictStatus,
+  confidence: Confidence,
   hint_level: HintLevel,
   checked_by: CheckedBy,
   score_delta: z.number(),
@@ -402,7 +365,7 @@ export type EvidenceRow = z.infer<typeof EvidenceRow>;
  */
 export const MemoryStateRow = z.strictObject({
   course_id: CourseId,
-  concept_id: ConceptIdPlaceholder,
+  concept_id: ConceptId,
   due: IsoTimestamp,
   stability: z.number().min(0),
   difficulty: z.number().min(0),
@@ -421,7 +384,7 @@ export type MemoryStateRow = z.infer<typeof MemoryStateRow>;
 export const MisconceptionRow = z.strictObject({
   id: z.int(),
   course_id: CourseId,
-  concept_id: ConceptIdPlaceholder,
+  concept_id: ConceptId,
   evidence_id: z.int().nullable(),
   summary: z.string().min(1),
   status: MisconceptionStatus,
@@ -433,20 +396,20 @@ export const MisconceptionRow = z.strictObject({
 export type MisconceptionRow = z.infer<typeof MisconceptionRow>;
 
 /**
- * Interactive review item row. Validates `payload_json` directly against CONTRACT-04's
- * `ReviewItemPlaceholder` discriminated union so local-checking data stays aligned.
+ * Interactive review item row. Validates `payload_json` directly against CONTRACT-05's
+ * `ReviewItem` discriminated union so local-checking data stays aligned.
  */
 export const ReviewItemRow = z
   .strictObject({
     id: EntityId,
     course_id: CourseId,
-    concept_id: ConceptIdPlaceholder,
+    concept_id: ConceptId,
     format: ReviewFormat,
     check_type: CheckType,
     prompt: z.string().trim().min(1).max(2000),
     payload_json: JsonObjectText,
     estimated_seconds: z.int().min(10).max(600),
-    source_lesson_id: LessonIdPlaceholder.nullable(),
+    source_lesson_id: LessonId.nullable(),
     created_at: IsoTimestamp,
     updated_at: IsoTimestamp,
   })
@@ -491,7 +454,7 @@ export const ReviewItemRow = z
       ...raw,
       check: row.check_type,
     };
-    const result = ReviewItemPlaceholder.safeParse(candidate);
+    const result = ReviewItem.safeParse(candidate);
     if (!result.success) {
       for (const issue of result.error.issues) {
         ctx.addIssue({
@@ -508,9 +471,9 @@ export const ReviewLogRow = z.strictObject({
   id: z.int(),
   review_item_id: EntityId.nullable(),
   course_id: CourseId,
-  concept_id: ConceptIdPlaceholder,
-  verdict: VerdictKind,
-  confidence: ConfidenceLevel.nullable(),
+  concept_id: ConceptId,
+  verdict: VerdictStatus,
+  confidence: Confidence.nullable(),
   rating: FsrsRating,
   checked_by: CheckedBy,
   duration_ms: z.int().min(0).nullable(),

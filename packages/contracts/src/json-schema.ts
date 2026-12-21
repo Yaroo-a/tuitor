@@ -20,6 +20,35 @@ import {
   TextPrimitive,
   UpdateElementInput,
 } from './board.js';
+import {
+  ConceptEdge,
+  ConceptMastery,
+  ConceptNode,
+  ConceptState,
+  ConceptsFile,
+  Confidence,
+  CoursePlanFile,
+  MisconceptionRecord,
+  PlanDeadlineLink,
+  PlanItem,
+  PlanItemStatus,
+  PlanLesson,
+  PlanTopic,
+  ReviewFormat,
+  ReviewItem,
+} from './learning.js';
+import {
+  HintLevel,
+  LessonStatus,
+  LessonTemplate,
+  LessonTemplateStage,
+  MicroTask,
+  QuestionMoment,
+  TutorAction,
+  Verdict,
+  VerdictComment,
+  VerdictRegion,
+} from './lesson.js';
 import { MCP_TOOL_NAMES, mcpTools } from './mcp.js';
 import type { McpToolDefinition, McpToolName } from './mcp.js';
 
@@ -74,6 +103,55 @@ export function mcpJsonSchemas(): Record<McpToolName, McpToolJsonSchema> {
       inputSchema: toJsonSchema(tool.inputSchema),
       outputSchema: toJsonSchema(tool.outputSchema),
     };
+  }
+  return out;
+}
+
+/** Lesson schemas exported as JSON Schema; committed as `schemas/lesson.schema.json`. */
+export const lessonSchemas = {
+  LessonTemplate,
+  LessonTemplateStage,
+  TutorAction,
+  QuestionMoment,
+  MicroTask,
+  Verdict,
+  VerdictRegion,
+  VerdictComment,
+  HintLevel,
+  LessonStatus,
+} satisfies Record<string, z.ZodType>;
+
+export function lessonJsonSchemas(): Record<keyof typeof lessonSchemas, JsonSchema> {
+  const out = {} as Record<keyof typeof lessonSchemas, JsonSchema>;
+  for (const name of Object.keys(lessonSchemas) as (keyof typeof lessonSchemas)[]) {
+    out[name] = toJsonSchema(lessonSchemas[name]);
+  }
+  return out;
+}
+
+/** Learning schemas (`concepts.json`, `plan.json`, review items) exported as JSON Schema; committed as `schemas/learning.schema.json`. */
+export const learningSchemas = {
+  ConceptsFile,
+  CoursePlanFile,
+  PlanTopic,
+  PlanLesson,
+  PlanItem,
+  PlanDeadlineLink,
+  ConceptNode,
+  ConceptEdge,
+  ConceptMastery,
+  MisconceptionRecord,
+  ConceptState,
+  Confidence,
+  PlanItemStatus,
+  ReviewFormat,
+  ReviewItem,
+} satisfies Record<string, z.ZodType>;
+
+export function learningJsonSchemas(): Record<keyof typeof learningSchemas, JsonSchema> {
+  const out = {} as Record<keyof typeof learningSchemas, JsonSchema>;
+  for (const name of Object.keys(learningSchemas) as (keyof typeof learningSchemas)[]) {
+    out[name] = toJsonSchema(learningSchemas[name]);
   }
   return out;
 }

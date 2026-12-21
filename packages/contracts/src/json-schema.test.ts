@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { boardJsonSchemas, mcpJsonSchemas } from './json-schema.js';
+import {
+  boardJsonSchemas,
+  learningJsonSchemas,
+  lessonJsonSchemas,
+  mcpJsonSchemas,
+} from './json-schema.js';
 import { MCP_TOOL_NAMES } from './mcp.js';
 
 describe('board JSON Schema', () => {
@@ -122,5 +127,72 @@ describe('mcp JSON Schema', () => {
     expect(slideImgOut).toContain('"width"');
     expect(slideImgOut).toContain('"height"');
     expect(slideImgOut).not.toContain('"base64"');
+  });
+});
+
+describe('lesson JSON Schema', () => {
+  const schemas = lessonJsonSchemas();
+
+  // If this fails after a contract change, regenerate with
+  // `pnpm --filter @tutor/contracts gen:schemas` and commit.
+  it('matches the committed schemas/lesson.schema.json', async () => {
+    await expect(`${JSON.stringify(schemas, null, 2)}\n`).toMatchFileSnapshot(
+      '../schemas/lesson.schema.json',
+    );
+  });
+
+  it('every object schema inside lesson schemas is closed', () => {
+    expect(findOpenObjects(schemas)).toEqual([]);
+  });
+
+  it('describes LessonTemplate, MicroTask, Verdict, and HintLevel', () => {
+    expect(schemas.LessonTemplate.type).toBe('object');
+    expect(schemas.HintLevel).toMatchObject({
+      type: 'string',
+      enum: ['none', 'hint', 'direction', 'solved_step'],
+    });
+    const microTaskText = JSON.stringify(schemas.MicroTask);
+    for (const check of ['number', 'direction', 'choice', 'freehand']) {
+      expect(microTaskText).toContain(`"${check}"`);
+    }
+    expect(JSON.stringify(schemas.Verdict)).toContain('"region"');
+  });
+});
+
+describe('learning JSON Schema', () => {
+  const schemas = learningJsonSchemas();
+
+  // If this fails after a contract change, regenerate with
+  // `pnpm --filter @tutor/contracts gen:schemas` and commit.
+  it('matches the committed schemas/learning.schema.json', async () => {
+    await expect(`${JSON.stringify(schemas, null, 2)}\n`).toMatchFileSnapshot(
+      '../schemas/learning.schema.json',
+    );
+  });
+
+  it('every object schema inside learning schemas is closed', () => {
+    expect(findOpenObjects(schemas)).toEqual([]);
+  });
+
+  it('describes concepts.json, plan.json, and learning enums', () => {
+    expect(schemas.ConceptsFile.type).toBe('object');
+    expect(schemas.CoursePlanFile.type).toBe('object');
+    expect(schemas.ConceptState).toMatchObject({
+      type: 'string',
+      enum: ['new', 'learning', 'mastered', 'fading'],
+    });
+    expect(schemas.Confidence).toMatchObject({
+      type: 'string',
+      enum: ['confident', 'unsure', 'guessing'],
+    });
+    expect(schemas.PlanItemStatus).toMatchObject({
+      type: 'string',
+      enum: ['pending', 'done', 'skipped'],
+    });
+    const planText = JSON.stringify(schemas.CoursePlanFile);
+    expect(planText).toContain('"locked"');
+    expect(planText).toContain('"deadlines"');
+    expect(planText).toContain('"topics"');
+    expect(planText).toContain('"lessons"');
   });
 });

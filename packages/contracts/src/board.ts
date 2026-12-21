@@ -9,6 +9,7 @@
 // Catalogues (curve ids, series ids, countries) are data owned by their packages
 // (QUESTIONS.md п.9), so the contract only fixes the id *format*, not an enum.
 import { z } from 'zod';
+import { EntityId, LocalId } from './ids.js';
 
 // ---------------------------------------------------------------------------
 // Identifiers and shared atoms
@@ -32,10 +33,7 @@ const CatalogId = z
   .max(64);
 
 /** Id of a micro-task. The full `MicroTask` lives in lesson.ts (CONTRACT-05). */
-export const MicroTaskId = z
-  .string()
-  .regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/, 'expected 1–128 chars: letters, digits, "_.:-"')
-  .describe('Id of the micro-task this answer frame belongs to.');
+export const MicroTaskId = EntityId.describe('Id of the micro-task this answer frame belongs to.');
 export type MicroTaskId = z.infer<typeof MicroTaskId>;
 
 const Label = z.string().trim().min(1).max(200);
@@ -134,10 +132,6 @@ export const ImagePrimitive = z
   })
   .describe('Freely licensed image (Wikimedia Commons) found by the app from a search query.');
 export type ImagePrimitive = z.infer<typeof ImagePrimitive>;
-
-const LocalId = z
-  .string()
-  .regex(/^[A-Za-z0-9_-]{1,32}$/, 'expected 1–32 chars: letters, digits, "_" or "-"');
 
 /** Mermaid source rendered as one SVG image; annotations target the whole block (QUESTIONS п.13). */
 export const MermaidDiagram = z.strictObject({

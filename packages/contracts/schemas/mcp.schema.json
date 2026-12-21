@@ -1624,12 +1624,21 @@
               "from": {
                 "type": "string",
                 "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
-                "description": "Prerequisite concept id."
+                "description": "Source concept id (prerequisite when relation is \"prerequisite\")."
               },
               "to": {
                 "type": "string",
                 "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
-                "description": "Dependent concept id."
+                "description": "Target/dependent concept id."
+              },
+              "relation": {
+                "default": "prerequisite",
+                "description": "Edge relation kind matching DB concept_edges.relation (default \"prerequisite\").",
+                "type": "string",
+                "enum": [
+                  "prerequisite",
+                  "related"
+                ]
               }
             },
             "required": [

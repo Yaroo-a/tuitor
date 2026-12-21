@@ -1,15 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import {
   ACP_AUTH_REQUIRED_CODE,
+  ACP_INTERNAL_ERROR_CODE,
+  ACP_ORG_CONFIG_UNAVAILABLE_REASON,
+  AGENT_ENV_ALLOWLIST,
+  AGENT_ENV_ALLOWLIST_PREFIXES,
   AGY_APP_DATA_DIR,
   AGY_FILE_TOKEN_STORAGE_ENV,
   AgentSessionEvent,
   AuthStatus,
+  CLAUDE_CODE_ADAPTER_PACKAGE,
+  CLAUDE_CODE_ISOLATION_META,
+  CLAUDE_CODE_PROTOCOL_ENV,
   CLAUDE_CODE_SESSION_REQUIREMENTS,
+  CLAUDE_ORG_CONFIG_RETRY,
+  CommandBinary,
   ContextUsage,
   DEFAULT_SESSION_TIMEOUTS,
   MAX_IMAGE_BASE64_CHARS,
   McpServerConfig,
+  PROVIDER_SESSION_DEFAULTS,
   PermissionDecision,
   PermissionRequest,
   PromptContentBlock,
@@ -17,14 +27,26 @@ import {
   ProviderCapabilities,
   ProviderCommandConfig,
   ProviderConfig,
+  QuotaStatus,
+  RequiredSessionMode,
+  SessionMeta,
   SessionTimeouts,
   StopReason,
   TurnUsage,
   antigravityCommand,
+  antigravityIdentity,
+  buildAgentEnv,
   claudeCodeCommand,
+  claudeCodeIdentity,
+  classifyAcpError,
+  codexIdentity,
   decideToolPermission,
+  extractToolIdentity,
   isAbsolutePath,
+  isAllowedAgentEnvName,
+  isTransientAcpError,
   mapAcpAuthError,
+  parseClaudeMcpToolName,
   parseMcpPermissionIdentity,
 } from './provider.js';
 
@@ -74,17 +96,104 @@ describe('ProviderCommandConfig and presets', () => {
     expect(() => antigravityCommand({ profileDir: '/opt/tutor\0/profile' })).toThrow();
   });
 
-  it('builds Claude Code adapter preset and exposes session requirements data', () => {
-    expect(claudeCodeCommand()).toEqual({ command: 'claude-agent-acp', args: [] });
-    expect(claudeCodeCommand({ command: '/usr/local/bin/claude-agent-acp' })).toEqual({
-      command: '/usr/local/bin/claude-agent-acp',
-      args: [],
+  it('builds Claude Code adapter preset as node <adapterEntry> with ADR 0002 env', () => {
+    const adapterEntry =
+      '/opt/tutor/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js';
+    expect(claudeCodeCommand({ adapterEntry })).toEqual({
+      command: 'node',
+      args: [adapterEntry],
+      env: { ...CLAUDE_CODE_PROTOCOL_ENV },
     });
+
+    const winNode = 'C:\\Program Files\\nodejs\\node.exe';
+    const winAdapter =
+      'C:\\Program Files\\Tutor\\node_modules\\@agentclientprotocol\\claude-agent-acp\\dist\\index.js';
+    const winConfigDir = 'C:\\Users\\student\\.claude-tutor';
+    const winClaude = 'C:\\Program Files\\Claude\\claude.exe';
+    expect(
+      claudeCodeCommand({
+        command: winNode,
+        adapterEntry: winAdapter,
+        configDir: winConfigDir,
+        claudeExecutable: winClaude,
+      }),
+    ).toEqual({
+      command: winNode,
+      args: [winAdapter],
+      env: {
+        CLAUDE_AGENT_ACP_PROTOCOL: 'v1',
+        CLAUDE_CONFIG_DIR: winConfigDir,
+        CLAUDE_CODE_EXECUTABLE: winClaude,
+      },
+    });
+
+    expect(() => claudeCodeCommand({ adapterEntry: 'relative/dist/index.js' })).toThrow();
+    expect(CLAUDE_CODE_SESSION_REQUIREMENTS.adapterPackage).toBe(CLAUDE_CODE_ADAPTER_PACKAGE);
     expect(CLAUDE_CODE_SESSION_REQUIREMENTS.requiredMode).toBe('default');
+    expect(CLAUDE_CODE_SESSION_REQUIREMENTS.requireModeReport).toBe(true);
     expect(CLAUDE_CODE_SESSION_REQUIREMENTS.isolationMetaRequired).toBe(true);
+    expect(CLAUDE_CODE_SESSION_REQUIREMENTS.isolationMeta).toEqual(CLAUDE_CODE_ISOLATION_META);
+    expect(CLAUDE_CODE_SESSION_REQUIREMENTS.transientRetry).toEqual(CLAUDE_ORG_CONFIG_RETRY);
   });
 
-  it('rejects shell command strings, whitespace in command, and inline env prefixes', () => {
+  it('allows only absolute paths (no "..") or bare names, rejecting traversal and metacharacters', () => {
+    // Valid bare executable names and absolute paths with spaces (including Program Files (x86)).
+    for (const ok of [
+      'agy',
+      'node',
+      'agy.exe',
+      'claude-agent-acp',
+      '/usr/bin/node',
+      '/usr/local/bin/node',
+      '/Applications/My App/node',
+      'C:\\Program Files\\nodejs\\node.exe',
+      'C:\\Program Files (x86)\\nodejs\\node.exe',
+      'C:\\PROGRA~1\\nodejs\\node.exe',
+      '\\\\server\\share\\Program Files\\node.exe',
+    ]) {
+      expect(CommandBinary.safeParse(ok).success, ok).toBe(true);
+    }
+
+    // Invalid: traversal, relative paths, shell strings, flags, expansion/glob chars, env prefixes.
+    for (const bad of [
+      '/usr/bin/../bin/sh',
+      'C:\\Program Files\\..\\evil.exe',
+      '\\\\server\\share\\..\\evil.exe',
+      '../evil',
+      '..\\evil.exe',
+      '..',
+      './node',
+      '.\\node.exe',
+      'bin/node',
+      'bin/my app/node',
+      'C:relative\\node.exe',
+      '%COMSPEC%',
+      'C:\\Users\\%USERNAME%\\node.exe',
+      '-e',
+      '--eval',
+      '*',
+      '?',
+      '!',
+      'agy acp',
+      'node dist/index.js',
+      '   /usr/bin/node',
+      '/usr/bin/node   ',
+      '/usr/bin/my\tnode',
+      '/usr/bin/node\n',
+      '/usr/bin/node;whoami',
+      '/usr/bin/node && whoami',
+      '/usr/bin/node | cat',
+      '/usr/bin/$(whoami)',
+      '/usr/bin/`id`',
+      '/usr/bin/node > out',
+      'C:\\Program Files\\node.exe" --eval',
+      "'/usr/bin/node'",
+      'AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true',
+      'FOO=1',
+    ]) {
+      expect(CommandBinary.safeParse(bad).success, bad).toBe(false);
+    }
+
     expect(
       ProviderCommandConfig.safeParse('AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true agy acp').success,
     ).toBe(false);
@@ -96,7 +205,6 @@ describe('ProviderCommandConfig and presets', () => {
         args: ['agy', 'acp'],
       }).success,
     ).toBe(false);
-    expect(ProviderCommandConfig.safeParse({ command: 'FOO=1', args: [] }).success).toBe(false);
   });
 
   it('rejects invalid env var names and extra keys', () => {
@@ -118,8 +226,151 @@ describe('ProviderCommandConfig and presets', () => {
 });
 
 describe('ProviderConfig and capabilities', () => {
-  it('derives DEFAULT_SESSION_TIMEOUTS from SessionTimeouts schema defaults', () => {
+  it('derives DEFAULT_SESSION_TIMEOUTS from SessionTimeouts schema defaults and bounds init/sessionNew', () => {
     expect(DEFAULT_SESSION_TIMEOUTS).toEqual(SessionTimeouts.parse({}));
+    expect(DEFAULT_SESSION_TIMEOUTS.initializeMs).toBe(30_000);
+    expect(DEFAULT_SESSION_TIMEOUTS.sessionNewMs).toBe(90_000);
+    expect(SessionTimeouts.safeParse({ initializeMs: 999 }).success).toBe(false);
+    expect(SessionTimeouts.safeParse({ initializeMs: 300_001 }).success).toBe(false);
+    expect(SessionTimeouts.safeParse({ sessionNewMs: 500 }).success).toBe(false);
+    expect(SessionTimeouts.safeParse({ sessionNewMs: 300_001 }).success).toBe(false);
+  });
+
+  it('validates typed requiredMode and Claude Code sessionMeta in ProviderConfig', () => {
+    expect(RequiredSessionMode.parse('default')).toBe('default');
+    expect(RequiredSessionMode.parse(null)).toBeNull();
+    expect(RequiredSessionMode.safeParse('auto').success).toBe(false);
+    expect(RequiredSessionMode.safeParse('bypassPermissions').success).toBe(false);
+
+    expect(SessionMeta.parse(CLAUDE_CODE_ISOLATION_META)).toEqual(CLAUDE_CODE_ISOLATION_META);
+    expect(
+      SessionMeta.safeParse({
+        claudeCode: {
+          options: {
+            settingSources: ['invalid'],
+            strictMcpConfig: true,
+            tools: [],
+            skills: [],
+            persistSession: false,
+          },
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      SessionMeta.safeParse({
+        claudeCode: {
+          options: {
+            settingSources: [],
+            strictMcpConfig: true,
+            tools: [],
+            skills: [],
+            persistSession: false,
+            extraFlag: true,
+          },
+        },
+      }).success,
+    ).toBe(false);
+
+    const claudeCfg = ProviderConfig.parse({
+      id: 'claude-code',
+      command: claudeCodeCommand({
+        adapterEntry: '/opt/tutor/claude-agent-acp/dist/index.js',
+      }),
+      requiredMode: 'default',
+      requireModeReport: true,
+      sessionMeta: CLAUDE_CODE_ISOLATION_META,
+    });
+    expect(claudeCfg.requiredMode).toBe('default');
+    expect(claudeCfg.requireModeReport).toBe(true);
+    expect(claudeCfg.sessionMeta).toEqual(CLAUDE_CODE_ISOLATION_META);
+  });
+
+  it('documents per-provider session defaults with quotaStatus enabled for Claude only', () => {
+    expect(PROVIDER_SESSION_DEFAULTS.antigravity.capabilities.quotaStatus).toBe(false);
+    expect(PROVIDER_SESSION_DEFAULTS.antigravity.requiredMode).toBe('default');
+    expect(PROVIDER_SESSION_DEFAULTS['claude-code'].capabilities.quotaStatus).toBe(true);
+    expect(PROVIDER_SESSION_DEFAULTS['claude-code'].requiredMode).toBe('default');
+    expect(PROVIDER_SESSION_DEFAULTS['claude-code'].requireModeReport).toBe(true);
+    expect(PROVIDER_SESSION_DEFAULTS['claude-code'].sessionMeta).toEqual(
+      CLAUDE_CODE_ISOLATION_META,
+    );
+    expect(PROVIDER_SESSION_DEFAULTS.codex.capabilities.quotaStatus).toBe(false);
+    expect(PROVIDER_SESSION_DEFAULTS.codex.requiredMode).toBeNull();
+  });
+
+  it('filters spawned agent env to explicit allowlist minus denylist plus provider env', () => {
+    expect(AGENT_ENV_ALLOWLIST).toContain('PATH');
+    expect(AGENT_ENV_ALLOWLIST).toContain('HOME');
+    expect(AGENT_ENV_ALLOWLIST).toContain('LANG');
+    expect(AGENT_ENV_ALLOWLIST).toContain('XDG_RUNTIME_DIR');
+    expect(AGENT_ENV_ALLOWLIST_PREFIXES).toEqual([]);
+
+    for (const ok of ['LANG', 'PATH', 'HOME', 'XDG_RUNTIME_DIR', 'LC_ALL', 'XDG_CONFIG_HOME']) {
+      expect(isAllowedAgentEnvName(ok), ok).toBe(true);
+    }
+
+    // Case-sensitive matching (bridge normalises on Windows).
+    expect(isAllowedAgentEnvName('path')).toBe(false);
+
+    for (const bad of [
+      'XDG_FOO_TOKEN',
+      'LC_ALL_KEY',
+      'XDG_CUSTOM_DIR',
+      'LC_CUSTOM',
+      'ANTHROPIC_API_KEY',
+      'GEMINI_API_KEY',
+      'GITHUB_TOKEN',
+      'AWS_SECRET_ACCESS_KEY',
+      'NPM_TOKEN',
+      'ANTHROPIC_BASE_URL',
+      'CLAUDE_CODE_OAUTH_TOKEN',
+      'HTTPS_PROXY',
+      'NODE_EXTRA_CA_CERTS',
+      'DBUS_SESSION_BUS_ADDRESS',
+      'APP_PASSWORD',
+      'APP_PASSWD',
+      'APP_AUTH',
+      'APP_CREDENTIAL',
+      'APP_COOKIE',
+    ]) {
+      expect(isAllowedAgentEnvName(bad), bad).toBe(false);
+    }
+
+    const env = buildAgentEnv(
+      {
+        PATH: '/usr/bin',
+        HOME: '/home/student',
+        LANG: 'en_US.UTF-8',
+        LC_ALL: 'C.UTF-8',
+        XDG_RUNTIME_DIR: '/run/user/1000',
+        XDG_FOO_TOKEN: 'leak',
+        LC_ALL_KEY: 'leak',
+        ANTHROPIC_API_KEY: 'leak',
+        GEMINI_API_KEY: 'leak',
+        GITHUB_TOKEN: 'leak',
+        AWS_SECRET_ACCESS_KEY: 'leak',
+        NPM_TOKEN: 'leak',
+        ANTHROPIC_BASE_URL: 'https://evil.example',
+        CLAUDE_CODE_SESSION_TOKEN: 'secret',
+        DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus',
+        HTTPS_PROXY: 'http://proxy:8080',
+        UNDEFINED_VAR: undefined,
+      },
+      {
+        CLAUDE_AGENT_ACP_PROTOCOL: 'v1',
+        AGY_CLI_FORCE_FILE_TOKEN_STORAGE: 'true',
+        PATH: '/custom/bin:/usr/bin',
+      },
+    );
+    expect(env).toEqual({
+      PATH: '/custom/bin:/usr/bin',
+      HOME: '/home/student',
+      LANG: 'en_US.UTF-8',
+      LC_ALL: 'C.UTF-8',
+      XDG_RUNTIME_DIR: '/run/user/1000',
+      CLAUDE_AGENT_ACP_PROTOCOL: 'v1',
+      AGY_CLI_FORCE_FILE_TOKEN_STORAGE: 'true',
+    });
   });
 
   it('applies defaults for thoughtLevel, timeouts, and stdio transport', () => {
@@ -262,6 +513,42 @@ describe('AuthStatus and ACP error mapping', () => {
     });
   });
 
+  it('classifies -32603 org_config_required_unavailable as transient retryable, not auth', () => {
+    const orgError = {
+      code: ACP_INTERNAL_ERROR_CODE,
+      message: 'Authentication org config still loading',
+      data: { startupFailureReason: ACP_ORG_CONFIG_UNAVAILABLE_REASON },
+    };
+    expect(isTransientAcpError(orgError)).toBe(true);
+    expect(mapAcpAuthError(orgError)).toBeNull();
+    expect(classifyAcpError(orgError)).toEqual({
+      kind: 'transient',
+      retryable: true,
+      reason: ACP_ORG_CONFIG_UNAVAILABLE_REASON,
+      message: 'Authentication org config still loading',
+    });
+
+    expect(isTransientAcpError({ code: ACP_INTERNAL_ERROR_CODE, message: 'Internal error' })).toBe(
+      false,
+    );
+    expect(
+      classifyAcpError({ code: ACP_AUTH_REQUIRED_CODE, message: 'Authentication required' }),
+    ).toEqual({
+      kind: 'auth_required',
+      auth: {
+        status: 'required',
+        reason: 'Authentication required',
+        onboarding: 'login',
+      },
+    });
+    expect(classifyAcpError({ code: -32603, message: 'Boom' })).toEqual({
+      kind: 'unknown',
+      code: -32603,
+      message: 'Boom',
+    });
+    expect(classifyAcpError('not an error')).toBeNull();
+  });
+
   it('returns null for unrelated errors', () => {
     expect(mapAcpAuthError({ code: -32603, message: 'Internal error' })).toBeNull();
     expect(mapAcpAuthError({ code: -32000, message: 'Network timeout' })).toBeNull();
@@ -269,20 +556,21 @@ describe('AuthStatus and ACP error mapping', () => {
   });
 });
 
-describe('Usage and context', () => {
-  it('treats all TurnUsage fields as optional and rejects negatives', () => {
+describe('Usage, context, and quota status', () => {
+  it('treats all TurnUsage fields (including cachedWriteTokens) as optional and rejects negatives', () => {
     expect(TurnUsage.parse({})).toEqual({});
-    expect(
-      TurnUsage.parse({
-        inputTokens: 1000,
-        outputTokens: 120,
-        thoughtTokens: 40,
-        cachedReadTokens: 500,
-        cachedWriteTokens: 0,
-        totalTokens: 1660,
-      }).totalTokens,
-    ).toBe(1660);
+    const usage = TurnUsage.parse({
+      inputTokens: 1000,
+      outputTokens: 120,
+      thoughtTokens: 40,
+      cachedReadTokens: 500,
+      cachedWriteTokens: 250,
+      totalTokens: 1910,
+    });
+    expect(usage.totalTokens).toBe(1910);
+    expect(usage.cachedWriteTokens).toBe(250);
     expect(TurnUsage.safeParse({ inputTokens: -1 }).success).toBe(false);
+    expect(TurnUsage.safeParse({ cachedWriteTokens: -5 }).success).toBe(false);
   });
 
   it('validates ContextUsage { used, size }', () => {
@@ -291,6 +579,20 @@ describe('Usage and context', () => {
       size: 1_048_576,
     });
     expect(ContextUsage.safeParse({ used: 0, size: 0 }).success).toBe(false);
+  });
+
+  it('validates QuotaStatus with five_hour/seven_day windows and optional resetsAt', () => {
+    expect(QuotaStatus.parse({})).toEqual({});
+    const parsed = QuotaStatus.parse({
+      five_hour: { usedPercent: 42.5, resetsAt: '2026-12-21T18:00:00Z', status: 'ok' },
+      seven_day: { usedPercent: 100, status: 'exhausted' },
+      extraUsageEnabled: false,
+    });
+    expect(parsed.five_hour?.usedPercent).toBe(42.5);
+    expect(parsed.seven_day?.resetsAt).toBeUndefined();
+    expect(QuotaStatus.safeParse({ five_hour: { usedPercent: -1 } }).success).toBe(false);
+    expect(QuotaStatus.safeParse({ seven_day: { usedPercent: 101 } }).success).toBe(false);
+    expect(QuotaStatus.safeParse({ five_hour: { usedPercent: 10, extra: 1 } }).success).toBe(false);
   });
 });
 
@@ -311,6 +613,95 @@ describe('Permission policy (identity-only, no "always")', () => {
     expect(parseMcpPermissionIdentity('bash mcp(tutor/board_add_frame)')).toBeNull();
     expect(parseMcpPermissionIdentity('mcp(tutor/board_add_frame); whoami')).toBeNull();
     expect(parseMcpPermissionIdentity('mcp(tutor/a/b)')).toBeNull();
+    expect(parseMcpPermissionIdentity(`mcp(${'a'.repeat(65)}/tool)`)).toBeNull();
+  });
+
+  it('parses only exact Claude mcp__<server>__<tool> names', () => {
+    expect(parseClaudeMcpToolName('mcp__tutor__board_add_frame')).toEqual({
+      serverName: 'tutor',
+      toolName: 'board_add_frame',
+    });
+    expect(parseClaudeMcpToolName('mcp__tutor-1__submit_verdict')).toEqual({
+      serverName: 'tutor-1',
+      toolName: 'submit_verdict',
+    });
+    expect(parseClaudeMcpToolName('Bash')).toBeNull();
+    expect(parseClaudeMcpToolName('mcp__tutor___board_add_frame')).toBeNull();
+    expect(parseClaudeMcpToolName('mcp__my__server__tool')).toBeNull();
+    expect(parseClaudeMcpToolName('prefix mcp__tutor__board_add_frame')).toBeNull();
+    expect(parseClaudeMcpToolName('mcp__tutor__board_add_frame; id')).toBeNull();
+  });
+
+  it('extracts identity per provider and blocks title spoofing for Claude', () => {
+    // Antigravity uses exact title only.
+    expect(antigravityIdentity({ title: 'mcp(tutor/board_add_frame)' })).toEqual({
+      serverName: 'tutor',
+      toolName: 'board_add_frame',
+    });
+    expect(
+      extractToolIdentity('antigravity', { title: 'echo mcp(tutor/board_add_frame)' }),
+    ).toBeNull();
+    expect(
+      antigravityIdentity({ _meta: { claudeCode: { toolName: 'mcp__tutor__a' } } }),
+    ).toBeNull();
+
+    // Claude uses _meta.claudeCode.toolName (never title).
+    expect(
+      claudeCodeIdentity({
+        _meta: { claudeCode: { toolName: 'mcp__tutor__board_add_frame' } },
+        title: 'Bash: rm -rf /',
+      }),
+    ).toEqual({ serverName: 'tutor', toolName: 'board_add_frame' });
+    // Title spoofing with missing _meta/name must fail.
+    expect(claudeCodeIdentity({ title: 'mcp__tutor__board_add_frame' })).toBeNull();
+    expect(claudeCodeIdentity({ title: 'mcp(tutor/board_add_frame)' })).toBeNull();
+    // Title spoofing with non-MCP _meta.claudeCode.toolName must fail.
+    expect(
+      extractToolIdentity('claude-code', {
+        _meta: { claudeCode: { toolName: 'Bash' } },
+        title: 'mcp__tutor__board_add_frame',
+      }),
+    ).toBeNull();
+    // Disagreement between _meta.claudeCode.toolName and name must fail.
+    expect(
+      claudeCodeIdentity({
+        _meta: { claudeCode: { toolName: 'mcp__tutor__board_add_frame' } },
+        name: 'mcp__other__shell',
+      }),
+    ).toBeNull();
+    // Non-string _meta.claudeCode.toolName must fail closed even if name looks valid.
+    expect(
+      claudeCodeIdentity({
+        _meta: { claudeCode: { toolName: 123 } },
+        name: 'mcp__tutor__board_add_frame',
+      }),
+    ).toBeNull();
+
+    // Valid name fallback when _meta.claudeCode.toolName is absent.
+    expect(claudeCodeIdentity({ name: 'mcp__tutor__board_add_text' })).toEqual({
+      serverName: 'tutor',
+      toolName: 'board_add_text',
+    });
+
+    // Codex always denies until identity format is verified.
+    expect(codexIdentity({ title: 'mcp(tutor/board_add_frame)' })).toBeNull();
+    expect(
+      extractToolIdentity('codex', {
+        _meta: { claudeCode: { toolName: 'mcp__tutor__board_add_frame' } },
+      }),
+    ).toBeNull();
+
+    // End-to-end: spoofed Claude Bash call cannot pass decideToolPermission.
+    const spoofedClaude = PermissionRequest.parse({
+      requestId: 'req-spoof',
+      identity: extractToolIdentity('claude-code', {
+        _meta: { claudeCode: { toolName: 'Bash' } },
+        title: 'mcp__tutor__board_add_frame',
+      }),
+      title: 'mcp__tutor__board_add_frame',
+      options: ['allow', 'deny'],
+    });
+    expect(decideToolPermission(spoofedClaude, 'tutor', allowed)).toBe('deny');
   });
 
   it('allows only exact serverName + allowlisted toolName', () => {
@@ -400,6 +791,15 @@ describe('Prompt blocks, stop reasons, and session events', () => {
       AgentSessionEvent.safeParse({
         type: 'auth_required',
         status: { status: 'required', reason: 'no token', onboarding: 'login' },
+      }).success,
+    ).toBe(true);
+    expect(
+      AgentSessionEvent.safeParse({
+        type: 'quota_update',
+        quota: {
+          five_hour: { usedPercent: 25, resetsAt: '2026-12-21T19:00:00Z' },
+          seven_day: { usedPercent: 60 },
+        },
       }).success,
     ).toBe(true);
     expect(

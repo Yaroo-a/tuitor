@@ -851,7 +851,8 @@
           {
             "type": "null"
           }
-        ]
+        ],
+        "description": "Parent tutor frame id; null for top-level frames. For an answer frame, this is the id of the tutor frame it belongs to (logical link, not nesting). An answer frame cannot be a parent."
       },
       "primitive": {
         "anyOf": [
@@ -2112,10 +2113,11 @@
           "data": {
             "type": "string",
             "minLength": 1,
+            "maxLength": 8388608,
             "format": "base64",
             "contentEncoding": "base64",
             "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
-            "description": "Base64-encoded PNG of this frame only."
+            "description": "Base64-encoded PNG of exactly this frame rectangle without padding (max 8 MiB of base64 text)."
           }
         },
         "required": [
@@ -2200,6 +2202,7 @@
       "image",
       "answer"
     ],
-    "additionalProperties": false
+    "additionalProperties": false,
+    "description": "Snapshot of exactly the frame rectangle without padding (makes normalized [0..1] verdict regions unambiguous)."
   }
 }

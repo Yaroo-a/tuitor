@@ -560,13 +560,13 @@ export const mcpTools = {
   },
   board_add_answer_frame: {
     description:
-      'Add a student answer frame next to a tutor frame (frameId is returned by board_add_frame) for a micro-task. Uses an input widget by check type (number, direction, choice, freehand) plus a free pen area. Do not include the correct answer.',
+      'Add a student answer frame next to a tutor frame (frameId is the parent tutor frame returned by board_add_frame; an answer frame cannot be a parent) for a micro-task. Uses an input widget by check type (number, direction, choice, freehand) plus a free pen area. Do not include the correct answer.',
     inputSchema: BoardAddAnswerFrameInput,
     outputSchema: AddElementResult,
   },
   submit_verdict: {
     description:
-      'Submit the grading verdict for a student micro-task answer. Use only for freehand answers (explanations or graphs); code checks number, direction, and choice locally without calling you. Optional comment region is a normalized [0..1] rectangle on the answer-frame snapshot image you received (allowed only for verdict comments; never used to place board elements). Omit region to apply the comment to the whole frame.',
+      'Submit the grading verdict for a student micro-task answer. Use only for freehand answers (explanations or graphs); code checks number, direction, and choice locally without calling you. Optional comment region is a normalized [0..1] rectangle covering the exact answer-frame rectangle without padding on the snapshot image you received (allowed only for verdict comments; never used to place board elements). Omit region to apply the comment to the whole frame.',
     inputSchema: SubmitVerdictInput,
     outputSchema: SubmitVerdictOutput,
   },

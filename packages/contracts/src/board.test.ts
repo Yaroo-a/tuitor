@@ -7,6 +7,7 @@ import {
   Author,
   BoardElement,
   BoardElementId,
+  BoardElements,
   BoardPrimitive,
   CurvePrimitive,
   DiagramPrimitive,
@@ -22,6 +23,7 @@ import {
   primitiveKind,
 } from './board.js';
 import { invalidPrimitives, specExamples, validPrimitives } from './fixtures/board.js';
+import { MAX_IMAGE_BASE64_CHARS } from './provider.js';
 
 const ownSchema = {
   frame: FramePrimitive,
@@ -124,6 +126,94 @@ describe('ids and author', () => {
     expect(
       BoardElement.safeParse({ ...el, parentId: null, primitive: { frame: 'Крок 1' } }).success,
     ).toBe(true);
+    // Top-level frame cannot have a parent; answer frame must have a parent; no self-parent.
+    expect(
+      BoardElement.safeParse({
+        id: 'frame-nested',
+        author: 'tutor',
+        parentId: 'frame-1',
+        primitive: { frame: 'Nested' },
+      }).success,
+    ).toBe(false);
+    expect(
+      BoardElement.safeParse({
+        id: 'answer-1',
+        author: 'tutor',
+        parentId: null,
+        primitive: { answer: 'task-1', check: 'freehand' },
+      }).success,
+    ).toBe(false);
+    expect(
+      BoardElement.safeParse({
+        id: 'answer-1',
+        author: 'tutor',
+        parentId: 'frame-1',
+        primitive: { answer: 'task-1', check: 'freehand' },
+      }).success,
+    ).toBe(true);
+    expect(
+      BoardElement.safeParse({
+        id: 'el-1',
+        author: 'tutor',
+        parentId: 'el-1',
+        primitive: { text: 'self' },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('BoardElements enforces answer-frame parent is a tutor frame and answer cannot be a parent', () => {
+    const tutorFrame = {
+      id: 'frame-1',
+      author: 'tutor',
+      parentId: null,
+      primitive: { frame: 'Крок 1' },
+    };
+    const textEl = {
+      id: 'text-1',
+      author: 'tutor',
+      parentId: 'frame-1',
+      primitive: { text: 'Y = C + I + G', latex: true },
+    };
+    const answerEl = {
+      id: 'answer-1',
+      author: 'tutor',
+      parentId: 'frame-1',
+      primitive: { answer: 'task-1', check: 'freehand' },
+    };
+    expect(BoardElements.safeParse([tutorFrame, textEl, answerEl]).success).toBe(true);
+
+    // Answer frame pointing to a non-frame element (text) is rejected.
+    expect(
+      BoardElements.safeParse([tutorFrame, textEl, { ...answerEl, parentId: 'text-1' }]).success,
+    ).toBe(false);
+
+    // Answer frame pointing to a student frame is rejected.
+    expect(BoardElements.safeParse([{ ...tutorFrame, author: 'student' }, answerEl]).success).toBe(
+      false,
+    );
+
+    // Answer frame cannot be a parent of another element.
+    expect(
+      BoardElements.safeParse([tutorFrame, answerEl, { ...textEl, parentId: 'answer-1' }]).success,
+    ).toBe(false);
+
+    // Answer frame cannot be a parent of another answer frame.
+    expect(
+      BoardElements.safeParse([
+        tutorFrame,
+        answerEl,
+        {
+          id: 'answer-2',
+          author: 'tutor',
+          parentId: 'answer-1',
+          primitive: { answer: 'task-2', check: 'freehand' },
+        },
+      ]).success,
+    ).toBe(false);
+
+    // Unknown parentId and duplicate ids are rejected.
+    expect(BoardElements.safeParse([answerEl]).success).toBe(false);
+    expect(BoardElements.safeParse([tutorFrame, tutorFrame]).success).toBe(false);
   });
 });
 
@@ -180,6 +270,12 @@ describe('BoardApi inputs', () => {
     expect(
       FrameSnapshot.safeParse({ ...snap, image: { mimeType: 'image/png', data: 'not base64!' } })
         .success,
+    ).toBe(false);
+    expect(
+      FrameSnapshot.safeParse({
+        ...snap,
+        image: { mimeType: 'image/png', data: 'A'.repeat(MAX_IMAGE_BASE64_CHARS + 4) },
+      }).success,
     ).toBe(false);
     expect(boardApiSchemas.snapshotFrame.input.safeParse({ frameId: 'answer-1' }).success).toBe(
       true,

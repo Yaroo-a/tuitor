@@ -10,6 +10,7 @@
 // (QUESTIONS.md п.9), so the contract only fixes the id *format*, not an enum.
 import { z } from 'zod';
 import { EntityId, LocalId } from './ids.js';
+import { MAX_IMAGE_BASE64_CHARS } from './provider.js';
 
 // ---------------------------------------------------------------------------
 // Identifiers and shared atoms
@@ -316,14 +317,96 @@ export function primitiveKind(p: BoardPrimitive): PrimitiveKind {
 }
 
 /** A tutor-created element as the board stores it (no geometry: layout is derived). */
-export const BoardElement = z.strictObject({
-  id: BoardElementId,
-  author: Author,
-  /** Containing frame; `null` for top-level frames and answer frames' own frame. */
-  parentId: BoardElementId.nullable(),
-  primitive: BoardPrimitive,
-});
+export const BoardElement = z
+  .strictObject({
+    id: BoardElementId,
+    author: Author,
+    /**
+     * Parent tutor `frame` id (`null` for top-level `frame` primitives).
+     * For an `answer` frame, `parentId` is the id of the tutor `frame` it belongs to
+     * (logical link, not nesting — Excalidraw has no nested frames; SPIKE-05).
+     * An `answer` frame can never be a parent.
+     */
+    parentId: BoardElementId.nullable().describe(
+      'Parent tutor frame id; null for top-level frames. For an answer frame, this is the id of the tutor frame it belongs to (logical link, not nesting). An answer frame cannot be a parent.',
+    ),
+    primitive: BoardPrimitive,
+  })
+  .superRefine((el, ctx) => {
+    const kind = primitiveKind(el.primitive);
+    if (el.parentId === el.id) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'board element cannot be its own parent',
+        path: ['parentId'],
+      });
+      return;
+    }
+    if (kind === 'frame' && el.parentId !== null) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'top-level frame must have parentId: null',
+        path: ['parentId'],
+      });
+    }
+    if (kind === 'answer' && el.parentId === null) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'answer frame must reference the tutor frame it belongs to via parentId',
+        path: ['parentId'],
+      });
+    }
+  });
 export type BoardElement = z.infer<typeof BoardElement>;
+
+/**
+ * Validated list of board elements enforcing cross-element parent rules (SPIKE-05):
+ * - Element ids must be unique.
+ * - An answer frame's `parentId` must reference an existing tutor `frame` primitive.
+ * - An answer frame can never be referenced as another element's `parentId`.
+ */
+export const BoardElements = z.array(BoardElement).superRefine((elements, ctx) => {
+  const byId = new Map<string, BoardElement>();
+  for (const [i, el] of elements.entries()) {
+    if (byId.has(el.id)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `duplicate board element id "${el.id}"`,
+        path: [i, 'id'],
+      });
+      continue;
+    }
+    byId.set(el.id, el);
+  }
+  for (const [i, el] of elements.entries()) {
+    if (el.parentId === null) continue;
+    const parent = byId.get(el.parentId);
+    if (!parent) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `unknown parentId "${el.parentId}"`,
+        path: [i, 'parentId'],
+      });
+      continue;
+    }
+    const parentKind = primitiveKind(parent.primitive);
+    const kind = primitiveKind(el.primitive);
+    if (parentKind === 'answer') {
+      ctx.addIssue({
+        code: 'custom',
+        message: `answer frame "${parent.id}" cannot be a parent`,
+        path: [i, 'parentId'],
+      });
+    } else if (kind === 'answer' && (parentKind !== 'frame' || parent.author !== 'tutor')) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `answer frame "${el.id}" parentId must reference a tutor frame`,
+        path: [i, 'parentId'],
+      });
+    }
+  }
+});
+export type BoardElements = z.infer<typeof BoardElements>;
 
 // ---------------------------------------------------------------------------
 // BoardApi
@@ -365,17 +448,29 @@ export const SnapshotFrameInput = z.strictObject({ frameId: BoardElementId });
 export type SnapshotFrameInput = z.infer<typeof SnapshotFrameInput>;
 
 /**
- * PNG of exactly one frame plus the widget value. The image goes to the model only for
- * `freehand` (and explanations); structured answers are checked by code (CLAUDE.md).
+ * PNG of exactly the frame rectangle without padding, plus the widget value.
+ * No padding guarantees normalized `[0..1]` verdict comment regions (QUESTIONS п.18) map
+ * unambiguously onto the frame rectangle. The image goes to the model only for `freehand`
+ * (and explanations); structured answers are checked by code (CLAUDE.md).
  */
-export const FrameSnapshot = z.strictObject({
-  frameId: BoardElementId,
-  image: z.strictObject({
-    mimeType: z.literal('image/png'),
-    data: z.base64().min(1).describe('Base64-encoded PNG of this frame only.'),
-  }),
-  answer: AnswerValue.nullable(),
-});
+export const FrameSnapshot = z
+  .strictObject({
+    frameId: BoardElementId,
+    image: z.strictObject({
+      mimeType: z.literal('image/png'),
+      data: z
+        .base64()
+        .min(1)
+        .max(MAX_IMAGE_BASE64_CHARS)
+        .describe(
+          'Base64-encoded PNG of exactly this frame rectangle without padding (max 8 MiB of base64 text).',
+        ),
+    }),
+    answer: AnswerValue.nullable(),
+  })
+  .describe(
+    'Snapshot of exactly the frame rectangle without padding (makes normalized [0..1] verdict regions unambiguous).',
+  );
 export type FrameSnapshot = z.infer<typeof FrameSnapshot>;
 
 /** Input/output schemas of every `BoardApi` method, for validation on IPC/MCP boundaries. */

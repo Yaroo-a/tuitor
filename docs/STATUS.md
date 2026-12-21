@@ -14,8 +14,8 @@
 | SPIKE-04 | Own board engine (MIT stack) | board-engine | M0 | M | SPIKE-01 | in-progress | task/SPIKE-04-own-board-engine |
 | CONTRACT-01 | Board primitives schemas | architect | M0 | M | ARCH-01 | done | PR #2 |
 | CONTRACT-02 | Events, IPC, config | architect | M0 | S | ARCH-01 | todo |  |
-| CONTRACT-03 | SQLite schema | architect | M0 | M | ARCH-01 | todo |  |
-| CONTRACT-04 | MCP tool catalog + AgentProvider | architect | M0 | M | CONTRACT-01, SPIKE-02 | in-progress | Antigravity → task/CONTRACT-04-mcp-catalog-provider |
+| CONTRACT-03 | SQLite schema | architect | M0 | M | ARCH-01 | in-progress | Antigravity → task/CONTRACT-03-sqlite-schema |
+| CONTRACT-04 | MCP tool catalog + AgentProvider | architect | M0 | M | CONTRACT-01, SPIKE-02 | review | PR #5 (Antigravity) |
 | CONTRACT-05 | Lesson, task, verdict, concepts, plan schemas | architect | M0 | M | ARCH-01 | todo |  |
 | SHELL-01 | Electron skeleton | architect | M1 | M | ARCH-01, SPIKE-01 | todo |  |
 | SHELL-02 | Config loader, event bus, typed IPC | architect | M1 | M | SHELL-01, CONTRACT-02 | todo |  |

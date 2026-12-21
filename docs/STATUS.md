@@ -2,16 +2,17 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **1 / 79**
+Готово: **1 / 80**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
 | ARCH-01 | Monorepo scaffold | architect | M0 | M | — | done | PR #1 |
 | ARCH-02 | Agent definitions & CLAUDE.md | architect | M0 | S | ARCH-01 | review | закладено стартовим набором; architect перевіряє після ARCH-01 |
-| SPIKE-01 | Pen pressure in Electron + tldraw on Linux/Wayland | board-engine | M0 | M | ARCH-01 | in-progress | task/SPIKE-01-pen-pressure |
-| SPIKE-02 | agy acp + MCP roundtrip | agent-bridge | M0 | M | ARCH-01 | in-progress | task/SPIKE-02-acp-mcp-roundtrip |
+| SPIKE-01 | Pen pressure in Electron + tldraw on Linux/Wayland | board-engine | M0 | M | ARCH-01 | review | PR #4 (жовтий: тиск не перевірено, ліцензія tldraw) |
+| SPIKE-02 | agy acp + MCP roundtrip | agent-bridge | M0 | M | ARCH-01 | review | PR #3 |
 | SPIKE-03 | Claude Code (+Codex) via ACP adapters | agent-bridge | M0 | S | SPIKE-02 | todo |  |
-| CONTRACT-01 | Board primitives schemas | architect | M0 | M | ARCH-01 | in-progress | task/CONTRACT-01-board-primitives |
+| SPIKE-04 | Own board engine (MIT stack) | board-engine | M0 | M | SPIKE-01 | todo |  |
+| CONTRACT-01 | Board primitives schemas | architect | M0 | M | ARCH-01 | review | PR #2 |
 | CONTRACT-02 | Events, IPC, config | architect | M0 | S | ARCH-01 | todo |  |
 | CONTRACT-03 | SQLite schema | architect | M0 | M | ARCH-01 | todo |  |
 | CONTRACT-04 | MCP tool catalog + AgentProvider | architect | M0 | M | CONTRACT-01, SPIKE-02 | todo |  |
@@ -20,7 +21,7 @@
 | SHELL-02 | Config loader, event bus, typed IPC | architect | M1 | M | SHELL-01, CONTRACT-02 | todo |  |
 | SHELL-03 | Service host | architect | M1 | M | SHELL-02, STORE-01, AGENT-03, AGENT-01 | todo |  |
 | STORE-01 | SQLite layer + library layout | data-ingest | M1 | M | CONTRACT-03, CONTRACT-02 | todo |  |
-| BOARD-01 | tldraw integration + tutor/student layers | board-engine | M1 | M | SPIKE-01, CONTRACT-01 | todo |  |
+| BOARD-01 | Board engine + tutor/student layers | board-engine | M1 | M | SPIKE-04, CONTRACT-01 | todo |  |
 | BOARD-02 | Pen pressure & smoothing | board-engine | M1 | S | BOARD-01 | todo |  |
 | BOARD-03 | Layout engine | board-engine | M1 | M | CONTRACT-01 | todo |  |
 | BOARD-04 | Frame + Text/KaTeX primitives | board-engine | M1 | S | BOARD-01, BOARD-03 | todo |  |

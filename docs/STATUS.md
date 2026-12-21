@@ -11,11 +11,11 @@
 | SPIKE-01 | Pen pressure in Electron + tldraw on Linux/Wayland | board-engine | M0 | M | ARCH-01 | done | PR #4 (tldraw no-go; тиск — у SPIKE-04) |
 | SPIKE-02 | agy acp + MCP roundtrip | agent-bridge | M0 | M | ARCH-01 | done | PR #3 |
 | SPIKE-03 | Claude Code (+Codex) via ACP adapters | agent-bridge | M0 | S | SPIKE-02 | todo |  |
-| SPIKE-04 | Own board engine (MIT stack) | board-engine | M0 | M | SPIKE-01 | todo |  |
+| SPIKE-04 | Own board engine (MIT stack) | board-engine | M0 | M | SPIKE-01 | in-progress | task/SPIKE-04-own-board-engine |
 | CONTRACT-01 | Board primitives schemas | architect | M0 | M | ARCH-01 | done | PR #2 |
 | CONTRACT-02 | Events, IPC, config | architect | M0 | S | ARCH-01 | todo |  |
 | CONTRACT-03 | SQLite schema | architect | M0 | M | ARCH-01 | todo |  |
-| CONTRACT-04 | MCP tool catalog + AgentProvider | architect | M0 | M | CONTRACT-01, SPIKE-02 | todo |  |
+| CONTRACT-04 | MCP tool catalog + AgentProvider | architect | M0 | M | CONTRACT-01, SPIKE-02 | in-progress | Antigravity → task/CONTRACT-04-mcp-catalog-provider |
 | CONTRACT-05 | Lesson, task, verdict, concepts, plan schemas | architect | M0 | M | ARCH-01 | todo |  |
 | SHELL-01 | Electron skeleton | architect | M1 | M | ARCH-01, SPIKE-01 | todo |  |
 | SHELL-02 | Config loader, event bus, typed IPC | architect | M1 | M | SHELL-01, CONTRACT-02 | todo |  |

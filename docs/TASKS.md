@@ -164,6 +164,7 @@ zod-схеми всіх примітивів і `BoardApi`, експорт JSON 
 - [ ] `quotaStatus` для Claude + схема `QuotaStatus` (five_hour/seven_day), `cachedWriteTokens` у `TurnUsage`; `-32603 org_config_required_unavailable` — транзитна помилка з повтором, не auth
 - [ ] таймаути на `initialize`/`session/new`; env агента = allowlist + env провайдера; `FrameSnapshot.image.data` з `.max()`; рішення щодо `parentId` фрейму відповіді (з ADR 0005)
 - [ ] `cwd` сесії в `SpawnSessionOptions`; `requiredMode`/`sessionMeta` з agent-bridge (TODO(CONTRACT-06)) перенести в контракт; `parentId` фрейму відповіді = id фрейму тютора (SPIKE-05)
+- [ ] refine: `parentId` фрейму відповіді вказує на `frame`-примітив тютора, фрейм відповіді не може бути батьком; знімок = рівно прямокутник фрейму без padding (однозначність region п.18)
 
 ### M1 — вертикальний зріз
 
@@ -191,6 +192,9 @@ main/preload/renderer, contextIsolation, прапорці Wayland з ADR 0001, �
 Компонент `<Board/>`, мітка `author` на shape, гумка/undo студента ігнорують елементи тютора, тютор-елементи заблоковані від редагування.
 - [ ] тест: стерти/undo після малювання поверх тютор-елемента не змінює його
 - [ ] `BoardApi` реалізований як фасад
+- [ ] (SPIKE-05) основа — Excalidraw з `spikes/board/excalidraw`; `UIOptions` + власний `MainMenu` без «Бібліотеки» й зовнішніх посилань, без шрифту Xiaolai (QUESTIONS п.19)
+- [ ] guard тютор-елементів порівнює семантичні поля, а не `version`; e2e справжнього «Розблокувати все» через CDP; тест «гумка поверх формули»
+- [ ] самотест пера обовʼязковий у CI при оновленні Excalidraw (точний пін, без авто-мерджу оновлень)
 
 **BOARD-02 · Pen pressure & smoothing** — board-engine · M1 · S · BOARD-01
 Pointer Events тиск у ширину штриха, згладжування за ADR 0001, коректна поведінка мишею.

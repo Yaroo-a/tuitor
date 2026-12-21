@@ -30,7 +30,7 @@
 | BOARD-05 | Function curve with parameter animation | board-engine | M1 | M | BOARD-04 | todo |  |
 | BOARD-06 | Answer frame + confidence + frame snapshot | board-engine | M1 | M | BOARD-02, BOARD-04, CONTRACT-05 | todo |  |
 | BOARD-07 | Verdict overlay | board-engine | M1 | S | BOARD-06 | todo |  |
-| AGENT-01 | ACP client core + chat stream | agent-bridge | M1 | M | SPIKE-02, CONTRACT-04 | in-progress | task/AGENT-01-acp-client |
+| AGENT-01 | ACP client core + chat stream | agent-bridge | M1 | M | SPIKE-02, CONTRACT-04 | review | PR #11 |
 | AGENT-02 | Providers: antigravity, claude-code | agent-bridge | M1 | S | AGENT-01, SPIKE-03 | todo |  |
 | AGENT-03 | MCP server skeleton + renderer bridge | agent-bridge | M1 | M | CONTRACT-04, CONTRACT-02 | todo |  |
 | AGENT-04 | MCP board tools (M1) | agent-bridge | M1 | S | AGENT-03, BOARD-04, BOARD-05, BOARD-06 | todo |  |

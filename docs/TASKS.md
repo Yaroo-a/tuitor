@@ -163,6 +163,7 @@ zod-схеми всіх примітивів і `BoardApi`, експорт JSON 
 - [ ] `requiredMode: 'default'` (fail closed, якщо режим недоступний) і типізовані `sessionMeta` (`_meta.claudeCode.options`: settingSources, strictMcpConfig, tools, skills, persistSession)
 - [ ] `quotaStatus` для Claude + схема `QuotaStatus` (five_hour/seven_day), `cachedWriteTokens` у `TurnUsage`; `-32603 org_config_required_unavailable` — транзитна помилка з повтором, не auth
 - [ ] таймаути на `initialize`/`session/new`; env агента = allowlist + env провайдера; `FrameSnapshot.image.data` з `.max()`; рішення щодо `parentId` фрейму відповіді (з ADR 0005)
+- [ ] `cwd` сесії в `SpawnSessionOptions`; `requiredMode`/`sessionMeta` з agent-bridge (TODO(CONTRACT-06)) перенести в контракт; `parentId` фрейму відповіді = id фрейму тютора (SPIKE-05)
 
 ### M1 — вертикальний зріз
 
@@ -383,6 +384,7 @@ yt-dlp лише субтитри (ручні, інакше авто) → `transc
 **LEARN-01 · Concept graph core** — learning-engine · M3 · S · CONTRACT-05, STORE-01
 Завантаження/валідація `concepts.json`, синхронізація з таблицями, операції графа (передумови, топосорт, цикли → помилка).
 - [ ] цикл залежностей відхиляється з поясненням
+- [ ] тести на 2- і 3-цикли в графі понять (ревʼю CONTRACT-05)
 
 **LEARN-02 · Build concept graph (explicit action)** — learning-engine · M3 · M · LEARN-01, AGENT-09, STORE-02
 Флоу «Побудувати граф понять»: промпт агенту читати матеріали курсу (через `search_materials`/`read_material`), результат через `concepts_save`; лише за явною дією студента.
@@ -393,6 +395,7 @@ yt-dlp лише субтитри (ручні, інакше авто) → `transc
 `plan.json` + таблиці `course_plan/plan_items`: теми → поняття → уроки, привʼязка до дедлайнів/іспитів, статуси; операції: змінити порядок, пропустити тему, позначити пройденим (`locked`).
 - [ ] заблоковані (пройдені) пункти не змінюються жодною операцією
 - [ ] файл і БД узгоджені після кожної операції (тест)
+- [ ] тест на інваріант `status: done ⇒ locked` (ревʼю CONTRACT-05)
 
 **PLAN-02 · Generate course plan** — learning-engine · M3 · M · PLAN-01, LEARN-02, INGEST-04, AGENT-09
 За явною дією агент будує план із силабуса і всіх завантажених матеріалів (слайди, транскрипти, завдання, дати з Moodle): порядок тем і понять (з урахуванням графа), розбивка на уроки, привʼязка до дедлайнів/іспитів; збереження через `plan_save`.

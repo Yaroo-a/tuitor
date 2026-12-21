@@ -239,7 +239,11 @@ importers:
 
   packages/board: {}
 
-  packages/checkers: {}
+  packages/checkers:
+    dependencies:
+      '@tutor/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/contracts:
     dependencies:

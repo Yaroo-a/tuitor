@@ -18,12 +18,12 @@
 | CONTRACT-03 | SQLite schema | architect | M0 | M | ARCH-01 | done | PR #8 (Antigravity) |
 | CONTRACT-04 | MCP tool catalog + AgentProvider | architect | M0 | M | CONTRACT-01, SPIKE-02 | done | PR #5 (Antigravity) |
 | CONTRACT-05 | Lesson, task, verdict, concepts, plan schemas | architect | M0 | M | ARCH-01 | done | PR #10 (Antigravity) |
-| CONTRACT-06 | Provider contract alignment after SPIKE-03 | architect | M0 | S | CONTRACT-04, SPIKE-03 | todo |  |
+| CONTRACT-06 | Provider contract alignment after SPIKE-03 | architect | M0 | S | CONTRACT-04, SPIKE-03 | in-progress | Antigravity → task/CONTRACT-06-provider-alignment |
 | SHELL-01 | Electron skeleton | architect | M1 | M | ARCH-01, SPIKE-01 | todo |  |
 | SHELL-02 | Config loader, event bus, typed IPC | architect | M1 | M | SHELL-01, CONTRACT-02 | todo |  |
 | SHELL-03 | Service host | architect | M1 | M | SHELL-02, STORE-01, AGENT-03, AGENT-01 | todo |  |
 | STORE-01 | SQLite layer + library layout | data-ingest | M1 | M | CONTRACT-03, CONTRACT-02 | todo |  |
-| BOARD-01 | Board engine + tutor/student layers | board-engine | M1 | M | SPIKE-05, CONTRACT-01 | todo |  |
+| BOARD-01 | Board engine + tutor/student layers | board-engine | M1 | M | SPIKE-05, CONTRACT-01 | in-progress | task/BOARD-01-excalidraw-board |
 | BOARD-02 | Pen pressure & smoothing | board-engine | M1 | S | BOARD-01 | todo |  |
 | BOARD-03 | Layout engine | board-engine | M1 | M | CONTRACT-01 | todo |  |
 | BOARD-04 | Frame + Text/KaTeX primitives | board-engine | M1 | S | BOARD-01, BOARD-03 | todo |  |
@@ -35,7 +35,7 @@
 | AGENT-03 | MCP server skeleton + renderer bridge | agent-bridge | M1 | M | CONTRACT-04, CONTRACT-02 | todo |  |
 | AGENT-04 | MCP board tools (M1) | agent-bridge | M1 | S | AGENT-03, BOARD-04, BOARD-05, BOARD-06 | todo |  |
 | AGENT-05 | Check flow: snapshot → verdict | agent-bridge | M1 | M | AGENT-01, AGENT-04, BOARD-07, CHECK-01 | todo |  |
-| CHECK-01 | Local checkers | learning-engine | M1 | S | CONTRACT-05 | todo |  |
+| CHECK-01 | Local checkers | learning-engine | M1 | S | CONTRACT-05 | in-progress | Antigravity → task/CHECK-01-local-checkers |
 | LESSON-01 | Template loader + minimal runner | learning-engine | M1 | M | CONTRACT-05, CONTRACT-04 | todo |  |
 | UI-01 | Design system, themes, lesson layout | ui-pet | M1 | M | SHELL-01 | todo |  |
 | UI-02 | Chat panel | ui-pet | M1 | M | UI-01, AGENT-01 | todo |  |

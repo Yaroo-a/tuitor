@@ -4,11 +4,16 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./schemas/board.schema.json": "./schemas/board.schema.json"
   },
   "scripts": {
     "typecheck": "tsc -b",
     "lint": "eslint .",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "gen:schemas": "vitest run --update src/json-schema.test.ts"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
   }
 }

@@ -1,0 +1,27 @@
+/* Board container: fills its parent. */
+.tutor-board {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+/*
+ * Offline board (QUESTIONS п.19). Excalidraw 0.18.1 has no props for these, so they are hidden:
+ * - the library trigger and the library tab of the default sidebar (libraries.excalidraw.com);
+ *   Board also closes the library tab if anything opens it;
+ * - the help button and the external links in the help dialog header (docs, blog, GitHub,
+ *   YouTube); the keyboard-shortcut list stays reachable with "?";
+ * - "Web embed" and "Mermaid" in the extra tools menu (both share data-testid
+ *   "toolbar-embeddable"): embeds need the network, Mermaid on the board is the tutor's job
+ *   (BOARD-11) and its dialog links to mermaid.js.org.
+ */
+/* Dialogs are portalled out of .tutor-board, so the help header rule is not scoped. */
+.excalidraw .HelpDialog__header,
+.tutor-board .default-sidebar-trigger,
+.tutor-board .help-icon,
+.tutor-board [data-testid='toolbar-embeddable'],
+.tutor-board .sidebar-triggers [id$='-trigger-library'],
+.tutor-board .layer-ui__library {
+  display: none !important;
+}

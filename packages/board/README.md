@@ -1,0 +1,92 @@
+# @tutor/board
+
+Дошка ШІ-тютора: `<Board/>` на `@excalidraw/excalidraw` 0.18.1 (MIT, точний пін) + шар тютора +
+додаток пера + фасад `BoardApi` за контрактом (`packages/contracts/src/board.ts`). Рішення й
+обмеження — `docs/adr/0005-board-engine.md` (розділ «Excalidraw») і `docs/adr/0001-pen.md`.
+
+## Як влаштовано
+
+- `src/tutor/document.ts` — документ тютора: контрактні `BoardElement` (джерело правди). Excalidraw-
+  елементи **виводяться** з нього: `scene.ts` (чиста функція: виміри → `layout.ts` → скелети),
+  `controller.ts` (`convertToExcalidrawElements` → `updateScene` з `captureUpdate: NEVER`).
+  Кожен елемент тютора `locked: true`, `customData = { author: "tutor", boardId, part }`.
+- `src/tutor/guard.ts` — guard порівнює **семантичні** поля (тип, геометрія, вміст, стиль, фрейм,
+  locked/deleted, автор), а не `version`: Excalidraw підіймає версії з безпечних причин
+  (перерахунок тексту після шрифту тощо). Відновлює елементи тютора після «Розблокувати все»,
+  «Очистити полотно», чужого `updateScene`; знімає підроблений `author: "tutor"` зі вставок.
+- `src/pen/` — додаток до freedraw: coalesced-семпли, фільтр чужих вказівників під час штриха,
+  заповнення нульового тиску на старті і **на кінці** (Excalidraw дописує точку `pointerup` з
+  тиском 0 — тонкий хвіст).
+- `src/api.ts` — `createBoardApi(engine): BoardApi`: zod-валідація входу/виходу на межі, помилки
+  `BoardApiError` з `code` (`invalid_input`, `unsupported_primitive`, `not_found`, `kind_mismatch`,
+  `conflict`, `not_ready`, `render_failed`). Зараз рендеряться `frame`, `text` (+ `latex` через
+  MathJax 4 SVG) і фрейм відповіді; `curve/series/slide/image/diagram/annotate` — BOARD-04+,
+  фасад відхиляє їх з `unsupported_primitive`.
+- `parentId` фрейму відповіді = id фрейму тютора, біля якого він стоїть (CONTRACT-06).
+- `snapshotFrame` — PNG рівно одного фрейму, світла палітра незалежно від теми, ×2.
+
+## Офлайн (QUESTIONS п.19)
+
+- Меню — власний `MainMenu` лише з «Очистити полотно» і фоном полотна; без бібліотеки, експорту,
+  колаборації, соцмереж і довідки. `UIOptions` вимикає завантаження/збереження/експорт.
+- Бібліотека (libraries.excalidraw.com): тригер і вкладка сховані CSS, а якщо її щось відкриє,
+  `<Board/>` закриває. Кнопка довідки схована; у діалозі «?» сховані зовнішні посилання.
+  «Вбудувати з вебу» і «Mermaid» у додаткових інструментах сховані (`validateEmbeddable={false}`,
+  `aiEnabled={false}`). Пропсів для цього в Excalidraw 0.18.1 немає — тому CSS (`src/board.css`).
+- Шрифти Excalidraw кладе хост поруч з `index.html` (`fonts/…`) через Vite-плагін
+  `@tutor/board/vite` (`excalidrawAssets()`), **без Xiaolai** (CJK, 13 МБ). Решта шрифтів ≈ 0.5 МБ —
+  їх пропонує вибір шрифту в UI. `window.EXCALIDRAW_ASSET_PATH` — абсолютний URL каталогу сторінки
+  (`src/asset-path.ts`, виконується до Excalidraw).
+- Excalidraw реєструє кожен шрифт ще й з `https://esm.sh/...` як запасний `src`; запит туди не йде,
+  поки локальний файл є, але CSP хоста має забороняти `http(s)` (як у `selftest/index.html`).
+
+Підключення в хост (renderer desktop-застосунку — зона ui-pet/architect):
+
+```ts
+// vite / electron-vite config, renderer
+import { excalidrawAssets } from '@tutor/board/vite';
+plugins: [react(), excalidrawAssets()];
+
+// renderer
+import { Board } from '@tutor/board';
+<Board onReady={({ api }) => /* api: BoardApi */ undefined} />;
+```
+
+## Перевірки
+
+```bash
+pnpm --filter @tutor/board typecheck
+pnpm --filter @tutor/board lint
+pnpm --filter @tutor/board test       # юніти: guard, layout, scene/MathJax, api, перо, шрифти
+pnpm --filter @tutor/board selftest   # offscreen Electron, один прогін
+```
+
+`selftest` збирає `selftest/` Vite-ом і запускає Electron **лише offscreen** (`show: false`,
+`webPreferences.offscreen`): вікно на робочому столі не зʼявляється, мишу людини не чіпає.
+Перо — CDP `Input.dispatchMouseEvent` (`pointerType: "pen"`), правий клік і клавіші — CDP.
+Перевіряє: шар тютора через `BoardApi`, типізовані помилки фасаду, тиск/coalesced/хвіст пера,
+штрихи поверх формули → гумка → undo/redo (тютор без змін), `Ctrl+A`/`Delete`, справжнє
+«Розблокувати все» з контекстного меню, меню/довідку/бібліотеку без зовнішніх посилань, знімки
+фреймів, світлу/темну тему, відсутність Xiaolai і **0 мережевих запитів**. Звіт —
+`selftest/dist/report/selftest.json` + PNG; `--evidence=<dir>` копіює скріншоти.
+Опції: `--ozone=auto|wayland|x11` (Linux). У CI на Linux — під `xvfb-run`.
+
+Якщо Electron не розпакувався при `pnpm install` (pnpm блокує postinstall):
+`node packages/board/node_modules/electron/install.js`.
+
+**Оновлення Excalidraw** — лише вручну, точним піном, без авто-мерджу: додаток пера і guard
+тримаються на внутрішніх деталях; `selftest` (`pen:*`, guard, «Розблокувати все») — сторож.
+
+## Ручна перевірка (людина)
+
+Самотест не відкриває вікон. Подивитися дошку наживо — після інтеграції в `apps/desktop`
+(`pnpm dev`) або тимчасово:
+
+1. `cd packages/board && pnpm exec vite build --config selftest/vite.config.mjs && pnpm exec vite preview --config selftest/vite.config.mjs`
+   → відкрити показану адресу в браузері (сторінка самотесту з демо-вмістом).
+2. Інтерфейс українською, тема за системною. «Малювати» (P/7): штрихи мишею/тачпадом.
+3. «Очищувач» (E/0) по формулі й тексту — зникає лише твоє чорнило. `Ctrl+Z`/`Ctrl+Shift+Z` —
+   лише твої дії. Правий клік по порожньому → «Розблокувати все» → елементи тютора за мить знову
+   заблоковані й не виділені.
+4. Меню (☰): лише «Очистити полотно» і фон. «?» — список клавіш без посилань назовні.
+5. Справжнє перо — чекліст `docs/adr/0001-pen.md` («Чекліст, коли прийде планшет»).

@@ -1,0 +1,630 @@
+// Offscreen self-test of @tutor/board (BOARD-01). Electron main process, plain CommonJS.
+//
+// OFFSCREEN ONLY: `show: false` + `webPreferences.offscreen` — nothing appears on the desktop
+// and the person's mouse cannot reach the window. One run, no retries, exits 0 (all checks
+// pass) / 1 (a check failed) / 2 (timeout or setup error).
+// Input: pen via CDP `Input.dispatchMouseEvent` (pointerType "pen"), mouse via sendInputEvent
+// and CDP (right click for the context menu), keys via CDP `Input.dispatchKeyEvent`.
+//
+// Options: --out-dir=<dir> (report + PNGs, default selftest/dist/report), --no-sandbox (CI),
+//          --evidence=<dir> (copy screenshots there), --ozone=auto|wayland|x11 (Linux).
+const { app, BrowserWindow, nativeTheme, session } = require('electron');
+const { existsSync, mkdirSync, readdirSync, writeFileSync } = require('node:fs');
+const { join, resolve } = require('node:path');
+
+const argv = process.argv.slice(1);
+const option = (name) => {
+  const hit = argv.find((a) => a.startsWith(`--${name}=`));
+  return hit ? hit.slice(name.length + 3) : undefined;
+};
+const distDir = join(__dirname, 'dist');
+const outDir = resolve(option('out-dir') ?? join(distDir, 'report'));
+const evidenceDir = option('evidence') ? resolve(option('evidence')) : null;
+const ozone = option('ozone') ?? 'auto';
+const startedAt = Date.now();
+const log = (...parts) => console.log('[board-selftest]', ...parts);
+
+if (process.platform === 'linux') {
+  if (ozone === 'auto') app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+  else app.commandLine.appendSwitch('ozone-platform', ozone);
+}
+// CI runners (Ubuntu 24.04 AppArmor, no SUID chrome-sandbox) cannot start Chromium's sandbox.
+// Only for this offscreen test page, never for the app.
+if (argv.includes('--no-sandbox')) app.commandLine.appendSwitch('no-sandbox');
+
+function save(dir, name, data) {
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, name);
+  writeFileSync(
+    file,
+    typeof data === 'string' || Buffer.isBuffer(data) ? data : JSON.stringify(data, null, 2),
+  );
+  return file;
+}
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const js = (wc, code) => wc.executeJavaScript(code);
+const frames = (wc, n) =>
+  js(
+    wc,
+    `new Promise((r) => { let n = 0; const f = () => (++n >= ${n} ? r(n) : requestAnimationFrame(f)); requestAnimationFrame(f); })`,
+  );
+async function waitFor(wc, expr, timeoutMs = 20000) {
+  const until = Date.now() + timeoutMs;
+  while (Date.now() < until) {
+    if (await js(wc, expr).catch(() => false)) return true;
+    await wait(100);
+  }
+  throw new Error(`timeout waiting for: ${expr}`);
+}
+
+/** Sine wave across a rect (CSS px). */
+function wave(rect, n, yFrac = 0.5, amp = 0.15) {
+  return Array.from({ length: n }, (_, i) => ({
+    x: Math.round(rect.x + rect.w * (0.1 + (0.8 * i) / (n - 1))),
+    y: Math.round(rect.y + rect.h * yFrac + rect.h * amp * Math.sin((i / (n - 1)) * Math.PI * 2)),
+  }));
+}
+
+/** Synthetic pen via CDP, moves in bursts of `burst` per ~16 ms (Chromium coalesces them). */
+async function penStroke(wc, pts, pressure, { burst = 4, between } = {}) {
+  const ev = (type, p, force, extra = {}) =>
+    wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+      type,
+      x: p.x,
+      y: p.y,
+      pointerType: 'pen',
+      force,
+      tiltX: 10,
+      tiltY: -5,
+      ...extra,
+    });
+  await ev('mouseMoved', pts[0], 0, { buttons: 0 });
+  await ev('mousePressed', pts[0], pressure(0), { button: 'left', buttons: 1, clickCount: 1 });
+  for (let i = 1; i < pts.length; i += burst) {
+    const batch = [];
+    for (let j = i; j < Math.min(pts.length, i + burst); j++)
+      batch.push(ev('mouseMoved', pts[j], pressure(j), { button: 'left', buttons: 1 }));
+    await Promise.all(batch);
+    if (between) await between(i);
+    await wait(16);
+  }
+  await ev('mouseReleased', pts.at(-1), 0, { button: 'left', buttons: 0, clickCount: 1 });
+  await frames(wc, 3);
+}
+
+async function mouseDrag(wc, pts, stepWait = 8) {
+  const send = (type, p, extra = {}) =>
+    wc.sendInputEvent({ type, x: p.x, y: p.y, button: 'left', clickCount: 1, ...extra });
+  send('mouseMove', pts[0]);
+  send('mouseDown', pts[0]);
+  for (const p of pts.slice(1)) {
+    send('mouseMove', p, { modifiers: ['leftButtonDown'] });
+    await wait(stepWait);
+  }
+  send('mouseUp', pts.at(-1));
+  await frames(wc, 3);
+}
+
+async function click(wc, p, button = 'left') {
+  const ev = (type, buttons) =>
+    wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+      type,
+      x: p.x,
+      y: p.y,
+      button,
+      buttons,
+      clickCount: 1,
+      pointerType: 'mouse',
+    });
+  await ev('mouseMoved', 0);
+  await ev('mousePressed', button === 'right' ? 2 : 1);
+  await ev('mouseReleased', 0);
+  await frames(wc, 4);
+}
+
+async function key(wc, keyName, code, vk, modifiers = 0, text) {
+  for (const type of ['rawKeyDown', 'char', 'keyUp']) {
+    if (type === 'char' && !text) continue;
+    await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
+      type,
+      key: keyName,
+      code,
+      windowsVirtualKeyCode: vk,
+      modifiers,
+      ...(type === 'char' ? { text, unmodifiedText: text } : {}),
+    });
+  }
+  await frames(wc, 2);
+}
+const CTRL = 2;
+const SHIFT = 8;
+const undo = (wc) => key(wc, 'z', 'KeyZ', 90, CTRL);
+const redo = (wc) => key(wc, 'z', 'KeyZ', 90, CTRL | SHIFT);
+const escape = (wc) => key(wc, 'Escape', 'Escape', 27);
+
+async function runSelfTest(win) {
+  const wc = win.webContents;
+  const report = {
+    ok: false,
+    environment: {
+      platform: process.platform,
+      electron: process.versions.electron,
+      chrome: process.versions.chrome,
+      ozone,
+    },
+    checks: [],
+    measurements: {},
+  };
+  const M = report.measurements;
+  const check = (name, pass, detail) => {
+    report.checks.push({ name, pass: Boolean(pass), detail });
+    log(pass ? 'PASS' : 'FAIL', name, JSON.stringify(detail));
+  };
+  const network = [];
+  const localFonts = [];
+  session.defaultSession.webRequest.onBeforeRequest((details, cb) => {
+    if (/^file:.*\/fonts\//.test(details.url))
+      localFonts.push(details.url.replace(/^.*\/fonts\//, ''));
+    if (!/^(file|data|blob|devtools|chrome-extension):/.test(details.url))
+      network.push(details.url);
+    cb({});
+  });
+  const consoleErrors = [];
+  wc.on('console-message', (e) => {
+    if (e.level === 'error') consoleErrors.push(String(e.message).slice(0, 300));
+  });
+
+  try {
+    await waitFor(wc, 'Boolean(window.boardTest && window.boardTest.ready())');
+    M.startupMs = Date.now() - startedAt;
+    await frames(wc, 10);
+    wc.debugger.attach('1.3');
+    const B = (expr) => js(wc, `window.boardTest.${expr}`);
+    const ids = await B('ids()');
+    const env = await B('env()');
+    M.env = env;
+
+    // 1. Tutor layer: added through BoardApi, locked, tagged.
+    const t0 = await B('tutorSummary()');
+    M.tutorInitial = t0;
+    check(
+      'tutor layer via BoardApi: frame, formula (MathJax SVG image), text, answer frame — all locked',
+      t0.count === 4 &&
+        t0.locked === 4 &&
+        ['frame', 'image', 'text'].every((k) => t0.kinds.includes(k)),
+      t0,
+    );
+    check(
+      'UI language uk-UA',
+      (env.uiSamples || []).some((s) => /[А-ЯІЇЄҐа-яіїєґ]/.test(s || '')),
+      env.uiSamples,
+    );
+    check('Excalidraw fonts load locally', env.fonts.includes('Excalifont'), env.fonts);
+
+    // 2. BoardApi facade: validation and typed errors on the real board.
+    const probe = await B('apiProbe()');
+    M.apiProbe = probe;
+    check(
+      'BoardApi rejects unsupported primitives/annotate with unsupported_primitive, coordinates with invalid_input, kind change with kind_mismatch',
+      probe.curve === 'unsupported_primitive' &&
+        probe.annotate === 'unsupported_primitive' &&
+        probe.coords === 'invalid_input' &&
+        probe.kind === 'kind_mismatch' &&
+        probe.badLatex === 'invalid_input' &&
+        probe.missing === 'not_found',
+      probe,
+    );
+    check(
+      'BoardApi.update re-renders the element in place',
+      probe.update === 'ok' &&
+        /Ціна\?$/.test(probe.updatedText || '') &&
+        probe.after === probe.before,
+      probe,
+    );
+
+    let answer = await B(`rect(${JSON.stringify(ids.answer)})`);
+    let formula = await B(`rect(${JSON.stringify(ids.formula)})`);
+    let note = await B(`rect(${JSON.stringify(ids.note)})`);
+    M.rects = { answer, formula, note };
+
+    // 3. Pen add-on: coalesced samples, real pressure, back-filled start, no zero tail, mouse filter.
+    await B("setTool('freedraw')");
+    const n = 60;
+    const ramp = (i) =>
+      Math.round((0.1 + 0.9 * Math.sin((i / (n - 1)) * Math.PI * 0.9)) * 1000) / 1000;
+    await B('resetPen()');
+    await penStroke(wc, wave(answer, n, 0.2, 0.06), ramp);
+    const s1 = await B('lastStroke()');
+    M.penStroke = { stroke: s1, addon: await B('penStats()') };
+    check(
+      'pen:pressure reaches freedraw (simulatePressure=false, pressures vary)',
+      s1 && !s1.simulatePressure && s1.pressures.distinct >= 8,
+      s1 && s1.pressures,
+    );
+    check(
+      'pen:coalesced samples reach the stroke (points ≈ samples, no backtracks)',
+      s1 && s1.points >= n - 2 && s1.points <= n + 3 && s1.backtracks === 0,
+      s1 && { points: s1.points, injected: n },
+    );
+    check(
+      'pen:no zero-pressure tail at pointerup',
+      s1 && s1.pressures.last > 0 && M.penStroke.addon.tailsFixed >= 1,
+      s1 && s1.pressures,
+    );
+
+    await penStroke(wc, wave(answer, 30, 0.35, 0.04), (i) => (i < 2 ? 0 : 0.3 + 0.02 * i));
+    const z = await B('lastStroke()');
+    check(
+      'pen:pressure 0 on pointerdown is back-filled, not simulated',
+      z && !z.simulatePressure && z.pressures.first > 0,
+      z && z.pressures,
+    );
+
+    await mouseDrag(wc, wave(answer, 30, 0.5, 0.04));
+    const mouse = await B('lastStroke()');
+    check(
+      'pen:mouse stroke uses simulated pressure',
+      mouse && mouse.simulatePressure,
+      mouse && mouse.pressures,
+    );
+
+    const far = { x: Math.round(note.x + note.w * 0.5), y: Math.round(note.y - 30) };
+    const before = (await B('strokes()')).length;
+    await penStroke(wc, wave(answer, 40, 0.65, 0.05), (i) => 0.2 + 0.015 * i, {
+      between: async (i) => {
+        if (i % 9 === 1) wc.sendInputEvent({ type: 'mouseMove', x: far.x + i, y: far.y });
+        if (i === 17) {
+          wc.sendInputEvent({
+            type: 'mouseDown',
+            x: far.x,
+            y: far.y,
+            button: 'left',
+            clickCount: 1,
+          });
+          wc.sendInputEvent({ type: 'mouseUp', x: far.x, y: far.y, button: 'left', clickCount: 1 });
+        }
+      },
+    });
+    const after = await B('strokes()');
+    const ms = after.at(-1);
+    const jumped = Boolean(
+      ms &&
+      (ms.bbox.h > answer.h * 0.3 ||
+        ms.bbox.x + ms.bbox.w > answer.x + answer.w + 5 ||
+        ms.bbox.x < answer.x - 5),
+    );
+    check(
+      'pen:mouse in the middle of a pen stroke does not break it',
+      after.length - before === 1 && !jumped,
+      { newStrokes: after.length - before, stroke: ms },
+    );
+
+    // 4. Ink over tutor elements → eraser over the formula → undo/redo: tutor unchanged.
+    // The properties island (stroke width, opacity) sits on the left: bring the formula to the
+    // middle of the viewport so the pen lands on the canvas over it.
+    await B(`focus(${JSON.stringify(ids.formula)})`);
+    await frames(wc, 4);
+    formula = await B(`rect(${JSON.stringify(ids.formula)})`);
+    note = await B(`rect(${JSON.stringify(ids.note)})`);
+    answer = await B(`rect(${JSON.stringify(ids.answer)})`);
+    M.rectsCentered = { answer, formula, note };
+    const tutorBefore = JSON.stringify(await B('tutor()'));
+    const overFormula = [0.3, 0.5, 0.7].map((f) => wave(formula, 24, f, 0.1));
+    for (const pts of overFormula) await penStroke(wc, pts, () => 0.6);
+    const overNote = wave(note, 20, 0.5, 0.2);
+    await penStroke(wc, overNote, () => 0.6);
+    const withInk = await B('strokes()');
+    const inkOnTutor = withInk.length - after.length;
+    check('ink drawn over the formula and the text (4 strokes)', inkOnTutor === 4, { inkOnTutor });
+
+    await B("setTool('eraser')");
+    await frames(wc, 3);
+    M.eraserTool = await B('tool()');
+    for (const pts of [...overFormula, overNote]) await mouseDrag(wc, pts, 4);
+    const afterErase = await B('strokes()');
+    const tutorAfterErase = JSON.stringify(await B('tutor()'));
+    M.eraserOverFormula = { before: withInk.length, after: afterErase.length };
+    check(
+      'eraser over the formula: ink over it is erased, the formula and the rest of the tutor layer are unchanged',
+      afterErase.length === after.length && tutorAfterErase === tutorBefore,
+      M.eraserOverFormula,
+    );
+
+    await B("setTool('selection')");
+    // At most one history entry per eraser drag (a drag can take two close strokes at once).
+    let undos = 0;
+    while (undos < overFormula.length + 1 && (await B('strokes()')).length < withInk.length) {
+      await undo(wc);
+      undos++;
+    }
+    const afterUndo1 = await B('strokes()');
+    check(
+      'undo after erasing brings the ink back; tutor elements unchanged',
+      afterUndo1.length === withInk.length && JSON.stringify(await B('tutor()')) === tutorBefore,
+      { strokes: afterUndo1.length, undos },
+    );
+
+    // Tutor adds a formula mid-session; the student's undo must never remove it.
+    M.midSession = await B(`addTutorFormula(${JSON.stringify('\\Delta Q = Q_1 - Q_0')})`);
+    await frames(wc, 3);
+    const tutorMid = JSON.stringify(await B('tutor()'));
+    for (let i = 0; i < 40; i++) await undo(wc);
+    const allUndone = await B('strokes()');
+    const tutorAfterUndo = JSON.stringify(await B('tutor()'));
+    check(
+      'undo walks back student history only; tutor layer (incl. mid-session formula) unchanged',
+      allUndone.length === 0 && tutorAfterUndo === tutorMid,
+      { strokesLeft: allUndone.length, tutor: (await B('tutorSummary()')).count },
+    );
+    for (let i = 0; i < 40; i++) await redo(wc);
+    const allRedone = await B('strokes()');
+    // Redo replays the whole student history up to its latest entry (after the erasing).
+    check(
+      'redo replays the student history; tutor layer unchanged',
+      allRedone.length === afterErase.length && JSON.stringify(await B('tutor()')) === tutorMid,
+      { strokes: allRedone.length, expected: afterErase.length },
+    );
+
+    // 5. Select all + Delete removes the student ink only.
+    await key(wc, 'a', 'KeyA', 65, CTRL);
+    await key(wc, 'Delete', 'Delete', 46);
+    const afterDelete = await B('strokes()');
+    check(
+      'Ctrl+A, Delete removes student ink only',
+      afterDelete.length === 0 && JSON.stringify(await B('tutor()')) === tutorMid,
+      { strokesLeft: afterDelete.length },
+    );
+    await undo(wc);
+
+    // 6. The real "Unlock all" from the canvas context menu (right click through CDP).
+    // "Unlock all" is offered only when nothing is selected (Excalidraw's predicate): a left
+    // click on the bare canvas clears the selection first, as a student would.
+    const g0 = await B('guardStats()');
+    const empty = await B('emptyPoint()');
+    M.emptyPoint = empty;
+    await click(wc, empty);
+    await click(wc, empty, 'right');
+    const ctx = await B('ui()');
+    M.contextMenu = ctx.contextMenu;
+    const item = await B(`center('.context-menu .context-menu-item', 'Розблокувати все')`);
+    check('context menu offers "Розблокувати все"', Boolean(item), ctx.contextMenu);
+    if (item) await click(wc, item);
+    await frames(wc, 4);
+    const g1 = await B('guardStats()');
+    const sumUnlock = await B('tutorSummary()');
+    M.unlockAll = { guardBefore: g0, guardAfter: g1, tutor: sumUnlock };
+    check(
+      '"Розблокувати все" via the context menu: guard re-locks every tutor element, semantics unchanged',
+      g1.restores > g0.restores &&
+        sumUnlock.locked === sumUnlock.count &&
+        sumUnlock.deleted === 0 &&
+        JSON.stringify(await B('tutor()')) === tutorMid,
+      M.unlockAll,
+    );
+    await undo(wc);
+    await redo(wc);
+    const sumUR = await B('tutorSummary()');
+    check(
+      'undo/redo of "Unlock all" leaves the tutor layer locked and unchanged',
+      sumUR.locked === sumUR.count && JSON.stringify(await B('tutor()')) === tutorMid,
+      sumUR,
+    );
+
+    // 7. Guard is quiet when nothing happens (semantic compare, no version fights).
+    const gIdle0 = await B('guardStats()');
+    await wait(1000);
+    await frames(wc, 10);
+    const gIdle1 = await B('guardStats()');
+    check('guard does not restore anything while idle', gIdle1.restores === gIdle0.restores, {
+      gIdle0,
+      gIdle1,
+    });
+
+    // 8. Offline UI (QUESTIONS п.19): menu, help, library, extra tools.
+    const mainMenu = await B(`center('.main-menu-trigger')`);
+    if (mainMenu) await click(wc, mainMenu);
+    const uiMenu = await B('ui()');
+    M.uiMenu = uiMenu;
+    check(
+      'main menu: no library, no external links, no export/collaboration/socials',
+      Boolean(mainMenu) &&
+        uiMenu.menuItems.length > 0 &&
+        uiMenu.externalLinks.length === 0 &&
+        !uiMenu.menuItems.some((t) =>
+          /Бібліотек|GitHub|Discord|Excalidraw\+|Експорт|Відкрити|Зберегти|Допомога|Довідка/i.test(
+            t || '',
+          ),
+        ),
+      { items: uiMenu.menuItems, links: uiMenu.externalLinks },
+    );
+    await escape(wc);
+    await key(wc, '?', 'Slash', 191, SHIFT, '?');
+    const uiHelp = await B('ui()');
+    M.uiHelp = {
+      helpDialog: uiHelp.helpDialog,
+      openDialog: uiHelp.openDialog,
+      links: uiHelp.externalLinks,
+    };
+    check(
+      'help dialog ("?") opens and has no visible external links',
+      uiHelp.helpDialog && uiHelp.externalLinks.length === 0,
+      M.uiHelp,
+    );
+    await B('closeDialog()');
+    await frames(wc, 3);
+    M.uiBeforeExtra = await B('ui()');
+    const extra = await B(`center('.App-toolbar__extra-tools-trigger')`);
+    M.extraTrigger = extra;
+    if (extra) await click(wc, extra);
+    const uiExtra = await B('ui()');
+    check(
+      'extra tools: no web-embed / Mermaid entries',
+      uiExtra.extraToolsOpen && !uiExtra.embeddableTool,
+      { open: uiExtra.extraToolsOpen, embeddable: uiExtra.embeddableTool },
+    );
+    await escape(wc);
+    await B('openLibrary()');
+    await frames(wc, 6);
+    const uiLib = await B('ui()');
+    check(
+      'library: no trigger, opening it programmatically is closed again, no help button',
+      !uiLib.libraryTrigger &&
+        !uiLib.libraryPanel &&
+        !(uiLib.openSidebar && uiLib.openSidebar.tab === 'library') &&
+        !uiLib.helpButton,
+      {
+        trigger: uiLib.libraryTrigger,
+        panel: uiLib.libraryPanel,
+        openSidebar: uiLib.openSidebar,
+        help: uiLib.helpButton,
+      },
+    );
+
+    // 9. Frame snapshots → contract FrameSnapshot (light palette, ×2, only this frame).
+    await B("setTool('freedraw')");
+    await B(`focus(${JSON.stringify(ids.answer)})`);
+    await frames(wc, 4);
+    answer = await B(`rect(${JSON.stringify(ids.answer)})`);
+    await penStroke(wc, wave(answer, 30, 0.8, 0.05), () => 0.7);
+    M.snapshots = {};
+    for (const [name, id] of [
+      ['step', ids.step],
+      ['answer', ids.answer],
+    ]) {
+      const s = await js(
+        wc,
+        `window.boardTest.snapshot(${JSON.stringify(id)}).catch((e) => ({ error: String(e && e.stack || e) }))`,
+      );
+      if (s.error) throw new Error(`snapshot ${name}: ${s.error}`);
+      const region = name === 'step' ? await B('formulaInFrame()') : null;
+      const analysis = await js(
+        wc,
+        `window.boardTest.analyse(${JSON.stringify(s.snapshot.image.data)}, ${JSON.stringify(region)})`,
+      );
+      const file = save(
+        outDir,
+        `snapshot-${name}.png`,
+        Buffer.from(s.snapshot.image.data, 'base64'),
+      );
+      M.snapshots[name] = {
+        width: s.width,
+        height: s.height,
+        frame: s.frame,
+        ms: s.ms,
+        answer: s.snapshot.answer,
+        analysis,
+        file,
+        data: s.snapshot.image.data,
+      };
+    }
+    const st = M.snapshots.step;
+    check(
+      'snapshot = exactly the frame ×2',
+      st.width === Math.round(st.frame.w * 2) && st.height === Math.round(st.frame.h * 2),
+      { png: [st.width, st.height], frame: st.frame },
+    );
+    check(
+      'snapshot of the step frame contains the formula',
+      st.analysis.region > 0.01,
+      st.analysis,
+    );
+    check(
+      'snapshot of the answer frame contains the student ink',
+      M.snapshots.answer.analysis.whole > 0.003,
+      M.snapshots.answer.analysis,
+    );
+
+    // 10. Screenshots light/dark (the system theme drives the board theme).
+    await B("setTool('selection')");
+    await B('fit()');
+    for (const theme of ['light', 'dark']) {
+      nativeTheme.themeSource = theme;
+      await wait(150);
+      await frames(wc, 8);
+      const e = await B('env()');
+      const img = await wc.capturePage();
+      const file = save(outDir, `board-${theme}.png`, img.toPNG());
+      if (evidenceDir) save(evidenceDir, `board-${theme}.png`, img.toPNG());
+      check(
+        `screenshot ${theme} theme`,
+        e.theme === theme && e.themeClass === theme && !img.isEmpty(),
+        { file },
+      );
+    }
+    const dark = await js(wc, `window.boardTest.snapshot(${JSON.stringify(ids.step)})`);
+    const darkA = await js(
+      wc,
+      `window.boardTest.analyse(${JSON.stringify(dark.snapshot.image.data)})`,
+    );
+    check(
+      'snapshot taken in the dark theme keeps the light palette',
+      Math.abs(darkA.whole - st.analysis.whole) < 0.01,
+      { dark: darkA.whole, light: st.analysis.whole },
+    );
+    nativeTheme.themeSource = 'system';
+    if (evidenceDir)
+      save(evidenceDir, 'snapshot-answer.png', Buffer.from(M.snapshots.answer.data, 'base64'));
+    for (const s of Object.values(M.snapshots)) delete s.data;
+
+    // 11. Offline: zero network, Xiaolai neither shipped nor requested.
+    const shipped = existsSync(join(distDir, 'fonts')) ? readdirSync(join(distDir, 'fonts')) : [];
+    M.fonts = { shipped, requested: [...new Set(localFonts)] };
+    check(
+      'Xiaolai (CJK) is not shipped and not requested',
+      shipped.length > 0 &&
+        !shipped.includes('Xiaolai') &&
+        !localFonts.some((f) => f.startsWith('Xiaolai')),
+      M.fonts,
+    );
+    M.consoleErrors = consoleErrors;
+    check('no network requests (fully offline)', network.length === 0, network);
+    wc.debugger.detach();
+    report.ok = report.checks.every((c) => c.pass);
+  } catch (err) {
+    check('self-test completed', false, String(err && err.stack ? err.stack : err));
+  }
+  const file = save(outDir, 'selftest.json', report);
+  log('report:', file);
+  log(
+    report.ok ? 'SELF-TEST OK' : 'SELF-TEST FAILED',
+    `${report.checks.filter((c) => c.pass).length}/${report.checks.length}`,
+  );
+  app.exit(report.ok ? 0 : 1);
+}
+
+void app.whenReady().then(() => {
+  if (!existsSync(join(distDir, 'index.html'))) {
+    console.error(
+      'selftest/dist/index.html missing: run `node selftest/run.mjs` (it builds first)',
+    );
+    app.exit(2);
+    return;
+  }
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 860,
+    show: false,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false,
+      offscreen: true,
+    },
+  });
+  win.webContents.setFrameRate(60);
+  // Any attempt to open a window (external link) is refused and recorded as a failure.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    log('FAIL window.open', url);
+    return { action: 'deny' };
+  });
+  setTimeout(() => {
+    log('SELF-TEST TIMEOUT');
+    app.exit(2);
+  }, 180000).unref();
+  win.webContents.once('did-finish-load', () => void runSelfTest(win));
+  void win.loadFile(join(distDir, 'index.html'));
+});
+
+app.on('window-all-closed', () => app.quit());

@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "rootDir": ".",
+    "outDir": "dist/selftest",
+    "tsBuildInfoFile": "dist/selftest/tsconfig.selftest.tsbuildinfo"
+  },
+  "references": [{ "path": "./tsconfig.src.json" }, { "path": "../contracts/tsconfig.src.json" }],
+  "include": ["selftest/**/*.ts", "selftest/**/*.tsx", "vite/*.d.mts"]
+}

@@ -8,10 +8,10 @@
 |---|---|---|---|---|---|---|---|
 | ARCH-01 | Monorepo scaffold | architect | M0 | M | — | done | PR #1 |
 | ARCH-02 | Agent definitions & CLAUDE.md | architect | M0 | S | ARCH-01 | review | закладено стартовим набором; architect перевіряє після ARCH-01 |
-| SPIKE-01 | Pen pressure in Electron + tldraw on Linux/Wayland | board-engine | M0 | M | ARCH-01 | todo |  |
-| SPIKE-02 | agy acp + MCP roundtrip | agent-bridge | M0 | M | ARCH-01 | todo |  |
+| SPIKE-01 | Pen pressure in Electron + tldraw on Linux/Wayland | board-engine | M0 | M | ARCH-01 | in-progress | task/SPIKE-01-pen-pressure |
+| SPIKE-02 | agy acp + MCP roundtrip | agent-bridge | M0 | M | ARCH-01 | in-progress | task/SPIKE-02-acp-mcp-roundtrip |
 | SPIKE-03 | Claude Code (+Codex) via ACP adapters | agent-bridge | M0 | S | SPIKE-02 | todo |  |
-| CONTRACT-01 | Board primitives schemas | architect | M0 | M | ARCH-01 | todo |  |
+| CONTRACT-01 | Board primitives schemas | architect | M0 | M | ARCH-01 | in-progress | task/CONTRACT-01-board-primitives |
 | CONTRACT-02 | Events, IPC, config | architect | M0 | S | ARCH-01 | todo |  |
 | CONTRACT-03 | SQLite schema | architect | M0 | M | ARCH-01 | todo |  |
 | CONTRACT-04 | MCP tool catalog + AgentProvider | architect | M0 | M | CONTRACT-01, SPIKE-02 | todo |  |

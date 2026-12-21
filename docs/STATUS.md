@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **8 / 82**
+Готово: **9 / 82**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -12,7 +12,7 @@
 | SPIKE-02 | agy acp + MCP roundtrip | agent-bridge | M0 | M | ARCH-01 | done | PR #3 |
 | SPIKE-03 | Claude Code (+Codex) via ACP adapters | agent-bridge | M0 | S | SPIKE-02 | done | PR #6 (Claude go; Codex жовтий — codex login) |
 | SPIKE-04 | Own board engine (MIT stack) | board-engine | M0 | M | SPIKE-01 | done | PR #7 (дослідження; основа — Excalidraw, SPIKE-05) |
-| SPIKE-05 | Excalidraw integration + tutor layer | board-engine | M0 | M | SPIKE-04 | review | PR #9 (go; XWayland fps — ручна перевірка) |
+| SPIKE-05 | Excalidraw integration + tutor layer | board-engine | M0 | M | SPIKE-04 | done | PR #9 (Excalidraw go) |
 | CONTRACT-01 | Board primitives schemas | architect | M0 | M | ARCH-01 | done | PR #2 |
 | CONTRACT-02 | Events, IPC, config | architect | M0 | S | ARCH-01 | todo |  |
 | CONTRACT-03 | SQLite schema | architect | M0 | M | ARCH-01 | done | PR #8 (Antigravity) |

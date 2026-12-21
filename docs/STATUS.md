@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **6 / 82**
+Готово: **8 / 82**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -10,12 +10,12 @@
 | ARCH-02 | Agent definitions & CLAUDE.md | architect | M0 | S | ARCH-01 | review | закладено стартовим набором; architect перевіряє після ARCH-01 |
 | SPIKE-01 | Pen pressure in Electron + tldraw on Linux/Wayland | board-engine | M0 | M | ARCH-01 | done | PR #4 (tldraw no-go; тиск — у SPIKE-04) |
 | SPIKE-02 | agy acp + MCP roundtrip | agent-bridge | M0 | M | ARCH-01 | done | PR #3 |
-| SPIKE-03 | Claude Code (+Codex) via ACP adapters | agent-bridge | M0 | S | SPIKE-02 | review | PR #6 APPROVE (Codex жовтий — потрібен codex login) |
+| SPIKE-03 | Claude Code (+Codex) via ACP adapters | agent-bridge | M0 | S | SPIKE-02 | done | PR #6 (Claude go; Codex жовтий — codex login) |
 | SPIKE-04 | Own board engine (MIT stack) | board-engine | M0 | M | SPIKE-01 | done | PR #7 (дослідження; основа — Excalidraw, SPIKE-05) |
 | SPIKE-05 | Excalidraw integration + tutor layer | board-engine | M0 | M | SPIKE-04 | in-progress | task/SPIKE-05-excalidraw |
 | CONTRACT-01 | Board primitives schemas | architect | M0 | M | ARCH-01 | done | PR #2 |
 | CONTRACT-02 | Events, IPC, config | architect | M0 | S | ARCH-01 | todo |  |
-| CONTRACT-03 | SQLite schema | architect | M0 | M | ARCH-01 | in-progress | PR #8 REQUEST_CHANGES → правки (Antigravity) |
+| CONTRACT-03 | SQLite schema | architect | M0 | M | ARCH-01 | done | PR #8 (Antigravity) |
 | CONTRACT-04 | MCP tool catalog + AgentProvider | architect | M0 | M | CONTRACT-01, SPIKE-02 | done | PR #5 (Antigravity) |
 | CONTRACT-05 | Lesson, task, verdict, concepts, plan schemas | architect | M0 | M | ARCH-01 | todo |  |
 | CONTRACT-06 | Provider contract alignment after SPIKE-03 | architect | M0 | S | CONTRACT-04, SPIKE-03 | todo |  |

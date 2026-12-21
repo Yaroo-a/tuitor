@@ -113,6 +113,7 @@ export const MaterialRef = z
     (p) => !/^([/\\]|[A-Za-z]:)/.test(p) && !p.split(/[/\\]/).includes('..'),
     'expected a path relative to the course materials, without ".."',
   );
+export type MaterialRef = z.infer<typeof MaterialRef>;
 
 /** Page of a course presentation. `{"slide":"lecture5.pdf","page":12}` */
 export const SlidePrimitive = z

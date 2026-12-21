@@ -1,0 +1,43 @@
+# 0007. Драйвер SQLite і конвенції схеми БД
+
+- Статус: прийнято
+- Задача: CONTRACT-03
+- Дата: 2026-12-21
+
+## Контекст
+
+Локальний стан учня (графи понять, докази, FSRS-памʼять, хибні уявлення, план курсу, уроки, повторення, дедлайни, кеш серій даних) і повнотекстовий індекс матеріалів (`materials_fts` на FTS5) зберігаються в SQLite (SPEC.md, розділ «Матеріали: синк і зберігання»; TASKS.md, розділ 2). Рішення про драйвер зафіксоване в `docs/QUESTIONS.md` п.4; тут воно оформлене як ADR разом із ключовими припущеннями контракту схеми (`packages/contracts/src/db/`).
+
+Обмеження: Electron 45 на Linux/Windows/macOS (ADR 0003), підтримка FTS5 із кирилицею та латиницею, відсутність нових залежностей у `CONTRACT-03`.
+
+## Варіанти
+
+1. **`better-sqlite3`** — зрілий синхронний драйвер із вбудованим FTS5 і стабільною поведінкою на десктопі. Мінус: нативний addon (`node-gyp`), потребує дозволу build-скриптів у pnpm і `electron-rebuild` у CI на 3 ОС (Linux, Windows, macOS).
+2. **`node:sqlite` (`DatabaseSync`)** — вбудований у Node.js (без прапорця починаючи з Node 22.13, постачається з FTS5). Плюс: нуль нативних залежностей і перезбірок. Мінус: відносно новий модуль зі статусом experimental/active development; сумісність із версією Node всередині Electron потрібно окремо перевіряти на всіх ОС.
+3. **`sql.js` (WASM)** — не потребує нативної збірки. Мінус: тримає БД у памʼяті, потребує ручного скидання файлу на диск, більший бандл, ризик втрати даних при аварійному закритті.
+
+## Рішення
+
+- **Для застосунку (`packages/storage`, `STORE-01`): `better-sqlite3`** (відповідає рішенню в `docs/QUESTIONS.md` п.4). Синхронний API спрощує транзакційні репозиторії й міграції в main-процесі Electron, FTS5 гарантовано доступний.
+- **Для тестів схеми в `@tutor/contracts` (`src/db/schema.test.ts`): вбудований `node:sqlite` (`DatabaseSync`)**. Локально (наприклад, Node 22.12) за відсутності модуля тест явно позначається як `skip`; у CI (`process.env.CI`) тест падає з чіткою помилкою, щоб не пропускати перевірку схеми тихо. Це дозволяє тестувати SQL-схему без додавання залежностей у `@tutor/contracts`.
+- **Резервний варіант:** якщо `electron-rebuild` для `better-sqlite3` створить блокуючі проблеми на одній із 3 ОС (особливо Windows або нові версії Electron), повернутися до оцінки `node:sqlite` всередині main-процесу Electron.
+
+### Ключові рішення схеми `0001_init.sql`
+
+- **Міграції і версіонування:** нумеровані файли `packages/contracts/src/db/migrations/NNNN_<name>.sql` і реєстр `MIGRATIONS` у `packages/contracts/src/db/index.ts`. Версія зберігається у `PRAGMA user_version`. `STORE-01` на кожному відкритті БД виконує `PRAGMA foreign_keys = ON;` поза транзакцією, читає `user_version`, виконує відсутні міграції по порядку в транзакції та оновлює `PRAGMA user_version`.
+- **Типи та `STRICT`:** усі 15 звичайних таблиць оголошені `STRICT`; булеві прапорці — `INTEGER CHECK (col IN (0, 1))`; JSON-колонки — `TEXT` із `CHECK (json_valid(...))` і перевіркою типу контейнера (`object`/`array`).
+- **Узгодженість із CONTRACT-04:** `MaterialKind` винесено в нейтральний модуль `packages/contracts/src/material.ts` (спільні 6 значень: `slide | transcript | assignment | note | syllabus | other`), щоб уникнути колізії експорту TS2308 між `mcp.ts` і `db/rows.ts`. Enum-и `confidence` (`confident | unsure | guessing`), `hint_level` (`none | hint | direction | solved_step`), статуси концептів/плану/уроків/вердикту, формати повторень, ID-формати (`CourseId`, `SlugId`/`ConceptId`, `EntityId`, `StageId`) і `review_items.payload_json` (дискримінований за `check_type`, `estimated_seconds` 10..600) повторно використовують схеми з `mcp-placeholders.internal.ts` без публічного реекспорту `*Placeholder`. Тимчасові enum-аліаси (`ConceptStatus`, `PlanItemStatus`, `LessonStatus`, `VerdictKind`, `ConfidenceLevel`, `HintLevel`, `ReviewFormat`) у `src/db/rows.ts` залишаються внутрішніми (приватними для модуля, не реекспортуються з `src/db/index.ts` і `src/index.ts`) до завершення `CONTRACT-05`, щоб уникнути колізій експорту TS2308 із `lesson.ts`/`learning.ts`.
+- **Часові мітки:** суворий ISO-8601 UTC `TEXT` довжиною рівно 24 символи у форматі `YYYY-MM-DDTHH:MM:SS.SSSZ` (відповідає `Date.prototype.toISOString()` і SQLite `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`). У SQL перевіряється через `length(col) = 24 AND col GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9].[0-9][0-9][0-9]Z'` (nullable-колонки — через `col IS NULL OR (...)`), у zod — `z.iso.datetime({ precision: 3 })`. Значення без мілісекунд, з офсетом або на кшталт `+02:00Z` відхиляються. Лексикографічний порядок збігається з хронологічним.
+- **FTS5 (`materials_fts`):** external-content таблиця над `materials(title, content_text)` з `content_rowid='id'` і тригерами `AFTER INSERT`, `AFTER DELETE`, `AFTER UPDATE ON materials` (без обмеження `OF ...`, щоб зміна `id` коректно видаляла старий `rowid` і вставляла новий). **`INSERT OR REPLACE` / `REPLACE INTO` на `materials` заборонено**: без `PRAGMA recursive_triggers = ON` неявне видалення не запускає `AFTER DELETE` і залишає «привидів» в індексі. Усі upsert-и мусять використовувати `INSERT ... ON CONFLICT (...) DO UPDATE SET ...`. Після операцій у тестах виконується `INSERT INTO materials_fts(materials_fts, rank) VALUES('integrity-check', 1);`.
+- **Токенізатор FTS5:** `unicode61 remove_diacritics 2` виконує case-folding для UTF-8 кирилиці та латиниці, але **не** зводить українські літери `й`/`ї`/`ґ` до `и`/`і`/`г` (що коректно для української мови). Стемінгу немає; префіксний пошук (`term*`) працює й частково компенсує словозміну.
+- **Модель `memory_state` (FSRS):** поля сумісні з `ts-fsrs` v6 (`due`, `stability`, `difficulty`, `scheduled_days`, `learning_steps`, `reps`, `lapses`, `state`, `last_review`). Поле `learning_steps` (`INTEGER NOT NULL DEFAULT 0`) є у `ts-fsrs` v6 і зберігається. Поле `elapsed_days` у `ts-fsrs` v6 прибране — колонка залишена в схемі як нешкідлива (default `0`) для зворотної сумісності. Цілі значення `state` (`0=New, 1=Learning, 2=Review, 3=Relearning`) і `review_log.rating` (`1=Again, 2=Hard, 3=Good, 4=Easy`) повторюють enum-и `ts-fsrs`. Пороги (`desired retention = 0.9`, `fading < 0.85`, `mastered >= 80`, пропагація = `3` невдачі, `QUESTIONS.md` п.1) **не зашиваються** у схему — вони живуть у конфігу застосунку.
+- **Крос-курсові індекси:** окрім пер-курсових індексів, додані `idx_memory_state_due_all ON memory_state (due)` та `idx_deadlines_due ON deadlines (due_at)` для глобальних запитів по всіх курсах.
+- **Дедлайни:** поле `source` підтримує `moodle | manual`; пріоритет дат із Moodle (`QUESTIONS.md` п.12) реалізується логікою `STORE-01`/`PLAN-02`, а ручні дати доповнюють їх. Мапінг між `deadlines.due_at` (ISO-8601 UTC timestamp) і `IsoDate` (`YYYY-MM-DD`) у `mcp.ts`: DB → MCP бере календарний префікс `due_at.slice(0, 10)`; MCP → DB для дати без часу за замовчуванням пише `${date}T23:59:59.000Z` (зі збереженням наявного часу Moodle під час оновлення вже синхронізованого дедлайну).
+
+## Наслідки
+
+- **STORE-01 (`data-ingest`):** додати `better-sqlite3` і `@types/better-sqlite3` у `packages/storage`, дозволити build-скрипт у конфігу pnpm, налаштувати `electron-rebuild` для Linux/Windows/macOS у CI (див. ADR 0003). Реалізувати ідемпотентний раннер міграцій поверх `MIGRATIONS` і `PRAGMA user_version`, завжди вмикати `PRAGMA foreign_keys = ON`. Для upsert-ів у `materials` використовувати виключно `INSERT ... ON CONFLICT DO UPDATE` (ніколи не `INSERT OR REPLACE`). Окремо варто додати експорт `./db/migrations/*` у `packages/contracts/package.json`, якщо `STORE-01` підключатиме SQL-файли через імпорт пакета.
+- **STORE-02 (`data-ingest`):** використовувати префіксні запити (`term*`) і за потреби нечіткий збіг поверх `unicode61 remove_diacritics 2` (оскільки стемінгу немає, а `й`/`ї`/`ґ` коректно не зводяться до `и`/`і`/`г`).
+- **LEARN-04 (`learning-engine`):** мапити `ts-fsrs` v6 `Card` ↔ `MemoryStateRow` (конверсія `Date` ↔ ISO-8601 UTC string); `learning_steps` зберігається напряму, `elapsed_days` лишається нешкідливою колонкою зі значенням `0`.
+- **CONTRACT-03 / CI:** `packages/contracts/tsconfig.json` розділено на project references (`tsconfig.src.json` без `types: ["node"]`, наслідує `types: []` із `tsconfig.base.json`, та `tsconfig.test.json` із `types: ["node"]` лише для `src/**/*.test.ts`). Виробничі файли `@tutor/contracts` гарантовано не бачать Node-типів під час `tsc -b`. У CI відсутність `node:sqlite` більше не пропускається тихо — тест падає з помилкою.
+- **Конвенція `plan_items`:** інваріант «пройдені пункти (`status = 'done'`) завжди мають `locked = 1`» контролюється бізнес-логікою `PLAN-01`, а не жорстким cross-column `CHECK`, щоб не блокувати проміжні ручні стани.

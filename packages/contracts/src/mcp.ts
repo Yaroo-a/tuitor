@@ -50,6 +50,7 @@ import {
   VerdictCommentPlaceholder,
   VerdictStatusPlaceholder,
 } from './mcp-placeholders.internal.js';
+import { MaterialKind } from './material.js';
 import { MAX_IMAGE_BASE64_CHARS } from './provider.js';
 
 // ---------------------------------------------------------------------------
@@ -101,10 +102,6 @@ export type PngImage = z.infer<typeof PngImage>;
 const EntityId = z
   .string()
   .regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/, 'expected 1–128 chars: letters, digits, "_.:-"');
-
-/** Kind of course material indexed by SQLite FTS. */
-export const MaterialKind = z.enum(['slide', 'transcript', 'assignment', 'note']);
-export type MaterialKind = z.infer<typeof MaterialKind>;
 
 const TargetFrameId = BoardElementId.describe(
   'Id of the target tutor frame, as returned by board_add_frame.',
@@ -209,7 +206,7 @@ export type SubmitVerdictOutput = z.infer<typeof SubmitVerdictOutput>;
 export const SearchMaterialsInput = z.strictObject({
   query: z.string().trim().min(1).max(500).describe('Full-text search query.'),
   courseId: OptionalCourseId,
-  kinds: z.array(MaterialKind).min(1).max(4).optional().describe('Filter by material kind.'),
+  kinds: z.array(MaterialKind).min(1).max(6).optional().describe('Filter by material kind.'),
   limit: z.int().min(1).max(50).optional().describe('Maximum number of results (default 10).'),
 });
 export type SearchMaterialsInput = z.infer<typeof SearchMaterialsInput>;

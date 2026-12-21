@@ -835,7 +835,7 @@
         "kinds": {
           "description": "Filter by material kind.",
           "minItems": 1,
-          "maxItems": 4,
+          "maxItems": 6,
           "type": "array",
           "items": {
             "type": "string",
@@ -843,7 +843,9 @@
               "slide",
               "transcript",
               "assignment",
-              "note"
+              "note",
+              "syllabus",
+              "other"
             ]
           }
         },
@@ -880,7 +882,9 @@
                   "slide",
                   "transcript",
                   "assignment",
-                  "note"
+                  "note",
+                  "syllabus",
+                  "other"
                 ]
               },
               "page": {

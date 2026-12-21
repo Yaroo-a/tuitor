@@ -1,0 +1,45 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  ownership:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/check-ownership.mjs origin/${{ github.base_ref }}
+
+  no-hardcode:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No hardcoded Moodle URLs, secrets or voice
+        run: |
+          ! grep -rInE "moodle\.[a-z]+\.(ua|edu|com)|MoodleSession=|speechSynthesis|webkitSpeechRecognition" \
+            --include='*.ts' --include='*.tsx' --include='*.json' \
+            --exclude-dir=node_modules --exclude-dir=fixtures --exclude-dir=.git . \
+            || (echo "Знайдено хардкод або заборонене API (див. CLAUDE.md)"; exit 1)
+
+  build:
+    # Активується після ARCH-01 (коли зʼявиться pnpm-lock.yaml)
+    if: hashFiles('pnpm-lock.yaml') != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r typecheck
+      - run: pnpm -r lint
+      - run: pnpm -r test

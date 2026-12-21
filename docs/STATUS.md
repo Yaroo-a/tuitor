@@ -1,0 +1,87 @@
+# STATUS
+
+Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
+
+Готово: **0 / 79**
+
+| ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
+|---|---|---|---|---|---|---|---|
+| ARCH-01 | Monorepo scaffold | architect | M0 | M | — | todo |  |
+| ARCH-02 | Agent definitions & CLAUDE.md | architect | M0 | S | ARCH-01 | review | закладено стартовим набором; architect перевіряє після ARCH-01 |
+| SPIKE-01 | Pen pressure in Electron + tldraw on Linux/Wayland | board-engine | M0 | M | ARCH-01 | todo |  |
+| SPIKE-02 | agy acp + MCP roundtrip | agent-bridge | M0 | M | ARCH-01 | todo |  |
+| SPIKE-03 | Claude Code (+Codex) via ACP adapters | agent-bridge | M0 | S | SPIKE-02 | todo |  |
+| CONTRACT-01 | Board primitives schemas | architect | M0 | M | ARCH-01 | todo |  |
+| CONTRACT-02 | Events, IPC, config | architect | M0 | S | ARCH-01 | todo |  |
+| CONTRACT-03 | SQLite schema | architect | M0 | M | ARCH-01 | todo |  |
+| CONTRACT-04 | MCP tool catalog + AgentProvider | architect | M0 | M | CONTRACT-01, SPIKE-02 | todo |  |
+| CONTRACT-05 | Lesson, task, verdict, concepts, plan schemas | architect | M0 | M | ARCH-01 | todo |  |
+| SHELL-01 | Electron skeleton | architect | M1 | M | ARCH-01, SPIKE-01 | todo |  |
+| SHELL-02 | Config loader, event bus, typed IPC | architect | M1 | M | SHELL-01, CONTRACT-02 | todo |  |
+| SHELL-03 | Service host | architect | M1 | M | SHELL-02, STORE-01, AGENT-03, AGENT-01 | todo |  |
+| STORE-01 | SQLite layer + library layout | data-ingest | M1 | M | CONTRACT-03, CONTRACT-02 | todo |  |
+| BOARD-01 | tldraw integration + tutor/student layers | board-engine | M1 | M | SPIKE-01, CONTRACT-01 | todo |  |
+| BOARD-02 | Pen pressure & smoothing | board-engine | M1 | S | BOARD-01 | todo |  |
+| BOARD-03 | Layout engine | board-engine | M1 | M | CONTRACT-01 | todo |  |
+| BOARD-04 | Frame + Text/KaTeX primitives | board-engine | M1 | S | BOARD-01, BOARD-03 | todo |  |
+| BOARD-05 | Function curve with parameter animation | board-engine | M1 | M | BOARD-04 | todo |  |
+| BOARD-06 | Answer frame + confidence + frame snapshot | board-engine | M1 | M | BOARD-02, BOARD-04, CONTRACT-05 | todo |  |
+| BOARD-07 | Verdict overlay | board-engine | M1 | S | BOARD-06 | todo |  |
+| AGENT-01 | ACP client core + chat stream | agent-bridge | M1 | M | SPIKE-02, CONTRACT-04 | todo |  |
+| AGENT-02 | Providers: antigravity, claude-code | agent-bridge | M1 | S | AGENT-01, SPIKE-03 | todo |  |
+| AGENT-03 | MCP server skeleton + renderer bridge | agent-bridge | M1 | M | CONTRACT-04, CONTRACT-02 | todo |  |
+| AGENT-04 | MCP board tools (M1) | agent-bridge | M1 | S | AGENT-03, BOARD-04, BOARD-05, BOARD-06 | todo |  |
+| AGENT-05 | Check flow: snapshot → verdict | agent-bridge | M1 | M | AGENT-01, AGENT-04, BOARD-07, CHECK-01 | todo |  |
+| CHECK-01 | Local checkers | learning-engine | M1 | S | CONTRACT-05 | todo |  |
+| LESSON-01 | Template loader + minimal runner | learning-engine | M1 | M | CONTRACT-05, CONTRACT-04 | todo |  |
+| UI-01 | Design system, themes, lesson layout | ui-pet | M1 | M | SHELL-01 | todo |  |
+| UI-02 | Chat panel | ui-pet | M1 | M | UI-01, AGENT-01 | todo |  |
+| QA-01 | Testkit: fake ACP agent + e2e harness | qa | M1 | M | CONTRACT-04, SHELL-01 | todo |  |
+| QA-02 | M1 vertical slice e2e | qa | M1 | S | AGENT-05, UI-02, LESSON-01, SHELL-03 | todo |  |
+| SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | todo |  |
+| BOARD-08 | Real data series primitive | board-engine | M2 | M | BOARD-03, DATA-01 | todo |  |
+| BOARD-09 | Slide with annotations | board-engine | M2 | M | BOARD-03, INGEST-01 | todo |  |
+| BOARD-10 | Image + Annotation primitives | board-engine | M2 | M | BOARD-03, DATA-01 | todo |  |
+| BOARD-11 | Diagram (blocks/arrows + Mermaid) | board-engine | M2 | M | BOARD-03 | todo |  |
+| BOARD-12 | Board persistence | board-engine | M2 | S | BOARD-01 | todo |  |
+| AGENT-06 | MCP tools (M2): board rest + materials | agent-bridge | M2 | M | AGENT-03, BOARD-08, BOARD-09, BOARD-10, BOARD-11, STORE-02 | todo |  |
+| AGENT-07 | Context economy | agent-bridge | M2 | M | AGENT-01, LESSON-02 | todo |  |
+| AGENT-08 | Usage, limits, resume, Codex | agent-bridge | M2 | M | AGENT-02, BOARD-12, LESSON-04 | todo |  |
+| STORE-02 | FTS index + search API | data-ingest | M2 | M | STORE-01, INGEST-01 | todo |  |
+| INGEST-01 | PDF & pptx processing | data-ingest | M2 | M | STORE-01 | todo |  |
+| INGEST-02 | Moodle session | data-ingest | M2 | M | STORE-01, SHELL-04 | todo |  |
+| INGEST-03 | Moodle incremental sync: files & links | data-ingest | M2 | M | INGEST-02 | todo |  |
+| INGEST-04 | Moodle assignments & exam dates | data-ingest | M2 | S | INGEST-03 | todo |  |
+| INGEST-05 | YouTube subtitles + term reconciliation | data-ingest | M2 | M | INGEST-03, INGEST-01 | todo |  |
+| DATA-01 | External data: World Bank, FRED, NBU, Wikimedia | data-ingest | M2 | M | STORE-01 | todo |  |
+| LESSON-02 | Full default template runner | learning-engine | M2 | M | LESSON-01, AGENT-06 | todo |  |
+| LESSON-03 | Hint ladder | learning-engine | M2 | S | LESSON-02, AGENT-05 | todo |  |
+| LESSON-04 | Lesson summary & save | learning-engine | M2 | S | LESSON-02, BOARD-12 | todo |  |
+| UI-03 | Lesson controls | ui-pet | M2 | M | UI-01, LESSON-02, LESSON-03, AGENT-08 | todo |  |
+| UI-04 | Home screen | ui-pet | M2 | M | UI-01, INGEST-03 | todo |  |
+| UI-05 | Settings + Moodle relogin + sync | ui-pet | M2 | S | UI-01, SHELL-02, INGEST-02 | todo |  |
+| UI-06 | Materials & lesson history | ui-pet | M2 | M | UI-01, STORE-02, LESSON-04 | todo |  |
+| QA-03 | M2 e2e + fixtures | qa | M2 | M | AGENT-06, AGENT-08, LESSON-04, INGEST-05, UI-06 | todo |  |
+| LEARN-01 | Concept graph core | learning-engine | M3 | S | CONTRACT-05, STORE-01 | todo |  |
+| LEARN-02 | Build concept graph (explicit action) | learning-engine | M3 | M | LEARN-01, AGENT-09, STORE-02 | todo |  |
+| PLAN-01 | Course plan storage & ops | learning-engine | M3 | S | CONTRACT-05, STORE-01 | todo |  |
+| PLAN-02 | Generate course plan | learning-engine | M3 | M | PLAN-01, LEARN-02, INGEST-04, AGENT-09 | todo |  |
+| PLAN-03 | Update plan after sync | learning-engine | M3 | M | PLAN-02, INGEST-03 | todo |  |
+| AGENT-09 | Learning MCP tools | agent-bridge | M3 | S | AGENT-03, LEARN-01, PLAN-01 | todo |  |
+| LEARN-03 | Understanding score | learning-engine | M3 | S | LEARN-01, LESSON-03 | todo |  |
+| LEARN-04 | FSRS memory | learning-engine | M3 | S | LEARN-01 | todo |  |
+| LEARN-05 | Misconceptions + propagation | learning-engine | M3 | M | LEARN-03 | todo |  |
+| LEARN-06 | Concept states, events, manual control | learning-engine | M3 | S | LEARN-03, LEARN-04 | todo |  |
+| LESSON-05 | Recap stage | learning-engine | M3 | S | LEARN-06, LESSON-02, PLAN-01 | todo |  |
+| LESSON-06 | Exam prep mode | learning-engine | M3 | M | LESSON-05, LEARN-05, INGEST-04 | todo |  |
+| REVIEW-01 | Daily session scheduler | learning-engine | M3 | M | LEARN-06, AGENT-09 | todo |  |
+| REVIEW-02 | Code-checked formats | learning-engine | M3 | M | REVIEW-01, CHECK-01, BOARD-05 | todo |  |
+| REVIEW-03 | Model-checked formats | learning-engine | M3 | S | REVIEW-01, AGENT-05 | todo |  |
+| UI-07 | Course map | ui-pet | M3 | M | LEARN-06, UI-01 | todo |  |
+| UI-08 | Course plan view & edit | ui-pet | M3 | M | PLAN-01, PLAN-03, UI-01 | todo |  |
+| UI-09 | Daily review screen | ui-pet | M3 | S | REVIEW-02, REVIEW-03, UI-04 | todo |  |
+| QA-04 | M3 e2e + learning simulation | qa | M3 | M | PLAN-03, LESSON-06, REVIEW-03, UI-08, UI-09 | todo |  |
+| PET-01 | Pet character & sprites | ui-pet | M4 | M | UI-01 | todo |  |
+| PET-02 | Pet runtime, growth & mood | ui-pet | M4 | M | PET-01, SHELL-02, LEARN-06 | todo |  |
+| UI-10 | Design polish iterations | ui-pet | M4 | M | UI-03, UI-07, UI-08, PET-02 | todo |  |
+| QA-05 | Cross-OS builds & pen checklist | qa | M4 | M | SHELL-01, UI-10 | todo |  |

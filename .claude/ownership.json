@@ -1,0 +1,34 @@
+{
+  "_comment": "Власність над файлами за ролями. Шлях належить ролі, якщо починається з одного з префіксів. Перевіряє scripts/check-ownership.mjs.",
+  "shared": ["pnpm-lock.yaml"],
+  "roles": {
+    "architect": [
+      "packages/contracts/",
+      "apps/desktop/src/main/",
+      "apps/desktop/src/preload/",
+      "apps/desktop/package.json",
+      "apps/desktop/electron.vite.config",
+      "package.json",
+      "pnpm-workspace.yaml",
+      "tsconfig",
+      ".eslintrc",
+      "eslint.config",
+      ".prettierrc",
+      "vitest.workspace",
+      ".github/",
+      ".claude/",
+      "scripts/",
+      "docs/adr/",
+      "CLAUDE.md",
+      "README.md",
+      ".gitignore"
+    ],
+    "board-engine": ["packages/board/", "spikes/pen/", "docs/adr/0001-"],
+    "agent-bridge": ["packages/agent-bridge/", "packages/mcp-server/", "spikes/acp/", "docs/adr/0002-"],
+    "data-ingest": ["packages/storage/", "packages/ingest/", "packages/data-sources/"],
+    "learning-engine": ["packages/lesson/", "packages/learning/", "packages/checkers/", "templates/lessons/"],
+    "ui-pet": ["apps/desktop/src/renderer/", "packages/ui/", "packages/pet/"],
+    "qa": ["packages/testkit/", "e2e/", "docs/qa/"]
+  },
+  "orchestratorOnly": ["docs/STATUS.md", "docs/TASKS.md", "docs/QUESTIONS.md", "docs/SPEC.md"]
+}

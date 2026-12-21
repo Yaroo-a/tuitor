@@ -1,0 +1,555 @@
+# TASKS — десктопний ШІ-тютор (v1)
+
+Розбивка специфікації v1 (+ доповнення «План навчання курсу») на задачі для команди агентів Claude Code: оркестратор (головна сесія) + 7 сабагентів. Продуктового коду тут немає.
+
+---
+
+## 1. Ролі агентів
+
+Кожна роль = `.claude/agents/<name>.md`. Власність над файлами не перетинається; зміни в чужій зоні — тільки через задачу власника.
+
+| Роль | Зона відповідальності | Володіє | Межує з |
+|---|---|---|---|
+| `architect` | Оркестрація/інтеграція: контракти, монорепо, CI, Electron main/preload, конфіг, шина подій, IPC, хост сервісів, хоткеї, ревʼю всіх PR | `packages/contracts/`, `apps/desktop/src/main/`, `apps/desktop/src/preload/`, кореневі конфіги, `.github/`, `.claude/`, `docs/adr/` | усіма |
+| `board-engine` | Дошка: tldraw, перо (тиск, згладжування), шари тютор/студент, layout-рушій, рендер усіх примітивів, фрейм відповіді, знімок фрейму, оверлей вердикту, збереження дошки | `packages/board/` | agent-bridge (MCP-інструменти викликають API дошки), ui-pet (монтує `<Board/>`), data-ingest (дані для серій/слайдів/зображень) |
+| `agent-bridge` | ACP-клієнт, провайдери (agy, Claude Code, Codex), MCP-сервер і всі його інструменти, потік чату, флоу «Перевір», економія контексту, ліміти/відновлення | `packages/agent-bridge/`, `packages/mcp-server/` | board-engine, learning-engine (логіка за інструментами), architect (хост) |
+| `data-ingest` | SQLite-шар і FTS, файлова структура бібліотеки, Moodle-синк (Playwright), YouTube-субтитри (yt-dlp), PDF/pptx, зовнішні дані (World Bank/FRED/НБУ, Wikimedia) | `packages/storage/`, `packages/ingest/`, `packages/data-sources/` | learning-engine (стан учня у БД), agent-bridge (`search_materials`), board-engine |
+| `learning-engine` | Шаблони і раннер уроку, драбина підказок, локальні перевірки, граф понять, план навчання курсу, модель засвоєння (розуміння, FSRS, хибні уявлення, пропагація), повторення, режим іспиту, промпти тютора | `packages/lesson/`, `packages/learning/`, `packages/checkers/`, `templates/lessons/`, `packages/lesson/prompts/` | agent-bridge, data-ingest, ui-pet |
+| `ui-pet` | Renderer-застосунок: дизайн-система, теми, розкладка, чат, смуга плану уроку, головний екран, налаштування, матеріали/історія, карта курсу, план курсу, щоденне повторення, пет | `apps/desktop/src/renderer/`, `packages/ui/`, `packages/pet/` | board-engine (вбудовує дошку), architect (IPC), learning-engine (стан) |
+| `qa` | Тест-кіт (фейковий ACP-агент, моки Moodle/API), e2e на Playwright-Electron, крос-ОС ручні чеклісти, регресія мілстоунів | `packages/testkit/`, `e2e/`, `docs/qa/` | усіма (рецензує PR, що змінюють флоу) |
+
+Юніт-тести пише власник пакета у своїй зоні; `qa` — інтеграційні/e2e.
+
+---
+
+## 2. Структура монорепо
+
+pnpm workspaces + TypeScript project references, electron-vite для застосунку.
+
+```
+tutor/
+  apps/desktop/
+    src/main/          # architect: bootstrap, config, event bus, IPC, service host
+    src/preload/       # architect: typed bridge
+    src/renderer/      # ui-pet: React-застосунок
+  packages/
+    contracts/         # architect: TS-типи + zod + згенеровані JSON Schema
+    board/             # board-engine
+    agent-bridge/      # agent-bridge: ACP-клієнт, провайдери
+    mcp-server/        # agent-bridge: MCP-сервер, інструменти
+    storage/           # data-ingest: SQLite, міграції, FTS, бібліотека
+    ingest/            # data-ingest: moodle/, youtube/, documents/
+    data-sources/      # data-ingest: worldbank/, fred/, nbu/, wikimedia/
+    lesson/            # learning-engine: шаблони, раннер, підказки, промпти
+    learning/          # learning-engine: concepts, plan, mastery, fsrs, review
+    checkers/          # learning-engine: локальні перевірки
+    ui/                # ui-pet: дизайн-система
+    pet/               # ui-pet: спрайти, стан-машина пета
+    testkit/           # qa: fake ACP agent, моки
+  templates/lessons/   # learning-engine: default.json, exam-prep.json
+  e2e/                 # qa
+  spikes/              # M0, не потрапляє в збірку
+  docs/adr/  docs/qa/
+  .claude/agents/  CLAUDE.md
+```
+
+### Контракти, що створюються першими (`packages/contracts`)
+
+| Контракт | Вміст | Споживачі |
+|---|---|---|
+| `board.ts` | Примітиви дошки: `Frame`, `Text{latex}`, `Curve{curve,shift}`, `Series{series,country,years}`, `Slide{slide,page}`, `Image`, `Diagram{blocks|mermaid}`, `Annotation{targetId}`, `AnswerFrame`; `BoardElementId`, `author: "tutor"|"student"`; `BoardApi` (add/update/annotate/snapshotFrame) | board, mcp-server, lesson |
+| `events.ts` | Шина подій: `task_correct`, `task_wrong`, `stuck`, `hint_used`, `concept_mastered`, `concept_fading`, `lesson_done` + службові (`sync_done`, `limit_reached`, `lesson_stage_changed`, `plan_updated`) | усі, pet |
+| `ipc.ts` | Канали main↔renderer, типи запит/відповідь | main, preload, renderer, board |
+| `config.ts` | Конфіг: `libraryPath`, `moodleUrl`, `courses[]`, `provider`, `providers{}` (команди CLI), гарячі клавіші, тема | main, ingest, agent-bridge |
+| `db/schema.sql` + `db.ts` | Таблиці: courses, materials, materials_fts, concepts, concept_edges, evidence, memory_state (FSRS), misconceptions, course_plan, plan_items, lessons, review_items, review_log, deadlines, sync_state, series_cache | storage, learning |
+| `mcp.ts` | Каталог MCP-інструментів (імена, input/output-схеми) | mcp-server, testkit, lesson-промпти |
+| `provider.ts` | `AgentProvider` (spawn, auth-стан, capabilities, usage), `AgentSession` | agent-bridge, testkit |
+| `lesson.ts` | Шаблон уроку (етапи, дії тютора, моменти питань), `MicroTask` (тип перевірки: `number|direction|choice|freehand`), `Verdict` (`correct|partial|wrong`, коментарі з привʼязкою до області), `HintLevel` | lesson, checkers, board, mcp-server |
+| `learning.ts` | `concepts.json` (поняття, залежності, джерела), `plan.json` (теми→поняття→уроки, привʼязка до дедлайнів, статус `done|skipped|pending`, `locked`), стани `new|learning|mastered|fading`, `Confidence` | learning, ui, mcp-server |
+
+Правило: контракт змінює лише `architect` окремим PR з міткою `contract-change`; споживачі оновлюються у своїх задачах.
+
+---
+
+## 3. Мілстоуни
+
+| Мілстоун | Зміст | Критерій «готово» (перевірюваний) |
+|---|---|---|
+| **M0 Спайки + фундамент** | Монорепо, контракти, спайк пера, спайки ACP | 1) `pnpm i && pnpm -r typecheck test` зелені в CI на Linux/Windows/macOS. 2) `docs/adr/0001-pen.md`: виміряні значення `pressure` (не константа 0.5) у Electron+tldraw на Wayland/Hyprland і X11, потрібні прапорці Electron. 3) `docs/adr/0002-acp.md`: скрипт у `spikes/` проходить initialize → session/new з MCP-сервером → prompt → виклик тестового MCP-інструмента для `agy acp` (університетський акаунт) і Claude Code через ACP-адаптер (звичайний акаунт); зафіксовано транспорт MCP. 4) Усі контракти розділу 2 змерджені. |
+| **M1 Вертикальний зріз** | Один урок: агент малює 3 примітиви, студент пише, «Перевір» | На Linux Wayland: запуск застосунку → старт уроку з курсу з конфігу → агент через MCP ставить фрейм, текст з KaTeX, криву з анімацією зсуву, розкладка без перетинів → студент пише пером з тиском у «Твоя відповідь», ставить впевненість → «Перевір» (кнопка і хоткей) → до моделі йде лише PNG цього фрейму (перевіряє тест) → вердикт з коментарями поверх рукопису. Гумка/undo студента не чіпають елементи тютора. e2e з фейковим агентом зелений; ручний прогін з реальним `agy` задокументовано. |
+| **M2 Повне ядро** | Усі примітиви, повний шаблон уроку, підказки, матеріали, синк, ліміти | 1) Усі 8 примітивів доступні як MCP-інструменти і покриті e2e. 2) Урок проходить 5 етапів дефолтного шаблону, чат відкритий весь час. 3) Драбина підказок 3 рівні. 4) Moodle-синк (мок у CI + ручний на реальному Moodle) інкрементальний; YouTube-субтитри; PDF/pptx; `search_materials` повертає результати FTS. 5) Реальні дані з World Bank/FRED/НБУ на дошці. 6) Вичерпання ліміту (симульоване) → урок збережено з дошкою → продовжено з іншим провайдером. 7) Провайдер, Moodle URL, предмети, шляхи — лише з конфігу (grep на хардкод у CI). |
+| **M3 Навчальна модель і повторення** | Граф понять, план курсу, засвоєння, FSRS, хибні уявлення, recap, щоденна сесія, режим іспиту | 1) За явною дією агент будує `concepts.json` і `plan.json` з силабуса та завантажених матеріалів; після синку план оновлюється за явною дією, пройдене не змінюється (тест). 2) Симуляційні тести моделі засвоєння: формула доказів, FSRS-розклад, пропагація на передумову, запис хибного уявлення при «впевнено+неправильно». 3) Recap на початку уроку бере поняття, що згасають. 4) Щоденна сесія 5–10 хв, переважно code-checked формати, порядок згасає→слабкі. 5) Карта курсу з 4 станами; ручне «знаю/глибше». 6) Режим іспиту пропонується за 1–2 тижні до дати з Moodle. |
+| **M4 Пет, дизайн, полірування** | Піксельний пет, ітерації дизайну, крос-ОС | 1) Пет реагує на всі 7 подій шини, росте від засвоєння, сумує при багатьох згасаючих (e2e на події). 2) Розкладка: дошка ~70%, чат згортається, смуга плану зверху, темна/світла теми. 3) Пройдено крос-ОС чекліст пера (Linux Wayland/X11, Windows, macOS) з неупакованими збірками. |
+
+---
+
+## 4. Задачі
+
+Формат: **ID · назва** — роль · мілстоун · розмір · залежності. Розмір: S ≈ пів сесії, M ≈ сесія. L немає — розбито.
+
+### M0 — спайки і фундамент
+
+**ARCH-01 · Monorepo scaffold** — architect · M0 · M · —
+pnpm workspaces, TS project refs, ESLint/Prettier, Vitest, electron-vite заготовка, GitHub Actions матриця linux/windows/macos.
+- [ ] `pnpm -r typecheck lint test` зелені локально і в CI на 3 ОС
+- [ ] дерево папок відповідає розділу 2, порожні пакети експортують `index.ts`
+
+**ARCH-02 · Agent definitions & CLAUDE.md** — architect · M0 · S · ARCH-01
+`.claude/agents/<role>.md` для 7 ролей (зона, папки, заборони, команди тестів), кореневий `CLAUDE.md` з правилами розділу 6.
+- [ ] 7 файлів агентів з явним переліком папок-власності
+- [ ] CLAUDE.md містить DoD і правило contract-first
+
+**SPIKE-01 · Pen pressure in Electron + tldraw on Linux/Wayland** — board-engine · M0 · M · ARCH-01
+Мінімальний Electron + tldraw у `spikes/pen/`: логувати `pointerType`, `pressure`, `tiltX/Y`, частоту подій; перевірити Wayland/Hyprland (ozone-прапорці), X11, за можливості Windows/macOS.
+- [ ] таблиця вимірів по ОС/сесії у `docs/adr/0001-pen.md`
+- [ ] рекомендований набір прапорців Electron і параметри згладжування
+- [ ] висновок go/no-go для tldraw (тиск доходить у draw-shape)
+
+**SPIKE-02 · agy acp + MCP roundtrip** — agent-bridge · M0 · M · ARCH-01
+`spikes/acp/`: ACP TS SDK запускає `agy acp`, передає MCP-сервер з одним тестовим інструментом, prompt з картинкою, отримує tool call і стрім відповіді. Університетський акаунт.
+- [ ] скрипт відтворюваний, кроки авторизації описані в `docs/adr/0002-acp.md`
+- [ ] зафіксовано: транспорт MCP (stdio/HTTP), підтримка image-content, чи віддає агент usage/помилку ліміту
+- [ ] зафіксовано поведінку permission-запитів
+
+**SPIKE-03 · Claude Code (+Codex) via ACP adapters** — agent-bridge · M0 · S · SPIKE-02
+Той самий скрипт для Claude Code через ACP-адаптер (звичайний акаунт) і smoke для Codex-адаптера.
+- [ ] таблиця відмінностей провайдерів (auth, MCP, image, usage) у ADR 0002
+
+**CONTRACT-01 · Board primitives schemas** — architect · M0 · M · ARCH-01
+zod-схеми всіх примітивів і `BoardApi`, експорт JSON Schema для MCP; приклади зі специфікації як фікстури.
+- [ ] усі 8 примітивів + `AnswerFrame` + `author`
+- [ ] приклади зі специфікації валідні, невалідні — відхиляються (тести)
+
+**CONTRACT-02 · Events, IPC, config** — architect · M0 · S · ARCH-01
+`events.ts`, `ipc.ts`, `config.ts` за розділом 2.
+- [ ] 7 подій пета + службові типізовані
+- [ ] конфіг-схема з дефолтами, без жодних конкретних URL/предметів
+
+**CONTRACT-03 · SQLite schema** — architect · M0 · M · ARCH-01
+`schema.sql` + TS-типи рядків; таблиці розділу 2, FTS5 для матеріалів, міграційна нумерація.
+- [ ] схема застосовується до порожньої БД у тесті
+- [ ] ADR вибору драйвера SQLite (див. відкриті питання)
+
+**CONTRACT-04 · MCP tool catalog + AgentProvider** — architect · M0 · M · CONTRACT-01, SPIKE-02
+Каталог інструментів: `board_add_frame`, `board_add_text`, `board_add_curve`, `board_add_series`, `board_add_slide`, `board_add_image`, `board_add_diagram`, `board_annotate`, `board_add_answer_frame`, `submit_verdict`, `search_materials`, `read_material`, `get_slide_image`, `lesson_*`, `learner_*`, `concepts_save`, `plan_save`, `review_items_save`. Інтерфейс `AgentProvider`/`AgentSession`.
+- [ ] кожен інструмент має input/output-схему і опис для моделі
+- [ ] `AgentProvider` покриває spawn, auth-статус, usage (опційно), cancel
+
+**CONTRACT-05 · Lesson, task, verdict, concepts, plan schemas** — architect · M0 · M · ARCH-01
+`lesson.ts`, `learning.ts`: шаблон уроку як дані, `MicroTask`, `Verdict`, `HintLevel`, `Confidence`, `concepts.json`, `plan.json`.
+- [ ] приклад дефолтного шаблону (5 етапів) валідний
+- [ ] `plan.json` підтримує порядок, пропуск, статус, `locked` для пройденого, привʼязку до дедлайнів
+
+### M1 — вертикальний зріз
+
+**SHELL-01 · Electron skeleton** — architect · M1 · M · ARCH-01, SPIKE-01
+main/preload/renderer, contextIsolation, прапорці Wayland з ADR 0001, одне вікно.
+- [ ] `pnpm dev` запускає вікно на Linux Wayland і X11
+- [ ] renderer без Node-доступу, лише preload API
+
+**SHELL-02 · Config loader, event bus, typed IPC** — architect · M1 · M · SHELL-01, CONTRACT-02
+Завантаження/валідація конфігу з userData, шина подій у main з ретрансляцією в renderer, типізований IPC.
+- [ ] невалідний конфіг → зрозуміла помилка, не краш
+- [ ] подія з main доходить у renderer і навпаки (тест)
+
+**SHELL-03 · Service host** — architect · M1 · M · SHELL-02, STORE-01, AGENT-03, AGENT-01
+Запуск/зупинка storage, MCP-сервера, ACP-сесії; graceful shutdown, логування в файл.
+- [ ] закриття вікна не лишає дочірніх процесів CLI
+- [ ] падіння CLI → подія в UI, застосунок живий
+
+**STORE-01 · SQLite layer + library layout** — data-ingest · M1 · M · CONTRACT-03, CONTRACT-02
+Драйвер, міграції, репозиторії; резолвер `<library>/<course>/{slides,transcripts,assignments,notes,lessons}/` + `concepts.json`, `plan.json`; створення курсу з конфігу.
+- [ ] міграції ідемпотентні
+- [ ] шляхи лише з конфігу; тест на тимчасовій бібліотеці
+
+**BOARD-01 · tldraw integration + tutor/student layers** — board-engine · M1 · M · SPIKE-01, CONTRACT-01
+Компонент `<Board/>`, мітка `author` на shape, гумка/undo студента ігнорують елементи тютора, тютор-елементи заблоковані від редагування.
+- [ ] тест: стерти/undo після малювання поверх тютор-елемента не змінює його
+- [ ] `BoardApi` реалізований як фасад
+
+**BOARD-02 · Pen pressure & smoothing** — board-engine · M1 · S · BOARD-01
+Pointer Events тиск у ширину штриха, згладжування за ADR 0001, коректна поведінка мишею.
+- [ ] штрих з різним тиском має змінну ширину (візуальний снапшот-тест)
+
+**BOARD-03 · Layout engine** — board-engine · M1 · M · CONTRACT-01
+Чиста функція: послідовність фреймів/елементів → позиції згори вниз без перетинів, вимір висоти контенту, перерозкладка при зміні; авто-скрол до нового фрейму.
+- [ ] property-тест: жодних перетинів для випадкових наборів
+- [ ] модель ніде не передає координати
+
+**BOARD-04 · Frame + Text/KaTeX primitives** — board-engine · M1 · S · BOARD-01, BOARD-03
+Рендер `Frame` і `Text` з `latex: true` через KaTeX.
+- [ ] `{"text":"Y = C + I + G","latex":true}` рендериться формулою
+- [ ] помилка LaTeX → текст із позначкою, не краш
+
+**BOARD-05 · Function curve with parameter animation** — board-engine · M1 · M · BOARD-04
+Каталог кривих (demand, supply, …) як дані, рендер осей/кривої, анімація `shift.from→to` (Motion або rAF), програвання повторно.
+- [ ] `{"curve":"demand","shift":{"from":0,"to":20}}` анімує зсув
+- [ ] новий тип кривої додається без зміни рендера
+
+**BOARD-06 · Answer frame + confidence + frame snapshot** — board-engine · M1 · M · BOARD-02, BOARD-04, CONTRACT-05
+Фрейм «Твоя відповідь» поруч із задачею, вибір впевненості (впевнено/не дуже/вгадую), віджети для структурованої відповіді (число/напрямок/варіант) за типом `MicroTask`, `snapshotFrame(id)` → PNG лише цього фрейму.
+- [ ] PNG містить лише штрихи фрейму (тест розміру/вмісту)
+- [ ] «Перевір» неактивна без вибору впевненості
+
+**BOARD-07 · Verdict overlay** — board-engine · M1 · S · BOARD-06
+Відображення `Verdict`: статус правильно/частково/ще ні, коментарі з привʼязкою до областей поверх рукопису (тютор-шар).
+- [ ] коментарі не зсувають рукопис і не стираються гумкою студента
+
+**AGENT-01 · ACP client core + chat stream** — agent-bridge · M1 · M · SPIKE-02, CONTRACT-04
+Spawn CLI, initialize, session/new з MCP, prompt (текст + image), стрім повідомлень/tool calls у шину, cancel, permission-політика (дозволені лише наші MCP-інструменти).
+- [ ] інтеграційний тест з testkit fake agent
+- [ ] стрім чату доходить у renderer по IPC
+
+**AGENT-02 · Providers: antigravity, claude-code** — agent-bridge · M1 · S · AGENT-01, SPIKE-03
+Реєстр провайдерів, команди з конфігу (`agy acp` дефолт), детекція наявності і auth-статусу.
+- [ ] перемикання провайдера лише через конфіг
+- [ ] відсутній CLI → зрозуміле повідомлення
+
+**AGENT-03 · MCP server skeleton + renderer bridge** — agent-bridge · M1 · M · CONTRACT-04, CONTRACT-02
+MCP TS SDK, транспорт з ADR 0002, реєстрація інструментів з каталогу, проксі викликів дошки в renderer через IPC з поверненням `BoardElementId`/помилки валідації.
+- [ ] невалідний JSON від моделі → помилка з поясненням, дошка не змінюється
+
+**AGENT-04 · MCP board tools (M1)** — agent-bridge · M1 · S · AGENT-03, BOARD-04, BOARD-05, BOARD-06
+`board_add_frame`, `board_add_text`, `board_add_curve`, `board_add_answer_frame`.
+- [ ] fake agent ставить 3 примітиви + фрейм відповіді, e2e бачить їх на дошці
+
+**AGENT-05 · Check flow: snapshot → verdict** — agent-bridge · M1 · M · AGENT-01, AGENT-04, BOARD-07, CHECK-01
+На «Перевір»: якщо `MicroTask` має code-тип — локальний `checkers`, без моделі; інакше prompt з PNG фрейму + умовою задачі + впевненістю; модель відповідає через `submit_verdict`; вердикт → дошка + подія `task_correct|task_wrong`.
+- [ ] тест: code-тип не викликає модель
+- [ ] тест: у prompt лише один image — фрейм відповіді
+
+**CHECK-01 · Local checkers** — learning-engine · M1 · S · CONTRACT-05
+Перевірки: число (допуск, одиниці), напрямок зсуву, вибір варіанта → `Verdict`.
+- [ ] таблиця юніт-тестів граничних значень
+
+**LESSON-01 · Template loader + minimal runner** — learning-engine · M1 · M · CONTRACT-05, CONTRACT-04
+Завантаження шаблону з `templates/lessons/`, мінімальний раннер (один етап «кейс → мікрозадача»), системний промпт тютора з правилами інструментів і економії (`packages/lesson/prompts/`).
+- [ ] шаблон замінюється файлом без зміни коду
+- [ ] раннер з fake agent доходить до мікрозадачі
+
+**UI-01 · Design system, themes, lesson layout** — ui-pet · M1 · M · SHELL-01
+Tailwind + shadcn/Radix, токени, темна/світла теми, розкладка: дошка ~70%, чат збоку (згортається), місце під смугу плану зверху.
+- [ ] перемикання теми без перезапуску
+- [ ] згортання чату розширює дошку
+
+**UI-02 · Chat panel** — ui-pet · M1 · M · UI-01, AGENT-01
+Стрім повідомлень, markdown + KaTeX, згорнуті tool calls, поле вводу завжди доступне під час уроку.
+- [ ] можна написати питання посеред анімації/перевірки
+
+**QA-01 · Testkit: fake ACP agent + e2e harness** — qa · M1 · M · CONTRACT-04, SHELL-01
+Фейковий ACP-агент, що програє скрипти (JSON) викликів MCP і відповідей; Playwright-Electron harness; запис усіх prompt у лог для асертів.
+- [ ] CI запускає e2e без реальних моделей
+- [ ] скрипт сценарію пишеться без коду
+
+**QA-02 · M1 vertical slice e2e** — qa · M1 · S · AGENT-05, UI-02, LESSON-01, SHELL-03
+e2e за критерієм M1 + чекліст ручного прогону з реальним `agy`.
+- [ ] e2e зелений у CI на Linux
+- [ ] `docs/qa/m1-manual.md` заповнений
+
+### M2 — повне ядро
+
+**SHELL-04 · Hotkeys + external tools detection** — architect · M2 · S · SHELL-02
+Хоткеї з конфігу («Перевір», undo, згорнути чат); детекція yt-dlp, LibreOffice, Playwright-браузера, CLI агентів → статус у UI.
+- [ ] хоткей «Перевір» працює, коли фокус на дошці
+- [ ] відсутній інструмент показується з підказкою, застосунок працює
+
+**BOARD-08 · Real data series primitive** — board-engine · M2 · M · BOARD-03, DATA-01
+`{"series":"inflation","country":"UA","years":[2015,2025]}` → запит через IPC до data-sources, графік, позначка джерела.
+- [ ] офлайн з кешу; немає даних → повідомлення у фреймі
+
+**BOARD-09 · Slide with annotations** — board-engine · M2 · M · BOARD-03, INGEST-01
+`{"slide":"lecture5.pdf","page":12}` → pdf.js рендер сторінки з бібліотеки курсу, анотації поверх.
+- [ ] неіснуюча сторінка → помилка інструменту, не краш
+
+**BOARD-10 · Image + Annotation primitives** — board-engine · M2 · M · BOARD-03, DATA-01
+Зображення (Wikimedia Commons) з атрибуцією/ліцензією; анотація (стрілка/виділення) на будь-якому елементі за id.
+- [ ] атрибуція відображається завжди
+- [ ] анотація слідує за елементом при перерозкладці
+
+**BOARD-11 · Diagram (blocks/arrows + Mermaid)** — board-engine · M2 · M · BOARD-03
+Схема з блоків/стрілок (авто-розкладка) і з Mermaid-тексту.
+- [ ] обидва формати рендеряться; невалідний Mermaid → помилка інструменту
+
+**BOARD-12 · Board persistence** — board-engine · M2 · S · BOARD-01
+Серіалізація/відновлення дошки уроку (обидва шари) у `lessons/`.
+- [ ] перезапуск застосунку відновлює дошку ідентично (снапшот-тест)
+
+**AGENT-06 · MCP tools (M2): board rest + materials** — agent-bridge · M2 · M · AGENT-03, BOARD-08..11, STORE-02
+`board_add_series`, `board_add_slide`, `board_add_image`, `board_add_diagram`, `board_annotate`, `search_materials` (FTS), `read_material` (текст, обмеження в межах бібліотеки), `get_slide_image` (лише на запит).
+- [ ] `read_material` не читає за межами `libraryPath` (тест)
+- [ ] кожен інструмент покритий сценарієм fake agent
+
+**AGENT-07 · Context economy** — agent-bridge · M2 · M · AGENT-01, LESSON-02
+Старі кроки уроку стискаються в підсумок (запит агенту за явних точок етапів), слайди за замовчуванням текстом, знімки дошки лише при «Перевір».
+- [ ] тест: розмір контексту після N кроків обмежений
+- [ ] лог промптів не містить зображень, окрім фрейму відповіді/`get_slide_image`
+
+**AGENT-08 · Usage, limits, resume, Codex** — agent-bridge · M2 · M · AGENT-02, BOARD-12, LESSON-04
+Usage-індикатор, якщо провайдер віддає; детекція вичерпання ліміту → збереження уроку (дошка, стан, підсумок) → продовження пізніше або з іншим провайдером (регідратація з підсумку); провайдер Codex через ACP-адаптер.
+- [ ] симульований ліміт у fake agent → урок збережено, продовжено на іншому провайдері
+- [ ] немає usage → індикатор прихований
+
+**STORE-02 · FTS index + search API** — data-ingest · M2 · M · STORE-01, INGEST-01
+Індексація тексту слайдів (по сторінках), транскриптів, нотаток, завдань; інкрементальна переіндексація; API пошуку з посиланням на файл/сторінку.
+- [ ] змінений файл переіндексується, незмінений — ні
+- [ ] результат містить шлях і сторінку
+
+**INGEST-01 · PDF & pptx processing** — data-ingest · M2 · M · STORE-01
+pdf.js витяг тексту по сторінках; .pptx → PDF через LibreOffice, якщо є, інакше лише текст + підказка встановити LibreOffice.
+- [ ] обидві гілки pptx покриті тестами з фікстурами
+
+**INGEST-02 · Moodle session** — data-ingest · M2 · M · STORE-01, SHELL-04
+Playwright з persistent storageState: перший логін у видимому вікні, перевірка валідності сесії, ручний перелогін при злітанні (подія в UI).
+- [ ] протухла сесія → подія `moodle_relogin_required`, без падіння синку
+
+**INGEST-03 · Moodle incremental sync: files & links** — data-ingest · M2 · M · INGEST-02
+Обхід курсів з конфігу, завантаження лише нового (sync_state), розкладка по папках, посилання (вкл. YouTube) у БД.
+- [ ] повторний синк на моку не качає нічого
+- [ ] Moodle URL і курси лише з конфігу
+
+**INGEST-04 · Moodle assignments & exam dates** — data-ingest · M2 · S · INGEST-03
+Завдання → `assignments/`, дедлайни і дати іспитів → таблиця `deadlines`.
+- [ ] на мок-сторінці коректно парсяться дати
+
+**INGEST-05 · YouTube subtitles + term reconciliation** — data-ingest · M2 · M · INGEST-03, INGEST-01
+yt-dlp лише субтитри (ручні, інакше авто) → `transcripts/`; відео без субтитрів позначається; терміни з автосубтитрів звіряються з глосарієм слайдів (локально).
+- [ ] відео без субтитрів має позначку в БД/UI
+- [ ] тест: спотворений термін з авто-субтитрів виправлено/позначено
+
+**DATA-01 · External data: World Bank, FRED, NBU, Wikimedia** — data-ingest · M2 · M · STORE-01
+Адаптери з єдиною схемою серії, каталог аліасів (`inflation` → коди джерел), кеш у SQLite; пошук зображень Wikimedia Commons з фільтром вільних ліцензій і атрибуцією.
+- [ ] контрактні тести з записаними відповідями (без мережі в CI)
+- [ ] зображення без вільної ліцензії не повертаються
+
+**LESSON-02 · Full default template runner** — learning-engine · M2 · M · LESSON-01, AGENT-06
+5 етапів: Recap (заглушка до M3), загальна картина, наскрізний кейс (теорія → приклад → нюанси → мікрозадача), живі графіки, підсумок + анонс; перепитування будь-коли; подія `lesson_stage_changed`.
+- [ ] e2e: урок проходить усі етапи з fake agent
+- [ ] питання в чаті посеред етапу не ламає стан раннера
+
+**LESSON-03 · Hint ladder** — learning-engine · M2 · S · LESSON-02, AGENT-05
+Натяк → напрямок → розвʼязаний крок; рівень підказки фіксується як доказ; подія `hint_used`, `stuck`.
+- [ ] рівні строго послідовні, кожен записаний у `evidence`
+
+**LESSON-04 · Lesson summary & save** — learning-engine · M2 · S · LESSON-02, BOARD-12
+Підсумок уроку від тютора, збереження дошка+чат+підсумок у `lessons/`, подія `lesson_done`.
+- [ ] урок відкривається з історії з усім вмістом
+
+**UI-03 · Lesson controls** — ui-pet · M2 · M · UI-01, LESSON-02, LESSON-03, AGENT-08
+Смуга плану уроку зверху (етапи, поточний), кнопки драбини підказок, індикатор usage, діалог вичерпання ліміту (зберегти / інший провайдер).
+- [ ] смуга оновлюється за `lesson_stage_changed`
+
+**UI-04 · Home screen** — ui-pet · M2 · M · UI-01, INGEST-03
+Курси з конфігу, старт уроку, статус синку, вхід у щоденне повторення (активується в M3), місце під пропозицію режиму іспиту і пет.
+- [ ] старт уроку з головного екрана в 1–2 кліки
+
+**UI-05 · Settings + Moodle relogin + sync** — ui-pet · M2 · S · UI-01, SHELL-02, INGEST-02
+Редагування конфігу (бібліотека, Moodle URL, курси, провайдер, хоткеї), кнопка синку, перелогін Moodle, статус зовнішніх інструментів.
+- [ ] зміни зберігаються у конфіг і валідуються схемою
+
+**UI-06 · Materials & lesson history** — ui-pet · M2 · M · UI-01, STORE-02, LESSON-04
+Перегляд папок курсу, PDF-переглядач, транскрипти (позначка «без субтитрів»), нотатки, ДЗ, історія уроків.
+- [ ] пошук по матеріалах через FTS з UI
+
+**QA-03 · M2 e2e + fixtures** — qa · M2 · M · AGENT-06, AGENT-08, LESSON-04, INGEST-05, UI-06
+Мок-Moodle (статичні сторінки), записані відповіді API даних, e2e на всі примітиви, повний урок, ліміт/відновлення, grep-перевірка на хардкод URL/предметів.
+- [ ] критерій M2 автоматизовано, крім ручного реального Moodle
+
+### M3 — навчальна модель, план курсу, повторення
+
+**LEARN-01 · Concept graph core** — learning-engine · M3 · S · CONTRACT-05, STORE-01
+Завантаження/валідація `concepts.json`, синхронізація з таблицями, операції графа (передумови, топосорт, цикли → помилка).
+- [ ] цикл залежностей відхиляється з поясненням
+
+**LEARN-02 · Build concept graph (explicit action)** — learning-engine · M3 · M · LEARN-01, AGENT-09, STORE-02
+Флоу «Побудувати граф понять»: промпт агенту читати матеріали курсу (через `search_materials`/`read_material`), результат через `concepts_save`; лише за явною дією студента.
+- [ ] без дії студента жодного виклику моделі (тест)
+- [ ] повторна побудова зберігає id наявних понять і прогрес
+
+**PLAN-01 · Course plan storage & ops** — learning-engine · M3 · S · CONTRACT-05, STORE-01
+`plan.json` + таблиці `course_plan/plan_items`: теми → поняття → уроки, привʼязка до дедлайнів/іспитів, статуси; операції: змінити порядок, пропустити тему, позначити пройденим (`locked`).
+- [ ] заблоковані (пройдені) пункти не змінюються жодною операцією
+- [ ] файл і БД узгоджені після кожної операції (тест)
+
+**PLAN-02 · Generate course plan** — learning-engine · M3 · M · PLAN-01, LEARN-02, INGEST-04, AGENT-09
+За явною дією агент будує план із силабуса і всіх завантажених матеріалів (слайди, транскрипти, завдання, дати з Moodle): порядок тем і понять (з урахуванням графа), розбивка на уроки, привʼязка до дедлайнів/іспитів; збереження через `plan_save`.
+- [ ] план валідний за схемою, кожне поняття плану існує в графі
+- [ ] уроки до дедлайну/іспиту розміщені раніше за дату (перевірка кодом)
+
+**PLAN-03 · Update plan after sync** — learning-engine · M3 · M · PLAN-02, INGEST-03
+Після `sync_done` з новими матеріалами UI пропонує «Оновити план»; агент отримує дифф нових матеріалів і поточний план; пройдене і ручні зміни студента (порядок, пропуски) зберігаються.
+- [ ] тест: оновлення не змінює `locked` і пропущені пункти
+- [ ] оновлення не запускається без дії студента
+
+**AGENT-09 · Learning MCP tools** — agent-bridge · M3 · S · AGENT-03, LEARN-01, PLAN-01
+`concepts_save`, `plan_save`, `learner_get_state` (стан понять, слабкі, згасаючі, хибні уявлення), `learner_record_misconception`, `review_items_save`; валідація за контрактом.
+- [ ] невалідний граф/план відхиляється з помилкою для моделі
+
+**LEARN-03 · Understanding score** — learning-engine · M3 · S · LEARN-01, LESSON-03
+Розуміння 0–100%: зважена сума доказів (з першої спроби — багато; з підказкою — менше залежно від рівня; помилка — мінус); ваги в конфігу.
+- [ ] юніт-тести монотонності (глибша підказка → менший приріст)
+
+**LEARN-04 · FSRS memory** — learning-engine · M3 · S · LEARN-01
+FSRS (бібліотека, напр. ts-fsrs): мапінг доказу на оцінку, стабільність, дата наступного повторення, поріг ймовірності пригадування в конфігу.
+- [ ] симуляція: успіхи збільшують інтервал, помилка скорочує
+
+**LEARN-05 · Misconceptions + propagation** — learning-engine · M3 · M · LEARN-03
+Запис хибного уявлення при «впевнено + неправильно», черга для окремого розбору тютором; якщо B стабільно не вдається — планування перевірки передумови A.
+- [ ] «вгадую + неправильно» не створює хибного уявлення
+- [ ] N невдач B → у черзі перевірка A (поріг у конфігу)
+
+**LEARN-06 · Concept states, events, manual control** — learning-engine · M3 · S · LEARN-03, LEARN-04
+Стани нове/вчу/засвоєне/згасає з розуміння+памʼяті; події `concept_mastered`, `concept_fading`; «це знаю, пропусти» / «розбери глибше».
+- [ ] подія публікується один раз на перехід стану
+
+**LESSON-05 · Recap stage** — learning-engine · M3 · S · LEARN-06, LESSON-02, PLAN-01
+Етап Recap: 2–3 мікрозадачі з понять, що згасають, + місток до нової теми з плану; підсумок тютора доповнює цифри моделі.
+- [ ] вибір понять детермінований кодом, модель лише формулює задачі
+
+**LESSON-06 · Exam prep mode** — learning-engine · M3 · M · LESSON-05, LEARN-05, INGEST-04
+Шаблон `exam-prep.json`: кейси, пастки, нюанси з усіх тем, пріоритет слабких понять і хибних уявлень; пропозиція за 1–2 тижні до дати іспиту з Moodle.
+- [ ] тест: пропозиція зʼявляється лише у вікні 1–2 тижні до дати
+
+**REVIEW-01 · Daily session scheduler** — learning-engine · M3 · M · LEARN-06, AGENT-09
+Сесія 5–10 хв без нового матеріалу: порядок спершу згасаючі, потім слабкі; переважно code-checked формати; банк карток повторення (`review_items`) поповнюється агентом лише в інтерактивних сесіях.
+- [ ] тривалість сесії обмежена оцінкою часу карток
+- [ ] частка code-checked карток ≥ налаштованого мінімуму
+
+**REVIEW-02 · Code-checked formats** — learning-engine · M3 · M · REVIEW-01, CHECK-01, BOARD-05
+«Передбач — відповідь, потім анімація» (напрямок/вибір → анімація кривої), «Швидкий розрахунок» (число), «Знайди помилку» в code-варіанті (вибір).
+- [ ] жоден з цих форматів не викликає модель (тест)
+
+**REVIEW-03 · Model-checked formats** — learning-engine · M3 · S · REVIEW-01, AGENT-05
+«Намалюй з памʼяті» (знімок фрейму → модель), «Знайди помилку» в model-варіанті.
+- [ ] до моделі йде лише фрейм відповіді
+
+**UI-07 · Course map** — ui-pet · M3 · M · LEARN-06, UI-01
+Граф понять з кольорами станів (нове/вчу/засвоєне/згасає), деталі поняття (розуміння, наступне повторення, хибні уявлення), дії «знаю/глибше», кнопка «Побудувати граф».
+- [ ] колір вузла змінюється за подією стану без перезавантаження
+
+**UI-08 · Course plan view & edit** — ui-pet · M3 · M · PLAN-01, PLAN-03, UI-01
+Перегляд плану (теми, уроки, дедлайни/іспити), drag-and-drop порядку, «пропустити тему», кнопки «Побудувати план» / «Оновити план» (активна після синку з новими матеріалами); пройдене візуально заблоковане.
+- [ ] перетягування пройденого пункту неможливе
+- [ ] зміни зберігаються через PLAN-01
+
+**UI-09 · Daily review screen** — ui-pet · M3 · S · REVIEW-02, REVIEW-03, UI-04
+Запуск щоденної сесії з головного екрана, прогрес, підсумок сесії; пропозиція режиму іспиту на головному.
+- [ ] сесія доступна без відкриття уроку
+
+**QA-04 · M3 e2e + learning simulation** — qa · M3 · M · PLAN-03, LESSON-06, REVIEW-03, UI-08, UI-09
+Симуляція студента (послідовності доказів) для моделі засвоєння; e2e: побудова графа і плану, оновлення плану після синку, recap, щоденна сесія, карта курсу.
+- [ ] критерій M3 автоматизовано
+
+### M4 — пет, дизайн, полірування
+
+**PET-01 · Pet character & sprites** — ui-pet · M4 · M · UI-01
+Власний піксельний персонаж (не копія маскота Rivendell): спрайт-шити станів (спокій, радість, сум, думає, святкує) і стадії росту; формат анімацій як дані.
+- [ ] усі стани і стадії є в спрайтах, затверджені людиною
+
+**PET-02 · Pet runtime, growth & mood** — ui-pet · M4 · M · PET-01, SHELL-02, LEARN-06
+Підписка на 7 подій шини, стан-машина анімацій; ріст від частки засвоєних понять курсу, сум коли багато згасаючих; місце на головному екрані й в уроці.
+- [ ] e2e: кожна подія викликає відповідну анімацію
+- [ ] ріст/сум обчислюються з моделі засвоєння, пороги в конфігу
+
+**UI-10 · Design polish iterations** — ui-pet · M4 · M · UI-03, UI-07, UI-08, PET-02
+Ітерації візуалу: мінімум рамок, Motion-переходи, узгодження тем; знімки екранів до/після на ревʼю людині.
+- [ ] перелік правок від людини закритий; візуальні снапшот-тести оновлені
+
+**QA-05 · Cross-OS builds & pen checklist** — qa · M4 · M · SHELL-01, UI-10
+Неупаковані збірки для Linux/Windows/macOS (без інсталятора), ручний чекліст пера/тиску на різних планшетах, регресійний прогін M1–M3.
+- [ ] `docs/qa/cross-os.md` заповнений для доступних ОС/планшетів
+- [ ] критичних регресій немає
+
+**Разом: 79 задач** (M0 — 10, M1 — 22, M2 — 24, M3 — 19, M4 — 4).
+
+---
+
+## 5. Хвилі паралелізації
+
+Задача стартує, коли всі залежності змерджені. Усередині хвилі задачі різних ролей — паралельно.
+
+| Хвиля | Задачі |
+|---|---|
+| W0 | ARCH-01 |
+| W1 | ARCH-02, SPIKE-01, SPIKE-02, CONTRACT-01, CONTRACT-02, CONTRACT-03, CONTRACT-05 |
+| W2 | SPIKE-03, CONTRACT-04, CHECK-01, BOARD-03 (після CONTRACT-01), STORE-01 |
+| W3 (M1) | SHELL-01, BOARD-01, AGENT-01, AGENT-03, LESSON-01 |
+| W4 | SHELL-02, BOARD-02, BOARD-04, AGENT-02, UI-01, QA-01, BOARD-12 |
+| W5 | BOARD-05, BOARD-06, SHELL-03, UI-02, SHELL-04 |
+| W6 | BOARD-07, AGENT-04 → AGENT-05 |
+| W7 | QA-02 — **гейт M1** |
+| W8 (M2) | INGEST-01, INGEST-02, DATA-01, BOARD-11 |
+| W9 | STORE-02, INGEST-03, BOARD-08, BOARD-09, BOARD-10, UI-05 |
+| W10 | AGENT-06, INGEST-04, INGEST-05, UI-04 |
+| W11 | LESSON-02 |
+| W12 | LESSON-03, LESSON-04, AGENT-07 |
+| W13 | AGENT-08, UI-06 → UI-03 |
+| W14 | QA-03 — **гейт M2** |
+| W15 (M3) | LEARN-01, PLAN-01 |
+| W16 | AGENT-09, LEARN-03, LEARN-04 |
+| W17 | LEARN-02, LEARN-05, LEARN-06 |
+| W18 | PLAN-02, LESSON-05, REVIEW-01, UI-07 |
+| W19 | PLAN-03, LESSON-06, REVIEW-02, REVIEW-03 |
+| W20 | UI-08, UI-09 |
+| W21 | QA-04 — **гейт M3** |
+| W22 (M4) | PET-01 (можна раніше, з M2 — залежить лише від UI-01) |
+| W23 | PET-02 → UI-10 → QA-05 — **гейт M4** |
+
+Критичний шлях: ARCH-01 → CONTRACT-01/04 → AGENT-01/03 → AGENT-04 → AGENT-05 → QA-02 → … → LEARN-02 → PLAN-02 → PLAN-03 → UI-08 → QA-04.
+Пет (PET-01) і data-ingest задачі M2 (INGEST-*, DATA-01) можна тягнути наперед паралельно з M1, якщо є вільні агенти.
+
+---
+
+## 6. Правила роботи агентів
+
+**Роздача (оркестратор).**
+- Оркестратор веде статус у `docs/STATUS.md` через `node scripts/tasks.mjs set` — єдиний, хто його редагує. Цей файл (TASKS.md) — незмінний опис задач.
+- Бере задачі поточної хвилі з виконаними залежностями, запускає сабагента ролі-власника з ID задачі, посиланням на контракти і критерії. Не більше одного активного агента на роль; до 4–5 паралельно.
+- Кожен агент працює в окремому `git worktree`.
+- Блокер (потрібна зміна контракту/чужої зони) → агент зупиняється і повертає опис; оркестратор створює задачу власнику.
+
+**Гілки і PR.**
+- Одна задача = одна гілка `task/<ID>-<slug>` = один PR. Коміти з префіксом ID (`BOARD-03: ...`).
+- PR змінює лише файли ролі-власника (перевірка CODEOWNERS-подібним скриптом у CI).
+
+**Contract-first.**
+- Типи/схеми з `packages/contracts` — джерело правди; дані між пакетами валідуються zod на межах (MCP, IPC, файли).
+- Зміна контракту — окремий PR `architect` з міткою `contract-change` до PR споживачів.
+
+**Тести.**
+- Vitest: юніт-тести в кожному пакеті (чисті функції: layout, checkers, mastery, FSRS, plan ops — обовʼязково).
+- Playwright (Electron): e2e у `e2e/` через testkit fake agent. Реальні моделі в CI не викликаються (економія лімітів); живі прогони — ручні, позначені `@live`.
+- Зовнішні сервіси (Moodle, World Bank/FRED/НБУ, Wikimedia, YouTube) — моки/записані відповіді.
+
+**Ревʼю.**
+- Кожен PR: `architect` (контракти, межі, архітектура).
+- PR, що змінюють користувацький флоу: + `qa`.
+- PR `ui-pet` з візуалом: скріншоти теми світла/темна; фінальне слово по дизайну — людина.
+
+**Definition of Done.**
+1. Усі критерії приймання задачі виконані і показані (тест або скріншот/лог).
+2. `pnpm -r typecheck lint test` зелені; e2e зачеплених флоу зелені.
+3. Немає хардкоду URL, предметів, шляхів, провайдера — лише конфіг.
+4. Немає фонових викликів моделі; зображення до моделі — лише фрейм відповіді або явний `get_slide_image`.
+5. Файли лише в зоні ролі; контракти не змінені поза `contract-change`.
+6. PR зарецензований і змерджений; оркестратор відмітив задачу.
+
+---
+
+## 7. Відкриті питання (для людини)
+
+1. **Ваги доказів і поріг FSRS** — стартові значення (спец: підбираються на практиці); пороги «стабільно не вдається» для пропагації, згасання/засвоєння для станів.
+2. **Локальна перевірка рукописних відповідей**: код може перевірити лише структуровану відповідь. Пропозиція — у фреймі відповіді віджети (поле числа, кнопки напрямку/варіанта) + рукопис для виводу. Підтвердити.
+3. **FRED API потребує безкоштовного ключа** — прийнятно зберігати в конфігу, чи лише World Bank/НБУ?
+4. **Драйвер SQLite**: `better-sqlite3` (нативна збірка під Electron на 3 ОС) vs вбудований `node:sqlite`. Рішення в CONTRACT-03.
+5. **Транспорт MCP** (stdio vs локальний HTTP) — за результатами SPIKE-02; якщо `agy` підтримує лише один.
+6. **Codex**: який ACP-адаптер і чи це обовʼязково для v1 (зараз M2, AGENT-08).
+7. **Банк карток повторення**: коли агент їх генерує без фонових викликів — у кінці уроку, на старті щоденної сесії, чи обидва?
+8. **Звірка термінів автосубтитрів**: лише локальний fuzzy-match зі слайдами, чи допускається агент за явною дією?
+9. **Каталог кривих і серій** для макроекономіки: які криві (AD/AS, IS-LM, Phillips…) і показники/країни потрібні першими.
+10. **Силабус**: де він береться — окремий файл з Moodle, автоматичне визначення, чи студент вказує вручну?
+11. **Гранулярність побудови графа/плану**: весь курс за раз (ризик ліміту) чи потемно.
+12. **Курс без дат іспитів у Moodle**: чи потрібен ручний ввід дат для режиму іспиту і привʼязки плану.
+13. **Mermaid**: рендерити як SVG-зображення (простіше) чи конвертувати в tldraw-фігури (можна анотувати частини).
+14. **Пет**: хто затверджує концепт/імʼя/стиль; кількість стадій росту.
+15. **Хоткеї за замовчуванням** («Перевір», підказка).
+16. **Тестове залізо**: які планшети і чи є доступ до Windows/macOS для QA-05.

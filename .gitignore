@@ -1,0 +1,15 @@
+node_modules/
+dist/
+out/
+.vite/
+coverage/
+*.log
+.env
+.env.*
+**/storageState*.json
+**/cookies*.json
+.DS_Store
+# Локальні налаштування Claude Code
+.claude/settings.local.json
+# Worktree агентів, якщо створюються в репо
+.claude/worktrees/

@@ -10,5 +10,10 @@
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.15.0",
+    "@tutor/contracts": "workspace:*",
+    "zod": "4.6.7"
   }
 }

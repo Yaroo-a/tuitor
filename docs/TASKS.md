@@ -176,6 +176,8 @@ zod-схеми всіх примітивів і `BoardApi`, експорт JSON 
 main/preload/renderer, contextIsolation, прапорці Wayland з ADR 0001, одне вікно.
 - [ ] `pnpm dev` запускає вікно на Linux Wayland і X11
 - [ ] renderer без Node-доступу, лише preload API
+- [ ] (BOARD-01) CI-job `board-selftest`: xvfb-run + `pnpm --filter @tutor/board selftest --ozone=x11 --no-sandbox`, артефакт звіту (фрагмент у PR #14)
+- [ ] renderer підключає Vite-плагін `@tutor/board/vite` (шрифти Excalidraw локально); CSP забороняє http(s) (фолбек шрифтів на esm.sh)
 
 **SHELL-02 · Config loader, event bus, typed IPC** — architect · M1 · M · SHELL-01, CONTRACT-02
 Завантаження/валідація конфігу з userData, шина подій у main з ретрансляцією в renderer, типізований IPC.

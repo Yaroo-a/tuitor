@@ -188,6 +188,7 @@ main/preload/renderer, contextIsolation, прапорці Wayland з ADR 0001, �
 Завантаження/валідація конфігу з userData, шина подій у main з ретрансляцією в renderer, типізований IPC.
 - [ ] невалідний конфіг → зрозуміла помилка, не краш
 - [ ] подія з main доходить у renderer і навпаки (тест)
+- [ ] (ревʼю CONTRACT-02) шляхи провайдера (`adapterEntry`, `profileDir` тощо) з renderer — лише через нативний діалог або з перевіркою існування/виконуваності в main; `board:command-result` лише для pending `requestId` один раз; `agent:*` звіряє активний `sessionId`
 
 **SHELL-03 · Service host** — architect · M1 · M · SHELL-02, STORE-01, AGENT-03, AGENT-01
 Запуск/зупинка storage, MCP-сервера, ACP-сесії; graceful shutdown, логування в файл.
@@ -220,6 +221,7 @@ Pointer Events тиск у ширину штриха, згладжування �
 Рендер `Frame` і `Text` з `latex: true` через KaTeX.
 - [ ] `{"text":"Y = C + I + G","latex":true}` рендериться формулою
 - [ ] помилка LaTeX → текст із позначкою, не краш
+- [ ] (ревʼю BOARD-03) замінити `tutor/layout.ts` новим рушієм `layout/` (без дублювання Rect/overlaps/констант); `groupBoardElements` не відкидає мовчки елементи фрейму відповіді; дублікати id → помилка; property-тест з NaN/Infinity/відʼємними розмірами
 
 **BOARD-05 · Function curve with parameter animation** — board-engine · M1 · M · BOARD-04
 Каталог кривих (demand, supply, …) як дані, рендер осей/кривої, анімація `shift.from→to` (Motion або rAF), програвання повторно.

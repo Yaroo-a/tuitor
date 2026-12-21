@@ -2,11 +2,11 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **0 / 79**
+Готово: **1 / 79**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
-| ARCH-01 | Monorepo scaffold | architect | M0 | M | — | in-progress | task/ARCH-01-monorepo-scaffold |
+| ARCH-01 | Monorepo scaffold | architect | M0 | M | — | done | PR #1 |
 | ARCH-02 | Agent definitions & CLAUDE.md | architect | M0 | S | ARCH-01 | review | закладено стартовим набором; architect перевіряє після ARCH-01 |
 | SPIKE-01 | Pen pressure in Electron + tldraw on Linux/Wayland | board-engine | M0 | M | ARCH-01 | todo |  |
 | SPIKE-02 | agy acp + MCP roundtrip | agent-bridge | M0 | M | ARCH-01 | todo |  |

@@ -6,7 +6,7 @@
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
-| ARCH-01 | Monorepo scaffold | architect | M0 | M | — | todo |  |
+| ARCH-01 | Monorepo scaffold | architect | M0 | M | — | in-progress | task/ARCH-01-monorepo-scaffold |
 | ARCH-02 | Agent definitions & CLAUDE.md | architect | M0 | S | ARCH-01 | review | закладено стартовим набором; architect перевіряє після ARCH-01 |
 | SPIKE-01 | Pen pressure in Electron + tldraw on Linux/Wayland | board-engine | M0 | M | ARCH-01 | todo |  |
 | SPIKE-02 | agy acp + MCP roundtrip | agent-bridge | M0 | M | ARCH-01 | todo |  |

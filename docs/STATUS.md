@@ -27,7 +27,7 @@
 | STORE-01 | SQLite layer + library layout | data-ingest | M1 | M | CONTRACT-03, CONTRACT-02 | todo |  |
 | BOARD-01 | Board engine + tutor/student layers | board-engine | M1 | M | SPIKE-05, CONTRACT-01 | done | PR #14 |
 | BOARD-02 | Pen pressure & smoothing | board-engine | M1 | S | BOARD-01 | todo |  |
-| BOARD-03 | Layout engine | board-engine | M1 | M | CONTRACT-01 | todo |  |
+| BOARD-03 | Layout engine | board-engine | M1 | M | CONTRACT-01 | review | PR #18 (Antigravity) |
 | BOARD-04 | Frame + Text/KaTeX primitives | board-engine | M1 | S | BOARD-01, BOARD-03 | todo |  |
 | BOARD-05 | Function curve with parameter animation | board-engine | M1 | M | BOARD-04 | todo |  |
 | BOARD-06 | Answer frame + confidence + frame snapshot | board-engine | M1 | M | BOARD-02, BOARD-04, CONTRACT-05 | todo |  |

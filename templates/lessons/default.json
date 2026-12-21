@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "id": "default",
+  "name": "Дефолтний шаблон уроку",
+  "description": "Пʼять етапів: Recap понять, що згасають, загальна картина, наскрізний кейс із мікрозадачами, живі графіки та підсумок з анонсом наступного уроку.",
+  "mode": "standard",
+  "allowQuestionsAnytime": true,
+  "stages": [
+    {
+      "id": "recap",
+      "title": "Recap",
+      "goal": "Коротко пригадати 2–3 поняття, що згасають, і зробити місток до нової теми.",
+      "actions": [
+        {
+          "id": "recap-tasks",
+          "kind": "recap_tasks",
+          "instruction": "Дай 2–3 мікрозадачі з понять, що згасають (вибраних кодом).",
+          "repeat": {
+            "min": 2,
+            "max": 3
+          }
+        },
+        {
+          "id": "recap-bridge",
+          "kind": "bridge_to_topic",
+          "instruction": "Поясни звʼязок між повтореними поняттями та новою темою."
+        }
+      ],
+      "questionMoments": [
+        {
+          "id": "recap-check",
+          "trigger": "after_action",
+          "afterActionId": "recap-tasks",
+          "promptHint": "Переважно формати, що перевіряються кодом.",
+          "checkTypes": [
+            "number",
+            "direction",
+            "choice"
+          ],
+          "count": {
+            "min": 2,
+            "max": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "overview",
+      "title": "Загальна картина",
+      "goal": "Пояснити, що це за тема, як вона вписується в курс і навіщо потрібна.",
+      "actions": [
+        {
+          "id": "overview-explain",
+          "kind": "explain_overview",
+          "instruction": "Окресли ключову ідею теми й мотивацію на короткому прикладі."
+        }
+      ],
+      "questionMoments": [
+        {
+          "id": "overview-questions",
+          "trigger": "anytime",
+          "promptHint": "Студент може перепитати про контекст або терміни у будь-який момент."
+        }
+      ]
+    },
+    {
+      "id": "case",
+      "title": "Наскрізний кейс крок за кроком",
+      "goal": "Провести студента через серію кроків: теорія, приклад, нюанси і мікрозадача після кожного кроку.",
+      "repeatable": true,
+      "actions": [
+        {
+          "id": "case-theory",
+          "kind": "present_theory",
+          "instruction": "Поясни теорію поточного кроку на дошці (текст, формула або схема)."
+        },
+        {
+          "id": "case-example",
+          "kind": "show_example",
+          "instruction": "Покажи конкретний приклад для цього кроку."
+        },
+        {
+          "id": "case-nuances",
+          "kind": "highlight_nuances",
+          "instruction": "Зверни увагу на нюанси та типові пастки."
+        }
+      ],
+      "questionMoments": [
+        {
+          "id": "case-check",
+          "trigger": "after_nuances",
+          "promptHint": "Дай одну мікрозадачу одразу після розбору кроку і додай фрейм відповіді поруч із фреймом кроку.",
+          "checkTypes": [
+            "number",
+            "direction",
+            "choice",
+            "freehand"
+          ],
+          "count": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "live_graphs",
+      "title": "Живі графіки",
+      "goal": "Закріпити інтуїцію на реальних даних та анімованих зміщеннях кривих.",
+      "actions": [
+        {
+          "id": "graphs-data",
+          "kind": "show_live_data",
+          "instruction": "Додай ряд реальних даних через інструмент дошки (числа тягне застосунок)."
+        },
+        {
+          "id": "graphs-animate",
+          "kind": "animate_curve",
+          "instruction": "Програй анімоване зміщення кривої для ілюстрації шоку або зміни параметра."
+        }
+      ],
+      "questionMoments": [
+        {
+          "id": "graphs-predict",
+          "trigger": "after_action",
+          "afterActionId": "graphs-data",
+          "promptHint": "Попроси передбачити напрямок зміни перед анімацією.",
+          "checkTypes": [
+            "direction",
+            "choice"
+          ],
+          "count": {
+            "min": 1,
+            "max": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "summary",
+      "title": "Підсумок",
+      "goal": "Підбити 3 ключові тези уроку і дати короткий анонс наступного.",
+      "actions": [
+        {
+          "id": "summary-points",
+          "kind": "summarize",
+          "instruction": "Сформулюй короткий підсумок («це, це і це») і збережи його."
+        },
+        {
+          "id": "summary-preview",
+          "kind": "preview_next",
+          "instruction": "Дай короткий анонс наступного уроку з плану курсу."
+        }
+      ],
+      "questionMoments": [
+        {
+          "id": "summary-wrap",
+          "trigger": "stage_end",
+          "promptHint": "Перевір, чи залишилися питання перед завершенням уроку."
+        }
+      ]
+    }
+  ]
+}

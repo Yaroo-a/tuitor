@@ -10,5 +10,9 @@
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@tutor/checkers": "workspace:*",
+    "@tutor/contracts": "workspace:*"
   }
 }

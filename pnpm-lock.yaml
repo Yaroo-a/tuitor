@@ -298,7 +298,14 @@ importers:
 
   packages/learning: {}
 
-  packages/lesson: {}
+  packages/lesson:
+    dependencies:
+      '@tutor/checkers':
+        specifier: workspace:*
+        version: link:../checkers
+      '@tutor/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/mcp-server: {}
 

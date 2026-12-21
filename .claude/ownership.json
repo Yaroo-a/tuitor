@@ -27,7 +27,7 @@
       "README.md",
       ".gitignore"
     ],
-    "board-engine": ["packages/board/", "spikes/pen/", "docs/adr/0001-"],
+    "board-engine": ["packages/board/", "spikes/pen/", "spikes/board/", "docs/adr/0001-", "docs/adr/0005-"],
     "agent-bridge": ["packages/agent-bridge/", "packages/mcp-server/", "spikes/acp/", "docs/adr/0002-"],
     "data-ingest": ["packages/storage/", "packages/ingest/", "packages/data-sources/"],
     "learning-engine": ["packages/lesson/", "packages/learning/", "packages/checkers/", "templates/lessons/"],

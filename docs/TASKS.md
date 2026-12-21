@@ -170,6 +170,10 @@ zod-схеми всіх примітивів і `BoardApi`, експорт JSON 
 `contract-change` за ревʼю CHECK-01: опційні `raw`/`unit` в `AnswerValue.number` (розбір рядка й одиниць — у checkers), опційний `tolerance` у `NumberReviewItem`. Зробити до LESSON-01 раннера. Не зараз: `code/params` у `VerdictComment` (разом з i18n), multiple choice (лише коли вимагатиме SPEC або шаблон).
 - [ ] нові поля опційні, споживачі (checkers, mcp) не ламаються; тести
 
+**CONTRACT-08 · Micro-task registration and tool results** — architect · M1 · S · CONTRACT-05, LESSON-01
+`contract-change` за звітом LESSON-01: (1) як `MicroTask` з еталонною відповіддю потрапляє в застосунок — MCP-інструмент на кшталт `lesson_set_micro_task` (еталон зберігає застосунок, ніколи не повертається в renderer/студенту) або генерація з картки кодом; (2) домовленість, що MCP-сервер передає раннеру `{toolName,input,output}` наших інструментів (`reportToolResult`), бо `AgentSessionEvent.tool_call` не містить аргументів; (3) експорт фікстур контракту для тестів споживачів.
+- [ ] раннер LESSON-01 переходить з тимчасових `registerMicroTask`/`reportToolResult` на контракт; тести
+
 ### M1 — вертикальний зріз
 
 **SHELL-01 · Electron skeleton** — architect · M1 · M · ARCH-01, SPIKE-01

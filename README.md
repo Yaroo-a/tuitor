@@ -2,7 +2,22 @@
 
 Десктопний ШІ-тютор: дошка з пером, чат, конспекти й повторення в одному місці; «мозок» — твоя підписка через офіційний CLI агента. Що будуємо — `docs/SPEC.md`. Як будуємо — `docs/TASKS.md` і `CLAUDE.md`.
 
-Репозиторій поки містить лише агентний воркфлоу. Продуктовий код пишуть агенти Claude Code, починаючи з задачі ARCH-01.
+Продуктовий код пишуть агенти Claude Code. Каркас монорепо (ARCH-01): pnpm workspaces, TypeScript project references, ESLint + Prettier, Vitest, electron-vite. Рішення щодо інструментів — `docs/adr/0003-monorepo-tooling.md`.
+
+## Команди
+
+Потрібні Node ≥ 22.12 і pnpm (версія з поля `packageManager`; зручно через `corepack` або `mise`).
+
+```bash
+pnpm install          # залежності всіх пакетів
+pnpm -r typecheck     # tsc -b у кожному пакеті
+pnpm -r lint          # ESLint (спільний eslint.config.mjs)
+pnpm -r test          # Vitest
+pnpm dev              # Electron-застосунок у dev-режимі (apps/desktop)
+pnpm format           # Prettier
+```
+
+Пакети: `apps/desktop` (Electron: main / preload / renderer) і `packages/*` (`@tutor/<name>`), розкладка — розділ 2 `docs/TASKS.md`.
 
 ## Що де лежить
 

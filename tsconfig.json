@@ -1,0 +1,19 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./apps/desktop" },
+    { "path": "./packages/contracts" },
+    { "path": "./packages/board" },
+    { "path": "./packages/agent-bridge" },
+    { "path": "./packages/mcp-server" },
+    { "path": "./packages/storage" },
+    { "path": "./packages/ingest" },
+    { "path": "./packages/data-sources" },
+    { "path": "./packages/lesson" },
+    { "path": "./packages/learning" },
+    { "path": "./packages/checkers" },
+    { "path": "./packages/ui" },
+    { "path": "./packages/pet" },
+    { "path": "./packages/testkit" }
+  ]
+}

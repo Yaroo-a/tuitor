@@ -27,8 +27,7 @@ jobs:
             || (echo "Знайдено хардкод або заборонене API (див. CLAUDE.md)"; exit 1)
 
   build:
-    # Активується після ARCH-01 (коли зʼявиться pnpm-lock.yaml)
-    if: hashFiles('pnpm-lock.yaml') != ''
+    # hashFiles() недоступна в job-level `if`, тому умову прибрано: pnpm-lock.yaml є з ARCH-01.
     strategy:
       fail-fast: false
       matrix:
@@ -36,6 +35,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      # Версія pnpm береться з поля packageManager кореневого package.json.
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }

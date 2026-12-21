@@ -1,6 +1,10 @@
 {
   "_comment": "Власність над файлами за ролями. Шлях належить ролі, якщо починається з одного з префіксів. Перевіряє scripts/check-ownership.mjs.",
   "shared": ["pnpm-lock.yaml"],
+  "taskScopes": {
+    "_comment": "Разові винятки для конкретних задач (погоджено людиною). Додають префікси лише для цієї задачі; orchestratorOnly лишаються забороненими.",
+    "ARCH-01": ["packages/", "apps/desktop/", "templates/lessons/", "e2e/", "docs/qa/", "spikes/"]
+  },
   "roles": {
     "architect": [
       "packages/contracts/",

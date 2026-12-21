@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "rootDir": ".",
+    "outDir": "dist/types/node",
+    "tsBuildInfoFile": "dist/types/node.tsbuildinfo"
+  },
+  "include": ["electron.vite.config.ts", "src/main", "src/preload"]
+}

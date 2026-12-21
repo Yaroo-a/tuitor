@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "rootDir": "src/renderer",
+    "outDir": "dist/types/web",
+    "tsBuildInfoFile": "dist/types/web.tsbuildinfo"
+  },
+  "include": ["src/renderer"]
+}

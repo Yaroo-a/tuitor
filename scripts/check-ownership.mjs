@@ -26,7 +26,8 @@ if (!m) {
 const task = parseTasks().find((t) => t.id === m[1]);
 if (!task) { console.error(`Задачу ${m[1]} не знайдено в docs/TASKS.md`); process.exit(1); }
 
-const allowed = [...(own.roles[task.role] ?? []), ...own.shared];
+const scope = own.taskScopes?.[task.id] ?? [];
+const allowed = [...(own.roles[task.role] ?? []), ...own.shared, ...scope];
 const bad = files.filter((f) => own.orchestratorOnly.includes(f) || !allowed.some((p) => f.startsWith(p)));
 if (bad.length) {
   console.error(`✗ ${task.id} (роль ${task.role}) змінює файли поза своєю зоною:\n  ${bad.join('\n  ')}\nЗміни в чужій зоні — окремою задачею власника; контракти — PR architect з міткою contract-change.`);

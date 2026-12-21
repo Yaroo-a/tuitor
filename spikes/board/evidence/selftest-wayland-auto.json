@@ -1,0 +1,596 @@
+{
+  "ok": true,
+  "environment": {
+    "platform": "linux",
+    "arch": "x64",
+    "versions": {
+      "electron": "45.8.2",
+      "chrome": "156.0.8078.159",
+      "node": "24.24.0"
+    },
+    "session": {
+      "XDG_SESSION_TYPE": "wayland",
+      "WAYLAND_DISPLAY": "wayland-1",
+      "DISPLAY": ":0"
+    },
+    "ozoneConfig": "auto",
+    "ozonePlatform": "wayland",
+    "ozonePlatformHint": "auto"
+  },
+  "checks": [
+    {
+      "name": "ink canvas backing store follows devicePixelRatio",
+      "pass": true,
+      "detail": {
+        "dpr": 1,
+        "canvasScale": 1
+      }
+    },
+    {
+      "name": "pen: stroke recorded as pen with real pressure",
+      "pass": true,
+      "detail": {
+        "id": "s1",
+        "input": "pen",
+        "pointerType": "pen",
+        "firstRawPressure": 0.10000000149011612,
+        "rawPressures": {
+          "min": 0.10000000149011612,
+          "max": 1,
+          "distinct": 30
+        },
+        "pressure": "real",
+        "simulate": false,
+        "firstPressure": 0.10000000149011612,
+        "points": 60,
+        "storedPressures": {
+          "min": 0.10000000149011612,
+          "max": 1,
+          "distinct": 30
+        },
+        "events": 31,
+        "coalescedSamples": 59,
+        "rejected": 0,
+        "merged": 0
+      }
+    },
+    {
+      "name": "pen: pressure reaches stored points (varies)",
+      "pass": true,
+      "detail": {
+        "min": 0.10000000149011612,
+        "max": 1,
+        "distinct": 30
+      }
+    },
+    {
+      "name": "pen: coalesced samples are used (more samples than pointermove events)",
+      "pass": true,
+      "detail": {
+        "events": 31,
+        "coalesced": 59,
+        "points": 60,
+        "injected": 60
+      }
+    },
+    {
+      "name": "pen: pointerrawupdate is delivered",
+      "pass": true,
+      "detail": 33
+    },
+    {
+      "name": "pen with pressure 0 on pointerdown is still a pen, first point gets real pressure",
+      "pass": true,
+      "detail": {
+        "id": "s2",
+        "input": "pen",
+        "pointerType": "pen",
+        "firstRawPressure": 0,
+        "rawPressures": {
+          "min": 0,
+          "max": 0.8799999952316284,
+          "distinct": 29
+        },
+        "pressure": "real",
+        "simulate": false,
+        "firstPressure": 0.3400000035762787,
+        "points": 30,
+        "storedPressures": {
+          "min": 0.3400000035762787,
+          "max": 0.8799999952316284,
+          "distinct": 28
+        },
+        "events": 12,
+        "coalescedSamples": 29,
+        "rejected": 0,
+        "merged": 0
+      }
+    },
+    {
+      "name": "pen with constant 0.5 is recognised as \"no pressure\" and simulated",
+      "pass": true,
+      "detail": {
+        "id": "s3",
+        "input": "pen",
+        "pointerType": "pen",
+        "firstRawPressure": 0.5,
+        "rawPressures": {
+          "min": 0.5,
+          "max": 0.5,
+          "distinct": 1
+        },
+        "pressure": "constant-0.5",
+        "simulate": true,
+        "firstPressure": 0.5,
+        "points": 30,
+        "storedPressures": {
+          "min": 0.5,
+          "max": 0.5,
+          "distinct": 1
+        },
+        "events": 16,
+        "coalescedSamples": 29,
+        "rejected": 0,
+        "merged": 0
+      }
+    },
+    {
+      "name": "mouse stroke: pressure 0.5 not taken as real, simulated",
+      "pass": true,
+      "detail": {
+        "id": "s4",
+        "input": "mouse",
+        "pointerType": "mouse",
+        "firstRawPressure": 0.5,
+        "rawPressures": {
+          "min": 0.5,
+          "max": 0.5,
+          "distinct": 1
+        },
+        "pressure": "not-a-pen",
+        "simulate": true,
+        "firstPressure": 0.5,
+        "points": 30,
+        "storedPressures": {
+          "min": 0.5,
+          "max": 0.5,
+          "distinct": 1
+        },
+        "events": 17,
+        "coalescedSamples": 29,
+        "rejected": 0,
+        "merged": 0
+      }
+    },
+    {
+      "name": "mouse in the middle of a pen stroke does not break it",
+      "pass": true,
+      "detail": {
+        "stroke": {
+          "id": "s5",
+          "input": "pen",
+          "pointerType": "pen",
+          "firstRawPressure": 0.20000000298023224,
+          "rawPressures": {
+            "min": 0.20000000298023224,
+            "max": 0.7850000262260437,
+            "distinct": 40
+          },
+          "pressure": "real",
+          "simulate": false,
+          "firstPressure": 0.20000000298023224,
+          "points": 40,
+          "storedPressures": {
+            "min": 0.20000000298023224,
+            "max": 0.7850000262260437,
+            "distinct": 40
+          },
+          "events": 16,
+          "coalescedSamples": 39,
+          "rejected": 2,
+          "merged": 0
+        },
+        "strokes": 1,
+        "ignoredForeignDown": 1
+      }
+    },
+    {
+      "name": "eraser sweep over the whole board removes student strokes only",
+      "pass": true,
+      "detail": {
+        "erased": 5,
+        "strokes": 5
+      }
+    },
+    {
+      "name": "undo walks back student ops only; tutor elements unchanged",
+      "pass": true,
+      "detail": {
+        "undone": 10
+      }
+    },
+    {
+      "name": "curve animation ≥ 55 fps alone",
+      "pass": true,
+      "detail": {
+        "frames": 119,
+        "durationMs": 1983.2,
+        "fps": 60,
+        "medianMs": 16.7,
+        "p95Ms": 16.8,
+        "maxMs": 16.8,
+        "over20ms": 0,
+        "over33ms": 0
+      }
+    },
+    {
+      "name": "curve animation ≥ 55 fps while drawing with the pen",
+      "pass": true,
+      "detail": {
+        "frames": 79,
+        "durationMs": 1316.7,
+        "fps": 60,
+        "medianMs": 16.7,
+        "p95Ms": 16.7,
+        "maxMs": 16.8,
+        "over20ms": 0,
+        "over33ms": 0
+      }
+    },
+    {
+      "name": "live stroke redraw fits a frame (p95 < 8 ms)",
+      "pass": true,
+      "detail": {
+        "frames": 61,
+        "points": 240,
+        "p50Ms": 0.3,
+        "p95Ms": 0.5,
+        "maxMs": 0.6
+      }
+    },
+    {
+      "name": "snapshot PNGs validate against the contract FrameSnapshot",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "snapshot is exactly this frame (size = frame × 2)",
+      "pass": true,
+      "detail": {
+        "png": [
+          1120,
+          692
+        ],
+        "frame": {
+          "x": 24,
+          "y": 24,
+          "w": 560,
+          "h": 346
+        }
+      }
+    },
+    {
+      "name": "MathJax SVG: formula and curve rasterised",
+      "pass": true,
+      "detail": [
+        {
+          "kind": "formula",
+          "ink": 0.018906739811912227
+        },
+        {
+          "kind": "curve",
+          "ink": 0.03293302341597796
+        }
+      ]
+    },
+    {
+      "name": "KaTeX foreignObject: formula and curve rasterised (canvas not tainted)",
+      "pass": true,
+      "detail": [
+        {
+          "kind": "formula",
+          "ink": 0.019314916405433646
+        },
+        {
+          "kind": "curve",
+          "ink": 0.03293302341597796
+        }
+      ]
+    },
+    {
+      "name": "KaTeX foreignObject: inlined fonts are really applied (differs from no-font render)",
+      "pass": true,
+      "detail": 0.0043829995871180845
+    },
+    {
+      "name": "answer frame snapshot contains the student ink",
+      "pass": true,
+      "detail": {
+        "width": 720,
+        "height": 692,
+        "whole": 0.05195086705202312,
+        "regions": []
+      }
+    },
+    {
+      "name": "screenshot light theme",
+      "pass": true,
+      "detail": {
+        "scheme": "light",
+        "file": "spikes/board/logs/board-light.png"
+      }
+    },
+    {
+      "name": "screenshot dark theme",
+      "pass": true,
+      "detail": {
+        "scheme": "dark",
+        "file": "spikes/board/logs/board-dark.png"
+      }
+    },
+    {
+      "name": "ink canvas re-scales when devicePixelRatio changes at runtime",
+      "pass": true,
+      "detail": {
+        "dpr": 1.7000000476837158,
+        "canvasScale": 1.6996062902741227
+      }
+    },
+    {
+      "name": "no network requests (fully offline)",
+      "pass": true,
+      "detail": []
+    }
+  ],
+  "measurements": {
+    "startupMs": 680,
+    "env": {
+      "dpr": 1,
+      "canvasScale": 1,
+      "rawUpdateSupported": true,
+      "colorScheme": "dark",
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) board-spike/0.0.0 Chrome/156.0.8078.159 Electron/45.8.2 Safari/537.36"
+    },
+    "penStroke": {
+      "id": "s1",
+      "input": "pen",
+      "pointerType": "pen",
+      "firstRawPressure": 0.10000000149011612,
+      "rawPressures": {
+        "min": 0.10000000149011612,
+        "max": 1,
+        "distinct": 30
+      },
+      "pressure": "real",
+      "simulate": false,
+      "firstPressure": 0.10000000149011612,
+      "points": 60,
+      "storedPressures": {
+        "min": 0.10000000149011612,
+        "max": 1,
+        "distinct": 30
+      },
+      "events": 31,
+      "coalescedSamples": 59,
+      "rejected": 0,
+      "merged": 0,
+      "rawUpdates": 33
+    },
+    "mouseDuringPen": {
+      "rejectedMoves": 2,
+      "ignoredForeignDown": 1
+    },
+    "animationAlone": {
+      "frames": 119,
+      "durationMs": 1983.2,
+      "fps": 60,
+      "medianMs": 16.7,
+      "p95Ms": 16.8,
+      "maxMs": 16.8,
+      "over20ms": 0,
+      "over33ms": 0
+    },
+    "animationWhileDrawing": {
+      "frames": 79,
+      "durationMs": 1316.7,
+      "fps": 60,
+      "medianMs": 16.7,
+      "p95Ms": 16.7,
+      "maxMs": 16.8,
+      "over20ms": 0,
+      "over33ms": 0
+    },
+    "liveStrokeRender": {
+      "frames": 61,
+      "points": 240,
+      "p50Ms": 0.3,
+      "p95Ms": 0.5,
+      "maxMs": 0.6
+    },
+    "snapshots": {
+      "snapshot-step-mathjax.png": {
+        "contractOk": true,
+        "mode": "mathjax",
+        "via": "data",
+        "fonts": true,
+        "width": 1120,
+        "height": 692,
+        "svgBytes": 9719,
+        "pngBytes": 65121,
+        "buildMs": 2.6,
+        "decodeMs": 0.3,
+        "totalMs": 25.4,
+        "regions": [
+          {
+            "kind": "formula",
+            "rect": {
+              "x": 32,
+              "y": 80,
+              "w": 1056,
+              "h": 116
+            }
+          },
+          {
+            "kind": "curve",
+            "rect": {
+              "x": 32,
+              "y": 220,
+              "w": 1056,
+              "h": 440
+            }
+          }
+        ],
+        "totalMsMedian": 25.2,
+        "file": "spikes/board/logs/snapshot-step-mathjax.png",
+        "analysis": {
+          "width": 1120,
+          "height": 692,
+          "whole": 0.035420107349298104,
+          "regions": [
+            {
+              "kind": "formula",
+              "ink": 0.018906739811912227
+            },
+            {
+              "kind": "curve",
+              "ink": 0.03293302341597796
+            }
+          ]
+        }
+      },
+      "snapshot-step-foreignObject.png": {
+        "contractOk": true,
+        "mode": "foreignObject",
+        "via": "data",
+        "fonts": true,
+        "width": 1120,
+        "height": 692,
+        "svgBytes": 374234,
+        "pngBytes": 66482,
+        "buildMs": 1.2,
+        "decodeMs": 4.9,
+        "totalMs": 39.4,
+        "regions": [
+          {
+            "kind": "formula",
+            "rect": {
+              "x": 32,
+              "y": 80,
+              "w": 1056,
+              "h": 116
+            }
+          },
+          {
+            "kind": "curve",
+            "rect": {
+              "x": 32,
+              "y": 220,
+              "w": 1056,
+              "h": 440
+            }
+          }
+        ],
+        "totalMsMedian": 39.2,
+        "file": "spikes/board/logs/snapshot-step-foreignObject.png",
+        "analysis": {
+          "width": 1120,
+          "height": 692,
+          "whole": 0.03548462014863749,
+          "regions": [
+            {
+              "kind": "formula",
+              "ink": 0.019314916405433646
+            },
+            {
+              "kind": "curve",
+              "ink": 0.03293302341597796
+            }
+          ]
+        }
+      },
+      "snapshot-step-foreignObject-nofonts.png": {
+        "contractOk": true,
+        "mode": "foreignObject",
+        "via": "data",
+        "fonts": false,
+        "width": 1120,
+        "height": 692,
+        "svgBytes": 25050,
+        "pngBytes": 65272,
+        "buildMs": 0.9,
+        "decodeMs": 0.4,
+        "totalMs": 21.4,
+        "regions": [
+          {
+            "kind": "formula",
+            "rect": {
+              "x": 32,
+              "y": 80,
+              "w": 1056,
+              "h": 116
+            }
+          },
+          {
+            "kind": "curve",
+            "rect": {
+              "x": 32,
+              "y": 220,
+              "w": 1056,
+              "h": 440
+            }
+          }
+        ],
+        "totalMsMedian": 24.3,
+        "file": "spikes/board/logs/snapshot-step-foreignObject-nofonts.png",
+        "analysis": {
+          "width": 1120,
+          "height": 692,
+          "whole": 0.03494400289017341,
+          "regions": [
+            {
+              "kind": "formula",
+              "ink": 0.015894396551724137
+            },
+            {
+              "kind": "curve",
+              "ink": 0.03293302341597796
+            }
+          ]
+        }
+      },
+      "snapshot-answer-mathjax.png": {
+        "contractOk": true,
+        "mode": "mathjax",
+        "via": "data",
+        "fonts": true,
+        "width": 720,
+        "height": 692,
+        "svgBytes": 4196,
+        "pngBytes": 36051,
+        "buildMs": 0.3,
+        "decodeMs": 0.1,
+        "totalMs": 13.5,
+        "regions": [],
+        "totalMsMedian": 14.3,
+        "file": "spikes/board/logs/snapshot-answer-mathjax.png",
+        "analysis": {
+          "width": 720,
+          "height": 692,
+          "whole": 0.05195086705202312,
+          "regions": []
+        }
+      }
+    },
+    "taint": {
+      "mathjax/blob": "ok",
+      "mathjax/data": "ok",
+      "foreignObject/blob": "Failed to execute 'toBlob' on 'HTMLCanvasElement': Tainted canvases may not be exported.",
+      "foreignObject/data": "ok"
+    },
+    "foreignObjectFontDiff": 0.0043829995871180845,
+    "dprChange": {
+      "dpr": 1.7000000476837158,
+      "canvasScale": 1.6996062902741227
+    }
+  }
+}

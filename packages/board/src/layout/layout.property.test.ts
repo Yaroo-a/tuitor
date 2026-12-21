@@ -1,0 +1,270 @@
+import { describe, expect, it } from 'vitest';
+import type { PrimitiveKind } from '@tutor/contracts';
+import {
+  contains,
+  layout,
+  overlaps,
+  relayout,
+  type LayoutAnswerFrameInput,
+  type LayoutElement,
+  type LayoutFrameInput,
+  type LayoutOptions,
+  type Rect,
+  type Size,
+} from './index';
+
+/** Small deterministic seeded PRNG (Mulberry32) — zero external dependencies. */
+function createRng(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function randInt(rng: () => number, min: number, max: number): number {
+  return min + Math.floor(rng() * (max - min + 1));
+}
+
+function pickSize(rng: () => number): Size {
+  const mode = rng();
+  if (mode < 0.12) return { w: 0, h: 0 };
+  if (mode < 0.2) return { w: randInt(rng, 1, 500), h: 0 };
+  if (mode < 0.28) return { w: 0, h: randInt(rng, 1, 300) };
+  if (mode < 0.36) {
+    // Huge elements that must scale down horizontally or expand frame height cleanly.
+    return { w: randInt(rng, 2000, 100_000), h: randInt(rng, 500, 20_000) };
+  }
+  return { w: randInt(rng, 10, 1200), h: randInt(rng, 10, 800) };
+}
+
+const ITEM_KINDS: readonly PrimitiveKind[] = [
+  'text',
+  'curve',
+  'series',
+  'slide',
+  'image',
+  'diagram',
+];
+
+function generateScenario(rng: () => number, caseIndex: number) {
+  const frameCount = caseIndex % 25 === 0 ? 0 : randInt(rng, 1, 12);
+  const sizes: Record<string, Size> = {};
+  const frames: LayoutFrameInput[] = [];
+
+  for (let fi = 0; fi < frameCount; fi++) {
+    const itemCount = randInt(rng, 0, 8);
+    const items: LayoutElement[] = [];
+    for (let ii = 0; ii < itemCount; ii++) {
+      const id = `f${fi}_i${ii}`;
+      const kind = ITEM_KINDS[randInt(rng, 0, ITEM_KINDS.length - 1)]!;
+      sizes[id] = pickSize(rng);
+      items.push({ id, kind });
+    }
+
+    const answerCount = rng() < 0.55 ? randInt(rng, 1, 3) : 0;
+    const answers: LayoutAnswerFrameInput[] = [];
+    for (let ai = 0; ai < answerCount; ai++) {
+      const ansId = `f${fi}_a${ai}`;
+      sizes[ansId] = rng() < 0.3 ? pickSize(rng) : { w: 0, h: 0 };
+      const ansItemCount = rng() < 0.2 ? randInt(rng, 1, 3) : 0;
+      const ansItems: LayoutElement[] = [];
+      for (let bi = 0; bi < ansItemCount; bi++) {
+        const itemId = `${ansId}_c${bi}`;
+        sizes[itemId] = pickSize(rng);
+        ansItems.push({ id: itemId, kind: 'text' });
+      }
+      answers.push({ id: ansId, items: ansItems });
+    }
+
+    frames.push({ id: `f${fi}`, items, answers });
+  }
+
+  const minFrameWidth = randInt(rng, 100, 400);
+  const maxFrameWidth = minFrameWidth + randInt(rng, 0, 400);
+  const minAnswerWidth = randInt(rng, 100, 320);
+  const answerWidth = minAnswerWidth + randInt(rng, 0, 320);
+  const options: LayoutOptions = {
+    viewportWidth: randInt(rng, 120, 1800),
+    origin: { x: randInt(rng, 0, 80), y: randInt(rng, 0, 80) },
+    padding: randInt(rng, 0, 40),
+    titleGap: randInt(rng, 0, 20),
+    childGap: randInt(rng, 0, 32),
+    frameGap: randInt(rng, 0, 100),
+    answerGapX: randInt(rng, 0, 64),
+    answerGapY: randInt(rng, 0, 48),
+    minFrameWidth,
+    maxFrameWidth,
+    minFrameHeight: randInt(rng, 0, 400),
+    answerWidth,
+    minAnswerWidth,
+    minAnswerHeight: randInt(rng, 0, 400),
+    measure: (el) => sizes[el.id] ?? { w: 0, h: 0 },
+  };
+
+  return { frames, options, sizes };
+}
+
+function assertInvariants(frames: readonly LayoutFrameInput[], res: ReturnType<typeof layout>) {
+  const opts = res.options;
+
+  // 1. No overlaps between any two top-level sibling rects (tutor frames + answer frames).
+  const topRects: [string, Rect][] = Object.entries(res.frames);
+  for (let i = 0; i < topRects.length; i++) {
+    const [, a] = topRects[i]!;
+    expect(a.w).toBeGreaterThanOrEqual(0);
+    expect(a.h).toBeGreaterThanOrEqual(0);
+    for (let j = i + 1; j < topRects.length; j++) {
+      const [, b] = topRects[j]!;
+      expect(overlaps(a, b)).toBe(false);
+    }
+  }
+
+  // 2. Top-to-bottom frame order, horizontal bounds, containment, and child non-overlap.
+  let prevRowBottom: number | null = null;
+  for (const frame of frames) {
+    const fRect = res.frames[frame.id]!;
+    expect(fRect.x).toBe(opts.origin.x);
+    expect(fRect.w).toBeGreaterThanOrEqual(opts.minFrameWidth);
+    expect(fRect.w).toBeLessThanOrEqual(opts.maxFrameWidth);
+    if (opts.viewportWidth >= opts.minFrameWidth) {
+      expect(fRect.x + fRect.w).toBeLessThanOrEqual(opts.origin.x + opts.viewportWidth);
+    }
+    if (prevRowBottom !== null) {
+      expect(fRect.y).toBeGreaterThanOrEqual(prevRowBottom + opts.frameGap);
+    }
+
+    // Tutor frame children: strictly inside with padding, ordered top-to-bottom, no overlaps.
+    const effPadX = Math.min(opts.padding, Math.floor(fRect.w / 2));
+    const paddedInner: Rect = {
+      x: fRect.x + effPadX,
+      y: fRect.y + opts.padding + opts.titleGap,
+      w: fRect.w - 2 * effPadX,
+      h: Math.max(0, fRect.h - (opts.padding + opts.titleGap + opts.padding)),
+    };
+    let prevChildBottom: number | null = null;
+    for (const item of frame.items) {
+      const iRect = res.items[item.id]!;
+      expect(contains(fRect, iRect)).toBe(true);
+      expect(contains(paddedInner, iRect)).toBe(true);
+      if (prevChildBottom !== null) {
+        expect(iRect.y).toBeGreaterThanOrEqual(prevChildBottom + opts.childGap);
+      }
+      prevChildBottom = iRect.y + iRect.h;
+    }
+
+    // Answer frames: placed side or below consistently, no overlap with parent, children contained.
+    let rowBottom = fRect.y + fRect.h;
+    const answers = frame.answers ?? [];
+    let prevAnsBottom: number | null = null;
+    for (const ans of answers) {
+      const aRect = res.frames[ans.id]!;
+      const placement = res.answerPlacements[ans.id];
+      expect(placement).toBeDefined();
+      if (placement === 'side') {
+        expect(aRect.x).toBeGreaterThanOrEqual(fRect.x + fRect.w + opts.answerGapX);
+        expect(aRect.y).toBeGreaterThanOrEqual(fRect.y);
+        expect(aRect.x + aRect.w).toBeLessThanOrEqual(opts.origin.x + opts.viewportWidth);
+      } else {
+        expect(aRect.x).toBe(fRect.x);
+        expect(aRect.y).toBeGreaterThanOrEqual(fRect.y + fRect.h + opts.answerGapY);
+        if (opts.viewportWidth >= opts.minFrameWidth) {
+          expect(aRect.x + aRect.w).toBeLessThanOrEqual(opts.origin.x + opts.viewportWidth);
+        }
+      }
+      if (prevAnsBottom !== null) {
+        expect(aRect.y).toBeGreaterThanOrEqual(prevAnsBottom + opts.answerGapY);
+      }
+      prevAnsBottom = aRect.y + aRect.h;
+      rowBottom = Math.max(rowBottom, aRect.y + aRect.h);
+
+      let prevAnsChildBottom: number | null = null;
+      for (const item of ans.items ?? []) {
+        const iRect = res.items[item.id]!;
+        expect(contains(aRect, iRect)).toBe(true);
+        if (prevAnsChildBottom !== null) {
+          expect(iRect.y).toBeGreaterThanOrEqual(prevAnsChildBottom + opts.childGap);
+        }
+        prevAnsChildBottom = iRect.y + iRect.h;
+      }
+    }
+    prevRowBottom = rowBottom;
+  }
+
+  // 3. Bounding totals and scrollTarget consistency.
+  if (frames.length === 0) {
+    expect(res.totalHeight).toBe(0);
+    expect(res.totalWidth).toBe(0);
+    expect(res.scrollTarget).toBeNull();
+  } else {
+    const maxRight = Math.max(...topRects.map(([, r]) => r.x + r.w));
+    const maxBottom = Math.max(...topRects.map(([, r]) => r.y + r.h));
+    expect(res.totalWidth).toBe(maxRight - opts.origin.x);
+    expect(res.totalHeight).toBe(maxBottom - opts.origin.y);
+    expect(res.scrollTarget).toEqual(res.frames[frames[frames.length - 1]!.id]!);
+  }
+}
+
+describe('layout property tests (seeded PRNG)', () => {
+  it('maintains all invariants and determinism across 600 random inputs', () => {
+    const rng = createRng(0x5eed2026);
+    for (let i = 0; i < 600; i++) {
+      const { frames, options } = generateScenario(rng, i);
+      const snapshot = JSON.stringify(frames);
+
+      const first = layout(frames, options);
+      const second = layout(frames, options);
+
+      // Determinism & input immutability.
+      expect(second.rects).toEqual(first.rects);
+      expect(second.totalHeight).toBe(first.totalHeight);
+      expect(second.totalWidth).toBe(first.totalWidth);
+      expect(second.scrollTarget).toEqual(first.scrollTarget);
+      expect(JSON.stringify(frames)).toBe(snapshot);
+
+      assertInvariants(frames, first);
+    }
+  });
+
+  it('keeps relayout(resize) identical to full recomputation across 200 random edits', () => {
+    const rng = createRng(0xbeef1234);
+    for (let i = 0; i < 200; i++) {
+      const { frames, options, sizes } = generateScenario(rng, i + 1);
+      const candidateIds: { id: string; frameIndex: number }[] = [];
+      for (let fi = 0; fi < frames.length; fi++) {
+        const f = frames[fi]!;
+        for (const item of f.items) candidateIds.push({ id: item.id, frameIndex: fi });
+        for (const ans of f.answers ?? []) {
+          candidateIds.push({ id: ans.id, frameIndex: fi });
+          for (const item of ans.items ?? []) candidateIds.push({ id: item.id, frameIndex: fi });
+        }
+      }
+      if (candidateIds.length === 0) continue;
+
+      const target = candidateIds[randInt(rng, 0, candidateIds.length - 1)]!;
+      const newSize = pickSize(rng);
+      const prev = layout(frames, options);
+      const next = relayout(prev, { kind: 'resize', id: target.id, size: newSize });
+
+      // Earlier rows must remain identical.
+      for (let fi = 0; fi < target.frameIndex; fi++) {
+        const f = frames[fi]!;
+        expect(next.frames[f.id]).toBe(prev.frames[f.id]);
+        for (const ans of f.answers ?? []) {
+          expect(next.frames[ans.id]).toBe(prev.frames[ans.id]);
+        }
+      }
+
+      const fresh = layout(frames, {
+        ...options,
+        measure: (el) => (el.id === target.id ? newSize : (sizes[el.id] ?? { w: 0, h: 0 })),
+      });
+      expect(next.rects).toEqual(fresh.rects);
+      expect(next.totalHeight).toBe(fresh.totalHeight);
+      expect(next.totalWidth).toBe(fresh.totalWidth);
+      expect(next.scrollTarget).toEqual(fresh.scrollTarget);
+    }
+  });
+});

@@ -24,6 +24,33 @@ export {
   type BoardApiErrorCode,
 } from './errors';
 export { installPenAddon, type PenAddon, type PenStats } from './pen/addon';
+export {
+  DEFAULT_LAYOUT_OPTIONS,
+  contains,
+  fitToContentWidth,
+  groupBoardElements,
+  layout,
+  layoutFromBoardElements,
+  overlaps,
+  relayout,
+  resolveLayoutOptions,
+  sanitizeSize,
+  shiftRect,
+  unionRect,
+  type AnswerPlacement,
+  type LayoutAnswerFrameInput,
+  type LayoutChange,
+  type LayoutElement,
+  type LayoutFrameInput,
+  type LayoutOptions,
+  type LayoutResult,
+  type MeasureFn,
+  type Point,
+  type Rect,
+  type ResolvedLayoutOptions,
+  type RowMetrics,
+  type Size,
+} from './layout';
 export { SUPPORTED_KINDS, TutorDocument } from './tutor/document';
 export { guardTutor, isTutor, semanticKey } from './tutor/guard';
 export { ANSWER_TITLE, buildTutorScene, type TutorSceneSpec } from './tutor/scene';

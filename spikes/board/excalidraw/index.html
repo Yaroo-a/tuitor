@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="uk">
+  <head>
+    <meta charset="UTF-8" />
+    <!--
+      Fully offline: connect-src 'self' only (Excalidraw fetches its own local font files to embed
+      them on export); fonts/images only local, data: or blob:. No http(s) anywhere.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'"
+    />
+    <title>SPIKE-05 board (Excalidraw)</title>
+    <script src="./asset-path.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./src/main.tsx"></script>
+  </body>
+</html>

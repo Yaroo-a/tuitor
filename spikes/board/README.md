@@ -3,6 +3,8 @@
 Одноразовий спайк. Не входить у pnpm workspace (`.npmrc` → `ignore-workspace=true`, власний
 `pnpm-lock.yaml`), CI його не збирає. Висновки — `docs/adr/0005-board-engine.md`.
 
+> Це дослідження. Основа дошки — Excalidraw з шаром тютора: спайк `excalidraw/` (SPIKE-05).
+
 Що всередині:
 
 - `src/model/document.ts` — документ дошки: шар тютора (контрактні `BoardElement` з

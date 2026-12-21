@@ -166,6 +166,10 @@ zod-схеми всіх примітивів і `BoardApi`, експорт JSON 
 - [ ] `cwd` сесії в `SpawnSessionOptions`; `requiredMode`/`sessionMeta` з agent-bridge (TODO(CONTRACT-06)) перенести в контракт; `parentId` фрейму відповіді = id фрейму тютора (SPIKE-05)
 - [ ] refine: `parentId` фрейму відповіді вказує на `frame`-примітив тютора, фрейм відповіді не може бути батьком; знімок = рівно прямокутник фрейму без padding (однозначність region п.18)
 
+**CONTRACT-07 · Answer input and review tolerance** — architect · M1 · S · CONTRACT-05, CHECK-01
+`contract-change` за ревʼю CHECK-01: опційні `raw`/`unit` в `AnswerValue.number` (розбір рядка й одиниць — у checkers), опційний `tolerance` у `NumberReviewItem`. Зробити до LESSON-01 раннера. Не зараз: `code/params` у `VerdictComment` (разом з i18n), multiple choice (лише коли вимагатиме SPEC або шаблон).
+- [ ] нові поля опційні, споживачі (checkers, mcp) не ламаються; тести
+
 ### M1 — вертикальний зріз
 
 **SHELL-01 · Electron skeleton** — architect · M1 · M · ARCH-01, SPIKE-01

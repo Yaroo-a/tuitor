@@ -20,6 +20,8 @@ import {
   TextPrimitive,
   UpdateElementInput,
 } from './board.js';
+import { MCP_TOOL_NAMES, mcpTools } from './mcp.js';
+import type { McpToolDefinition, McpToolName } from './mcp.js';
 
 export type JsonSchema = Record<string, unknown>;
 
@@ -52,6 +54,26 @@ export function boardJsonSchemas(): Record<keyof typeof boardSchemas, JsonSchema
   const out = {} as Record<keyof typeof boardSchemas, JsonSchema>;
   for (const name of Object.keys(boardSchemas) as (keyof typeof boardSchemas)[]) {
     out[name] = toJsonSchema(boardSchemas[name]);
+  }
+  return out;
+}
+
+export type McpToolJsonSchema = {
+  description: string;
+  inputSchema: JsonSchema;
+  outputSchema: JsonSchema;
+};
+
+/** MCP tool catalog exported as JSON Schema; committed as `schemas/mcp.schema.json`. */
+export function mcpJsonSchemas(): Record<McpToolName, McpToolJsonSchema> {
+  const out = {} as Record<McpToolName, McpToolJsonSchema>;
+  for (const name of MCP_TOOL_NAMES) {
+    const tool: McpToolDefinition = mcpTools[name];
+    out[name] = {
+      description: tool.description,
+      inputSchema: toJsonSchema(tool.inputSchema),
+      outputSchema: toJsonSchema(tool.outputSchema),
+    };
   }
   return out;
 }

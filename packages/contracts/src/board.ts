@@ -105,7 +105,7 @@ export const SeriesPrimitive = z
 export type SeriesPrimitive = z.infer<typeof SeriesPrimitive>;
 
 /** Material reference relative to the course library: no absolute paths, no `..`. */
-const MaterialRef = z
+export const MaterialRef = z
   .string()
   .min(1)
   .max(260)

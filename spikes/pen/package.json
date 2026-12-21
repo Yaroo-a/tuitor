@@ -1,0 +1,32 @@
+{
+  "name": "pen-spike",
+  "version": "0.0.0",
+  "private": true,
+  "description": "SPIKE-01: pen pressure / pointer events in Electron + tldraw (not part of the pnpm workspace).",
+  "main": "./main.cjs",
+  "scripts": {
+    "build": "vite build",
+    "start": "node run.mjs",
+    "start:wayland": "node run.mjs --session=wayland",
+    "start:x11": "node run.mjs --session=x11",
+    "selftest": "node run.mjs --session=auto --self-test",
+    "selftest:wayland": "node run.mjs --session=wayland --self-test",
+    "selftest:x11": "node run.mjs --session=x11 --self-test",
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tldraw": "5.7.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "electron": "45.8.2",
+    "typescript": "6.0.3",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
+  }
+}

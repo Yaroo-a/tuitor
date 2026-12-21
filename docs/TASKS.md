@@ -11,7 +11,7 @@
 | Роль | Зона відповідальності | Володіє | Межує з |
 |---|---|---|---|
 | `architect` | Оркестрація/інтеграція: контракти, монорепо, CI, Electron main/preload, конфіг, шина подій, IPC, хост сервісів, хоткеї, ревʼю всіх PR | `packages/contracts/`, `apps/desktop/src/main/`, `apps/desktop/src/preload/`, кореневі конфіги, `.github/`, `.claude/`, `docs/adr/` | усіма |
-| `board-engine` | Дошка: власний рушій (React/SVG для елементів тютора + Canvas2D/Konva і perfect-freehand для пера), перо (тиск, згладжування), шари тютор/студент, layout-рушій, рендер усіх примітивів, фрейм відповіді, знімок фрейму, оверлей вердикту, збереження дошки | `packages/board/` | agent-bridge (MCP-інструменти викликають API дошки), ui-pet (монтує `<Board/>`), data-ingest (дані для серій/слайдів/зображень) |
+| `board-engine` | Дошка: Excalidraw (MIT) як основа UI і редагування + шар тютора (MathJax SVG, криві, графіки, блокування від гумки/undo студента), перо (тиск, згладжування), шари тютор/студент, layout-рушій, рендер усіх примітивів, фрейм відповіді, знімок фрейму, оверлей вердикту, збереження дошки | `packages/board/` | agent-bridge (MCP-інструменти викликають API дошки), ui-pet (монтує `<Board/>`), data-ingest (дані для серій/слайдів/зображень) |
 | `agent-bridge` | ACP-клієнт, провайдери (agy, Claude Code, Codex), MCP-сервер і всі його інструменти, потік чату, флоу «Перевір», економія контексту, ліміти/відновлення | `packages/agent-bridge/`, `packages/mcp-server/` | board-engine, learning-engine (логіка за інструментами), architect (хост) |
 | `data-ingest` | SQLite-шар і FTS, файлова структура бібліотеки, Moodle-синк (Playwright), YouTube-субтитри (yt-dlp), PDF/pptx, зовнішні дані (World Bank/FRED/НБУ, Wikimedia) | `packages/storage/`, `packages/ingest/`, `packages/data-sources/` | learning-engine (стан учня у БД), agent-bridge (`search_materials`), board-engine |
 | `learning-engine` | Шаблони і раннер уроку, драбина підказок, локальні перевірки, граф понять, план навчання курсу, модель засвоєння (розуміння, FSRS, хибні уявлення, пропагація), повторення, режим іспиту, промпти тютора | `packages/lesson/`, `packages/learning/`, `packages/checkers/`, `templates/lessons/`, `packages/lesson/prompts/` | agent-bridge, data-ingest, ui-pet |
@@ -123,6 +123,14 @@ tldraw відпав через ліцензію (production-ключ не пра
 - [ ] модель документа: гумка й undo студента не чіпають елементи тютора (тест)
 - [ ] `docs/adr/0005-board-engine.md`: обрані бібліотеки з версіями й ліцензіями, виміри, вердикт
 
+**SPIKE-05 · Excalidraw integration + tutor layer** — board-engine · M0 · M · SPIKE-04
+Людина обрала Excalidraw як основу дошки (QUESTIONS п.17, ревізія): дизайн і функціонал як у Excalidraw 1 в 1. `spikes/board/excalidraw/`: `@excalidraw/excalidraw` в Electron офлайн (шрифти й ассети локально, `EXCALIDRAW_ASSET_PATH`, без телеметрії), шар тютора поверх. Без видимих вікон на робочому столі людини.
+- [ ] елементи тютора (формула MathJax SVG, крива, фрейм) додаються з коду (`updateScene`/`convertToExcalidrawElements`), заблоковані; гумка й undo студента їх не змінюють (`captureUpdate`), тест
+- [ ] анімація зсуву кривої: заміна кадрів або оверлей — виміряти плавність разом з пером
+- [ ] знімок фрейму відповіді в PNG (`exportToBlob` з підмножиною елементів) включає формули/криві
+- [ ] тиск пера доходить у freedraw (синтетичне перо, хибні 0/0.5), coalesced events
+- [ ] розділ «Excalidraw» у `docs/adr/0005-board-engine.md`: версія, ліцензія, що взято з SPIKE-04, обмеження, вердикт
+
 **CONTRACT-01 · Board primitives schemas** — architect · M0 · M · ARCH-01
 zod-схеми всіх примітивів і `BoardApi`, експорт JSON Schema для MCP; приклади зі специфікації як фікстури.
 - [ ] усі 8 примітивів + `AnswerFrame` + `author`
@@ -170,7 +178,7 @@ main/preload/renderer, contextIsolation, прапорці Wayland з ADR 0001, �
 - [ ] міграції ідемпотентні
 - [ ] шляхи лише з конфігу; тест на тимчасовій бібліотеці
 
-**BOARD-01 · Board engine + tutor/student layers** — board-engine · M1 · M · SPIKE-04, CONTRACT-01
+**BOARD-01 · Board engine + tutor/student layers** — board-engine · M1 · M · SPIKE-05, CONTRACT-01
 Компонент `<Board/>`, мітка `author` на shape, гумка/undo студента ігнорують елементи тютора, тютор-елементи заблоковані від редагування.
 - [ ] тест: стерти/undo після малювання поверх тютор-елемента не змінює його
 - [ ] `BoardApi` реалізований як фасад
@@ -479,7 +487,7 @@ FSRS (бібліотека, напр. ts-fsrs): мапінг доказу на �
 |---|---|
 | W0 | ARCH-01 |
 | W1 | ARCH-02, SPIKE-01, SPIKE-02, CONTRACT-01, CONTRACT-02, CONTRACT-03, CONTRACT-05 |
-| W2 | SPIKE-03, SPIKE-04, CONTRACT-04, CHECK-01, BOARD-03 (після CONTRACT-01), STORE-01 |
+| W2 | SPIKE-03, SPIKE-04, SPIKE-05, CONTRACT-04, CHECK-01, BOARD-03 (після CONTRACT-01), STORE-01 |
 | W3 (M1) | SHELL-01, BOARD-01, AGENT-01, AGENT-03, LESSON-01 |
 | W4 | SHELL-02, BOARD-02, BOARD-04, AGENT-02, UI-01, QA-01, BOARD-12 |
 | W5 | BOARD-05, BOARD-06, SHELL-03, UI-02, SHELL-04 |

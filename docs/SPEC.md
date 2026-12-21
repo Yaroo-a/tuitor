@@ -162,7 +162,7 @@ Dec 21, 2026 · @Yaro
 | --- | --- |
 | Оболонка | Electron |
 | UI | React, Tailwind, shadcn/ui або Radix, Motion |
-| Дошка | Власний рушій на MIT-бібліотеках: React/SVG для елементів тютора, Canvas2D/Konva + perfect-freehand для пера (тиск), власний layout-рушій. tldraw відкинуто через ліцензію (SPIKE-01, ADR 0005) |
+| Дошка | Excalidraw (`@excalidraw/excalidraw`, MIT): UI і функціонал дошки як у Excalidraw 1 в 1 (виділення, фігури, стрілки, зум, нескінченне полотно, перо з тиском). Поверх — шар тютора: формули (MathJax SVG), криві й графіки як заблоковані елементи, недоступні гумці й undo студента; власний layout-рушій фреймів. tldraw відкинуто через ліцензію (SPIKE-01); власний рушій (SPIKE-04, ADR 0005) — як дослідження і джерело рендеру формул/кривих |
 | Формули / PDF | KaTeX / pdf.js |
 | Агент | ACP-клієнт (TS SDK) + MCP-сервер (TS SDK) |
 | Синк | Playwright, yt-dlp, LibreOffice (опційно) |

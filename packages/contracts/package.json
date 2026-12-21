@@ -6,8 +6,12 @@
   "exports": {
     ".": "./src/index.ts",
     "./schemas/board.schema.json": "./schemas/board.schema.json",
+    "./schemas/config.schema.json": "./schemas/config.schema.json",
+    "./schemas/events.schema.json": "./schemas/events.schema.json",
+    "./schemas/ipc.schema.json": "./schemas/ipc.schema.json",
     "./schemas/learning.schema.json": "./schemas/learning.schema.json",
-    "./schemas/lesson.schema.json": "./schemas/lesson.schema.json"
+    "./schemas/lesson.schema.json": "./schemas/lesson.schema.json",
+    "./schemas/mcp.schema.json": "./schemas/mcp.schema.json"
   },
   "scripts": {
     "typecheck": "tsc -b",

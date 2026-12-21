@@ -1,0 +1,452 @@
+// Typed main <-> renderer IPC contract for Electron preload (docs/SPEC.md, docs/TASKS.md section 2 & CONTRACT-02).
+//
+// Security and boundary rules enforced here:
+// - Renderer must NOT send arbitrary images to the model: `agent:prompt` accepts ONLY
+//   `RendererPromptBlock` (`type: "text"`). For "Check" on a `freehand` task, main requests the
+//   answer-frame snapshot from the board (`board:command` `snapshotFrame`), attaches the single
+//   PNG inside main, and sends it to the ACP session (CLAUDE.md).
+// - Config returned to renderer (`config:get` / `config:update`) is always `RedactedAppConfig`;
+//   secret-bearing fields (e.g. FRED API key) are never echoed back.
+// - Main owns the event bus: renderer receives `app:event` push notifications and issues typed
+//   commands via `invoke` channels — it cannot forge domain events like `concept_mastered`.
+// - Channel registry maps every channel name -> `{ kind, description, request, response }`:
+//   - For `invoke` channels: `request` is renderer -> main, `response` is main -> renderer.
+//   - For `push` channels: `request` is the main -> renderer payload, `response` is `null`.
+// - Scope is kept minimal to what M1 requires (see docs/adr/0010-events-ipc-config.md).
+import { z } from 'zod';
+import {
+  AddElementInput,
+  AddElementResult,
+  AnnotateInput,
+  AnnotateResult,
+  AnswerValue,
+  BoardElementId,
+  FrameSnapshot,
+  MicroTaskId,
+  SnapshotFrameInput,
+  UpdateElementInput,
+  UpdateElementResult,
+} from './board.js';
+import { AppConfigPatch, RedactedAppConfig } from './config.js';
+import { AppEvent } from './events.js';
+import { Confidence } from './learning.js';
+import { LessonId, LessonMode, LessonTemplateId, StageId, Verdict } from './lesson.js';
+import { CourseId } from './mcp.js';
+import { AgentSessionEvent, PromptResult } from './provider.js';
+
+// ---------------------------------------------------------------------------
+// Limits and shared atoms
+// ---------------------------------------------------------------------------
+
+/** Maximum characters allowed in a single text prompt block from the renderer. */
+export const MAX_RENDERER_PROMPT_TEXT_CHARS = 32_000;
+
+/** Opaque correlation id for IPC requests and ACP sessions. */
+export const IpcCorrelationId = z
+  .string()
+  .min(1)
+  .max(128)
+  .describe('Opaque correlation id (session id or board command request id).');
+
+// ---------------------------------------------------------------------------
+// Agent channels (AGENT-01): push `agent:event`, invoke `agent:prompt` / `agent:cancel`
+// ---------------------------------------------------------------------------
+
+/**
+ * Text-only prompt block accepted from the renderer over IPC.
+ * Images are intentionally excluded: the answer-frame PNG for "Check" is fetched and attached
+ * exclusively by main (CLAUDE.md: only the answer frame or explicit `get_slide_image` goes to
+ * the model).
+ */
+export const RendererPromptBlock = z
+  .strictObject({
+    type: z.literal('text'),
+    text: z.string().min(1).max(MAX_RENDERER_PROMPT_TEXT_CHARS),
+  })
+  .describe(
+    'Text-only prompt block from renderer. Renderer cannot attach images; main attaches the answer-frame snapshot for "Check".',
+  );
+export type RendererPromptBlock = z.infer<typeof RendererPromptBlock>;
+
+export const AgentEventPayload = z.strictObject({
+  sessionId: IpcCorrelationId,
+  event: AgentSessionEvent,
+});
+export type AgentEventPayload = z.infer<typeof AgentEventPayload>;
+
+export const AgentPromptRequest = z.strictObject({
+  sessionId: IpcCorrelationId,
+  blocks: z.array(RendererPromptBlock).min(1).max(20),
+});
+export type AgentPromptRequest = z.infer<typeof AgentPromptRequest>;
+
+export const AgentCancelRequest = z.strictObject({
+  sessionId: IpcCorrelationId,
+});
+export type AgentCancelRequest = z.infer<typeof AgentCancelRequest>;
+
+export const AgentCancelResponse = z.strictObject({
+  cancelled: z.boolean(),
+});
+export type AgentCancelResponse = z.infer<typeof AgentCancelResponse>;
+
+// ---------------------------------------------------------------------------
+// Config channels (SHELL-02, UI-05)
+// ---------------------------------------------------------------------------
+
+export const ConfigGetRequest = z.strictObject({});
+export type ConfigGetRequest = z.infer<typeof ConfigGetRequest>;
+
+export const ConfigUpdateRequest = z.strictObject({
+  patch: AppConfigPatch,
+});
+export type ConfigUpdateRequest = z.infer<typeof ConfigUpdateRequest>;
+
+// ---------------------------------------------------------------------------
+// Board proxy channels (AGENT-03: main/MCP -> renderer <Board/> -> main)
+// ---------------------------------------------------------------------------
+
+/** `BoardApi` operation proxied from main (MCP server) to renderer `<Board/>`. */
+export const BoardCommand = z.discriminatedUnion('method', [
+  z.strictObject({ method: z.literal('add'), input: AddElementInput }),
+  z.strictObject({ method: z.literal('update'), input: UpdateElementInput }),
+  z.strictObject({ method: z.literal('annotate'), input: AnnotateInput }),
+  z.strictObject({ method: z.literal('snapshotFrame'), input: SnapshotFrameInput }),
+]);
+export type BoardCommand = z.infer<typeof BoardCommand>;
+
+export const BoardCommandPushPayload = z.strictObject({
+  requestId: IpcCorrelationId,
+  command: BoardCommand,
+});
+export type BoardCommandPushPayload = z.infer<typeof BoardCommandPushPayload>;
+
+export const BoardCommandOutput = z.discriminatedUnion('method', [
+  z.strictObject({ method: z.literal('add'), output: AddElementResult }),
+  z.strictObject({ method: z.literal('update'), output: UpdateElementResult }),
+  z.strictObject({ method: z.literal('annotate'), output: AnnotateResult }),
+  z.strictObject({ method: z.literal('snapshotFrame'), output: FrameSnapshot }),
+]);
+export type BoardCommandOutput = z.infer<typeof BoardCommandOutput>;
+
+export const BoardCommandError = z.strictObject({
+  code: z.enum(['invalid_input', 'not_found', 'forbidden', 'internal']),
+  message: z.string().trim().min(1).max(1000),
+});
+export type BoardCommandError = z.infer<typeof BoardCommandError>;
+
+export const BoardCommandResult = z.discriminatedUnion('ok', [
+  z.strictObject({ ok: z.literal(true), data: BoardCommandOutput }),
+  z.strictObject({ ok: z.literal(false), error: BoardCommandError }),
+]);
+export type BoardCommandResult = z.infer<typeof BoardCommandResult>;
+
+export const BoardCommandResultRequest = z.strictObject({
+  requestId: IpcCorrelationId,
+  result: BoardCommandResult,
+});
+export type BoardCommandResultRequest = z.infer<typeof BoardCommandResultRequest>;
+
+export const BoardCommandResultResponse = z.strictObject({
+  accepted: z.boolean(),
+});
+export type BoardCommandResultResponse = z.infer<typeof BoardCommandResultResponse>;
+
+// ---------------------------------------------------------------------------
+// Lesson channels (M1 vertical slice: start, stop, check, verdict)
+// ---------------------------------------------------------------------------
+
+export const LessonStartRequest = z.strictObject({
+  courseId: CourseId,
+  templateId: LessonTemplateId.optional(),
+  mode: LessonMode.optional(),
+  title: z.string().trim().min(1).max(300).optional(),
+});
+export type LessonStartRequest = z.infer<typeof LessonStartRequest>;
+
+export const LessonStartResponse = z.strictObject({
+  lessonId: LessonId,
+  sessionId: IpcCorrelationId,
+  courseId: CourseId,
+  templateId: LessonTemplateId,
+  mode: LessonMode,
+  stageId: StageId,
+  stageIndex: z.int().min(0),
+  stageCount: z.int().min(1),
+});
+export type LessonStartResponse = z.infer<typeof LessonStartResponse>;
+
+export const LessonStopRequest = z.strictObject({
+  lessonId: LessonId,
+});
+export type LessonStopRequest = z.infer<typeof LessonStopRequest>;
+
+export const LessonStopResponse = z.strictObject({
+  saved: z.boolean(),
+});
+export type LessonStopResponse = z.infer<typeof LessonStopResponse>;
+
+/**
+ * Submitted when the student presses "Check" (button or hotkey).
+ * Main checks structured answers locally with `checkers`; for `freehand`, main fetches the
+ * single answer-frame PNG via `board:command (snapshotFrame)` and sends it to the model.
+ */
+export const LessonCheckRequest = z.strictObject({
+  lessonId: LessonId,
+  taskId: MicroTaskId,
+  frameId: BoardElementId,
+  confidence: Confidence,
+  answer: AnswerValue.nullable(),
+});
+export type LessonCheckRequest = z.infer<typeof LessonCheckRequest>;
+
+export const LessonCheckResponse = z.strictObject({
+  verdict: Verdict,
+});
+export type LessonCheckResponse = z.infer<typeof LessonCheckResponse>;
+
+export const LessonVerdictPayload = z.strictObject({
+  lessonId: LessonId,
+  verdict: Verdict,
+});
+export type LessonVerdictPayload = z.infer<typeof LessonVerdictPayload>;
+
+// ---------------------------------------------------------------------------
+// Channel registry for typed preload (channel -> { kind, description, request, response })
+// ---------------------------------------------------------------------------
+
+export type IpcInvokeChannelDefinition = {
+  readonly kind: 'invoke';
+  readonly description: string;
+  readonly request: z.ZodType;
+  readonly response: z.ZodType;
+};
+
+export type IpcPushChannelDefinition = {
+  readonly kind: 'push';
+  readonly description: string;
+  readonly request: z.ZodType;
+  readonly response: null;
+};
+
+export type IpcChannelDefinition = IpcInvokeChannelDefinition | IpcPushChannelDefinition;
+
+/**
+ * Minimal M1 IPC channel registry mapping channel name to `{ kind, description, request, response }`.
+ * Used by Electron main, preload, and renderer to stay strictly typed and zod-validated.
+ */
+export const ipcChannels = {
+  'config:get': {
+    kind: 'invoke',
+    description: 'Read current app configuration with secret-bearing fields stripped.',
+    request: ConfigGetRequest,
+    response: RedactedAppConfig,
+  },
+  'config:update': {
+    kind: 'invoke',
+    description:
+      'Validate and apply a partial config patch; secret-bearing fields are persisted outside the repo.',
+    request: ConfigUpdateRequest,
+    response: RedactedAppConfig,
+  },
+  'app:event': {
+    kind: 'push',
+    description:
+      'Relay events from the main event bus (7 pet events + service events) to renderer.',
+    request: AppEvent,
+    response: null,
+  },
+  'agent:event': {
+    kind: 'push',
+    description: 'Stream live ACP session events from main to renderer (AGENT-01).',
+    request: AgentEventPayload,
+    response: null,
+  },
+  'agent:prompt': {
+    kind: 'invoke',
+    description:
+      'Send text-only chat prompt blocks to an active ACP session. Images are rejected here; main attaches the answer-frame PNG for "Check".',
+    request: AgentPromptRequest,
+    response: PromptResult,
+  },
+  'agent:cancel': {
+    kind: 'invoke',
+    description: 'Cooperatively cancel the current turn of an active ACP session.',
+    request: AgentCancelRequest,
+    response: AgentCancelResponse,
+  },
+  'board:command': {
+    kind: 'push',
+    description: 'Proxy a BoardApi operation from main (MCP server) to renderer <Board/>.',
+    request: BoardCommandPushPayload,
+    response: null,
+  },
+  'board:command-result': {
+    kind: 'invoke',
+    description: 'Return the result or validation error of a proxied BoardApi command to main.',
+    request: BoardCommandResultRequest,
+    response: BoardCommandResultResponse,
+  },
+  'lesson:start': {
+    kind: 'invoke',
+    description: 'Start a lesson for a configured course and open its ACP session (M1).',
+    request: LessonStartRequest,
+    response: LessonStartResponse,
+  },
+  'lesson:stop': {
+    kind: 'invoke',
+    description: 'Stop and save the active lesson.',
+    request: LessonStopRequest,
+    response: LessonStopResponse,
+  },
+  'lesson:check': {
+    kind: 'invoke',
+    description:
+      'Submit an answer for checking. Structured answers are checked by code; freehand snapshots are attached by main.',
+    request: LessonCheckRequest,
+    response: LessonCheckResponse,
+  },
+  'lesson:verdict': {
+    kind: 'push',
+    description: 'Push a grading verdict to the board overlay (including from MCP submit_verdict).',
+    request: LessonVerdictPayload,
+    response: null,
+  },
+} as const satisfies Record<string, IpcChannelDefinition>;
+
+export type IpcChannelName = keyof typeof ipcChannels;
+
+export const IPC_CHANNEL_NAMES = Object.keys(ipcChannels) as IpcChannelName[];
+
+export type IpcInvokeChannelName = {
+  [C in IpcChannelName]: (typeof ipcChannels)[C]['kind'] extends 'invoke' ? C : never;
+}[IpcChannelName];
+
+export type IpcPushChannelName = {
+  [C in IpcChannelName]: (typeof ipcChannels)[C]['kind'] extends 'push' ? C : never;
+}[IpcChannelName];
+
+export type IpcRequest<C extends IpcChannelName> = z.output<(typeof ipcChannels)[C]['request']>;
+export type IpcResponse<C extends IpcInvokeChannelName> = z.output<
+  (typeof ipcChannels)[C]['response']
+>;
+
+// ---------------------------------------------------------------------------
+// Boundary validation helpers
+// ---------------------------------------------------------------------------
+
+export type IpcValidationIssue = {
+  path: string;
+  message: string;
+};
+
+export type IpcParseError = {
+  code: 'unknown_channel' | 'not_invoke_channel' | 'invalid_request' | 'invalid_response';
+  channel: string;
+  message: string;
+  issues: IpcValidationIssue[];
+};
+
+export type IpcParseResult<T> = { ok: true; data: T } | { ok: false; error: IpcParseError };
+
+/** Type guard checking own-property membership in `ipcChannels` (rejects prototype keys). */
+export function isIpcChannelName(name: string): name is IpcChannelName {
+  return Object.prototype.hasOwnProperty.call(ipcChannels, name);
+}
+
+/** Validates an invoke request or push payload against the channel's zod schema. */
+export function parseIpcRequest<C extends IpcChannelName>(
+  channel: C,
+  raw: unknown,
+): IpcParseResult<IpcRequest<C>>;
+export function parseIpcRequest(
+  channel: string,
+  raw: unknown,
+): IpcParseResult<IpcRequest<IpcChannelName>>;
+export function parseIpcRequest(
+  channel: string,
+  raw: unknown,
+): IpcParseResult<IpcRequest<IpcChannelName>> {
+  if (!isIpcChannelName(channel)) {
+    return {
+      ok: false,
+      error: {
+        code: 'unknown_channel',
+        channel,
+        message: `Unknown IPC channel "${channel}"`,
+        issues: [],
+      },
+    };
+  }
+  const schema: z.ZodType = ipcChannels[channel].request;
+  const result = schema.safeParse(raw);
+  if (!result.success) {
+    return {
+      ok: false,
+      error: {
+        code: 'invalid_request',
+        channel,
+        message: `Invalid payload for IPC channel "${channel}"`,
+        issues: result.error.issues.map((issue) => ({
+          path: issue.path.map(String).join('.'),
+          message: issue.message,
+        })),
+      },
+    };
+  }
+  return { ok: true, data: result.data as IpcRequest<IpcChannelName> };
+}
+
+/** Validates an invoke response against the channel's zod schema. */
+export function parseIpcResponse<C extends IpcInvokeChannelName>(
+  channel: C,
+  raw: unknown,
+): IpcParseResult<IpcResponse<C>>;
+export function parseIpcResponse(
+  channel: string,
+  raw: unknown,
+): IpcParseResult<IpcResponse<IpcInvokeChannelName>>;
+export function parseIpcResponse(
+  channel: string,
+  raw: unknown,
+): IpcParseResult<IpcResponse<IpcInvokeChannelName>> {
+  if (!isIpcChannelName(channel)) {
+    return {
+      ok: false,
+      error: {
+        code: 'unknown_channel',
+        channel,
+        message: `Unknown IPC channel "${channel}"`,
+        issues: [],
+      },
+    };
+  }
+  const def: IpcChannelDefinition = ipcChannels[channel];
+  if (def.kind !== 'invoke') {
+    return {
+      ok: false,
+      error: {
+        code: 'not_invoke_channel',
+        channel,
+        message: `IPC channel "${channel}" is a push channel and has no response schema`,
+        issues: [],
+      },
+    };
+  }
+  const result = def.response.safeParse(raw);
+  if (!result.success) {
+    return {
+      ok: false,
+      error: {
+        code: 'invalid_response',
+        channel,
+        message: `Invalid response for IPC channel "${channel}"`,
+        issues: result.error.issues.map((issue) => ({
+          path: issue.path.map(String).join('.'),
+          message: issue.message,
+        })),
+      },
+    };
+  }
+  return { ok: true, data: result.data as IpcResponse<IpcInvokeChannelName> };
+}

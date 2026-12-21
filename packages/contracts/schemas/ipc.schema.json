@@ -1,0 +1,4363 @@
+{
+  "config:get": {
+    "kind": "invoke",
+    "description": "Read current app configuration with secret-bearing fields stripped.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "libraryPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+        },
+        "moodleUrl": {
+          "type": "string",
+          "maxLength": 2048,
+          "format": "uri",
+          "description": "Base HTTPS URL of the student Moodle instance (path allowed, no credentials or fragments, no default, never hardcoded)."
+        },
+        "courses": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                "description": "Course id from the user configuration."
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "moodleCourseId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "syllabusPath": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 260,
+                "description": "Path relative to the course materials directory, without \"..\", NUL bytes, or URL schemes."
+              },
+              "manualDeadlines": {
+                "default": [],
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "assignment",
+                        "midterm",
+                        "final",
+                        "quiz",
+                        "other"
+                      ]
+                    },
+                    "dueDate": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "description": "ISO calendar date in YYYY-MM-DD format."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "kind",
+                    "dueDate"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "provider": {
+          "type": "string",
+          "enum": [
+            "antigravity",
+            "claude-code",
+            "codex"
+          ]
+        },
+        "providers": {
+          "type": "object",
+          "properties": {
+            "antigravity": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "const": "antigravity"
+                },
+                "configured": {
+                  "type": "boolean"
+                },
+                "profileDir": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024,
+                  "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+                },
+                "thoughtLevel": {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh"
+                  ]
+                },
+                "timeouts": {
+                  "type": "object",
+                  "properties": {
+                    "initializeMs": {
+                      "default": 30000,
+                      "type": "integer",
+                      "minimum": 1000,
+                      "maximum": 300000
+                    },
+                    "sessionNewMs": {
+                      "default": 90000,
+                      "type": "integer",
+                      "minimum": 1000,
+                      "maximum": 300000
+                    },
+                    "turnMs": {
+                      "default": 180000,
+                      "type": "integer",
+                      "minimum": 5000,
+                      "maximum": 900000
+                    },
+                    "cancelGraceMs": {
+                      "default": 10000,
+                      "type": "integer",
+                      "minimum": 500,
+                      "maximum": 60000
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Timeouts controlling spawn and cancellation: turnMs -> cancel() -> cancelGraceMs -> kill()."
+                },
+                "mcpTransport": {
+                  "type": "string",
+                  "enum": [
+                    "stdio",
+                    "http"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "configured",
+                "thoughtLevel",
+                "timeouts",
+                "mcpTransport"
+              ],
+              "additionalProperties": false,
+              "description": "Redacted antigravity provider configuration exposing only safe fields."
+            },
+            "claude-code": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "const": "claude-code"
+                },
+                "configured": {
+                  "type": "boolean"
+                },
+                "adapterEntry": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024,
+                  "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+                },
+                "configDir": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024,
+                  "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+                },
+                "claudeExecutable": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024,
+                  "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+                },
+                "thoughtLevel": {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh"
+                  ]
+                },
+                "timeouts": {
+                  "type": "object",
+                  "properties": {
+                    "initializeMs": {
+                      "default": 30000,
+                      "type": "integer",
+                      "minimum": 1000,
+                      "maximum": 300000
+                    },
+                    "sessionNewMs": {
+                      "default": 90000,
+                      "type": "integer",
+                      "minimum": 1000,
+                      "maximum": 300000
+                    },
+                    "turnMs": {
+                      "default": 180000,
+                      "type": "integer",
+                      "minimum": 5000,
+                      "maximum": 900000
+                    },
+                    "cancelGraceMs": {
+                      "default": 10000,
+                      "type": "integer",
+                      "minimum": 500,
+                      "maximum": 60000
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Timeouts controlling spawn and cancellation: turnMs -> cancel() -> cancelGraceMs -> kill()."
+                },
+                "mcpTransport": {
+                  "type": "string",
+                  "enum": [
+                    "stdio",
+                    "http"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "configured",
+                "thoughtLevel",
+                "timeouts",
+                "mcpTransport"
+              ],
+              "additionalProperties": false,
+              "description": "Redacted claude-code provider configuration exposing only safe fields."
+            },
+            "codex": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "const": "codex"
+                },
+                "configured": {
+                  "type": "boolean"
+                },
+                "thoughtLevel": {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh"
+                  ]
+                },
+                "timeouts": {
+                  "type": "object",
+                  "properties": {
+                    "initializeMs": {
+                      "default": 30000,
+                      "type": "integer",
+                      "minimum": 1000,
+                      "maximum": 300000
+                    },
+                    "sessionNewMs": {
+                      "default": 90000,
+                      "type": "integer",
+                      "minimum": 1000,
+                      "maximum": 300000
+                    },
+                    "turnMs": {
+                      "default": 180000,
+                      "type": "integer",
+                      "minimum": 5000,
+                      "maximum": 900000
+                    },
+                    "cancelGraceMs": {
+                      "default": 10000,
+                      "type": "integer",
+                      "minimum": 500,
+                      "maximum": 60000
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Timeouts controlling spawn and cancellation: turnMs -> cancel() -> cancelGraceMs -> kill()."
+                },
+                "mcpTransport": {
+                  "type": "string",
+                  "enum": [
+                    "stdio",
+                    "http"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "configured",
+                "thoughtLevel",
+                "timeouts",
+                "mcpTransport"
+              ],
+              "additionalProperties": false,
+              "description": "Redacted codex provider configuration exposing only safe fields."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Redacted per-provider configuration without command, args, or env."
+        },
+        "hotkeys": {
+          "type": "object",
+          "properties": {
+            "check": {
+              "default": "CommandOrControl+Enter",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            },
+            "hint": {
+              "default": "CommandOrControl+H",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            },
+            "toggleChat": {
+              "default": "CommandOrControl+\\",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            },
+            "undo": {
+              "default": "CommandOrControl+Z",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Keyboard shortcuts (defaults from QUESTIONS п.15)."
+        },
+        "theme": {
+          "type": "string",
+          "enum": [
+            "light",
+            "dark",
+            "system"
+          ]
+        },
+        "board": {
+          "type": "object",
+          "properties": {
+            "x11Compat": {
+              "default": false,
+              "description": "On Linux, pass --ozone-platform=x11 (XWayland) as a pen compatibility fallback (ADR 0001).",
+              "type": "boolean"
+            },
+            "waylandWindowDecorations": {
+              "default": true,
+              "description": "On Linux Wayland, pass --enable-features=WaylandWindowDecorations (ADR 0001).",
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "description": "Board rendering and Electron platform compatibility options (ADR 0001)."
+        },
+        "dataSources": {
+          "type": "object",
+          "properties": {
+            "hasFredApiKey": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "hasFredApiKey"
+          ],
+          "additionalProperties": false,
+          "description": "Redacted data source settings exposing presence flags instead of secrets."
+        },
+        "learning": {
+          "type": "object",
+          "properties": {
+            "evidenceWeights": {
+              "default": {
+                "firstAttempt": 25,
+                "hint": 15,
+                "direction": 8,
+                "solvedStep": 3,
+                "wrong": -15
+              },
+              "type": "object",
+              "properties": {
+                "firstAttempt": {
+                  "default": 25,
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "hint": {
+                  "default": 15,
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "direction": {
+                  "default": 8,
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "solvedStep": {
+                  "default": 3,
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "wrong": {
+                  "default": -15,
+                  "type": "number",
+                  "minimum": -100,
+                  "maximum": 0
+                }
+              },
+              "additionalProperties": false,
+              "description": "Understanding score deltas per evidence kind (QUESTIONS п.1)."
+            },
+            "desiredRetention": {
+              "default": 0.9,
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 0.99
+            },
+            "fadingThreshold": {
+              "default": 0.85,
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 0.99
+            },
+            "masteredUnderstanding": {
+              "default": 80,
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "propagationFailureStreak": {
+              "default": 3,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            }
+          },
+          "additionalProperties": false,
+          "description": "Mastery model weights and FSRS thresholds (QUESTIONS п.1)."
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "courses",
+        "provider",
+        "providers",
+        "hotkeys",
+        "theme",
+        "board",
+        "dataSources",
+        "learning"
+      ],
+      "additionalProperties": false,
+      "description": "Application configuration with secret-bearing fields and provider command/args/env stripped."
+    }
+  },
+  "config:update": {
+    "kind": "invoke",
+    "description": "Validate and apply a partial config patch; secret-bearing fields are persisted outside the repo.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "patch": {
+          "type": "object",
+          "properties": {
+            "libraryPath": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024,
+                  "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "moodleUrl": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 2048,
+                  "format": "uri",
+                  "description": "Base HTTPS URL of the student Moodle instance (path allowed, no credentials or fragments, no default, never hardcoded)."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "courses": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                    "description": "Course id from the user configuration."
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "moodleCourseId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "syllabusPath": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 260,
+                    "description": "Path relative to the course materials directory, without \"..\", NUL bytes, or URL schemes."
+                  },
+                  "manualDeadlines": {
+                    "default": [],
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "assignment",
+                            "midterm",
+                            "final",
+                            "quiz",
+                            "other"
+                          ]
+                        },
+                        "dueDate": {
+                          "type": "string",
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                          "description": "ISO calendar date in YYYY-MM-DD format."
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title",
+                        "kind",
+                        "dueDate"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "title"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "provider": {
+              "type": "string",
+              "enum": [
+                "antigravity",
+                "claude-code",
+                "codex"
+              ]
+            },
+            "providers": {
+              "type": "object",
+              "properties": {
+                "antigravity": {
+                  "type": "object",
+                  "properties": {
+                    "profileDir": {
+                      "description": "Absolute path to the isolated Antigravity profile directory (passed to antigravityCommand).",
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    },
+                    "thoughtLevel": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh"
+                      ]
+                    },
+                    "timeouts": {
+                      "type": "object",
+                      "properties": {
+                        "initializeMs": {
+                          "type": "integer",
+                          "minimum": 1000,
+                          "maximum": 300000
+                        },
+                        "sessionNewMs": {
+                          "type": "integer",
+                          "minimum": 1000,
+                          "maximum": 300000
+                        },
+                        "turnMs": {
+                          "type": "integer",
+                          "minimum": 5000,
+                          "maximum": 900000
+                        },
+                        "cancelGraceMs": {
+                          "type": "integer",
+                          "minimum": 500,
+                          "maximum": 60000
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Safe renderer-editable settings for antigravity. Main builds the command via buildAntigravityProviderConfig()."
+                },
+                "claude-code": {
+                  "type": "object",
+                  "properties": {
+                    "adapterEntry": {
+                      "description": "Absolute path to @agentclientprotocol/claude-agent-acp dist/index.js (passed to claudeCodeCommand).",
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    },
+                    "configDir": {
+                      "description": "Optional isolated CLAUDE_CONFIG_DIR path, or null to clear it.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1024,
+                          "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "claudeExecutable": {
+                      "description": "Optional CLAUDE_CODE_EXECUTABLE override path, or null to clear it.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1024,
+                          "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "thoughtLevel": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh"
+                      ]
+                    },
+                    "timeouts": {
+                      "type": "object",
+                      "properties": {
+                        "initializeMs": {
+                          "type": "integer",
+                          "minimum": 1000,
+                          "maximum": 300000
+                        },
+                        "sessionNewMs": {
+                          "type": "integer",
+                          "minimum": 1000,
+                          "maximum": 300000
+                        },
+                        "turnMs": {
+                          "type": "integer",
+                          "minimum": 5000,
+                          "maximum": 900000
+                        },
+                        "cancelGraceMs": {
+                          "type": "integer",
+                          "minimum": 500,
+                          "maximum": 60000
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Safe renderer-editable settings for claude-code. Main builds the command via buildClaudeCodeProviderConfig()."
+                },
+                "codex": {
+                  "type": "object",
+                  "properties": {
+                    "thoughtLevel": {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh"
+                      ]
+                    },
+                    "timeouts": {
+                      "type": "object",
+                      "properties": {
+                        "initializeMs": {
+                          "type": "integer",
+                          "minimum": 1000,
+                          "maximum": 300000
+                        },
+                        "sessionNewMs": {
+                          "type": "integer",
+                          "minimum": 1000,
+                          "maximum": 300000
+                        },
+                        "turnMs": {
+                          "type": "integer",
+                          "minimum": 5000,
+                          "maximum": 900000
+                        },
+                        "cancelGraceMs": {
+                          "type": "integer",
+                          "minimum": 500,
+                          "maximum": 60000
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Safe renderer-editable settings for codex (smoke-only)."
+                }
+              },
+              "additionalProperties": false,
+              "description": "Safe per-provider settings patch from renderer (no command, args, or env). Main builds commands from presets."
+            },
+            "hotkeys": {
+              "type": "object",
+              "properties": {
+                "check": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+                },
+                "hint": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+                },
+                "toggleChat": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+                },
+                "undo": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+                }
+              },
+              "additionalProperties": false
+            },
+            "theme": {
+              "type": "string",
+              "enum": [
+                "light",
+                "dark",
+                "system"
+              ]
+            },
+            "board": {
+              "type": "object",
+              "properties": {
+                "x11Compat": {
+                  "type": "boolean"
+                },
+                "waylandWindowDecorations": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            },
+            "dataSources": {
+              "type": "object",
+              "properties": {
+                "fredApiKey": {
+                  "description": "Set a new FRED API key (stored outside repo), or pass null to clear it.",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "description": "SECRET (store outside the repo, never log): optional FRED API key (QUESTIONS п.3). Without it, World Bank and NBU continue to work."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            "learning": {
+              "type": "object",
+              "properties": {
+                "evidenceWeights": {
+                  "type": "object",
+                  "properties": {
+                    "firstAttempt": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "hint": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "direction": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "solvedStep": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "wrong": {
+                      "type": "number",
+                      "minimum": -100,
+                      "maximum": 0
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "desiredRetention": {
+                  "type": "number",
+                  "minimum": 0.5,
+                  "maximum": 0.99
+                },
+                "fadingThreshold": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 0.99
+                },
+                "masteredUnderstanding": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "propagationFailureStreak": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 20
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false,
+          "description": "Partial update patch for application configuration."
+        }
+      },
+      "required": [
+        "patch"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "libraryPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+        },
+        "moodleUrl": {
+          "type": "string",
+          "maxLength": 2048,
+          "format": "uri",
+          "description": "Base HTTPS URL of the student Moodle instance (path allowed, no credentials or fragments, no default, never hardcoded)."
+        },
+        "courses": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                "description": "Course id from the user configuration."
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "moodleCourseId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "syllabusPath": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 260,
+                "description": "Path relative to the course materials directory, without \"..\", NUL bytes, or URL schemes."
+              },
+              "manualDeadlines": {
+                "default": [],
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "assignment",
+                        "midterm",
+                        "final",
+                        "quiz",
+                        "other"
+                      ]
+                    },
+                    "dueDate": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "description": "ISO calendar date in YYYY-MM-DD format."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "kind",
+                    "dueDate"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "provider": {
+          "type": "string",
+          "enum": [
+            "antigravity",
+            "claude-code",
+            "codex"
+          ]
+        },
+        "providers": {
+          "type": "object",
+          "properties": {
+            "antigravity": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "const": "antigravity"
+                },
+                "configured": {
+                  "type": "boolean"
+                },
+                "profileDir": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024,
+                  "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+                },
+                "thoughtLevel": {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh"
+                  ]
+                },
+                "timeouts": {
+                  "type": "object",
+                  "properties": {
+                    "initializeMs": {
+                      "default": 30000,
+                      "type": "integer",
+                      "minimum": 1000,
+                      "maximum": 300000
+                    },
+                    "sessionNewMs": {
+                      "default": 90000,
+                      "type": "integer",
+                      "minimum": 1000,
+                      "maximum": 300000
+                    },
+                    "turnMs": {
+                      "default": 180000,
+                      "type": "integer",
+                      "minimum": 5000,
+                      "maximum": 900000
+                    },
+                    "cancelGraceMs": {
+                      "default": 10000,
+                      "type": "integer",
+                      "minimum": 500,
+                      "maximum": 60000
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Timeouts controlling spawn and cancellation: turnMs -> cancel() -> cancelGraceMs -> kill()."
+                },
+                "mcpTransport": {
+                  "type": "string",
+                  "enum": [
+                    "stdio",
+                    "http"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "configured",
+                "thoughtLevel",
+                "timeouts",
+                "mcpTransport"
+              ],
+              "additionalProperties": false,
+              "description": "Redacted antigravity provider configuration exposing only safe fields."
+            },
+            "claude-code": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "const": "claude-code"
+                },
+                "configured": {
+                  "type": "boolean"
+                },
+                "adapterEntry": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024,
+                  "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+                },
+                "configDir": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024,
+                  "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+                },
+                "claudeExecutable": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024,
+                  "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+                },
+                "thoughtLevel": {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh"
+                  ]
+                },
+                "timeouts": {
+                  "type": "object",
+                  "properties": {
+                    "initializeMs": {
+                      "default": 30000,
+                      "type": "integer",
+                      "minimum": 1000,
+                      "maximum": 300000
+                    },
+                    "sessionNewMs": {
+                      "default": 90000,
+                      "type": "integer",
+                      "minimum": 1000,
+                      "maximum": 300000
+                    },
+                    "turnMs": {
+                      "default": 180000,
+                      "type": "integer",
+                      "minimum": 5000,
+                      "maximum": 900000
+                    },
+                    "cancelGraceMs": {
+                      "default": 10000,
+                      "type": "integer",
+                      "minimum": 500,
+                      "maximum": 60000
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Timeouts controlling spawn and cancellation: turnMs -> cancel() -> cancelGraceMs -> kill()."
+                },
+                "mcpTransport": {
+                  "type": "string",
+                  "enum": [
+                    "stdio",
+                    "http"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "configured",
+                "thoughtLevel",
+                "timeouts",
+                "mcpTransport"
+              ],
+              "additionalProperties": false,
+              "description": "Redacted claude-code provider configuration exposing only safe fields."
+            },
+            "codex": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "const": "codex"
+                },
+                "configured": {
+                  "type": "boolean"
+                },
+                "thoughtLevel": {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh"
+                  ]
+                },
+                "timeouts": {
+                  "type": "object",
+                  "properties": {
+                    "initializeMs": {
+                      "default": 30000,
+                      "type": "integer",
+                      "minimum": 1000,
+                      "maximum": 300000
+                    },
+                    "sessionNewMs": {
+                      "default": 90000,
+                      "type": "integer",
+                      "minimum": 1000,
+                      "maximum": 300000
+                    },
+                    "turnMs": {
+                      "default": 180000,
+                      "type": "integer",
+                      "minimum": 5000,
+                      "maximum": 900000
+                    },
+                    "cancelGraceMs": {
+                      "default": 10000,
+                      "type": "integer",
+                      "minimum": 500,
+                      "maximum": 60000
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Timeouts controlling spawn and cancellation: turnMs -> cancel() -> cancelGraceMs -> kill()."
+                },
+                "mcpTransport": {
+                  "type": "string",
+                  "enum": [
+                    "stdio",
+                    "http"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "configured",
+                "thoughtLevel",
+                "timeouts",
+                "mcpTransport"
+              ],
+              "additionalProperties": false,
+              "description": "Redacted codex provider configuration exposing only safe fields."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Redacted per-provider configuration without command, args, or env."
+        },
+        "hotkeys": {
+          "type": "object",
+          "properties": {
+            "check": {
+              "default": "CommandOrControl+Enter",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            },
+            "hint": {
+              "default": "CommandOrControl+H",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            },
+            "toggleChat": {
+              "default": "CommandOrControl+\\",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            },
+            "undo": {
+              "default": "CommandOrControl+Z",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Keyboard shortcuts (defaults from QUESTIONS п.15)."
+        },
+        "theme": {
+          "type": "string",
+          "enum": [
+            "light",
+            "dark",
+            "system"
+          ]
+        },
+        "board": {
+          "type": "object",
+          "properties": {
+            "x11Compat": {
+              "default": false,
+              "description": "On Linux, pass --ozone-platform=x11 (XWayland) as a pen compatibility fallback (ADR 0001).",
+              "type": "boolean"
+            },
+            "waylandWindowDecorations": {
+              "default": true,
+              "description": "On Linux Wayland, pass --enable-features=WaylandWindowDecorations (ADR 0001).",
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "description": "Board rendering and Electron platform compatibility options (ADR 0001)."
+        },
+        "dataSources": {
+          "type": "object",
+          "properties": {
+            "hasFredApiKey": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "hasFredApiKey"
+          ],
+          "additionalProperties": false,
+          "description": "Redacted data source settings exposing presence flags instead of secrets."
+        },
+        "learning": {
+          "type": "object",
+          "properties": {
+            "evidenceWeights": {
+              "default": {
+                "firstAttempt": 25,
+                "hint": 15,
+                "direction": 8,
+                "solvedStep": 3,
+                "wrong": -15
+              },
+              "type": "object",
+              "properties": {
+                "firstAttempt": {
+                  "default": 25,
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "hint": {
+                  "default": 15,
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "direction": {
+                  "default": 8,
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "solvedStep": {
+                  "default": 3,
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "wrong": {
+                  "default": -15,
+                  "type": "number",
+                  "minimum": -100,
+                  "maximum": 0
+                }
+              },
+              "additionalProperties": false,
+              "description": "Understanding score deltas per evidence kind (QUESTIONS п.1)."
+            },
+            "desiredRetention": {
+              "default": 0.9,
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 0.99
+            },
+            "fadingThreshold": {
+              "default": 0.85,
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 0.99
+            },
+            "masteredUnderstanding": {
+              "default": 80,
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "propagationFailureStreak": {
+              "default": 3,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            }
+          },
+          "additionalProperties": false,
+          "description": "Mastery model weights and FSRS thresholds (QUESTIONS п.1)."
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "courses",
+        "provider",
+        "providers",
+        "hotkeys",
+        "theme",
+        "board",
+        "dataSources",
+        "learning"
+      ],
+      "additionalProperties": false,
+      "description": "Application configuration with secret-bearing fields and provider command/args/env stripped."
+    }
+  },
+  "app:event": {
+    "kind": "push",
+    "description": "Relay events from the main event bus (7 pet events + service events) to renderer.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "task_correct"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+              "description": "UTC timestamp when the event was emitted."
+            },
+            "courseId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "lessonId": {
+              "description": "Omitted for standalone daily review sessions.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+            },
+            "taskId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "description": "Id of the micro-task this answer frame belongs to."
+            },
+            "conceptId": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+              "description": "Stable id of a course concept."
+            },
+            "checkedBy": {
+              "type": "string",
+              "enum": [
+                "code",
+                "model"
+              ]
+            },
+            "confidence": {
+              "type": "string",
+              "enum": [
+                "confident",
+                "unsure",
+                "guessing"
+              ]
+            },
+            "attempt": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "hintLevel": {
+              "type": "string",
+              "enum": [
+                "none",
+                "hint",
+                "direction",
+                "solved_step"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "timestamp",
+            "courseId",
+            "taskId",
+            "conceptId",
+            "checkedBy",
+            "confidence",
+            "attempt",
+            "hintLevel"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "task_wrong"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+              "description": "UTC timestamp when the event was emitted."
+            },
+            "courseId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "lessonId": {
+              "description": "Omitted for standalone daily review sessions.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+            },
+            "taskId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "description": "Id of the micro-task this answer frame belongs to."
+            },
+            "conceptId": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+              "description": "Stable id of a course concept."
+            },
+            "checkedBy": {
+              "type": "string",
+              "enum": [
+                "code",
+                "model"
+              ]
+            },
+            "confidence": {
+              "type": "string",
+              "enum": [
+                "confident",
+                "unsure",
+                "guessing"
+              ]
+            },
+            "attempt": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "hintLevel": {
+              "type": "string",
+              "enum": [
+                "none",
+                "hint",
+                "direction",
+                "solved_step"
+              ]
+            },
+            "misconceptionRecorded": {
+              "description": "True when the wrong answer was submitted with confidence \"confident\".",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "timestamp",
+            "courseId",
+            "taskId",
+            "conceptId",
+            "checkedBy",
+            "confidence",
+            "attempt",
+            "hintLevel"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "stuck"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+              "description": "UTC timestamp when the event was emitted."
+            },
+            "courseId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "lessonId": {
+              "description": "Omitted for standalone daily review sessions.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+            },
+            "taskId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "description": "Id of the micro-task this answer frame belongs to."
+            },
+            "conceptId": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+              "description": "Stable id of a course concept."
+            },
+            "consecutiveWrong": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "hintLevel": {
+              "type": "string",
+              "enum": [
+                "none",
+                "hint",
+                "direction",
+                "solved_step"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "timestamp",
+            "courseId",
+            "taskId",
+            "conceptId",
+            "consecutiveWrong",
+            "hintLevel"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "hint_used"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+              "description": "UTC timestamp when the event was emitted."
+            },
+            "courseId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "lessonId": {
+              "description": "Omitted for standalone daily review sessions.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+            },
+            "taskId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "description": "Id of the micro-task this answer frame belongs to."
+            },
+            "conceptId": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+              "description": "Stable id of a course concept."
+            },
+            "level": {
+              "type": "string",
+              "enum": [
+                "hint",
+                "direction",
+                "solved_step"
+              ],
+              "description": "Hint ladder depth used (never \"none\")."
+            }
+          },
+          "required": [
+            "type",
+            "timestamp",
+            "courseId",
+            "taskId",
+            "conceptId",
+            "level"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "concept_mastered"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+              "description": "UTC timestamp when the event was emitted."
+            },
+            "courseId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "conceptId": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+              "description": "Stable id of a course concept."
+            },
+            "understanding": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "retrievability": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "lessonId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "description": "Id of a lesson instance."
+            }
+          },
+          "required": [
+            "type",
+            "timestamp",
+            "courseId",
+            "conceptId",
+            "understanding"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "concept_fading"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+              "description": "UTC timestamp when the event was emitted."
+            },
+            "courseId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "conceptId": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+              "description": "Stable id of a course concept."
+            },
+            "understanding": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "retrievability": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "nextReviewDate": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "description": "ISO calendar date in YYYY-MM-DD format."
+            }
+          },
+          "required": [
+            "type",
+            "timestamp",
+            "courseId",
+            "conceptId",
+            "understanding",
+            "retrievability"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "lesson_done"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+              "description": "UTC timestamp when the event was emitted."
+            },
+            "courseId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "lessonId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "description": "Id of a lesson instance."
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "standard",
+                "exam_prep"
+              ]
+            },
+            "tasksCorrect": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "tasksTotal": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "durationMs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "type",
+            "timestamp",
+            "courseId",
+            "lessonId",
+            "mode",
+            "tasksCorrect",
+            "tasksTotal"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "sync_done"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+              "description": "UTC timestamp when the event was emitted."
+            },
+            "courseId": {
+              "description": "Omitted when syncing all configured courses.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+            },
+            "downloadedCount": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "updatedCount": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "missingTranscriptsCount": {
+              "default": 0,
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "deadlinesCount": {
+              "default": 0,
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "errorCount": {
+              "default": 0,
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "type",
+            "timestamp",
+            "downloadedCount",
+            "updatedCount"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "limit_reached"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+              "description": "UTC timestamp when the event was emitted."
+            },
+            "providerId": {
+              "type": "string",
+              "enum": [
+                "antigravity",
+                "claude-code",
+                "codex"
+              ]
+            },
+            "lessonId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "description": "Id of a lesson instance."
+            },
+            "sessionId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "saved": {
+              "type": "boolean",
+              "description": "Whether lesson state and board were saved before stopping."
+            },
+            "resetsAt": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            }
+          },
+          "required": [
+            "type",
+            "timestamp",
+            "providerId",
+            "saved"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "lesson_stage_changed"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+              "description": "UTC timestamp when the event was emitted."
+            },
+            "courseId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "lessonId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "description": "Id of a lesson instance."
+            },
+            "stageId": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "description": "Stage id from the active lesson template, e.g. \"recap\", \"overview\", \"case\"."
+            },
+            "stageIndex": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "stageCount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "previousStageId": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "description": "Stage id from the active lesson template, e.g. \"recap\", \"overview\", \"case\"."
+            }
+          },
+          "required": [
+            "type",
+            "timestamp",
+            "courseId",
+            "lessonId",
+            "stageId",
+            "stageIndex",
+            "stageCount"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "plan_updated"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+              "description": "UTC timestamp when the event was emitted."
+            },
+            "courseId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "agent",
+                "student",
+                "sync"
+              ]
+            },
+            "lockedCount": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "changedItemsCount": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "type",
+            "timestamp",
+            "courseId",
+            "version",
+            "source",
+            "lockedCount"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "moodle_relogin_required"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+              "description": "UTC timestamp when the event was emitted."
+            },
+            "courseId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          },
+          "required": [
+            "type",
+            "timestamp"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "response": null
+  },
+  "agent:event": {
+    "kind": "push",
+    "description": "Stream live ACP session events from main to renderer (AGENT-01).",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Opaque correlation id (session id or board command request id)."
+        },
+        "event": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "text_delta"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "text"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "thought_delta"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "text"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "tool_call"
+                },
+                "callId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "identity": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "serverName": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "toolName": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        }
+                      },
+                      "required": [
+                        "serverName",
+                        "toolName"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 500
+                }
+              },
+              "required": [
+                "type",
+                "callId",
+                "identity"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "tool_call_update"
+                },
+                "callId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "in_progress",
+                    "completed",
+                    "failed"
+                  ]
+                },
+                "detail": {
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "type",
+                "callId",
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "usage_update"
+                },
+                "context": {
+                  "type": "object",
+                  "properties": {
+                    "used": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "size": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "used",
+                    "size"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "type",
+                "context"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "quota_update"
+                },
+                "quota": {
+                  "type": "object",
+                  "properties": {
+                    "five_hour": {
+                      "type": "object",
+                      "properties": {
+                        "usedPercent": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "resetsAt": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "warning",
+                            "exhausted",
+                            "unavailable"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "usedPercent"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Single rate-limit/quota window counter with usedPercent and optional resetsAt."
+                    },
+                    "seven_day": {
+                      "type": "object",
+                      "properties": {
+                        "usedPercent": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "resetsAt": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "warning",
+                            "exhausted",
+                            "unavailable"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "usedPercent"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Single rate-limit/quota window counter with usedPercent and optional resetsAt."
+                    },
+                    "extraUsageEnabled": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Subscription quota status reported via quota/status_update (five_hour and seven_day windows)."
+                }
+              },
+              "required": [
+                "type",
+                "quota"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "session_info"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 500
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "auth_required"
+                },
+                "status": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "required"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    },
+                    "onboarding": {
+                      "type": "string",
+                      "enum": [
+                        "login",
+                        "workspace_gcp_disabled",
+                        "other"
+                      ]
+                    },
+                    "loginCommand": {
+                      "type": "object",
+                      "properties": {
+                        "command": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1024,
+                          "description": "Absolute executable path (no \"..\") or bare program name (never a shell command string, relative path, or env prefix)."
+                        },
+                        "args": {
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Argument vector passed directly to spawn without a shell."
+                        },
+                        "env": {
+                          "description": "Extra environment variables merged when spawning the provider CLI.",
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                          },
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "command",
+                        "args"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Structured command configuration for spawning a provider CLI."
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "reason",
+                    "onboarding"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "type",
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "process_exit"
+                },
+                "code": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "signal": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "code",
+                "signal"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "sessionId",
+        "event"
+      ],
+      "additionalProperties": false
+    },
+    "response": null
+  },
+  "agent:prompt": {
+    "kind": "invoke",
+    "description": "Send text-only chat prompt blocks to an active ACP session. Images are rejected here; main attaches the answer-frame PNG for \"Check\".",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Opaque correlation id (session id or board command request id)."
+        },
+        "blocks": {
+          "minItems": 1,
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "text"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32000
+              }
+            },
+            "required": [
+              "type",
+              "text"
+            ],
+            "additionalProperties": false,
+            "description": "Text-only prompt block from renderer. Renderer cannot attach images; main attaches the answer-frame snapshot for \"Check\"."
+          }
+        }
+      },
+      "required": [
+        "sessionId",
+        "blocks"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "stopReason": {
+          "type": "string",
+          "enum": [
+            "end_turn",
+            "cancelled",
+            "max_tokens",
+            "limit_reached",
+            "timeout",
+            "killed",
+            "error"
+          ]
+        },
+        "usage": {
+          "type": "object",
+          "properties": {
+            "inputTokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "outputTokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "thoughtTokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "cachedReadTokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "cachedWriteTokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "totalTokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "additionalProperties": false
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stopReason"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "agent:cancel": {
+    "kind": "invoke",
+    "description": "Cooperatively cancel the current turn of an active ACP session.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Opaque correlation id (session id or board command request id)."
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "cancelled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "cancelled"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "board:command": {
+    "kind": "push",
+    "description": "Proxy a BoardApi operation from main (MCP server) to renderer <Board/>.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Opaque correlation id (session id or board command request id)."
+        },
+        "command": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "type": "string",
+                  "const": "add"
+                },
+                "input": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "element": {
+                          "type": "object",
+                          "properties": {
+                            "frame": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "Frame title, e.g. \"Крок 2: зсув попиту\"."
+                            }
+                          },
+                          "required": [
+                            "frame"
+                          ],
+                          "additionalProperties": false,
+                          "description": "Frame: a block for one lesson step; other primitives are placed inside it."
+                        }
+                      },
+                      "required": [
+                        "element"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "frameId": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                          "description": "Id of a board element, as returned by the board when it was added."
+                        },
+                        "element": {
+                          "anyOf": [
+                            {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "text": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 10000,
+                                      "description": "Plain text, or a KaTeX formula when latex is true."
+                                    },
+                                    "latex": {
+                                      "description": "Render text as a KaTeX formula. Default false.",
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "text"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "Text or a KaTeX formula."
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "curve": {
+                                      "type": "string",
+                                      "maxLength": 64,
+                                      "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                                      "description": "Curve id from the curve catalogue, e.g. \"demand\", \"supply\", \"ad\"."
+                                    },
+                                    "shift": {
+                                      "type": "object",
+                                      "properties": {
+                                        "from": {
+                                          "type": "number"
+                                        },
+                                        "to": {
+                                          "type": "number"
+                                        }
+                                      },
+                                      "required": [
+                                        "from",
+                                        "to"
+                                      ],
+                                      "additionalProperties": false,
+                                      "description": "Animate the curve shift parameter from → to."
+                                    }
+                                  },
+                                  "required": [
+                                    "curve"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "Function curve from the catalogue with an optional animated shift."
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "series": {
+                                      "type": "string",
+                                      "maxLength": 64,
+                                      "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                                      "description": "Series id from the series catalogue, e.g. \"inflation\", \"gdp\"."
+                                    },
+                                    "country": {
+                                      "type": "string",
+                                      "pattern": "^[A-Z]{2}$",
+                                      "description": "Two-letter region code, e.g. \"UA\", \"US\", \"EU\"."
+                                    },
+                                    "years": {
+                                      "type": "array",
+                                      "prefixItems": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": 1800,
+                                          "maximum": 2100
+                                        },
+                                        {
+                                          "type": "integer",
+                                          "minimum": 1800,
+                                          "maximum": 2100
+                                        }
+                                      ],
+                                      "items": false,
+                                      "minItems": 2,
+                                      "maxItems": 2,
+                                      "description": "Inclusive year range [from, to]."
+                                    }
+                                  },
+                                  "required": [
+                                    "series",
+                                    "country",
+                                    "years"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "Real data series; the app fetches the numbers (World Bank, FRED, NBU), not the model."
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "slide": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 260,
+                                      "description": "Slide deck file name from the course materials, e.g. \"lecture5.pdf\"."
+                                    },
+                                    "page": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 9007199254740991,
+                                      "description": "1-based page number."
+                                    }
+                                  },
+                                  "required": [
+                                    "slide",
+                                    "page"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "A page of a course presentation; annotations can be drawn over it."
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "image": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "description": "Search query for a freely licensed image."
+                                    },
+                                    "license": {
+                                      "type": "string",
+                                      "const": "free",
+                                      "description": "Only freely licensed images are allowed."
+                                    }
+                                  },
+                                  "required": [
+                                    "image",
+                                    "license"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "Freely licensed image (Wikimedia Commons) found by the app from a search query."
+                                },
+                                {
+                                  "oneOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "diagram": {
+                                          "type": "string",
+                                          "const": "mermaid"
+                                        },
+                                        "src": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 20000,
+                                          "description": "Mermaid source."
+                                        }
+                                      },
+                                      "required": [
+                                        "diagram",
+                                        "src"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "diagram": {
+                                          "type": "string",
+                                          "const": "blocks"
+                                        },
+                                        "blocks": {
+                                          "minItems": 1,
+                                          "maxItems": 50,
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "id": {
+                                                "type": "string",
+                                                "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                                              },
+                                              "label": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 200
+                                              }
+                                            },
+                                            "required": [
+                                              "id",
+                                              "label"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "arrows": {
+                                          "maxItems": 100,
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "from": {
+                                                "type": "string",
+                                                "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                                              },
+                                              "to": {
+                                                "type": "string",
+                                                "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                                              },
+                                              "label": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 200
+                                              }
+                                            },
+                                            "required": [
+                                              "from",
+                                              "to"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "diagram",
+                                        "blocks"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  ],
+                                  "description": "Diagram: blocks and arrows, or Mermaid source."
+                                }
+                              ]
+                            },
+                            {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "answer": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                                      "description": "Id of the micro-task this answer frame belongs to."
+                                    },
+                                    "check": {
+                                      "type": "string",
+                                      "const": "number"
+                                    },
+                                    "unit": {
+                                      "description": "Unit shown next to the number field.",
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 32
+                                    }
+                                  },
+                                  "required": [
+                                    "answer",
+                                    "check"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "answer": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                                      "description": "Id of the micro-task this answer frame belongs to."
+                                    },
+                                    "check": {
+                                      "type": "string",
+                                      "const": "direction"
+                                    },
+                                    "directions": {
+                                      "minItems": 2,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "enum": [
+                                          "left",
+                                          "right",
+                                          "up",
+                                          "down",
+                                          "none"
+                                        ]
+                                      },
+                                      "description": "Direction buttons to offer."
+                                    }
+                                  },
+                                  "required": [
+                                    "answer",
+                                    "check",
+                                    "directions"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "answer": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                                      "description": "Id of the micro-task this answer frame belongs to."
+                                    },
+                                    "check": {
+                                      "type": "string",
+                                      "const": "choice"
+                                    },
+                                    "options": {
+                                      "minItems": 2,
+                                      "maxItems": 8,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string",
+                                            "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                                          },
+                                          "label": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 200
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "label"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "answer",
+                                    "check",
+                                    "options"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "answer": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                                      "description": "Id of the micro-task this answer frame belongs to."
+                                    },
+                                    "check": {
+                                      "type": "string",
+                                      "const": "freehand"
+                                    }
+                                  },
+                                  "required": [
+                                    "answer",
+                                    "check"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ],
+                              "description": "Answer frame for a micro-task: input widget by check type plus a free pen area."
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "frameId",
+                        "element"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "method",
+                "input"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "type": "string",
+                  "const": "update"
+                },
+                "input": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                      "description": "Id of a board element, as returned by the board when it was added."
+                    },
+                    "element": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "frame": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "Frame title, e.g. \"Крок 2: зсув попиту\"."
+                            }
+                          },
+                          "required": [
+                            "frame"
+                          ],
+                          "additionalProperties": false,
+                          "description": "Frame: a block for one lesson step; other primitives are placed inside it."
+                        },
+                        {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "text": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 10000,
+                                  "description": "Plain text, or a KaTeX formula when latex is true."
+                                },
+                                "latex": {
+                                  "description": "Render text as a KaTeX formula. Default false.",
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "text"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Text or a KaTeX formula."
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "curve": {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                                  "description": "Curve id from the curve catalogue, e.g. \"demand\", \"supply\", \"ad\"."
+                                },
+                                "shift": {
+                                  "type": "object",
+                                  "properties": {
+                                    "from": {
+                                      "type": "number"
+                                    },
+                                    "to": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "from",
+                                    "to"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "Animate the curve shift parameter from → to."
+                                }
+                              },
+                              "required": [
+                                "curve"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Function curve from the catalogue with an optional animated shift."
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "series": {
+                                  "type": "string",
+                                  "maxLength": 64,
+                                  "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                                  "description": "Series id from the series catalogue, e.g. \"inflation\", \"gdp\"."
+                                },
+                                "country": {
+                                  "type": "string",
+                                  "pattern": "^[A-Z]{2}$",
+                                  "description": "Two-letter region code, e.g. \"UA\", \"US\", \"EU\"."
+                                },
+                                "years": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 1800,
+                                      "maximum": 2100
+                                    },
+                                    {
+                                      "type": "integer",
+                                      "minimum": 1800,
+                                      "maximum": 2100
+                                    }
+                                  ],
+                                  "items": false,
+                                  "minItems": 2,
+                                  "maxItems": 2,
+                                  "description": "Inclusive year range [from, to]."
+                                }
+                              },
+                              "required": [
+                                "series",
+                                "country",
+                                "years"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Real data series; the app fetches the numbers (World Bank, FRED, NBU), not the model."
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "slide": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 260,
+                                  "description": "Slide deck file name from the course materials, e.g. \"lecture5.pdf\"."
+                                },
+                                "page": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9007199254740991,
+                                  "description": "1-based page number."
+                                }
+                              },
+                              "required": [
+                                "slide",
+                                "page"
+                              ],
+                              "additionalProperties": false,
+                              "description": "A page of a course presentation; annotations can be drawn over it."
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "image": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "description": "Search query for a freely licensed image."
+                                },
+                                "license": {
+                                  "type": "string",
+                                  "const": "free",
+                                  "description": "Only freely licensed images are allowed."
+                                }
+                              },
+                              "required": [
+                                "image",
+                                "license"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Freely licensed image (Wikimedia Commons) found by the app from a search query."
+                            },
+                            {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "diagram": {
+                                      "type": "string",
+                                      "const": "mermaid"
+                                    },
+                                    "src": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 20000,
+                                      "description": "Mermaid source."
+                                    }
+                                  },
+                                  "required": [
+                                    "diagram",
+                                    "src"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "diagram": {
+                                      "type": "string",
+                                      "const": "blocks"
+                                    },
+                                    "blocks": {
+                                      "minItems": 1,
+                                      "maxItems": 50,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string",
+                                            "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                                          },
+                                          "label": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 200
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "label"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "arrows": {
+                                      "maxItems": 100,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "from": {
+                                            "type": "string",
+                                            "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                                          },
+                                          "to": {
+                                            "type": "string",
+                                            "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                                          },
+                                          "label": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 200
+                                          }
+                                        },
+                                        "required": [
+                                          "from",
+                                          "to"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "diagram",
+                                    "blocks"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ],
+                              "description": "Diagram: blocks and arrows, or Mermaid source."
+                            }
+                          ]
+                        },
+                        {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "answer": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                                  "description": "Id of the micro-task this answer frame belongs to."
+                                },
+                                "check": {
+                                  "type": "string",
+                                  "const": "number"
+                                },
+                                "unit": {
+                                  "description": "Unit shown next to the number field.",
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 32
+                                }
+                              },
+                              "required": [
+                                "answer",
+                                "check"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "answer": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                                  "description": "Id of the micro-task this answer frame belongs to."
+                                },
+                                "check": {
+                                  "type": "string",
+                                  "const": "direction"
+                                },
+                                "directions": {
+                                  "minItems": 2,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "enum": [
+                                      "left",
+                                      "right",
+                                      "up",
+                                      "down",
+                                      "none"
+                                    ]
+                                  },
+                                  "description": "Direction buttons to offer."
+                                }
+                              },
+                              "required": [
+                                "answer",
+                                "check",
+                                "directions"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "answer": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                                  "description": "Id of the micro-task this answer frame belongs to."
+                                },
+                                "check": {
+                                  "type": "string",
+                                  "const": "choice"
+                                },
+                                "options": {
+                                  "minItems": 2,
+                                  "maxItems": 8,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                                      },
+                                      "label": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "answer",
+                                "check",
+                                "options"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "answer": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                                  "description": "Id of the micro-task this answer frame belongs to."
+                                },
+                                "check": {
+                                  "type": "string",
+                                  "const": "freehand"
+                                }
+                              },
+                              "required": [
+                                "answer",
+                                "check"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ],
+                          "description": "Answer frame for a micro-task: input widget by check type plus a free pen area."
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "element"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "method",
+                "input"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "type": "string",
+                  "const": "annotate"
+                },
+                "input": {
+                  "type": "object",
+                  "properties": {
+                    "annotate": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                      "description": "Id of the target element (targetId)."
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "arrow",
+                        "highlight"
+                      ]
+                    },
+                    "label": {
+                      "description": "Short note next to the arrow/highlight.",
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  },
+                  "required": [
+                    "annotate",
+                    "kind"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Arrow or highlight on an existing board element."
+                }
+              },
+              "required": [
+                "method",
+                "input"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "type": "string",
+                  "const": "snapshotFrame"
+                },
+                "input": {
+                  "type": "object",
+                  "properties": {
+                    "frameId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                      "description": "Id of a board element, as returned by the board when it was added."
+                    }
+                  },
+                  "required": [
+                    "frameId"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "method",
+                "input"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "requestId",
+        "command"
+      ],
+      "additionalProperties": false
+    },
+    "response": null
+  },
+  "board:command-result": {
+    "kind": "invoke",
+    "description": "Return the result or validation error of a proxied BoardApi command to main.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Opaque correlation id (session id or board command request id)."
+        },
+        "result": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "data": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "method": {
+                          "type": "string",
+                          "const": "add"
+                        },
+                        "output": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                              "description": "Id of a board element, as returned by the board when it was added."
+                            }
+                          },
+                          "required": [
+                            "id"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "method",
+                        "output"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "method": {
+                          "type": "string",
+                          "const": "update"
+                        },
+                        "output": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                              "description": "Id of a board element, as returned by the board when it was added."
+                            }
+                          },
+                          "required": [
+                            "id"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "method",
+                        "output"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "method": {
+                          "type": "string",
+                          "const": "annotate"
+                        },
+                        "output": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                              "description": "Id of a board element, as returned by the board when it was added."
+                            }
+                          },
+                          "required": [
+                            "id"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "method",
+                        "output"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "method": {
+                          "type": "string",
+                          "const": "snapshotFrame"
+                        },
+                        "output": {
+                          "type": "object",
+                          "properties": {
+                            "frameId": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                              "description": "Id of a board element, as returned by the board when it was added."
+                            },
+                            "image": {
+                              "type": "object",
+                              "properties": {
+                                "mimeType": {
+                                  "type": "string",
+                                  "const": "image/png"
+                                },
+                                "data": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 8388608,
+                                  "format": "base64",
+                                  "contentEncoding": "base64",
+                                  "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
+                                  "description": "Base64-encoded PNG of exactly this frame rectangle without padding (max 8 MiB of base64 text)."
+                                }
+                              },
+                              "required": [
+                                "mimeType",
+                                "data"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "answer": {
+                              "anyOf": [
+                                {
+                                  "oneOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "check": {
+                                          "type": "string",
+                                          "const": "number"
+                                        },
+                                        "value": {
+                                          "type": "number"
+                                        }
+                                      },
+                                      "required": [
+                                        "check",
+                                        "value"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "check": {
+                                          "type": "string",
+                                          "const": "direction"
+                                        },
+                                        "value": {
+                                          "type": "string",
+                                          "enum": [
+                                            "left",
+                                            "right",
+                                            "up",
+                                            "down",
+                                            "none"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "check",
+                                        "value"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "check": {
+                                          "type": "string",
+                                          "const": "choice"
+                                        },
+                                        "optionId": {
+                                          "type": "string",
+                                          "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                                        }
+                                      },
+                                      "required": [
+                                        "check",
+                                        "optionId"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "frameId",
+                            "image",
+                            "answer"
+                          ],
+                          "additionalProperties": false,
+                          "description": "Snapshot of exactly the frame rectangle without padding (makes normalized [0..1] verdict regions unambiguous)."
+                        }
+                      },
+                      "required": [
+                        "method",
+                        "output"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "ok",
+                "data"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "error": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_input",
+                        "not_found",
+                        "forbidden",
+                        "internal"
+                      ]
+                    },
+                    "message": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "ok",
+                "error"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "requestId",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "accepted": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "accepted"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "lesson:start": {
+    "kind": "invoke",
+    "description": "Start a lesson for a configured course and open its ACP session (M1).",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Course id from the user configuration."
+        },
+        "templateId": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,127}$",
+          "description": "Identifier of a lesson template file, e.g. \"default\" or \"exam-prep\"."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "exam_prep"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        }
+      },
+      "required": [
+        "courseId"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "lessonId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of a lesson instance."
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Opaque correlation id (session id or board command request id)."
+        },
+        "courseId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Course id from the user configuration."
+        },
+        "templateId": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,127}$",
+          "description": "Identifier of a lesson template file, e.g. \"default\" or \"exam-prep\"."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "exam_prep"
+          ]
+        },
+        "stageId": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "description": "Stage id from the active lesson template, e.g. \"recap\", \"overview\", \"case\"."
+        },
+        "stageIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "stageCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "lessonId",
+        "sessionId",
+        "courseId",
+        "templateId",
+        "mode",
+        "stageId",
+        "stageIndex",
+        "stageCount"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "lesson:stop": {
+    "kind": "invoke",
+    "description": "Stop and save the active lesson.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "lessonId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of a lesson instance."
+        }
+      },
+      "required": [
+        "lessonId"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "saved": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "saved"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "lesson:check": {
+    "kind": "invoke",
+    "description": "Submit an answer for checking. Structured answers are checked by code; freehand snapshots are attached by main.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "lessonId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of a lesson instance."
+        },
+        "taskId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of the micro-task this answer frame belongs to."
+        },
+        "frameId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Id of a board element, as returned by the board when it was added."
+        },
+        "confidence": {
+          "type": "string",
+          "enum": [
+            "confident",
+            "unsure",
+            "guessing"
+          ]
+        },
+        "answer": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "check": {
+                      "type": "string",
+                      "const": "number"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "check",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "check": {
+                      "type": "string",
+                      "const": "direction"
+                    },
+                    "value": {
+                      "type": "string",
+                      "enum": [
+                        "left",
+                        "right",
+                        "up",
+                        "down",
+                        "none"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "check",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "check": {
+                      "type": "string",
+                      "const": "choice"
+                    },
+                    "optionId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                    }
+                  },
+                  "required": [
+                    "check",
+                    "optionId"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "lessonId",
+        "taskId",
+        "frameId",
+        "confidence",
+        "answer"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "verdict": {
+          "type": "object",
+          "properties": {
+            "taskId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "description": "Id of the micro-task this answer frame belongs to."
+            },
+            "frameId": {
+              "description": "Answer frame id being graded, if present.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "correct",
+                "partial",
+                "wrong"
+              ]
+            },
+            "summary": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000,
+              "description": "Short feedback shown to the student."
+            },
+            "comments": {
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000,
+                    "description": "Short feedback comment."
+                  },
+                  "targetId": {
+                    "description": "Optional element id inside the answer frame.",
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "region": {
+                    "description": "Optional normalized [0..1] rectangle on the answer-frame snapshot image the model received (allowed only for verdict comments; never used to place board elements). If omitted, the comment applies to the whole frame.",
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "y": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "width": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1
+                      },
+                      "height": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "width",
+                      "height"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "checkedBy": {
+              "type": "string",
+              "enum": [
+                "code",
+                "model"
+              ]
+            },
+            "nextHintAvailable": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "taskId",
+            "status",
+            "summary",
+            "checkedBy"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "verdict"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "lesson:verdict": {
+    "kind": "push",
+    "description": "Push a grading verdict to the board overlay (including from MCP submit_verdict).",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "lessonId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of a lesson instance."
+        },
+        "verdict": {
+          "type": "object",
+          "properties": {
+            "taskId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "description": "Id of the micro-task this answer frame belongs to."
+            },
+            "frameId": {
+              "description": "Answer frame id being graded, if present.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "correct",
+                "partial",
+                "wrong"
+              ]
+            },
+            "summary": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000,
+              "description": "Short feedback shown to the student."
+            },
+            "comments": {
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000,
+                    "description": "Short feedback comment."
+                  },
+                  "targetId": {
+                    "description": "Optional element id inside the answer frame.",
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "region": {
+                    "description": "Optional normalized [0..1] rectangle on the answer-frame snapshot image the model received (allowed only for verdict comments; never used to place board elements). If omitted, the comment applies to the whole frame.",
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "y": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "width": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1
+                      },
+                      "height": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "width",
+                      "height"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "checkedBy": {
+              "type": "string",
+              "enum": [
+                "code",
+                "model"
+              ]
+            },
+            "nextHintAvailable": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "taskId",
+            "status",
+            "summary",
+            "checkedBy"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "lessonId",
+        "verdict"
+      ],
+      "additionalProperties": false
+    },
+    "response": null
+  }
+}

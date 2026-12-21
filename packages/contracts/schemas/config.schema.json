@@ -1,0 +1,3089 @@
+{
+  "AppConfig": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "schemaVersion": {
+        "default": 1,
+        "type": "number",
+        "const": 1
+      },
+      "libraryPath": {
+        "description": "Absolute path to the local course library root (no default; never hardcoded).",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1024
+      },
+      "moodleUrl": {
+        "type": "string",
+        "maxLength": 2048,
+        "format": "uri",
+        "description": "Base HTTPS URL of the student Moodle instance (path allowed, no credentials or fragments, no default, never hardcoded)."
+      },
+      "courses": {
+        "default": [],
+        "maxItems": 50,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "moodleCourseId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "syllabusPath": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 260,
+              "description": "Path relative to the course materials directory, without \"..\", NUL bytes, or URL schemes."
+            },
+            "manualDeadlines": {
+              "default": [],
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "assignment",
+                      "midterm",
+                      "final",
+                      "quiz",
+                      "other"
+                    ]
+                  },
+                  "dueDate": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "description": "ISO calendar date in YYYY-MM-DD format."
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "kind",
+                  "dueDate"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "id",
+            "title"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "provider": {
+        "default": "antigravity",
+        "type": "string",
+        "enum": [
+          "antigravity",
+          "claude-code",
+          "codex"
+        ]
+      },
+      "providers": {
+        "default": {},
+        "type": "object",
+        "properties": {
+          "antigravity": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "enum": [
+                  "antigravity",
+                  "claude-code",
+                  "codex"
+                ]
+              },
+              "command": {
+                "type": "object",
+                "properties": {
+                  "command": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024,
+                    "description": "Absolute executable path (no \"..\") or bare program name (never a shell command string, relative path, or env prefix)."
+                  },
+                  "args": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Argument vector passed directly to spawn without a shell."
+                  },
+                  "env": {
+                    "description": "Extra environment variables merged when spawning the provider CLI.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "command",
+                  "args"
+                ],
+                "additionalProperties": false,
+                "description": "Structured command configuration for spawning a provider CLI."
+              },
+              "thoughtLevel": {
+                "default": "low",
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh"
+                ]
+              },
+              "timeouts": {
+                "default": {
+                  "initializeMs": 30000,
+                  "sessionNewMs": 90000,
+                  "turnMs": 180000,
+                  "cancelGraceMs": 10000
+                },
+                "type": "object",
+                "properties": {
+                  "initializeMs": {
+                    "default": 30000,
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 300000
+                  },
+                  "sessionNewMs": {
+                    "default": 90000,
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 300000
+                  },
+                  "turnMs": {
+                    "default": 180000,
+                    "type": "integer",
+                    "minimum": 5000,
+                    "maximum": 900000
+                  },
+                  "cancelGraceMs": {
+                    "default": 10000,
+                    "type": "integer",
+                    "minimum": 500,
+                    "maximum": 60000
+                  }
+                },
+                "additionalProperties": false,
+                "description": "Timeouts controlling spawn and cancellation: turnMs -> cancel() -> cancelGraceMs -> kill()."
+              },
+              "mcpTransport": {
+                "default": "stdio",
+                "type": "string",
+                "enum": [
+                  "stdio",
+                  "http"
+                ]
+              },
+              "requiredMode": {
+                "description": "ACP session mode enforced after session/new (`default` fails closed if unavailable; null leaves modes alone).",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "default"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "requireModeReport": {
+                "description": "When true, session/new must report its modes or fail closed (Claude Code starts in auto).",
+                "type": "boolean"
+              },
+              "sessionMeta": {
+                "description": "Typed `_meta` payload passed to `session/new` (e.g. Claude Code isolation options).",
+                "type": "object",
+                "properties": {
+                  "claudeCode": {
+                    "type": "object",
+                    "properties": {
+                      "options": {
+                        "type": "object",
+                        "properties": {
+                          "settingSources": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "user",
+                                "project",
+                                "local"
+                              ]
+                            },
+                            "description": "Claude Code settings sources to load (`[]` disables settings/CLAUDE.md/plugins)."
+                          },
+                          "strictMcpConfig": {
+                            "type": "boolean",
+                            "description": "When true, only MCP servers explicitly passed in session/new are loaded."
+                          },
+                          "tools": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128
+                            },
+                            "description": "Allowed built-in Claude Code tools (`[]` disables Bash, Read, Edit, etc.)."
+                          },
+                          "skills": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128
+                            },
+                            "description": "Allowed Claude Code skills (`[]` disables personal user skills)."
+                          },
+                          "persistSession": {
+                            "type": "boolean",
+                            "description": "When false, session transcripts are not written to ~/.claude/projects."
+                          }
+                        },
+                        "required": [
+                          "settingSources",
+                          "strictMcpConfig",
+                          "tools",
+                          "skills",
+                          "persistSession"
+                        ],
+                        "additionalProperties": false,
+                        "description": "Claude Code isolation options forwarded via session/new._meta.claudeCode.options."
+                      }
+                    },
+                    "required": [
+                      "options"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "claudeCode"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "command"
+            ],
+            "additionalProperties": false,
+            "description": "Configuration for a single ACP agent provider."
+          },
+          "claude-code": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "enum": [
+                  "antigravity",
+                  "claude-code",
+                  "codex"
+                ]
+              },
+              "command": {
+                "type": "object",
+                "properties": {
+                  "command": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024,
+                    "description": "Absolute executable path (no \"..\") or bare program name (never a shell command string, relative path, or env prefix)."
+                  },
+                  "args": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Argument vector passed directly to spawn without a shell."
+                  },
+                  "env": {
+                    "description": "Extra environment variables merged when spawning the provider CLI.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "command",
+                  "args"
+                ],
+                "additionalProperties": false,
+                "description": "Structured command configuration for spawning a provider CLI."
+              },
+              "thoughtLevel": {
+                "default": "low",
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh"
+                ]
+              },
+              "timeouts": {
+                "default": {
+                  "initializeMs": 30000,
+                  "sessionNewMs": 90000,
+                  "turnMs": 180000,
+                  "cancelGraceMs": 10000
+                },
+                "type": "object",
+                "properties": {
+                  "initializeMs": {
+                    "default": 30000,
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 300000
+                  },
+                  "sessionNewMs": {
+                    "default": 90000,
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 300000
+                  },
+                  "turnMs": {
+                    "default": 180000,
+                    "type": "integer",
+                    "minimum": 5000,
+                    "maximum": 900000
+                  },
+                  "cancelGraceMs": {
+                    "default": 10000,
+                    "type": "integer",
+                    "minimum": 500,
+                    "maximum": 60000
+                  }
+                },
+                "additionalProperties": false,
+                "description": "Timeouts controlling spawn and cancellation: turnMs -> cancel() -> cancelGraceMs -> kill()."
+              },
+              "mcpTransport": {
+                "default": "stdio",
+                "type": "string",
+                "enum": [
+                  "stdio",
+                  "http"
+                ]
+              },
+              "requiredMode": {
+                "description": "ACP session mode enforced after session/new (`default` fails closed if unavailable; null leaves modes alone).",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "default"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "requireModeReport": {
+                "description": "When true, session/new must report its modes or fail closed (Claude Code starts in auto).",
+                "type": "boolean"
+              },
+              "sessionMeta": {
+                "description": "Typed `_meta` payload passed to `session/new` (e.g. Claude Code isolation options).",
+                "type": "object",
+                "properties": {
+                  "claudeCode": {
+                    "type": "object",
+                    "properties": {
+                      "options": {
+                        "type": "object",
+                        "properties": {
+                          "settingSources": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "user",
+                                "project",
+                                "local"
+                              ]
+                            },
+                            "description": "Claude Code settings sources to load (`[]` disables settings/CLAUDE.md/plugins)."
+                          },
+                          "strictMcpConfig": {
+                            "type": "boolean",
+                            "description": "When true, only MCP servers explicitly passed in session/new are loaded."
+                          },
+                          "tools": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128
+                            },
+                            "description": "Allowed built-in Claude Code tools (`[]` disables Bash, Read, Edit, etc.)."
+                          },
+                          "skills": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128
+                            },
+                            "description": "Allowed Claude Code skills (`[]` disables personal user skills)."
+                          },
+                          "persistSession": {
+                            "type": "boolean",
+                            "description": "When false, session transcripts are not written to ~/.claude/projects."
+                          }
+                        },
+                        "required": [
+                          "settingSources",
+                          "strictMcpConfig",
+                          "tools",
+                          "skills",
+                          "persistSession"
+                        ],
+                        "additionalProperties": false,
+                        "description": "Claude Code isolation options forwarded via session/new._meta.claudeCode.options."
+                      }
+                    },
+                    "required": [
+                      "options"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "claudeCode"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "command"
+            ],
+            "additionalProperties": false,
+            "description": "Configuration for a single ACP agent provider."
+          },
+          "codex": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "enum": [
+                  "antigravity",
+                  "claude-code",
+                  "codex"
+                ]
+              },
+              "command": {
+                "type": "object",
+                "properties": {
+                  "command": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024,
+                    "description": "Absolute executable path (no \"..\") or bare program name (never a shell command string, relative path, or env prefix)."
+                  },
+                  "args": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Argument vector passed directly to spawn without a shell."
+                  },
+                  "env": {
+                    "description": "Extra environment variables merged when spawning the provider CLI.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "command",
+                  "args"
+                ],
+                "additionalProperties": false,
+                "description": "Structured command configuration for spawning a provider CLI."
+              },
+              "thoughtLevel": {
+                "default": "low",
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh"
+                ]
+              },
+              "timeouts": {
+                "default": {
+                  "initializeMs": 30000,
+                  "sessionNewMs": 90000,
+                  "turnMs": 180000,
+                  "cancelGraceMs": 10000
+                },
+                "type": "object",
+                "properties": {
+                  "initializeMs": {
+                    "default": 30000,
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 300000
+                  },
+                  "sessionNewMs": {
+                    "default": 90000,
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 300000
+                  },
+                  "turnMs": {
+                    "default": 180000,
+                    "type": "integer",
+                    "minimum": 5000,
+                    "maximum": 900000
+                  },
+                  "cancelGraceMs": {
+                    "default": 10000,
+                    "type": "integer",
+                    "minimum": 500,
+                    "maximum": 60000
+                  }
+                },
+                "additionalProperties": false,
+                "description": "Timeouts controlling spawn and cancellation: turnMs -> cancel() -> cancelGraceMs -> kill()."
+              },
+              "mcpTransport": {
+                "default": "stdio",
+                "type": "string",
+                "enum": [
+                  "stdio",
+                  "http"
+                ]
+              },
+              "requiredMode": {
+                "description": "ACP session mode enforced after session/new (`default` fails closed if unavailable; null leaves modes alone).",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "default"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "requireModeReport": {
+                "description": "When true, session/new must report its modes or fail closed (Claude Code starts in auto).",
+                "type": "boolean"
+              },
+              "sessionMeta": {
+                "description": "Typed `_meta` payload passed to `session/new` (e.g. Claude Code isolation options).",
+                "type": "object",
+                "properties": {
+                  "claudeCode": {
+                    "type": "object",
+                    "properties": {
+                      "options": {
+                        "type": "object",
+                        "properties": {
+                          "settingSources": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "user",
+                                "project",
+                                "local"
+                              ]
+                            },
+                            "description": "Claude Code settings sources to load (`[]` disables settings/CLAUDE.md/plugins)."
+                          },
+                          "strictMcpConfig": {
+                            "type": "boolean",
+                            "description": "When true, only MCP servers explicitly passed in session/new are loaded."
+                          },
+                          "tools": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128
+                            },
+                            "description": "Allowed built-in Claude Code tools (`[]` disables Bash, Read, Edit, etc.)."
+                          },
+                          "skills": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128
+                            },
+                            "description": "Allowed Claude Code skills (`[]` disables personal user skills)."
+                          },
+                          "persistSession": {
+                            "type": "boolean",
+                            "description": "When false, session transcripts are not written to ~/.claude/projects."
+                          }
+                        },
+                        "required": [
+                          "settingSources",
+                          "strictMcpConfig",
+                          "tools",
+                          "skills",
+                          "persistSession"
+                        ],
+                        "additionalProperties": false,
+                        "description": "Claude Code isolation options forwarded via session/new._meta.claudeCode.options."
+                      }
+                    },
+                    "required": [
+                      "options"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "claudeCode"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "command"
+            ],
+            "additionalProperties": false,
+            "description": "Configuration for a single ACP agent provider."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Per-provider ACP configurations keyed by provider id. Profile dirs and adapter entry paths must be supplied by config, never hardcoded."
+      },
+      "hotkeys": {
+        "default": {
+          "check": "CommandOrControl+Enter",
+          "hint": "CommandOrControl+H",
+          "toggleChat": "CommandOrControl+\\",
+          "undo": "CommandOrControl+Z"
+        },
+        "type": "object",
+        "properties": {
+          "check": {
+            "default": "CommandOrControl+Enter",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+          },
+          "hint": {
+            "default": "CommandOrControl+H",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+          },
+          "toggleChat": {
+            "default": "CommandOrControl+\\",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+          },
+          "undo": {
+            "default": "CommandOrControl+Z",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Keyboard shortcuts (defaults from QUESTIONS п.15)."
+      },
+      "theme": {
+        "default": "system",
+        "type": "string",
+        "enum": [
+          "light",
+          "dark",
+          "system"
+        ]
+      },
+      "board": {
+        "default": {
+          "x11Compat": false,
+          "waylandWindowDecorations": true
+        },
+        "type": "object",
+        "properties": {
+          "x11Compat": {
+            "default": false,
+            "description": "On Linux, pass --ozone-platform=x11 (XWayland) as a pen compatibility fallback (ADR 0001).",
+            "type": "boolean"
+          },
+          "waylandWindowDecorations": {
+            "default": true,
+            "description": "On Linux Wayland, pass --enable-features=WaylandWindowDecorations (ADR 0001).",
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Board rendering and Electron platform compatibility options (ADR 0001)."
+      },
+      "dataSources": {
+        "default": {},
+        "type": "object",
+        "properties": {
+          "fredApiKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "SECRET (store outside the repo, never log): optional FRED API key (QUESTIONS п.3). Without it, World Bank and NBU continue to work."
+          }
+        },
+        "additionalProperties": false,
+        "description": "External data source settings. Secret-bearing fields must be stored outside the repo."
+      },
+      "learning": {
+        "default": {
+          "evidenceWeights": {
+            "firstAttempt": 25,
+            "hint": 15,
+            "direction": 8,
+            "solvedStep": 3,
+            "wrong": -15
+          },
+          "desiredRetention": 0.9,
+          "fadingThreshold": 0.85,
+          "masteredUnderstanding": 80,
+          "propagationFailureStreak": 3
+        },
+        "type": "object",
+        "properties": {
+          "evidenceWeights": {
+            "default": {
+              "firstAttempt": 25,
+              "hint": 15,
+              "direction": 8,
+              "solvedStep": 3,
+              "wrong": -15
+            },
+            "type": "object",
+            "properties": {
+              "firstAttempt": {
+                "default": 25,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "hint": {
+                "default": 15,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "direction": {
+                "default": 8,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "solvedStep": {
+                "default": 3,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "wrong": {
+                "default": -15,
+                "type": "number",
+                "minimum": -100,
+                "maximum": 0
+              }
+            },
+            "additionalProperties": false,
+            "description": "Understanding score deltas per evidence kind (QUESTIONS п.1)."
+          },
+          "desiredRetention": {
+            "default": 0.9,
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 0.99
+          },
+          "fadingThreshold": {
+            "default": 0.85,
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 0.99
+          },
+          "masteredUnderstanding": {
+            "default": 80,
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "propagationFailureStreak": {
+            "default": 3,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "additionalProperties": false,
+        "description": "Mastery model weights and FSRS thresholds (QUESTIONS п.1)."
+      }
+    },
+    "additionalProperties": false,
+    "description": "Root application configuration schema (no concrete URLs, subjects, or personal paths)."
+  },
+  "AppConfigPatch": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "libraryPath": {
+        "anyOf": [
+          {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "moodleUrl": {
+        "anyOf": [
+          {
+            "type": "string",
+            "maxLength": 2048,
+            "format": "uri",
+            "description": "Base HTTPS URL of the student Moodle instance (path allowed, no credentials or fragments, no default, never hardcoded)."
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "courses": {
+        "maxItems": 50,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "moodleCourseId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "syllabusPath": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 260,
+              "description": "Path relative to the course materials directory, without \"..\", NUL bytes, or URL schemes."
+            },
+            "manualDeadlines": {
+              "default": [],
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "assignment",
+                      "midterm",
+                      "final",
+                      "quiz",
+                      "other"
+                    ]
+                  },
+                  "dueDate": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "description": "ISO calendar date in YYYY-MM-DD format."
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "kind",
+                  "dueDate"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "id",
+            "title"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "provider": {
+        "type": "string",
+        "enum": [
+          "antigravity",
+          "claude-code",
+          "codex"
+        ]
+      },
+      "providers": {
+        "type": "object",
+        "properties": {
+          "antigravity": {
+            "type": "object",
+            "properties": {
+              "profileDir": {
+                "description": "Absolute path to the isolated Antigravity profile directory (passed to antigravityCommand).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "thoughtLevel": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh"
+                ]
+              },
+              "timeouts": {
+                "type": "object",
+                "properties": {
+                  "initializeMs": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 300000
+                  },
+                  "sessionNewMs": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 300000
+                  },
+                  "turnMs": {
+                    "type": "integer",
+                    "minimum": 5000,
+                    "maximum": 900000
+                  },
+                  "cancelGraceMs": {
+                    "type": "integer",
+                    "minimum": 500,
+                    "maximum": 60000
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "description": "Safe renderer-editable settings for antigravity. Main builds the command via buildAntigravityProviderConfig()."
+          },
+          "claude-code": {
+            "type": "object",
+            "properties": {
+              "adapterEntry": {
+                "description": "Absolute path to @agentclientprotocol/claude-agent-acp dist/index.js (passed to claudeCodeCommand).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "configDir": {
+                "description": "Optional isolated CLAUDE_CONFIG_DIR path, or null to clear it.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024,
+                    "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "claudeExecutable": {
+                "description": "Optional CLAUDE_CODE_EXECUTABLE override path, or null to clear it.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024,
+                    "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "thoughtLevel": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh"
+                ]
+              },
+              "timeouts": {
+                "type": "object",
+                "properties": {
+                  "initializeMs": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 300000
+                  },
+                  "sessionNewMs": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 300000
+                  },
+                  "turnMs": {
+                    "type": "integer",
+                    "minimum": 5000,
+                    "maximum": 900000
+                  },
+                  "cancelGraceMs": {
+                    "type": "integer",
+                    "minimum": 500,
+                    "maximum": 60000
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "description": "Safe renderer-editable settings for claude-code. Main builds the command via buildClaudeCodeProviderConfig()."
+          },
+          "codex": {
+            "type": "object",
+            "properties": {
+              "thoughtLevel": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh"
+                ]
+              },
+              "timeouts": {
+                "type": "object",
+                "properties": {
+                  "initializeMs": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 300000
+                  },
+                  "sessionNewMs": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 300000
+                  },
+                  "turnMs": {
+                    "type": "integer",
+                    "minimum": 5000,
+                    "maximum": 900000
+                  },
+                  "cancelGraceMs": {
+                    "type": "integer",
+                    "minimum": 500,
+                    "maximum": 60000
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "description": "Safe renderer-editable settings for codex (smoke-only)."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Safe per-provider settings patch from renderer (no command, args, or env). Main builds commands from presets."
+      },
+      "hotkeys": {
+        "type": "object",
+        "properties": {
+          "check": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+          },
+          "hint": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+          },
+          "toggleChat": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+          },
+          "undo": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+          }
+        },
+        "additionalProperties": false
+      },
+      "theme": {
+        "type": "string",
+        "enum": [
+          "light",
+          "dark",
+          "system"
+        ]
+      },
+      "board": {
+        "type": "object",
+        "properties": {
+          "x11Compat": {
+            "type": "boolean"
+          },
+          "waylandWindowDecorations": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "dataSources": {
+        "type": "object",
+        "properties": {
+          "fredApiKey": {
+            "description": "Set a new FRED API key (stored outside repo), or pass null to clear it.",
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "SECRET (store outside the repo, never log): optional FRED API key (QUESTIONS п.3). Without it, World Bank and NBU continue to work."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "learning": {
+        "type": "object",
+        "properties": {
+          "evidenceWeights": {
+            "type": "object",
+            "properties": {
+              "firstAttempt": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "hint": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "direction": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "solvedStep": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "wrong": {
+                "type": "number",
+                "minimum": -100,
+                "maximum": 0
+              }
+            },
+            "additionalProperties": false
+          },
+          "desiredRetention": {
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 0.99
+          },
+          "fadingThreshold": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 0.99
+          },
+          "masteredUnderstanding": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "propagationFailureStreak": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "additionalProperties": false,
+    "description": "Partial update patch for application configuration."
+  },
+  "RedactedAppConfig": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "schemaVersion": {
+        "type": "number",
+        "const": 1
+      },
+      "libraryPath": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1024,
+        "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+      },
+      "moodleUrl": {
+        "type": "string",
+        "maxLength": 2048,
+        "format": "uri",
+        "description": "Base HTTPS URL of the student Moodle instance (path allowed, no credentials or fragments, no default, never hardcoded)."
+      },
+      "courses": {
+        "maxItems": 50,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "moodleCourseId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "syllabusPath": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 260,
+              "description": "Path relative to the course materials directory, without \"..\", NUL bytes, or URL schemes."
+            },
+            "manualDeadlines": {
+              "default": [],
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "assignment",
+                      "midterm",
+                      "final",
+                      "quiz",
+                      "other"
+                    ]
+                  },
+                  "dueDate": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "description": "ISO calendar date in YYYY-MM-DD format."
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "kind",
+                  "dueDate"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "id",
+            "title"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "provider": {
+        "type": "string",
+        "enum": [
+          "antigravity",
+          "claude-code",
+          "codex"
+        ]
+      },
+      "providers": {
+        "type": "object",
+        "properties": {
+          "antigravity": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "const": "antigravity"
+              },
+              "configured": {
+                "type": "boolean"
+              },
+              "profileDir": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024,
+                "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+              },
+              "thoughtLevel": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh"
+                ]
+              },
+              "timeouts": {
+                "type": "object",
+                "properties": {
+                  "initializeMs": {
+                    "default": 30000,
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 300000
+                  },
+                  "sessionNewMs": {
+                    "default": 90000,
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 300000
+                  },
+                  "turnMs": {
+                    "default": 180000,
+                    "type": "integer",
+                    "minimum": 5000,
+                    "maximum": 900000
+                  },
+                  "cancelGraceMs": {
+                    "default": 10000,
+                    "type": "integer",
+                    "minimum": 500,
+                    "maximum": 60000
+                  }
+                },
+                "additionalProperties": false,
+                "description": "Timeouts controlling spawn and cancellation: turnMs -> cancel() -> cancelGraceMs -> kill()."
+              },
+              "mcpTransport": {
+                "type": "string",
+                "enum": [
+                  "stdio",
+                  "http"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "configured",
+              "thoughtLevel",
+              "timeouts",
+              "mcpTransport"
+            ],
+            "additionalProperties": false,
+            "description": "Redacted antigravity provider configuration exposing only safe fields."
+          },
+          "claude-code": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "const": "claude-code"
+              },
+              "configured": {
+                "type": "boolean"
+              },
+              "adapterEntry": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024,
+                "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+              },
+              "configDir": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024,
+                "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+              },
+              "claudeExecutable": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024,
+                "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+              },
+              "thoughtLevel": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh"
+                ]
+              },
+              "timeouts": {
+                "type": "object",
+                "properties": {
+                  "initializeMs": {
+                    "default": 30000,
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 300000
+                  },
+                  "sessionNewMs": {
+                    "default": 90000,
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 300000
+                  },
+                  "turnMs": {
+                    "default": 180000,
+                    "type": "integer",
+                    "minimum": 5000,
+                    "maximum": 900000
+                  },
+                  "cancelGraceMs": {
+                    "default": 10000,
+                    "type": "integer",
+                    "minimum": 500,
+                    "maximum": 60000
+                  }
+                },
+                "additionalProperties": false,
+                "description": "Timeouts controlling spawn and cancellation: turnMs -> cancel() -> cancelGraceMs -> kill()."
+              },
+              "mcpTransport": {
+                "type": "string",
+                "enum": [
+                  "stdio",
+                  "http"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "configured",
+              "thoughtLevel",
+              "timeouts",
+              "mcpTransport"
+            ],
+            "additionalProperties": false,
+            "description": "Redacted claude-code provider configuration exposing only safe fields."
+          },
+          "codex": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "const": "codex"
+              },
+              "configured": {
+                "type": "boolean"
+              },
+              "thoughtLevel": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh"
+                ]
+              },
+              "timeouts": {
+                "type": "object",
+                "properties": {
+                  "initializeMs": {
+                    "default": 30000,
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 300000
+                  },
+                  "sessionNewMs": {
+                    "default": 90000,
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 300000
+                  },
+                  "turnMs": {
+                    "default": 180000,
+                    "type": "integer",
+                    "minimum": 5000,
+                    "maximum": 900000
+                  },
+                  "cancelGraceMs": {
+                    "default": 10000,
+                    "type": "integer",
+                    "minimum": 500,
+                    "maximum": 60000
+                  }
+                },
+                "additionalProperties": false,
+                "description": "Timeouts controlling spawn and cancellation: turnMs -> cancel() -> cancelGraceMs -> kill()."
+              },
+              "mcpTransport": {
+                "type": "string",
+                "enum": [
+                  "stdio",
+                  "http"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "configured",
+              "thoughtLevel",
+              "timeouts",
+              "mcpTransport"
+            ],
+            "additionalProperties": false,
+            "description": "Redacted codex provider configuration exposing only safe fields."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Redacted per-provider configuration without command, args, or env."
+      },
+      "hotkeys": {
+        "type": "object",
+        "properties": {
+          "check": {
+            "default": "CommandOrControl+Enter",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+          },
+          "hint": {
+            "default": "CommandOrControl+H",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+          },
+          "toggleChat": {
+            "default": "CommandOrControl+\\",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+          },
+          "undo": {
+            "default": "CommandOrControl+Z",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Keyboard shortcuts (defaults from QUESTIONS п.15)."
+      },
+      "theme": {
+        "type": "string",
+        "enum": [
+          "light",
+          "dark",
+          "system"
+        ]
+      },
+      "board": {
+        "type": "object",
+        "properties": {
+          "x11Compat": {
+            "default": false,
+            "description": "On Linux, pass --ozone-platform=x11 (XWayland) as a pen compatibility fallback (ADR 0001).",
+            "type": "boolean"
+          },
+          "waylandWindowDecorations": {
+            "default": true,
+            "description": "On Linux Wayland, pass --enable-features=WaylandWindowDecorations (ADR 0001).",
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Board rendering and Electron platform compatibility options (ADR 0001)."
+      },
+      "dataSources": {
+        "type": "object",
+        "properties": {
+          "hasFredApiKey": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hasFredApiKey"
+        ],
+        "additionalProperties": false,
+        "description": "Redacted data source settings exposing presence flags instead of secrets."
+      },
+      "learning": {
+        "type": "object",
+        "properties": {
+          "evidenceWeights": {
+            "default": {
+              "firstAttempt": 25,
+              "hint": 15,
+              "direction": 8,
+              "solvedStep": 3,
+              "wrong": -15
+            },
+            "type": "object",
+            "properties": {
+              "firstAttempt": {
+                "default": 25,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "hint": {
+                "default": 15,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "direction": {
+                "default": 8,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "solvedStep": {
+                "default": 3,
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "wrong": {
+                "default": -15,
+                "type": "number",
+                "minimum": -100,
+                "maximum": 0
+              }
+            },
+            "additionalProperties": false,
+            "description": "Understanding score deltas per evidence kind (QUESTIONS п.1)."
+          },
+          "desiredRetention": {
+            "default": 0.9,
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 0.99
+          },
+          "fadingThreshold": {
+            "default": 0.85,
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 0.99
+          },
+          "masteredUnderstanding": {
+            "default": 80,
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "propagationFailureStreak": {
+            "default": 3,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "additionalProperties": false,
+        "description": "Mastery model weights and FSRS thresholds (QUESTIONS п.1)."
+      }
+    },
+    "required": [
+      "schemaVersion",
+      "courses",
+      "provider",
+      "providers",
+      "hotkeys",
+      "theme",
+      "board",
+      "dataSources",
+      "learning"
+    ],
+    "additionalProperties": false,
+    "description": "Application configuration with secret-bearing fields and provider command/args/env stripped."
+  },
+  "CourseConfig": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "description": "Course id from the user configuration."
+      },
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "moodleCourseId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "syllabusPath": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 260,
+        "description": "Path relative to the course materials directory, without \"..\", NUL bytes, or URL schemes."
+      },
+      "manualDeadlines": {
+        "default": [],
+        "maxItems": 100,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "assignment",
+                "midterm",
+                "final",
+                "quiz",
+                "other"
+              ]
+            },
+            "dueDate": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "description": "ISO calendar date in YYYY-MM-DD format."
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "kind",
+            "dueDate"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "id",
+      "title"
+    ],
+    "additionalProperties": false
+  },
+  "ManualDeadlineConfig": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+      },
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "assignment",
+          "midterm",
+          "final",
+          "quiz",
+          "other"
+        ]
+      },
+      "dueDate": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+        "description": "ISO calendar date in YYYY-MM-DD format."
+      }
+    },
+    "required": [
+      "id",
+      "title",
+      "kind",
+      "dueDate"
+    ],
+    "additionalProperties": false
+  },
+  "ProvidersConfig": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "antigravity": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "antigravity",
+              "claude-code",
+              "codex"
+            ]
+          },
+          "command": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024,
+                "description": "Absolute executable path (no \"..\") or bare program name (never a shell command string, relative path, or env prefix)."
+              },
+              "args": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Argument vector passed directly to spawn without a shell."
+              },
+              "env": {
+                "description": "Extra environment variables merged when spawning the provider CLI.",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "command",
+              "args"
+            ],
+            "additionalProperties": false,
+            "description": "Structured command configuration for spawning a provider CLI."
+          },
+          "thoughtLevel": {
+            "default": "low",
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ]
+          },
+          "timeouts": {
+            "default": {
+              "initializeMs": 30000,
+              "sessionNewMs": 90000,
+              "turnMs": 180000,
+              "cancelGraceMs": 10000
+            },
+            "type": "object",
+            "properties": {
+              "initializeMs": {
+                "default": 30000,
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "sessionNewMs": {
+                "default": 90000,
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "turnMs": {
+                "default": 180000,
+                "type": "integer",
+                "minimum": 5000,
+                "maximum": 900000
+              },
+              "cancelGraceMs": {
+                "default": 10000,
+                "type": "integer",
+                "minimum": 500,
+                "maximum": 60000
+              }
+            },
+            "additionalProperties": false,
+            "description": "Timeouts controlling spawn and cancellation: turnMs -> cancel() -> cancelGraceMs -> kill()."
+          },
+          "mcpTransport": {
+            "default": "stdio",
+            "type": "string",
+            "enum": [
+              "stdio",
+              "http"
+            ]
+          },
+          "requiredMode": {
+            "description": "ACP session mode enforced after session/new (`default` fails closed if unavailable; null leaves modes alone).",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "default"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requireModeReport": {
+            "description": "When true, session/new must report its modes or fail closed (Claude Code starts in auto).",
+            "type": "boolean"
+          },
+          "sessionMeta": {
+            "description": "Typed `_meta` payload passed to `session/new` (e.g. Claude Code isolation options).",
+            "type": "object",
+            "properties": {
+              "claudeCode": {
+                "type": "object",
+                "properties": {
+                  "options": {
+                    "type": "object",
+                    "properties": {
+                      "settingSources": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "local"
+                          ]
+                        },
+                        "description": "Claude Code settings sources to load (`[]` disables settings/CLAUDE.md/plugins)."
+                      },
+                      "strictMcpConfig": {
+                        "type": "boolean",
+                        "description": "When true, only MCP servers explicitly passed in session/new are loaded."
+                      },
+                      "tools": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "description": "Allowed built-in Claude Code tools (`[]` disables Bash, Read, Edit, etc.)."
+                      },
+                      "skills": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "description": "Allowed Claude Code skills (`[]` disables personal user skills)."
+                      },
+                      "persistSession": {
+                        "type": "boolean",
+                        "description": "When false, session transcripts are not written to ~/.claude/projects."
+                      }
+                    },
+                    "required": [
+                      "settingSources",
+                      "strictMcpConfig",
+                      "tools",
+                      "skills",
+                      "persistSession"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Claude Code isolation options forwarded via session/new._meta.claudeCode.options."
+                  }
+                },
+                "required": [
+                  "options"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "claudeCode"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "command"
+        ],
+        "additionalProperties": false,
+        "description": "Configuration for a single ACP agent provider."
+      },
+      "claude-code": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "antigravity",
+              "claude-code",
+              "codex"
+            ]
+          },
+          "command": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024,
+                "description": "Absolute executable path (no \"..\") or bare program name (never a shell command string, relative path, or env prefix)."
+              },
+              "args": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Argument vector passed directly to spawn without a shell."
+              },
+              "env": {
+                "description": "Extra environment variables merged when spawning the provider CLI.",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "command",
+              "args"
+            ],
+            "additionalProperties": false,
+            "description": "Structured command configuration for spawning a provider CLI."
+          },
+          "thoughtLevel": {
+            "default": "low",
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ]
+          },
+          "timeouts": {
+            "default": {
+              "initializeMs": 30000,
+              "sessionNewMs": 90000,
+              "turnMs": 180000,
+              "cancelGraceMs": 10000
+            },
+            "type": "object",
+            "properties": {
+              "initializeMs": {
+                "default": 30000,
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "sessionNewMs": {
+                "default": 90000,
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "turnMs": {
+                "default": 180000,
+                "type": "integer",
+                "minimum": 5000,
+                "maximum": 900000
+              },
+              "cancelGraceMs": {
+                "default": 10000,
+                "type": "integer",
+                "minimum": 500,
+                "maximum": 60000
+              }
+            },
+            "additionalProperties": false,
+            "description": "Timeouts controlling spawn and cancellation: turnMs -> cancel() -> cancelGraceMs -> kill()."
+          },
+          "mcpTransport": {
+            "default": "stdio",
+            "type": "string",
+            "enum": [
+              "stdio",
+              "http"
+            ]
+          },
+          "requiredMode": {
+            "description": "ACP session mode enforced after session/new (`default` fails closed if unavailable; null leaves modes alone).",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "default"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requireModeReport": {
+            "description": "When true, session/new must report its modes or fail closed (Claude Code starts in auto).",
+            "type": "boolean"
+          },
+          "sessionMeta": {
+            "description": "Typed `_meta` payload passed to `session/new` (e.g. Claude Code isolation options).",
+            "type": "object",
+            "properties": {
+              "claudeCode": {
+                "type": "object",
+                "properties": {
+                  "options": {
+                    "type": "object",
+                    "properties": {
+                      "settingSources": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "local"
+                          ]
+                        },
+                        "description": "Claude Code settings sources to load (`[]` disables settings/CLAUDE.md/plugins)."
+                      },
+                      "strictMcpConfig": {
+                        "type": "boolean",
+                        "description": "When true, only MCP servers explicitly passed in session/new are loaded."
+                      },
+                      "tools": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "description": "Allowed built-in Claude Code tools (`[]` disables Bash, Read, Edit, etc.)."
+                      },
+                      "skills": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "description": "Allowed Claude Code skills (`[]` disables personal user skills)."
+                      },
+                      "persistSession": {
+                        "type": "boolean",
+                        "description": "When false, session transcripts are not written to ~/.claude/projects."
+                      }
+                    },
+                    "required": [
+                      "settingSources",
+                      "strictMcpConfig",
+                      "tools",
+                      "skills",
+                      "persistSession"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Claude Code isolation options forwarded via session/new._meta.claudeCode.options."
+                  }
+                },
+                "required": [
+                  "options"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "claudeCode"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "command"
+        ],
+        "additionalProperties": false,
+        "description": "Configuration for a single ACP agent provider."
+      },
+      "codex": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "antigravity",
+              "claude-code",
+              "codex"
+            ]
+          },
+          "command": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024,
+                "description": "Absolute executable path (no \"..\") or bare program name (never a shell command string, relative path, or env prefix)."
+              },
+              "args": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Argument vector passed directly to spawn without a shell."
+              },
+              "env": {
+                "description": "Extra environment variables merged when spawning the provider CLI.",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "command",
+              "args"
+            ],
+            "additionalProperties": false,
+            "description": "Structured command configuration for spawning a provider CLI."
+          },
+          "thoughtLevel": {
+            "default": "low",
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ]
+          },
+          "timeouts": {
+            "default": {
+              "initializeMs": 30000,
+              "sessionNewMs": 90000,
+              "turnMs": 180000,
+              "cancelGraceMs": 10000
+            },
+            "type": "object",
+            "properties": {
+              "initializeMs": {
+                "default": 30000,
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "sessionNewMs": {
+                "default": 90000,
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "turnMs": {
+                "default": 180000,
+                "type": "integer",
+                "minimum": 5000,
+                "maximum": 900000
+              },
+              "cancelGraceMs": {
+                "default": 10000,
+                "type": "integer",
+                "minimum": 500,
+                "maximum": 60000
+              }
+            },
+            "additionalProperties": false,
+            "description": "Timeouts controlling spawn and cancellation: turnMs -> cancel() -> cancelGraceMs -> kill()."
+          },
+          "mcpTransport": {
+            "default": "stdio",
+            "type": "string",
+            "enum": [
+              "stdio",
+              "http"
+            ]
+          },
+          "requiredMode": {
+            "description": "ACP session mode enforced after session/new (`default` fails closed if unavailable; null leaves modes alone).",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "default"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requireModeReport": {
+            "description": "When true, session/new must report its modes or fail closed (Claude Code starts in auto).",
+            "type": "boolean"
+          },
+          "sessionMeta": {
+            "description": "Typed `_meta` payload passed to `session/new` (e.g. Claude Code isolation options).",
+            "type": "object",
+            "properties": {
+              "claudeCode": {
+                "type": "object",
+                "properties": {
+                  "options": {
+                    "type": "object",
+                    "properties": {
+                      "settingSources": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "project",
+                            "local"
+                          ]
+                        },
+                        "description": "Claude Code settings sources to load (`[]` disables settings/CLAUDE.md/plugins)."
+                      },
+                      "strictMcpConfig": {
+                        "type": "boolean",
+                        "description": "When true, only MCP servers explicitly passed in session/new are loaded."
+                      },
+                      "tools": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "description": "Allowed built-in Claude Code tools (`[]` disables Bash, Read, Edit, etc.)."
+                      },
+                      "skills": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "description": "Allowed Claude Code skills (`[]` disables personal user skills)."
+                      },
+                      "persistSession": {
+                        "type": "boolean",
+                        "description": "When false, session transcripts are not written to ~/.claude/projects."
+                      }
+                    },
+                    "required": [
+                      "settingSources",
+                      "strictMcpConfig",
+                      "tools",
+                      "skills",
+                      "persistSession"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Claude Code isolation options forwarded via session/new._meta.claudeCode.options."
+                  }
+                },
+                "required": [
+                  "options"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "claudeCode"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "command"
+        ],
+        "additionalProperties": false,
+        "description": "Configuration for a single ACP agent provider."
+      }
+    },
+    "additionalProperties": false,
+    "description": "Per-provider ACP configurations keyed by provider id. Profile dirs and adapter entry paths must be supplied by config, never hardcoded."
+  },
+  "ProvidersConfigPatch": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "antigravity": {
+        "type": "object",
+        "properties": {
+          "profileDir": {
+            "description": "Absolute path to the isolated Antigravity profile directory (passed to antigravityCommand).",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "thoughtLevel": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ]
+          },
+          "timeouts": {
+            "type": "object",
+            "properties": {
+              "initializeMs": {
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "sessionNewMs": {
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "turnMs": {
+                "type": "integer",
+                "minimum": 5000,
+                "maximum": 900000
+              },
+              "cancelGraceMs": {
+                "type": "integer",
+                "minimum": 500,
+                "maximum": 60000
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Safe renderer-editable settings for antigravity. Main builds the command via buildAntigravityProviderConfig()."
+      },
+      "claude-code": {
+        "type": "object",
+        "properties": {
+          "adapterEntry": {
+            "description": "Absolute path to @agentclientprotocol/claude-agent-acp dist/index.js (passed to claudeCodeCommand).",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "configDir": {
+            "description": "Optional isolated CLAUDE_CONFIG_DIR path, or null to clear it.",
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024,
+                "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "claudeExecutable": {
+            "description": "Optional CLAUDE_CODE_EXECUTABLE override path, or null to clear it.",
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024,
+                "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "thoughtLevel": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ]
+          },
+          "timeouts": {
+            "type": "object",
+            "properties": {
+              "initializeMs": {
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "sessionNewMs": {
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "turnMs": {
+                "type": "integer",
+                "minimum": 5000,
+                "maximum": 900000
+              },
+              "cancelGraceMs": {
+                "type": "integer",
+                "minimum": 500,
+                "maximum": 60000
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Safe renderer-editable settings for claude-code. Main builds the command via buildClaudeCodeProviderConfig()."
+      },
+      "codex": {
+        "type": "object",
+        "properties": {
+          "thoughtLevel": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ]
+          },
+          "timeouts": {
+            "type": "object",
+            "properties": {
+              "initializeMs": {
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "sessionNewMs": {
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "turnMs": {
+                "type": "integer",
+                "minimum": 5000,
+                "maximum": 900000
+              },
+              "cancelGraceMs": {
+                "type": "integer",
+                "minimum": 500,
+                "maximum": 60000
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Safe renderer-editable settings for codex (smoke-only)."
+      }
+    },
+    "additionalProperties": false,
+    "description": "Safe per-provider settings patch from renderer (no command, args, or env). Main builds commands from presets."
+  },
+  "RedactedProvidersConfig": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "antigravity": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "const": "antigravity"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "profileDir": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+          },
+          "thoughtLevel": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ]
+          },
+          "timeouts": {
+            "type": "object",
+            "properties": {
+              "initializeMs": {
+                "default": 30000,
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "sessionNewMs": {
+                "default": 90000,
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "turnMs": {
+                "default": 180000,
+                "type": "integer",
+                "minimum": 5000,
+                "maximum": 900000
+              },
+              "cancelGraceMs": {
+                "default": 10000,
+                "type": "integer",
+                "minimum": 500,
+                "maximum": 60000
+              }
+            },
+            "additionalProperties": false,
+            "description": "Timeouts controlling spawn and cancellation: turnMs -> cancel() -> cancelGraceMs -> kill()."
+          },
+          "mcpTransport": {
+            "type": "string",
+            "enum": [
+              "stdio",
+              "http"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "configured",
+          "thoughtLevel",
+          "timeouts",
+          "mcpTransport"
+        ],
+        "additionalProperties": false,
+        "description": "Redacted antigravity provider configuration exposing only safe fields."
+      },
+      "claude-code": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "const": "claude-code"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "adapterEntry": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+          },
+          "configDir": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+          },
+          "claudeExecutable": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+          },
+          "thoughtLevel": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ]
+          },
+          "timeouts": {
+            "type": "object",
+            "properties": {
+              "initializeMs": {
+                "default": 30000,
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "sessionNewMs": {
+                "default": 90000,
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "turnMs": {
+                "default": 180000,
+                "type": "integer",
+                "minimum": 5000,
+                "maximum": 900000
+              },
+              "cancelGraceMs": {
+                "default": 10000,
+                "type": "integer",
+                "minimum": 500,
+                "maximum": 60000
+              }
+            },
+            "additionalProperties": false,
+            "description": "Timeouts controlling spawn and cancellation: turnMs -> cancel() -> cancelGraceMs -> kill()."
+          },
+          "mcpTransport": {
+            "type": "string",
+            "enum": [
+              "stdio",
+              "http"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "configured",
+          "thoughtLevel",
+          "timeouts",
+          "mcpTransport"
+        ],
+        "additionalProperties": false,
+        "description": "Redacted claude-code provider configuration exposing only safe fields."
+      },
+      "codex": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "const": "codex"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "thoughtLevel": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ]
+          },
+          "timeouts": {
+            "type": "object",
+            "properties": {
+              "initializeMs": {
+                "default": 30000,
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "sessionNewMs": {
+                "default": 90000,
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "turnMs": {
+                "default": 180000,
+                "type": "integer",
+                "minimum": 5000,
+                "maximum": 900000
+              },
+              "cancelGraceMs": {
+                "default": 10000,
+                "type": "integer",
+                "minimum": 500,
+                "maximum": 60000
+              }
+            },
+            "additionalProperties": false,
+            "description": "Timeouts controlling spawn and cancellation: turnMs -> cancel() -> cancelGraceMs -> kill()."
+          },
+          "mcpTransport": {
+            "type": "string",
+            "enum": [
+              "stdio",
+              "http"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "configured",
+          "thoughtLevel",
+          "timeouts",
+          "mcpTransport"
+        ],
+        "additionalProperties": false,
+        "description": "Redacted codex provider configuration exposing only safe fields."
+      }
+    },
+    "additionalProperties": false,
+    "description": "Redacted per-provider configuration without command, args, or env."
+  },
+  "HotkeysConfig": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "check": {
+        "default": "CommandOrControl+Enter",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+      },
+      "hint": {
+        "default": "CommandOrControl+H",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+      },
+      "toggleChat": {
+        "default": "CommandOrControl+\\",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+      },
+      "undo": {
+        "default": "CommandOrControl+Z",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+      }
+    },
+    "additionalProperties": false,
+    "description": "Keyboard shortcuts (defaults from QUESTIONS п.15)."
+  },
+  "ThemeMode": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": [
+      "light",
+      "dark",
+      "system"
+    ]
+  },
+  "BoardConfig": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "x11Compat": {
+        "default": false,
+        "description": "On Linux, pass --ozone-platform=x11 (XWayland) as a pen compatibility fallback (ADR 0001).",
+        "type": "boolean"
+      },
+      "waylandWindowDecorations": {
+        "default": true,
+        "description": "On Linux Wayland, pass --enable-features=WaylandWindowDecorations (ADR 0001).",
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false,
+    "description": "Board rendering and Electron platform compatibility options (ADR 0001)."
+  },
+  "DataSourcesConfig": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "fredApiKey": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256,
+        "description": "SECRET (store outside the repo, never log): optional FRED API key (QUESTIONS п.3). Without it, World Bank and NBU continue to work."
+      }
+    },
+    "additionalProperties": false,
+    "description": "External data source settings. Secret-bearing fields must be stored outside the repo."
+  },
+  "LearningConfig": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "evidenceWeights": {
+        "default": {
+          "firstAttempt": 25,
+          "hint": 15,
+          "direction": 8,
+          "solvedStep": 3,
+          "wrong": -15
+        },
+        "type": "object",
+        "properties": {
+          "firstAttempt": {
+            "default": 25,
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "hint": {
+            "default": 15,
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "direction": {
+            "default": 8,
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "solvedStep": {
+            "default": 3,
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "wrong": {
+            "default": -15,
+            "type": "number",
+            "minimum": -100,
+            "maximum": 0
+          }
+        },
+        "additionalProperties": false,
+        "description": "Understanding score deltas per evidence kind (QUESTIONS п.1)."
+      },
+      "desiredRetention": {
+        "default": 0.9,
+        "type": "number",
+        "minimum": 0.5,
+        "maximum": 0.99
+      },
+      "fadingThreshold": {
+        "default": 0.85,
+        "type": "number",
+        "minimum": 0.1,
+        "maximum": 0.99
+      },
+      "masteredUnderstanding": {
+        "default": 80,
+        "type": "number",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "propagationFailureStreak": {
+        "default": 3,
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      }
+    },
+    "additionalProperties": false,
+    "description": "Mastery model weights and FSRS thresholds (QUESTIONS п.1)."
+  }
+}

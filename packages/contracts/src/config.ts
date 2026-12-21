@@ -1,0 +1,652 @@
+// Application configuration contract (docs/SPEC.md, docs/QUESTIONS.md п.1, п.3, п.12, п.15, ADR 0001/0002/0009).
+//
+// Rules enforced here:
+// - NO hardcoded Moodle URLs, subjects/courses, personal paths, profile dirs, or adapter entries.
+//   `libraryPath`, `moodleUrl`, `providers`, and `dataSources.fredApiKey` have no concrete defaults;
+//   `courses` defaults to `[]`.
+// - Provider presets reuse `ProviderConfig`, `antigravityCommand`, `claudeCodeCommand`, and
+//   `PROVIDER_SESSION_DEFAULTS` from `provider.ts`.
+// - Secret-bearing fields (`SECRET_CONFIG_PATHS`, currently `dataSources.fredApiKey`) must be stored
+//   outside the repo (OS keyring / external secret store) and MUST NEVER be logged or returned raw
+//   to the renderer. Always call `redactConfigSecrets()` before logging or sending via IPC.
+// - Renderer IPC (`config:update` / `config:get`) MUST NOT write or read provider `command`,
+//   `args`, or `env` (prevents XSS -> RCE). Main builds commands exclusively via presets
+//   (`buildAntigravityProviderConfig`, `buildClaudeCodeProviderConfig`).
+// - No Node/DOM globals (`URL` etc.) so the package builds under `lib: ["ES2023"]` and `types: []`.
+import { z } from 'zod';
+import { EntityId } from './ids.js';
+import { PlanDeadlineKind } from './learning.js';
+import { CourseId, IsoDate, SafeMaterialPath } from './mcp.js';
+import {
+  AbsolutePath,
+  DEFAULT_SESSION_TIMEOUTS,
+  McpTransport,
+  PROVIDER_IDS,
+  PROVIDER_SESSION_DEFAULTS,
+  ProviderConfig,
+  ProviderId,
+  SessionTimeouts,
+  ThoughtLevel,
+  antigravityCommand,
+  claudeCodeCommand,
+} from './provider.js';
+import type { AntigravityCommandOptions, ClaudeCodeCommandOptions } from './provider.js';
+
+// ---------------------------------------------------------------------------
+// Shared config atoms
+// ---------------------------------------------------------------------------
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+const HTTPS_URL_SCHEME_RE = /^https:\/\//i;
+const URL_EMBEDDED_CREDS_RE = /^https:\/\/[^/?#]*@/i;
+
+/** Base URL of the student's Moodle instance (https only, no embedded credentials or fragments, no default). */
+export const MoodleUrl = z
+  .url()
+  .max(2048)
+  .refine((raw) => HTTPS_URL_SCHEME_RE.test(raw), 'moodleUrl must use https')
+  .refine((raw) => !URL_EMBEDDED_CREDS_RE.test(raw), 'moodleUrl must not embed credentials')
+  .refine((raw) => !raw.includes('#'), 'moodleUrl must not contain a fragment')
+  .describe(
+    'Base HTTPS URL of the student Moodle instance (path allowed, no credentials or fragments, no default, never hardcoded).',
+  );
+export type MoodleUrl = z.infer<typeof MoodleUrl>;
+
+/** Keyboard shortcut accelerator string (Electron syntax, e.g. `CommandOrControl+Enter`). */
+export const HotkeyBinding = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .refine((v) => !hasControlChar(v), 'hotkey must not contain control characters')
+  .describe('Keyboard accelerator string (Electron syntax, e.g. "CommandOrControl+Enter").');
+export type HotkeyBinding = z.infer<typeof HotkeyBinding>;
+
+export const THEME_MODES = ['light', 'dark', 'system'] as const;
+export const ThemeMode = z.enum(THEME_MODES);
+export type ThemeMode = z.infer<typeof ThemeMode>;
+
+// ---------------------------------------------------------------------------
+// Courses (QUESTIONS п.12: manual deadlines supplement Moodle dates)
+// ---------------------------------------------------------------------------
+
+/** Manually entered exam or assignment deadline used when Moodle has no date (QUESTIONS п.12). */
+export const ManualDeadlineConfig = z.strictObject({
+  id: EntityId,
+  title: z.string().trim().min(1).max(200),
+  kind: PlanDeadlineKind,
+  dueDate: IsoDate,
+});
+export type ManualDeadlineConfig = z.infer<typeof ManualDeadlineConfig>;
+
+/** Student-configured course entry (never hardcoded in source or defaults). */
+export const CourseConfig = z
+  .strictObject({
+    id: CourseId,
+    title: z.string().trim().min(1).max(200),
+    moodleCourseId: z.string().trim().min(1).max(128).optional(),
+    syllabusPath: SafeMaterialPath.optional(),
+    manualDeadlines: z.array(ManualDeadlineConfig).max(100).default([]),
+  })
+  .superRefine((course, ctx) => {
+    const deadlineIds = new Set<string>();
+    for (const [i, dl] of course.manualDeadlines.entries()) {
+      if (deadlineIds.has(dl.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `duplicate manual deadline id "${dl.id}"`,
+          path: ['manualDeadlines', i, 'id'],
+        });
+      }
+      deadlineIds.add(dl.id);
+    }
+  });
+export type CourseConfig = z.infer<typeof CourseConfig>;
+
+// ---------------------------------------------------------------------------
+// Providers map (reusing ProviderConfig and command presets from provider.ts)
+// ---------------------------------------------------------------------------
+
+/** Per-provider ACP configurations keyed by `ProviderId` (empty by default: no hardcoded paths). */
+export const ProvidersConfig = z
+  .strictObject({
+    antigravity: ProviderConfig.optional(),
+    'claude-code': ProviderConfig.optional(),
+    codex: ProviderConfig.optional(),
+  })
+  .superRefine((providers, ctx) => {
+    for (const id of PROVIDER_IDS) {
+      const entry = providers[id];
+      if (entry !== undefined && entry.id !== id) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `provider entry "${id}" must have id "${id}" (got "${entry.id}")`,
+          path: [id, 'id'],
+        });
+      }
+    }
+  })
+  .describe(
+    'Per-provider ACP configurations keyed by provider id. Profile dirs and adapter entry paths must be supplied by config, never hardcoded.',
+  );
+export type ProvidersConfig = z.infer<typeof ProvidersConfig>;
+
+/**
+ * Builds an isolated `antigravity` `ProviderConfig` using `antigravityCommand` and
+ * `PROVIDER_SESSION_DEFAULTS` from `provider.ts`. `profileDir` must come from user config.
+ */
+export function buildAntigravityProviderConfig(
+  options: AntigravityCommandOptions & {
+    thoughtLevel?: ThoughtLevel;
+    timeouts?: SessionTimeouts;
+    mcpTransport?: McpTransport;
+  },
+): ProviderConfig {
+  const { thoughtLevel, timeouts, mcpTransport, ...cmdOptions } = options;
+  const defaults = PROVIDER_SESSION_DEFAULTS.antigravity;
+  return ProviderConfig.parse({
+    id: 'antigravity',
+    command: antigravityCommand(cmdOptions),
+    thoughtLevel: thoughtLevel ?? 'low',
+    timeouts: timeouts ?? DEFAULT_SESSION_TIMEOUTS,
+    mcpTransport: mcpTransport ?? 'stdio',
+    requiredMode: defaults.requiredMode,
+    requireModeReport: defaults.requireModeReport,
+  });
+}
+
+/**
+ * Builds an isolated `claude-code` `ProviderConfig` using `claudeCodeCommand` and
+ * `PROVIDER_SESSION_DEFAULTS` from `provider.ts`. `adapterEntry` must come from user config.
+ */
+export function buildClaudeCodeProviderConfig(
+  options: ClaudeCodeCommandOptions & {
+    thoughtLevel?: ThoughtLevel;
+    timeouts?: SessionTimeouts;
+    mcpTransport?: McpTransport;
+  },
+): ProviderConfig {
+  const { thoughtLevel, timeouts, mcpTransport, ...cmdOptions } = options;
+  const defaults = PROVIDER_SESSION_DEFAULTS['claude-code'];
+  return ProviderConfig.parse({
+    id: 'claude-code',
+    command: claudeCodeCommand(cmdOptions),
+    thoughtLevel: thoughtLevel ?? 'low',
+    timeouts: timeouts ?? DEFAULT_SESSION_TIMEOUTS,
+    mcpTransport: mcpTransport ?? 'stdio',
+    requiredMode: defaults.requiredMode,
+    requireModeReport: defaults.requireModeReport,
+    ...(defaults.sessionMeta !== undefined ? { sessionMeta: defaults.sessionMeta } : {}),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Hotkeys (QUESTIONS п.15)
+// ---------------------------------------------------------------------------
+
+function hotkeysAreDistinct(hotkeys: {
+  check: string;
+  hint: string;
+  toggleChat: string;
+  undo: string;
+}): boolean {
+  return (
+    new Set([
+      hotkeys.check.toLowerCase(),
+      hotkeys.hint.toLowerCase(),
+      hotkeys.toggleChat.toLowerCase(),
+      hotkeys.undo.toLowerCase(),
+    ]).size === 4
+  );
+}
+
+/** Global/app keyboard shortcuts (defaults from QUESTIONS п.15). */
+export const HotkeysConfig = z
+  .strictObject({
+    check: HotkeyBinding.default('CommandOrControl+Enter'),
+    hint: HotkeyBinding.default('CommandOrControl+H'),
+    toggleChat: HotkeyBinding.default('CommandOrControl+\\'),
+    undo: HotkeyBinding.default('CommandOrControl+Z'),
+  })
+  .refine(hotkeysAreDistinct, 'hotkeys must be distinct')
+  .describe('Keyboard shortcuts (defaults from QUESTIONS п.15).');
+export type HotkeysConfig = z.infer<typeof HotkeysConfig>;
+
+export const DEFAULT_HOTKEYS: HotkeysConfig = HotkeysConfig.parse({});
+
+// ---------------------------------------------------------------------------
+// Board options (ADR 0001)
+// ---------------------------------------------------------------------------
+
+/** Board and Chromium/Electron platform compatibility settings (ADR 0001). */
+export const BoardConfig = z
+  .strictObject({
+    x11Compat: z
+      .boolean()
+      .default(false)
+      .describe(
+        'On Linux, pass --ozone-platform=x11 (XWayland) as a pen compatibility fallback (ADR 0001).',
+      ),
+    waylandWindowDecorations: z
+      .boolean()
+      .default(true)
+      .describe('On Linux Wayland, pass --enable-features=WaylandWindowDecorations (ADR 0001).'),
+  })
+  .describe('Board rendering and Electron platform compatibility options (ADR 0001).');
+export type BoardConfig = z.infer<typeof BoardConfig>;
+
+export const DEFAULT_BOARD_CONFIG: BoardConfig = BoardConfig.parse({});
+
+// ---------------------------------------------------------------------------
+// Data sources & secrets (QUESTIONS п.3)
+// ---------------------------------------------------------------------------
+
+/**
+ * Secret-bearing optional FRED API key (QUESTIONS п.3).
+ * Must be stored outside the repo (OS keyring / external secret store) and NEVER logged.
+ */
+export const FredApiKey = z
+  .string()
+  .trim()
+  .min(1)
+  .max(256)
+  .describe(
+    'SECRET (store outside the repo, never log): optional FRED API key (QUESTIONS п.3). Without it, World Bank and NBU continue to work.',
+  );
+export type FredApiKey = z.infer<typeof FredApiKey>;
+
+/** External data source configuration. Secret fields are stripped by `redactConfigSecrets()`. */
+export const DataSourcesConfig = z
+  .strictObject({
+    fredApiKey: FredApiKey.optional(),
+  })
+  .describe(
+    'External data source settings. Secret-bearing fields must be stored outside the repo.',
+  );
+export type DataSourcesConfig = z.infer<typeof DataSourcesConfig>;
+
+/** Safe view of `DataSourcesConfig` for logs and renderer IPC (never contains raw secrets). */
+export const RedactedDataSourcesConfig = z
+  .strictObject({
+    hasFredApiKey: z.boolean(),
+  })
+  .describe('Redacted data source settings exposing presence flags instead of secrets.');
+export type RedactedDataSourcesConfig = z.infer<typeof RedactedDataSourcesConfig>;
+
+/** Dotted paths of secret-bearing fields inside `AppConfig` (must be stored outside the repo). */
+export const SECRET_CONFIG_PATHS = ['dataSources.fredApiKey'] as const;
+export type SecretConfigPath = (typeof SECRET_CONFIG_PATHS)[number];
+
+// ---------------------------------------------------------------------------
+// Learning weights and FSRS thresholds (QUESTIONS п.1)
+// ---------------------------------------------------------------------------
+
+export const EvidenceWeightsConfig = z
+  .strictObject({
+    firstAttempt: z.number().min(0).max(100).default(25),
+    hint: z.number().min(0).max(100).default(15),
+    direction: z.number().min(0).max(100).default(8),
+    solvedStep: z.number().min(0).max(100).default(3),
+    wrong: z.number().min(-100).max(0).default(-15),
+  })
+  .describe('Understanding score deltas per evidence kind (QUESTIONS п.1).');
+export type EvidenceWeightsConfig = z.infer<typeof EvidenceWeightsConfig>;
+
+export const DEFAULT_EVIDENCE_WEIGHTS: EvidenceWeightsConfig = EvidenceWeightsConfig.parse({});
+
+export const LearningConfig = z
+  .strictObject({
+    evidenceWeights: EvidenceWeightsConfig.default(DEFAULT_EVIDENCE_WEIGHTS),
+    desiredRetention: z.number().min(0.5).max(0.99).default(0.9),
+    fadingThreshold: z.number().min(0.1).max(0.99).default(0.85),
+    masteredUnderstanding: z.number().min(0).max(100).default(80),
+    propagationFailureStreak: z.int().min(1).max(20).default(3),
+  })
+  .refine(
+    (l) => l.fadingThreshold <= l.desiredRetention,
+    'fadingThreshold must be <= desiredRetention',
+  )
+  .describe('Mastery model weights and FSRS thresholds (QUESTIONS п.1).');
+export type LearningConfig = z.infer<typeof LearningConfig>;
+
+export const DEFAULT_LEARNING_CONFIG: LearningConfig = LearningConfig.parse({});
+
+// ---------------------------------------------------------------------------
+// Root AppConfig, defaults, redacted view, and update patch
+// ---------------------------------------------------------------------------
+
+/**
+ * Root application configuration stored in Electron `userData` (with secrets in an external
+ * secret store outside the repo). Defaults contain NO URLs, courses, or personal paths.
+ */
+export const AppConfig = z
+  .strictObject({
+    schemaVersion: z.literal(1).default(1),
+    libraryPath: AbsolutePath.optional().describe(
+      'Absolute path to the local course library root (no default; never hardcoded).',
+    ),
+    moodleUrl: MoodleUrl.optional(),
+    courses: z.array(CourseConfig).max(50).default([]),
+    provider: ProviderId.default('antigravity'),
+    providers: ProvidersConfig.default({}),
+    hotkeys: HotkeysConfig.default(DEFAULT_HOTKEYS),
+    theme: ThemeMode.default('system'),
+    board: BoardConfig.default(DEFAULT_BOARD_CONFIG),
+    dataSources: DataSourcesConfig.default({}),
+    learning: LearningConfig.default(DEFAULT_LEARNING_CONFIG),
+  })
+  .superRefine((cfg, ctx) => {
+    const courseIds = new Set<string>();
+    for (const [i, course] of cfg.courses.entries()) {
+      if (courseIds.has(course.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `duplicate course id "${course.id}"`,
+          path: ['courses', i, 'id'],
+        });
+      }
+      courseIds.add(course.id);
+    }
+  })
+  .describe(
+    'Root application configuration schema (no concrete URLs, subjects, or personal paths).',
+  );
+export type AppConfig = z.infer<typeof AppConfig>;
+export type AppConfigInput = z.input<typeof AppConfig>;
+
+/** Default configuration parsed directly from `AppConfig` schema defaults. */
+export const DEFAULT_APP_CONFIG: AppConfig = AppConfig.parse({});
+
+/** Safe view of a configured `antigravity` provider (never exposes command, args, or env). */
+export const RedactedAntigravityProviderConfig = z
+  .strictObject({
+    id: z.literal('antigravity'),
+    configured: z.boolean(),
+    profileDir: AbsolutePath.optional(),
+    thoughtLevel: ThoughtLevel,
+    timeouts: SessionTimeouts,
+    mcpTransport: McpTransport,
+  })
+  .describe('Redacted antigravity provider configuration exposing only safe fields.');
+export type RedactedAntigravityProviderConfig = z.infer<typeof RedactedAntigravityProviderConfig>;
+
+/** Safe view of a configured `claude-code` provider (never exposes command, args, or env). */
+export const RedactedClaudeCodeProviderConfig = z
+  .strictObject({
+    id: z.literal('claude-code'),
+    configured: z.boolean(),
+    adapterEntry: AbsolutePath.optional(),
+    configDir: AbsolutePath.optional(),
+    claudeExecutable: AbsolutePath.optional(),
+    thoughtLevel: ThoughtLevel,
+    timeouts: SessionTimeouts,
+    mcpTransport: McpTransport,
+  })
+  .describe('Redacted claude-code provider configuration exposing only safe fields.');
+export type RedactedClaudeCodeProviderConfig = z.infer<typeof RedactedClaudeCodeProviderConfig>;
+
+/** Safe view of a configured `codex` provider (never exposes command, args, or env). */
+export const RedactedCodexProviderConfig = z
+  .strictObject({
+    id: z.literal('codex'),
+    configured: z.boolean(),
+    thoughtLevel: ThoughtLevel,
+    timeouts: SessionTimeouts,
+    mcpTransport: McpTransport,
+  })
+  .describe('Redacted codex provider configuration exposing only safe fields.');
+export type RedactedCodexProviderConfig = z.infer<typeof RedactedCodexProviderConfig>;
+
+/** Safe view of `ProvidersConfig` for logs and renderer IPC (no command, args, or env). */
+export const RedactedProvidersConfig = z
+  .strictObject({
+    antigravity: RedactedAntigravityProviderConfig.optional(),
+    'claude-code': RedactedClaudeCodeProviderConfig.optional(),
+    codex: RedactedCodexProviderConfig.optional(),
+  })
+  .describe('Redacted per-provider configuration without command, args, or env.');
+export type RedactedProvidersConfig = z.infer<typeof RedactedProvidersConfig>;
+
+function parseOptionalAbsolutePath(value: string | undefined): AbsolutePath | undefined {
+  if (value === undefined) return undefined;
+  const parsed = AbsolutePath.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
+
+function extractArgAfterFlag(args: readonly string[], flag: string): string | undefined {
+  const index = args.indexOf(flag);
+  if (index === -1 || index + 1 >= args.length) return undefined;
+  return args[index + 1];
+}
+
+function redactProvidersConfig(providers: ProvidersConfig): RedactedProvidersConfig {
+  const out: RedactedProvidersConfig = {};
+  const agy = providers.antigravity;
+  if (agy !== undefined) {
+    const profileDir = parseOptionalAbsolutePath(
+      extractArgAfterFlag(agy.command.args, '--gemini-dir'),
+    );
+    out.antigravity = {
+      id: 'antigravity',
+      configured: profileDir !== undefined,
+      ...(profileDir !== undefined ? { profileDir } : {}),
+      thoughtLevel: agy.thoughtLevel,
+      timeouts: agy.timeouts,
+      mcpTransport: agy.mcpTransport,
+    };
+  }
+  const claude = providers['claude-code'];
+  if (claude !== undefined) {
+    const adapterEntry =
+      claude.command.args.length === 1
+        ? parseOptionalAbsolutePath(claude.command.args[0])
+        : undefined;
+    const configDir = parseOptionalAbsolutePath(claude.command.env?.CLAUDE_CONFIG_DIR);
+    const claudeExecutable = parseOptionalAbsolutePath(claude.command.env?.CLAUDE_CODE_EXECUTABLE);
+    out['claude-code'] = {
+      id: 'claude-code',
+      configured: adapterEntry !== undefined,
+      ...(adapterEntry !== undefined ? { adapterEntry } : {}),
+      ...(configDir !== undefined ? { configDir } : {}),
+      ...(claudeExecutable !== undefined ? { claudeExecutable } : {}),
+      thoughtLevel: claude.thoughtLevel,
+      timeouts: claude.timeouts,
+      mcpTransport: claude.mcpTransport,
+    };
+  }
+  const codex = providers.codex;
+  if (codex !== undefined) {
+    out.codex = {
+      id: 'codex',
+      configured: true,
+      thoughtLevel: codex.thoughtLevel,
+      timeouts: codex.timeouts,
+      mcpTransport: codex.mcpTransport,
+    };
+  }
+  return out;
+}
+
+/** Safe view of `AppConfig` returned to renderer IPC and safe for logging (secrets and commands stripped). */
+export const RedactedAppConfig = z
+  .strictObject({
+    schemaVersion: z.literal(1),
+    libraryPath: AbsolutePath.optional(),
+    moodleUrl: MoodleUrl.optional(),
+    courses: z.array(CourseConfig).max(50),
+    provider: ProviderId,
+    providers: RedactedProvidersConfig,
+    hotkeys: HotkeysConfig,
+    theme: ThemeMode,
+    board: BoardConfig,
+    dataSources: RedactedDataSourcesConfig,
+    learning: LearningConfig,
+  })
+  .describe(
+    'Application configuration with secret-bearing fields and provider command/args/env stripped.',
+  );
+export type RedactedAppConfig = z.infer<typeof RedactedAppConfig>;
+
+/** Strips secret-bearing fields and provider command/args/env before logging or sending over IPC. */
+export function redactConfigSecrets(config: AppConfig): RedactedAppConfig {
+  return {
+    schemaVersion: config.schemaVersion,
+    ...(config.libraryPath !== undefined ? { libraryPath: config.libraryPath } : {}),
+    ...(config.moodleUrl !== undefined ? { moodleUrl: config.moodleUrl } : {}),
+    courses: config.courses,
+    provider: config.provider,
+    providers: redactProvidersConfig(config.providers),
+    hotkeys: config.hotkeys,
+    theme: config.theme,
+    board: config.board,
+    dataSources: {
+      hasFredApiKey: config.dataSources.fredApiKey !== undefined,
+    },
+    learning: config.learning,
+  };
+}
+
+// Explicit partial patch schemas (avoids zod 4 `.partial()` keeping `.default()` values inside).
+const SessionTimeoutsPatch = z.strictObject({
+  initializeMs: z.int().min(1_000).max(300_000).optional(),
+  sessionNewMs: z.int().min(1_000).max(300_000).optional(),
+  turnMs: z.int().min(5_000).max(900_000).optional(),
+  cancelGraceMs: z.int().min(500).max(60_000).optional(),
+});
+
+/** Safe renderer-editable settings for `antigravity` (main builds commands via presets). */
+export const AntigravityProviderPatch = z
+  .strictObject({
+    profileDir: AbsolutePath.optional().describe(
+      'Absolute path to the isolated Antigravity profile directory (passed to antigravityCommand).',
+    ),
+    thoughtLevel: ThoughtLevel.optional(),
+    timeouts: SessionTimeoutsPatch.optional(),
+  })
+  .describe(
+    'Safe renderer-editable settings for antigravity. Main builds the command via buildAntigravityProviderConfig().',
+  );
+export type AntigravityProviderPatch = z.infer<typeof AntigravityProviderPatch>;
+
+/** Safe renderer-editable settings for `claude-code` (main builds commands via presets). */
+export const ClaudeCodeProviderPatch = z
+  .strictObject({
+    adapterEntry: AbsolutePath.optional().describe(
+      'Absolute path to @agentclientprotocol/claude-agent-acp dist/index.js (passed to claudeCodeCommand).',
+    ),
+    configDir: AbsolutePath.nullable()
+      .optional()
+      .describe('Optional isolated CLAUDE_CONFIG_DIR path, or null to clear it.'),
+    claudeExecutable: AbsolutePath.nullable()
+      .optional()
+      .describe('Optional CLAUDE_CODE_EXECUTABLE override path, or null to clear it.'),
+    thoughtLevel: ThoughtLevel.optional(),
+    timeouts: SessionTimeoutsPatch.optional(),
+  })
+  .describe(
+    'Safe renderer-editable settings for claude-code. Main builds the command via buildClaudeCodeProviderConfig().',
+  );
+export type ClaudeCodeProviderPatch = z.infer<typeof ClaudeCodeProviderPatch>;
+
+/** Safe renderer-editable settings for `codex` (smoke-only; no command/args/env). */
+export const CodexProviderPatch = z
+  .strictObject({
+    thoughtLevel: ThoughtLevel.optional(),
+    timeouts: SessionTimeoutsPatch.optional(),
+  })
+  .describe('Safe renderer-editable settings for codex (smoke-only).');
+export type CodexProviderPatch = z.infer<typeof CodexProviderPatch>;
+
+/**
+ * Safe partial provider settings accepted from the renderer via `config:update`.
+ * Intentionally excludes `command`, `args`, and `env` to prevent XSS -> RCE escalation:
+ * main constructs commands exclusively via `buildAntigravityProviderConfig` /
+ * `buildClaudeCodeProviderConfig`.
+ */
+export const ProvidersConfigPatch = z
+  .strictObject({
+    antigravity: AntigravityProviderPatch.optional(),
+    'claude-code': ClaudeCodeProviderPatch.optional(),
+    codex: CodexProviderPatch.optional(),
+  })
+  .describe(
+    'Safe per-provider settings patch from renderer (no command, args, or env). Main builds commands from presets.',
+  );
+export type ProvidersConfigPatch = z.infer<typeof ProvidersConfigPatch>;
+
+const HotkeysPatch = z.strictObject({
+  check: HotkeyBinding.optional(),
+  hint: HotkeyBinding.optional(),
+  toggleChat: HotkeyBinding.optional(),
+  undo: HotkeyBinding.optional(),
+});
+
+const BoardConfigPatch = z.strictObject({
+  x11Compat: z.boolean().optional(),
+  waylandWindowDecorations: z.boolean().optional(),
+});
+
+const DataSourcesPatch = z.strictObject({
+  fredApiKey: FredApiKey.nullable()
+    .optional()
+    .describe('Set a new FRED API key (stored outside repo), or pass null to clear it.'),
+});
+
+const EvidenceWeightsPatch = z.strictObject({
+  firstAttempt: z.number().min(0).max(100).optional(),
+  hint: z.number().min(0).max(100).optional(),
+  direction: z.number().min(0).max(100).optional(),
+  solvedStep: z.number().min(0).max(100).optional(),
+  wrong: z.number().min(-100).max(0).optional(),
+});
+
+const LearningConfigPatch = z.strictObject({
+  evidenceWeights: EvidenceWeightsPatch.optional(),
+  desiredRetention: z.number().min(0.5).max(0.99).optional(),
+  fadingThreshold: z.number().min(0.1).max(0.99).optional(),
+  masteredUnderstanding: z.number().min(0).max(100).optional(),
+  propagationFailureStreak: z.int().min(1).max(20).optional(),
+});
+
+/**
+ * Partial configuration update accepted by `config:update` IPC. `null` clears optional secrets/paths.
+ * Callers must merge the patch onto the current config (building provider commands strictly via
+ * presets from `ProvidersConfigPatch`) and re-validate with `AppConfig.parse(...)` so cross-field
+ * invariants (distinct hotkeys, `fadingThreshold <= desiredRetention`) always hold.
+ */
+export const AppConfigPatch = z
+  .strictObject({
+    libraryPath: AbsolutePath.nullable().optional(),
+    moodleUrl: MoodleUrl.nullable().optional(),
+    courses: z.array(CourseConfig).max(50).optional(),
+    provider: ProviderId.optional(),
+    providers: ProvidersConfigPatch.optional(),
+    hotkeys: HotkeysPatch.optional(),
+    theme: ThemeMode.optional(),
+    board: BoardConfigPatch.optional(),
+    dataSources: DataSourcesPatch.optional(),
+    learning: LearningConfigPatch.optional(),
+  })
+  .superRefine((patch, ctx) => {
+    if (!patch.courses) return;
+    const courseIds = new Set<string>();
+    for (const [i, course] of patch.courses.entries()) {
+      if (courseIds.has(course.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `duplicate course id "${course.id}"`,
+          path: ['courses', i, 'id'],
+        });
+      }
+      courseIds.add(course.id);
+    }
+  })
+  .describe('Partial update patch for application configuration.');
+export type AppConfigPatch = z.infer<typeof AppConfigPatch>;

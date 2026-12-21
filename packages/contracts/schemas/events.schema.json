@@ -1,0 +1,2033 @@
+{
+  "TaskCorrectEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "const": "task_correct"
+      },
+      "timestamp": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+        "description": "UTC timestamp when the event was emitted."
+      },
+      "courseId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "description": "Course id from the user configuration."
+      },
+      "lessonId": {
+        "description": "Omitted for standalone daily review sessions.",
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+      },
+      "taskId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+        "description": "Id of the micro-task this answer frame belongs to."
+      },
+      "conceptId": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+        "description": "Stable id of a course concept."
+      },
+      "checkedBy": {
+        "type": "string",
+        "enum": [
+          "code",
+          "model"
+        ]
+      },
+      "confidence": {
+        "type": "string",
+        "enum": [
+          "confident",
+          "unsure",
+          "guessing"
+        ]
+      },
+      "attempt": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      },
+      "hintLevel": {
+        "type": "string",
+        "enum": [
+          "none",
+          "hint",
+          "direction",
+          "solved_step"
+        ]
+      }
+    },
+    "required": [
+      "type",
+      "timestamp",
+      "courseId",
+      "taskId",
+      "conceptId",
+      "checkedBy",
+      "confidence",
+      "attempt",
+      "hintLevel"
+    ],
+    "additionalProperties": false
+  },
+  "TaskWrongEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "const": "task_wrong"
+      },
+      "timestamp": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+        "description": "UTC timestamp when the event was emitted."
+      },
+      "courseId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "description": "Course id from the user configuration."
+      },
+      "lessonId": {
+        "description": "Omitted for standalone daily review sessions.",
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+      },
+      "taskId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+        "description": "Id of the micro-task this answer frame belongs to."
+      },
+      "conceptId": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+        "description": "Stable id of a course concept."
+      },
+      "checkedBy": {
+        "type": "string",
+        "enum": [
+          "code",
+          "model"
+        ]
+      },
+      "confidence": {
+        "type": "string",
+        "enum": [
+          "confident",
+          "unsure",
+          "guessing"
+        ]
+      },
+      "attempt": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      },
+      "hintLevel": {
+        "type": "string",
+        "enum": [
+          "none",
+          "hint",
+          "direction",
+          "solved_step"
+        ]
+      },
+      "misconceptionRecorded": {
+        "description": "True when the wrong answer was submitted with confidence \"confident\".",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "type",
+      "timestamp",
+      "courseId",
+      "taskId",
+      "conceptId",
+      "checkedBy",
+      "confidence",
+      "attempt",
+      "hintLevel"
+    ],
+    "additionalProperties": false
+  },
+  "StuckEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "const": "stuck"
+      },
+      "timestamp": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+        "description": "UTC timestamp when the event was emitted."
+      },
+      "courseId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "description": "Course id from the user configuration."
+      },
+      "lessonId": {
+        "description": "Omitted for standalone daily review sessions.",
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+      },
+      "taskId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+        "description": "Id of the micro-task this answer frame belongs to."
+      },
+      "conceptId": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+        "description": "Stable id of a course concept."
+      },
+      "consecutiveWrong": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      },
+      "hintLevel": {
+        "type": "string",
+        "enum": [
+          "none",
+          "hint",
+          "direction",
+          "solved_step"
+        ]
+      }
+    },
+    "required": [
+      "type",
+      "timestamp",
+      "courseId",
+      "taskId",
+      "conceptId",
+      "consecutiveWrong",
+      "hintLevel"
+    ],
+    "additionalProperties": false
+  },
+  "HintUsedEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "const": "hint_used"
+      },
+      "timestamp": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+        "description": "UTC timestamp when the event was emitted."
+      },
+      "courseId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "description": "Course id from the user configuration."
+      },
+      "lessonId": {
+        "description": "Omitted for standalone daily review sessions.",
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+      },
+      "taskId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+        "description": "Id of the micro-task this answer frame belongs to."
+      },
+      "conceptId": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+        "description": "Stable id of a course concept."
+      },
+      "level": {
+        "type": "string",
+        "enum": [
+          "hint",
+          "direction",
+          "solved_step"
+        ],
+        "description": "Hint ladder depth used (never \"none\")."
+      }
+    },
+    "required": [
+      "type",
+      "timestamp",
+      "courseId",
+      "taskId",
+      "conceptId",
+      "level"
+    ],
+    "additionalProperties": false
+  },
+  "ConceptMasteredEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "const": "concept_mastered"
+      },
+      "timestamp": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+        "description": "UTC timestamp when the event was emitted."
+      },
+      "courseId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "description": "Course id from the user configuration."
+      },
+      "conceptId": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+        "description": "Stable id of a course concept."
+      },
+      "understanding": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "retrievability": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "lessonId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+        "description": "Id of a lesson instance."
+      }
+    },
+    "required": [
+      "type",
+      "timestamp",
+      "courseId",
+      "conceptId",
+      "understanding"
+    ],
+    "additionalProperties": false
+  },
+  "ConceptFadingEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "const": "concept_fading"
+      },
+      "timestamp": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+        "description": "UTC timestamp when the event was emitted."
+      },
+      "courseId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "description": "Course id from the user configuration."
+      },
+      "conceptId": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+        "description": "Stable id of a course concept."
+      },
+      "understanding": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "retrievability": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "nextReviewDate": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+        "description": "ISO calendar date in YYYY-MM-DD format."
+      }
+    },
+    "required": [
+      "type",
+      "timestamp",
+      "courseId",
+      "conceptId",
+      "understanding",
+      "retrievability"
+    ],
+    "additionalProperties": false
+  },
+  "LessonDoneEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "const": "lesson_done"
+      },
+      "timestamp": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+        "description": "UTC timestamp when the event was emitted."
+      },
+      "courseId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "description": "Course id from the user configuration."
+      },
+      "lessonId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+        "description": "Id of a lesson instance."
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "standard",
+          "exam_prep"
+        ]
+      },
+      "tasksCorrect": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "tasksTotal": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "durationMs": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": [
+      "type",
+      "timestamp",
+      "courseId",
+      "lessonId",
+      "mode",
+      "tasksCorrect",
+      "tasksTotal"
+    ],
+    "additionalProperties": false
+  },
+  "PetEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "task_correct"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "lessonId": {
+            "description": "Omitted for standalone daily review sessions.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "taskId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of the micro-task this answer frame belongs to."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of a course concept."
+          },
+          "checkedBy": {
+            "type": "string",
+            "enum": [
+              "code",
+              "model"
+            ]
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "confident",
+              "unsure",
+              "guessing"
+            ]
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "hintLevel": {
+            "type": "string",
+            "enum": [
+              "none",
+              "hint",
+              "direction",
+              "solved_step"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "courseId",
+          "taskId",
+          "conceptId",
+          "checkedBy",
+          "confidence",
+          "attempt",
+          "hintLevel"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "task_wrong"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "lessonId": {
+            "description": "Omitted for standalone daily review sessions.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "taskId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of the micro-task this answer frame belongs to."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of a course concept."
+          },
+          "checkedBy": {
+            "type": "string",
+            "enum": [
+              "code",
+              "model"
+            ]
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "confident",
+              "unsure",
+              "guessing"
+            ]
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "hintLevel": {
+            "type": "string",
+            "enum": [
+              "none",
+              "hint",
+              "direction",
+              "solved_step"
+            ]
+          },
+          "misconceptionRecorded": {
+            "description": "True when the wrong answer was submitted with confidence \"confident\".",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "courseId",
+          "taskId",
+          "conceptId",
+          "checkedBy",
+          "confidence",
+          "attempt",
+          "hintLevel"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "stuck"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "lessonId": {
+            "description": "Omitted for standalone daily review sessions.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "taskId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of the micro-task this answer frame belongs to."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of a course concept."
+          },
+          "consecutiveWrong": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "hintLevel": {
+            "type": "string",
+            "enum": [
+              "none",
+              "hint",
+              "direction",
+              "solved_step"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "courseId",
+          "taskId",
+          "conceptId",
+          "consecutiveWrong",
+          "hintLevel"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "hint_used"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "lessonId": {
+            "description": "Omitted for standalone daily review sessions.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "taskId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of the micro-task this answer frame belongs to."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of a course concept."
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "hint",
+              "direction",
+              "solved_step"
+            ],
+            "description": "Hint ladder depth used (never \"none\")."
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "courseId",
+          "taskId",
+          "conceptId",
+          "level"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "concept_mastered"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of a course concept."
+          },
+          "understanding": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "retrievability": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "lessonId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of a lesson instance."
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "courseId",
+          "conceptId",
+          "understanding"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "concept_fading"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of a course concept."
+          },
+          "understanding": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "retrievability": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "nextReviewDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "ISO calendar date in YYYY-MM-DD format."
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "courseId",
+          "conceptId",
+          "understanding",
+          "retrievability"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "lesson_done"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "lessonId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of a lesson instance."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "exam_prep"
+            ]
+          },
+          "tasksCorrect": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "tasksTotal": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "courseId",
+          "lessonId",
+          "mode",
+          "tasksCorrect",
+          "tasksTotal"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  },
+  "SyncDoneEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "const": "sync_done"
+      },
+      "timestamp": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+        "description": "UTC timestamp when the event was emitted."
+      },
+      "courseId": {
+        "description": "Omitted when syncing all configured courses.",
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+      },
+      "downloadedCount": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "updatedCount": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "missingTranscriptsCount": {
+        "default": 0,
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "deadlinesCount": {
+        "default": 0,
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "errorCount": {
+        "default": 0,
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": [
+      "type",
+      "timestamp",
+      "downloadedCount",
+      "updatedCount"
+    ],
+    "additionalProperties": false
+  },
+  "LimitReachedEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "const": "limit_reached"
+      },
+      "timestamp": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+        "description": "UTC timestamp when the event was emitted."
+      },
+      "providerId": {
+        "type": "string",
+        "enum": [
+          "antigravity",
+          "claude-code",
+          "codex"
+        ]
+      },
+      "lessonId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+        "description": "Id of a lesson instance."
+      },
+      "sessionId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "saved": {
+        "type": "boolean",
+        "description": "Whether lesson state and board were saved before stopping."
+      },
+      "resetsAt": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "reason": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+      }
+    },
+    "required": [
+      "type",
+      "timestamp",
+      "providerId",
+      "saved"
+    ],
+    "additionalProperties": false
+  },
+  "LessonStageChangedEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "const": "lesson_stage_changed"
+      },
+      "timestamp": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+        "description": "UTC timestamp when the event was emitted."
+      },
+      "courseId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "description": "Course id from the user configuration."
+      },
+      "lessonId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+        "description": "Id of a lesson instance."
+      },
+      "stageId": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+        "description": "Stage id from the active lesson template, e.g. \"recap\", \"overview\", \"case\"."
+      },
+      "stageIndex": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "stageCount": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      },
+      "previousStageId": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+        "description": "Stage id from the active lesson template, e.g. \"recap\", \"overview\", \"case\"."
+      }
+    },
+    "required": [
+      "type",
+      "timestamp",
+      "courseId",
+      "lessonId",
+      "stageId",
+      "stageIndex",
+      "stageCount"
+    ],
+    "additionalProperties": false
+  },
+  "PlanUpdatedEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "const": "plan_updated"
+      },
+      "timestamp": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+        "description": "UTC timestamp when the event was emitted."
+      },
+      "courseId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "description": "Course id from the user configuration."
+      },
+      "version": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      },
+      "source": {
+        "type": "string",
+        "enum": [
+          "agent",
+          "student",
+          "sync"
+        ]
+      },
+      "lockedCount": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "changedItemsCount": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": [
+      "type",
+      "timestamp",
+      "courseId",
+      "version",
+      "source",
+      "lockedCount"
+    ],
+    "additionalProperties": false
+  },
+  "MoodleReloginRequiredEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "const": "moodle_relogin_required"
+      },
+      "timestamp": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+        "description": "UTC timestamp when the event was emitted."
+      },
+      "courseId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "description": "Course id from the user configuration."
+      },
+      "reason": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      }
+    },
+    "required": [
+      "type",
+      "timestamp"
+    ],
+    "additionalProperties": false
+  },
+  "ServiceEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "sync_done"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "description": "Omitted when syncing all configured courses.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+          },
+          "downloadedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "updatedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "missingTranscriptsCount": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "deadlinesCount": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "errorCount": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "downloadedCount",
+          "updatedCount"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "limit_reached"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "providerId": {
+            "type": "string",
+            "enum": [
+              "antigravity",
+              "claude-code",
+              "codex"
+            ]
+          },
+          "lessonId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of a lesson instance."
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "saved": {
+            "type": "boolean",
+            "description": "Whether lesson state and board were saved before stopping."
+          },
+          "resetsAt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "providerId",
+          "saved"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "lesson_stage_changed"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "lessonId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of a lesson instance."
+          },
+          "stageId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "description": "Stage id from the active lesson template, e.g. \"recap\", \"overview\", \"case\"."
+          },
+          "stageIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "stageCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "previousStageId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "description": "Stage id from the active lesson template, e.g. \"recap\", \"overview\", \"case\"."
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "courseId",
+          "lessonId",
+          "stageId",
+          "stageIndex",
+          "stageCount"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "plan_updated"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "student",
+              "sync"
+            ]
+          },
+          "lockedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "changedItemsCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "courseId",
+          "version",
+          "source",
+          "lockedCount"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "moodle_relogin_required"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "type",
+          "timestamp"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  },
+  "AppEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "task_correct"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "lessonId": {
+            "description": "Omitted for standalone daily review sessions.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "taskId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of the micro-task this answer frame belongs to."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of a course concept."
+          },
+          "checkedBy": {
+            "type": "string",
+            "enum": [
+              "code",
+              "model"
+            ]
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "confident",
+              "unsure",
+              "guessing"
+            ]
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "hintLevel": {
+            "type": "string",
+            "enum": [
+              "none",
+              "hint",
+              "direction",
+              "solved_step"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "courseId",
+          "taskId",
+          "conceptId",
+          "checkedBy",
+          "confidence",
+          "attempt",
+          "hintLevel"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "task_wrong"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "lessonId": {
+            "description": "Omitted for standalone daily review sessions.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "taskId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of the micro-task this answer frame belongs to."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of a course concept."
+          },
+          "checkedBy": {
+            "type": "string",
+            "enum": [
+              "code",
+              "model"
+            ]
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "confident",
+              "unsure",
+              "guessing"
+            ]
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "hintLevel": {
+            "type": "string",
+            "enum": [
+              "none",
+              "hint",
+              "direction",
+              "solved_step"
+            ]
+          },
+          "misconceptionRecorded": {
+            "description": "True when the wrong answer was submitted with confidence \"confident\".",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "courseId",
+          "taskId",
+          "conceptId",
+          "checkedBy",
+          "confidence",
+          "attempt",
+          "hintLevel"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "stuck"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "lessonId": {
+            "description": "Omitted for standalone daily review sessions.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "taskId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of the micro-task this answer frame belongs to."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of a course concept."
+          },
+          "consecutiveWrong": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "hintLevel": {
+            "type": "string",
+            "enum": [
+              "none",
+              "hint",
+              "direction",
+              "solved_step"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "courseId",
+          "taskId",
+          "conceptId",
+          "consecutiveWrong",
+          "hintLevel"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "hint_used"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "lessonId": {
+            "description": "Omitted for standalone daily review sessions.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "taskId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of the micro-task this answer frame belongs to."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of a course concept."
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "hint",
+              "direction",
+              "solved_step"
+            ],
+            "description": "Hint ladder depth used (never \"none\")."
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "courseId",
+          "taskId",
+          "conceptId",
+          "level"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "concept_mastered"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of a course concept."
+          },
+          "understanding": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "retrievability": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "lessonId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of a lesson instance."
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "courseId",
+          "conceptId",
+          "understanding"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "concept_fading"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of a course concept."
+          },
+          "understanding": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "retrievability": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "nextReviewDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "ISO calendar date in YYYY-MM-DD format."
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "courseId",
+          "conceptId",
+          "understanding",
+          "retrievability"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "lesson_done"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "lessonId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of a lesson instance."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "exam_prep"
+            ]
+          },
+          "tasksCorrect": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "tasksTotal": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "courseId",
+          "lessonId",
+          "mode",
+          "tasksCorrect",
+          "tasksTotal"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "sync_done"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "description": "Omitted when syncing all configured courses.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+          },
+          "downloadedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "updatedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "missingTranscriptsCount": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "deadlinesCount": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "errorCount": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "downloadedCount",
+          "updatedCount"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "limit_reached"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "providerId": {
+            "type": "string",
+            "enum": [
+              "antigravity",
+              "claude-code",
+              "codex"
+            ]
+          },
+          "lessonId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of a lesson instance."
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "saved": {
+            "type": "boolean",
+            "description": "Whether lesson state and board were saved before stopping."
+          },
+          "resetsAt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "providerId",
+          "saved"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "lesson_stage_changed"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "lessonId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of a lesson instance."
+          },
+          "stageId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "description": "Stage id from the active lesson template, e.g. \"recap\", \"overview\", \"case\"."
+          },
+          "stageIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "stageCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "previousStageId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "description": "Stage id from the active lesson template, e.g. \"recap\", \"overview\", \"case\"."
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "courseId",
+          "lessonId",
+          "stageId",
+          "stageIndex",
+          "stageCount"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "plan_updated"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "student",
+              "sync"
+            ]
+          },
+          "lockedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "changedItemsCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "courseId",
+          "version",
+          "source",
+          "lockedCount"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "moodle_relogin_required"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "courseId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "description": "Course id from the user configuration."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "type",
+          "timestamp"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

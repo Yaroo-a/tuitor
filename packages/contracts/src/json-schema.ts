@@ -21,6 +21,40 @@ import {
   UpdateElementInput,
 } from './board.js';
 import {
+  AppConfig,
+  AppConfigPatch,
+  BoardConfig,
+  CourseConfig,
+  DataSourcesConfig,
+  HotkeysConfig,
+  LearningConfig,
+  ManualDeadlineConfig,
+  ProvidersConfig,
+  ProvidersConfigPatch,
+  RedactedAppConfig,
+  RedactedProvidersConfig,
+  ThemeMode,
+} from './config.js';
+import {
+  AppEvent,
+  ConceptFadingEvent,
+  ConceptMasteredEvent,
+  HintUsedEvent,
+  LessonDoneEvent,
+  LessonStageChangedEvent,
+  LimitReachedEvent,
+  MoodleReloginRequiredEvent,
+  PetEvent,
+  PlanUpdatedEvent,
+  ServiceEvent,
+  StuckEvent,
+  SyncDoneEvent,
+  TaskCorrectEvent,
+  TaskWrongEvent,
+} from './events.js';
+import { IPC_CHANNEL_NAMES, ipcChannels } from './ipc.js';
+import type { IpcChannelDefinition, IpcChannelName } from './ipc.js';
+import {
   ConceptEdge,
   ConceptMastery,
   ConceptNode,
@@ -152,6 +186,96 @@ export function learningJsonSchemas(): Record<keyof typeof learningSchemas, Json
   const out = {} as Record<keyof typeof learningSchemas, JsonSchema>;
   for (const name of Object.keys(learningSchemas) as (keyof typeof learningSchemas)[]) {
     out[name] = toJsonSchema(learningSchemas[name]);
+  }
+  return out;
+}
+
+/** Event bus schemas (7 pet events + service events) exported as JSON Schema; committed as `schemas/events.schema.json`. */
+export const eventsSchemas = {
+  TaskCorrectEvent,
+  TaskWrongEvent,
+  StuckEvent,
+  HintUsedEvent,
+  ConceptMasteredEvent,
+  ConceptFadingEvent,
+  LessonDoneEvent,
+  PetEvent,
+  SyncDoneEvent,
+  LimitReachedEvent,
+  LessonStageChangedEvent,
+  PlanUpdatedEvent,
+  MoodleReloginRequiredEvent,
+  ServiceEvent,
+  AppEvent,
+} satisfies Record<string, z.ZodType>;
+
+export function eventsJsonSchemas(): Record<keyof typeof eventsSchemas, JsonSchema> {
+  const out = {} as Record<keyof typeof eventsSchemas, JsonSchema>;
+  for (const name of Object.keys(eventsSchemas) as (keyof typeof eventsSchemas)[]) {
+    out[name] = toJsonSchema(eventsSchemas[name]);
+  }
+  return out;
+}
+
+export type IpcChannelJsonSchema =
+  | {
+      kind: 'invoke';
+      description: string;
+      request: JsonSchema;
+      response: JsonSchema;
+    }
+  | {
+      kind: 'push';
+      description: string;
+      request: JsonSchema;
+      response: null;
+    };
+
+/** IPC channel registry exported as JSON Schema; committed as `schemas/ipc.schema.json`. */
+export function ipcJsonSchemas(): Record<IpcChannelName, IpcChannelJsonSchema> {
+  const out = {} as Record<IpcChannelName, IpcChannelJsonSchema>;
+  for (const name of IPC_CHANNEL_NAMES) {
+    const channel: IpcChannelDefinition = ipcChannels[name];
+    if (channel.kind === 'invoke') {
+      out[name] = {
+        kind: 'invoke',
+        description: channel.description,
+        request: toJsonSchema(channel.request),
+        response: toJsonSchema(channel.response),
+      };
+    } else {
+      out[name] = {
+        kind: 'push',
+        description: channel.description,
+        request: toJsonSchema(channel.request),
+        response: null,
+      };
+    }
+  }
+  return out;
+}
+
+/** App config schemas exported as JSON Schema; committed as `schemas/config.schema.json`. */
+export const configSchemas = {
+  AppConfig,
+  AppConfigPatch,
+  RedactedAppConfig,
+  CourseConfig,
+  ManualDeadlineConfig,
+  ProvidersConfig,
+  ProvidersConfigPatch,
+  RedactedProvidersConfig,
+  HotkeysConfig,
+  ThemeMode,
+  BoardConfig,
+  DataSourcesConfig,
+  LearningConfig,
+} satisfies Record<string, z.ZodType>;
+
+export function configJsonSchemas(): Record<keyof typeof configSchemas, JsonSchema> {
+  const out = {} as Record<keyof typeof configSchemas, JsonSchema>;
+  for (const name of Object.keys(configSchemas) as (keyof typeof configSchemas)[]) {
+    out[name] = toJsonSchema(configSchemas[name]);
   }
   return out;
 }

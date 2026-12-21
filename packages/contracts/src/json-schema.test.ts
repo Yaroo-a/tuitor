@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { IPC_CHANNEL_NAMES } from './ipc.js';
 import {
   boardJsonSchemas,
+  configJsonSchemas,
+  eventsJsonSchemas,
+  ipcJsonSchemas,
   learningJsonSchemas,
   lessonJsonSchemas,
   mcpJsonSchemas,
@@ -194,5 +198,136 @@ describe('learning JSON Schema', () => {
     expect(planText).toContain('"deadlines"');
     expect(planText).toContain('"topics"');
     expect(planText).toContain('"lessons"');
+  });
+});
+
+function findOpenObjectsAllowingStringMaps(root: unknown): string[] {
+  const open: string[] = [];
+  const walk = (node: unknown, path: string): void => {
+    if (Array.isArray(node)) return node.forEach((n, i) => walk(n, `${path}[${i}]`));
+    if (!node || typeof node !== 'object') return;
+    const obj = node as Record<string, unknown>;
+    const isConstrainedStringMap =
+      obj.propertyNames !== undefined &&
+      typeof obj.additionalProperties === 'object' &&
+      obj.additionalProperties !== null &&
+      (obj.additionalProperties as Record<string, unknown>).type === 'string';
+    if (obj.type === 'object' && obj.additionalProperties !== false && !isConstrainedStringMap) {
+      open.push(path);
+    }
+    for (const [k, v] of Object.entries(obj)) walk(v, `${path}.${k}`);
+  };
+  walk(root, '$');
+  return open;
+}
+
+describe('events JSON Schema', () => {
+  const schemas = eventsJsonSchemas();
+
+  // If this fails after a contract change, regenerate with
+  // `pnpm --filter @tutor/contracts gen:schemas` and commit.
+  it('matches the committed schemas/events.schema.json', async () => {
+    await expect(`${JSON.stringify(schemas, null, 2)}\n`).toMatchFileSnapshot(
+      '../schemas/events.schema.json',
+    );
+  });
+
+  it('every object schema inside events is closed', () => {
+    expect(findOpenObjects(schemas)).toEqual([]);
+  });
+
+  it('describes all 7 pet events and service events', () => {
+    const petText = JSON.stringify(schemas.PetEvent);
+    for (const type of [
+      'task_correct',
+      'task_wrong',
+      'stuck',
+      'hint_used',
+      'concept_mastered',
+      'concept_fading',
+      'lesson_done',
+    ]) {
+      expect(petText).toContain(`"${type}"`);
+    }
+    const serviceText = JSON.stringify(schemas.ServiceEvent);
+    for (const type of [
+      'sync_done',
+      'limit_reached',
+      'lesson_stage_changed',
+      'plan_updated',
+      'moodle_relogin_required',
+    ]) {
+      expect(serviceText).toContain(`"${type}"`);
+    }
+  });
+});
+
+describe('ipc JSON Schema', () => {
+  const schemas = ipcJsonSchemas();
+
+  // If this fails after a contract change, regenerate with
+  // `pnpm --filter @tutor/contracts gen:schemas` and commit.
+  it('matches the committed schemas/ipc.schema.json', async () => {
+    await expect(`${JSON.stringify(schemas, null, 2)}\n`).toMatchFileSnapshot(
+      '../schemas/ipc.schema.json',
+    );
+  });
+
+  it('every channel has description and valid invoke/push schema shapes', () => {
+    for (const name of IPC_CHANNEL_NAMES) {
+      const entry = schemas[name];
+      expect(entry.description.trim().length, `${name} description`).toBeGreaterThan(0);
+      expect(entry.request, `${name}.request`).toBeTruthy();
+      if (entry.kind === 'invoke') {
+        expect(entry.response, `${name}.response`).toBeTruthy();
+      } else {
+        expect(entry.response, `${name}.response`).toBeNull();
+      }
+    }
+  });
+
+  it('every object schema inside IPC is closed (except constrained env string maps)', () => {
+    expect(findOpenObjectsAllowingStringMaps(schemas)).toEqual([]);
+  });
+
+  it('restricts renderer agent:prompt blocks to text only (no image mimeType)', () => {
+    const promptText = JSON.stringify(schemas['agent:prompt'].request);
+    expect(promptText).toContain('"text"');
+    expect(promptText).not.toContain('"image/png"');
+    expect(promptText).not.toContain('"mimeType"');
+  });
+});
+
+describe('config JSON Schema', () => {
+  const schemas = configJsonSchemas();
+
+  // If this fails after a contract change, regenerate with
+  // `pnpm --filter @tutor/contracts gen:schemas` and commit.
+  it('matches the committed schemas/config.schema.json', async () => {
+    await expect(`${JSON.stringify(schemas, null, 2)}\n`).toMatchFileSnapshot(
+      '../schemas/config.schema.json',
+    );
+  });
+
+  it('every object schema inside config is closed (except constrained env string maps)', () => {
+    expect(findOpenObjectsAllowingStringMaps(schemas)).toEqual([]);
+  });
+
+  it('marks secret fields and exposes redacted config without raw fredApiKey or provider commands', () => {
+    const dataSourcesText = JSON.stringify(schemas.DataSourcesConfig);
+    expect(dataSourcesText).toContain('"fredApiKey"');
+    expect(dataSourcesText).toContain('SECRET');
+
+    const redactedText = JSON.stringify(schemas.RedactedAppConfig);
+    expect(redactedText).toContain('"hasFredApiKey"');
+    expect(redactedText).not.toContain('"fredApiKey"');
+    expect(redactedText).not.toContain('"command"');
+    expect(redactedText).not.toContain('"args"');
+    expect(redactedText).not.toContain('"env"');
+
+    const patchText = JSON.stringify(schemas.AppConfigPatch);
+    expect(patchText).not.toContain('"command"');
+    expect(patchText).not.toContain('"args"');
+    expect(patchText).not.toContain('"env"');
   });
 });

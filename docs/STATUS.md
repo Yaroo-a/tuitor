@@ -14,7 +14,7 @@
 | SPIKE-04 | Own board engine (MIT stack) | board-engine | M0 | M | SPIKE-01 | done | PR #7 (дослідження; основа — Excalidraw, SPIKE-05) |
 | SPIKE-05 | Excalidraw integration + tutor layer | board-engine | M0 | M | SPIKE-04 | done | PR #9 (Excalidraw go) |
 | CONTRACT-01 | Board primitives schemas | architect | M0 | M | ARCH-01 | done | PR #2 |
-| CONTRACT-02 | Events, IPC, config | architect | M0 | S | ARCH-01 | in-progress | Antigravity → task/CONTRACT-02-events-ipc-config |
+| CONTRACT-02 | Events, IPC, config | architect | M0 | S | ARCH-01 | review | PR #16 (Antigravity) |
 | CONTRACT-03 | SQLite schema | architect | M0 | M | ARCH-01 | done | PR #8 (Antigravity) |
 | CONTRACT-04 | MCP tool catalog + AgentProvider | architect | M0 | M | CONTRACT-01, SPIKE-02 | done | PR #5 (Antigravity) |
 | CONTRACT-05 | Lesson, task, verdict, concepts, plan schemas | architect | M0 | M | ARCH-01 | done | PR #10 (Antigravity) |

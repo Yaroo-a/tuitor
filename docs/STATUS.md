@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **14 / 84**
+Готово: **17 / 84**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -14,7 +14,7 @@
 | SPIKE-04 | Own board engine (MIT stack) | board-engine | M0 | M | SPIKE-01 | done | PR #7 (дослідження; основа — Excalidraw, SPIKE-05) |
 | SPIKE-05 | Excalidraw integration + tutor layer | board-engine | M0 | M | SPIKE-04 | done | PR #9 (Excalidraw go) |
 | CONTRACT-01 | Board primitives schemas | architect | M0 | M | ARCH-01 | done | PR #2 |
-| CONTRACT-02 | Events, IPC, config | architect | M0 | S | ARCH-01 | review | PR #16 APPROVE |
+| CONTRACT-02 | Events, IPC, config | architect | M0 | S | ARCH-01 | done | PR #16 (Antigravity) |
 | CONTRACT-03 | SQLite schema | architect | M0 | M | ARCH-01 | done | PR #8 (Antigravity) |
 | CONTRACT-04 | MCP tool catalog + AgentProvider | architect | M0 | M | CONTRACT-01, SPIKE-02 | done | PR #5 (Antigravity) |
 | CONTRACT-05 | Lesson, task, verdict, concepts, plan schemas | architect | M0 | M | ARCH-01 | done | PR #10 (Antigravity) |
@@ -27,7 +27,7 @@
 | STORE-01 | SQLite layer + library layout | data-ingest | M1 | M | CONTRACT-03, CONTRACT-02 | todo |  |
 | BOARD-01 | Board engine + tutor/student layers | board-engine | M1 | M | SPIKE-05, CONTRACT-01 | done | PR #14 |
 | BOARD-02 | Pen pressure & smoothing | board-engine | M1 | S | BOARD-01 | todo |  |
-| BOARD-03 | Layout engine | board-engine | M1 | M | CONTRACT-01 | review | PR #18 APPROVE |
+| BOARD-03 | Layout engine | board-engine | M1 | M | CONTRACT-01 | done | PR #18 (Antigravity) |
 | BOARD-04 | Frame + Text/KaTeX primitives | board-engine | M1 | S | BOARD-01, BOARD-03 | todo |  |
 | BOARD-05 | Function curve with parameter animation | board-engine | M1 | M | BOARD-04 | todo |  |
 | BOARD-06 | Answer frame + confidence + frame snapshot | board-engine | M1 | M | BOARD-02, BOARD-04, CONTRACT-05 | todo |  |
@@ -38,7 +38,7 @@
 | AGENT-04 | MCP board tools (M1) | agent-bridge | M1 | S | AGENT-03, BOARD-04, BOARD-05, BOARD-06 | todo |  |
 | AGENT-05 | Check flow: snapshot → verdict | agent-bridge | M1 | M | AGENT-01, AGENT-04, BOARD-07, CHECK-01 | todo |  |
 | CHECK-01 | Local checkers | learning-engine | M1 | S | CONTRACT-05 | done | PR #12 (Antigravity) |
-| LESSON-01 | Template loader + minimal runner | learning-engine | M1 | M | CONTRACT-05, CONTRACT-04 | review | PR #15 APPROVE |
+| LESSON-01 | Template loader + minimal runner | learning-engine | M1 | M | CONTRACT-05, CONTRACT-04 | done | PR #15 |
 | UI-01 | Design system, themes, lesson layout | ui-pet | M1 | M | SHELL-01 | todo |  |
 | UI-02 | Chat panel | ui-pet | M1 | M | UI-01, AGENT-01 | todo |  |
 | QA-01 | Testkit: fake ACP agent + e2e harness | qa | M1 | M | CONTRACT-04, SHELL-01 | todo |  |

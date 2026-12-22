@@ -234,7 +234,7 @@ export const MicroTask = z
       if (!task.directions.includes(task.expectedAnswer.value)) {
         ctx.addIssue({
           code: 'custom',
-          message: `expectedAnswer.value "${task.expectedAnswer.value}" is not in directions`,
+          message: 'expectedAnswer.value must be one of directions',
           path: ['expectedAnswer', 'value'],
         });
       }
@@ -250,7 +250,7 @@ export const MicroTask = z
       if (!optionIds.includes(task.expectedAnswer.optionId)) {
         ctx.addIssue({
           code: 'custom',
-          message: `expectedAnswer.optionId "${task.expectedAnswer.optionId}" is not in options`,
+          message: 'expectedAnswer.optionId must be one of options[].id',
           path: ['expectedAnswer', 'optionId'],
         });
       }

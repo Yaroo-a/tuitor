@@ -190,6 +190,436 @@ describe('MCP tool catalog', () => {
     }
   });
 
+  it('does not leak expected answers or derived bounds in validation errors', () => {
+    const secretNumber = 73.1945;
+    const secretTolerance = 41.7329;
+    const secretQuarter = maxModelTolerance(secretNumber);
+    const secretQuarterShort = secretQuarter.toFixed(3);
+    const secretOptionId = 'secret-opt-7f3';
+    const secretInvalidOptionId = 'secret-opt-7f3!';
+    const secretDirection = 'down';
+    const secretInvalidDirection = 'secret-dir-9x';
+    const secretCheck = 'secret-check-8z';
+    const secretHint1 = 'secret-hint-4k2';
+    const secretHint2 = 'secret-hint-9m1';
+    const secretRubric = 'secret-rubric-8q1';
+    const expectedToleranceRule =
+      'tolerance must be at most 25% of |expected|, or 0.5 when expected is 0';
+
+    const defaultSecrets = [
+      String(secretNumber),
+      String(secretQuarter),
+      secretQuarterShort,
+      String(secretTolerance),
+      secretOptionId,
+      secretInvalidOptionId,
+      secretInvalidDirection,
+      secretCheck,
+      secretHint1,
+      secretHint2,
+      secretRubric,
+    ];
+
+    function expectNoLeak(
+      tool: 'lesson_set_micro_task' | 'review_items_save',
+      caseName: string,
+      input: unknown,
+      extraSecrets: readonly string[] = [],
+      expectedPath?: string,
+      expectedMessage?: string,
+    ): void {
+      const res = parseToolInput(tool, input);
+      expect(res.ok, `${tool} (${caseName}) should fail`).toBe(false);
+      if (res.ok) return;
+      expect(res.error.code).toBe('invalid_input');
+      expect(res.error.issues.length).toBeGreaterThan(0);
+
+      const serialized = JSON.stringify(res.error);
+      for (const secret of [...defaultSecrets, ...extraSecrets]) {
+        expect(serialized, `${tool} (${caseName}) leaked "${secret}"`).not.toContain(secret);
+      }
+      if (expectedPath !== undefined) {
+        expect(
+          res.error.issues.some((issue) => issue.path === expectedPath),
+          `${tool} (${caseName}) missing issue path "${expectedPath}" in ${serialized}`,
+        ).toBe(true);
+      }
+      if (expectedMessage !== undefined) {
+        expect(
+          res.error.issues.some((issue) => issue.message === expectedMessage),
+          `${tool} (${caseName}) missing message "${expectedMessage}" in ${serialized}`,
+        ).toBe(true);
+      }
+    }
+
+    const baseTask = {
+      id: 'task-leak-1',
+      conceptId: 'concept-a',
+      prompt: 'Solve it.',
+    };
+    const baseReview = {
+      id: 'rev-leak-1',
+      conceptId: 'concept-a',
+      format: 'quick_calc',
+      prompt: 'Solve it.',
+      estimatedSeconds: 30,
+    };
+
+    const taskCases: Array<{
+      label: string;
+      task: unknown;
+      extraSecrets?: readonly string[];
+      path?: string;
+      message?: string;
+    }> = [
+      {
+        label: 'tolerance too large (non-zero)',
+        task: {
+          ...baseTask,
+          check: 'number',
+          tolerance: secretTolerance,
+          expectedAnswer: { check: 'number', value: secretNumber },
+        },
+        path: 'task.tolerance',
+        message: expectedToleranceRule,
+      },
+      {
+        label: 'tolerance too large (zero)',
+        task: {
+          ...baseTask,
+          check: 'number',
+          tolerance: 1.7329,
+          expectedAnswer: { check: 'number', value: 0 },
+        },
+        extraSecrets: ['1.7329', 'when expectedAnswer.value is 0'],
+        path: 'task.tolerance',
+        message: expectedToleranceRule,
+      },
+      {
+        label: 'direction not in directions',
+        task: {
+          ...baseTask,
+          check: 'direction',
+          directions: ['left', 'right'],
+          expectedAnswer: { check: 'direction', value: secretDirection },
+        },
+        extraSecrets: [secretDirection],
+        path: 'task.expectedAnswer.value',
+        message: 'expectedAnswer.value must be one of directions',
+      },
+      {
+        label: 'direction invalid enum value',
+        task: {
+          ...baseTask,
+          check: 'direction',
+          directions: ['left', 'right'],
+          expectedAnswer: { check: 'direction', value: secretInvalidDirection },
+        },
+        path: 'task.expectedAnswer.value',
+      },
+      {
+        label: 'choice optionId not in options',
+        task: {
+          ...baseTask,
+          check: 'choice',
+          options: [
+            { id: 'a', label: 'A' },
+            { id: 'b', label: 'B' },
+          ],
+          expectedAnswer: { check: 'choice', optionId: secretOptionId },
+        },
+        path: 'task.expectedAnswer.optionId',
+        message: 'expectedAnswer.optionId must be one of options[].id',
+      },
+      {
+        label: 'choice optionId invalid format',
+        task: {
+          ...baseTask,
+          check: 'choice',
+          options: [
+            { id: 'a', label: 'A' },
+            { id: 'b', label: 'B' },
+          ],
+          expectedAnswer: { check: 'choice', optionId: secretInvalidOptionId },
+        },
+        path: 'task.expectedAnswer.optionId',
+      },
+      {
+        label: 'check type mismatch (number vs direction)',
+        task: {
+          ...baseTask,
+          check: 'number',
+          expectedAnswer: { check: 'direction', value: secretDirection },
+        },
+        extraSecrets: [secretDirection],
+        path: 'task.expectedAnswer.check',
+      },
+      {
+        label: 'check type mismatch (choice vs number)',
+        task: {
+          ...baseTask,
+          check: 'choice',
+          options: [
+            { id: 'a', label: 'A' },
+            { id: 'b', label: 'B' },
+          ],
+          expectedAnswer: { check: 'number', value: secretNumber },
+        },
+        path: 'task.expectedAnswer.check',
+      },
+      {
+        label: 'invalid discriminator check',
+        task: {
+          ...baseTask,
+          check: secretCheck,
+          expectedAnswer: { check: secretCheck, value: secretNumber },
+        },
+        path: 'task.check',
+      },
+      {
+        label: 'unknown key on freehand carrying expectedAnswer',
+        task: {
+          ...baseTask,
+          check: 'freehand',
+          rubric: secretRubric,
+          expectedAnswer: { check: 'number', value: secretNumber },
+        },
+      },
+      {
+        label: 'unknown key inside expectedAnswer and on task',
+        task: {
+          ...baseTask,
+          check: 'number',
+          extraTaskField: secretOptionId,
+          expectedAnswer: { check: 'number', value: secretNumber, extraAnswerField: secretHint1 },
+        },
+      },
+      {
+        label: 'wrong types on expectedAnswer and tolerance',
+        task: {
+          ...baseTask,
+          check: 'number',
+          tolerance: secretHint1,
+          expectedAnswer: { check: 'number', value: secretOptionId },
+        },
+      },
+      {
+        label: 'wrong type on choice optionId',
+        task: {
+          ...baseTask,
+          check: 'choice',
+          options: [
+            { id: 'a', label: 'A' },
+            { id: 'b', label: 'B' },
+          ],
+          expectedAnswer: { check: 'choice', optionId: secretNumber },
+        },
+      },
+      {
+        label: 'out-of-order hints with secret hint text',
+        task: {
+          ...baseTask,
+          check: 'number',
+          expectedAnswer: { check: 'number', value: secretNumber },
+          hints: [
+            { level: 'hint', text: secretHint1 },
+            { level: 'hint', text: secretHint2 },
+          ],
+        },
+        path: 'task.hints.1.level',
+      },
+      {
+        label: 'oversized rubric with secret text',
+        task: {
+          ...baseTask,
+          check: 'freehand',
+          rubric: `${'r'.repeat(2000)}${secretRubric}`,
+        },
+        path: 'task.rubric',
+      },
+    ];
+
+    for (const c of taskCases) {
+      expectNoLeak(
+        'lesson_set_micro_task',
+        c.label,
+        { task: c.task },
+        c.extraSecrets,
+        c.path,
+        c.message,
+      );
+    }
+
+    const reviewCases: Array<{
+      label: string;
+      item: unknown;
+      extraSecrets?: readonly string[];
+      path?: string;
+      message?: string;
+    }> = [
+      {
+        label: 'tolerance too large (non-zero)',
+        item: {
+          ...baseReview,
+          check: 'number',
+          tolerance: secretTolerance,
+          expectedAnswer: { check: 'number', value: secretNumber },
+        },
+        path: 'items.0.tolerance',
+        message: expectedToleranceRule,
+      },
+      {
+        label: 'tolerance too large (zero)',
+        item: {
+          ...baseReview,
+          check: 'number',
+          tolerance: 1.7329,
+          expectedAnswer: { check: 'number', value: 0 },
+        },
+        extraSecrets: ['1.7329', 'when expectedAnswer.value is 0'],
+        path: 'items.0.tolerance',
+        message: expectedToleranceRule,
+      },
+      {
+        label: 'direction not in directions',
+        item: {
+          ...baseReview,
+          format: 'predict',
+          check: 'direction',
+          directions: ['left', 'right'],
+          expectedAnswer: { check: 'direction', value: secretDirection },
+        },
+        extraSecrets: [secretDirection],
+        path: 'items.0.expectedAnswer.value',
+        message: 'expectedAnswer.value must be one of directions',
+      },
+      {
+        label: 'direction invalid enum value',
+        item: {
+          ...baseReview,
+          format: 'predict',
+          check: 'direction',
+          directions: ['left', 'right'],
+          expectedAnswer: { check: 'direction', value: secretInvalidDirection },
+        },
+        path: 'items.0.expectedAnswer.value',
+      },
+      {
+        label: 'choice optionId not in options',
+        item: {
+          ...baseReview,
+          format: 'find_error',
+          check: 'choice',
+          options: [
+            { id: 'a', label: 'A' },
+            { id: 'b', label: 'B' },
+          ],
+          expectedAnswer: { check: 'choice', optionId: secretOptionId },
+        },
+        path: 'items.0.expectedAnswer.optionId',
+        message: 'expectedAnswer.optionId must be one of options[].id',
+      },
+      {
+        label: 'choice optionId invalid format',
+        item: {
+          ...baseReview,
+          format: 'find_error',
+          check: 'choice',
+          options: [
+            { id: 'a', label: 'A' },
+            { id: 'b', label: 'B' },
+          ],
+          expectedAnswer: { check: 'choice', optionId: secretInvalidOptionId },
+        },
+        path: 'items.0.expectedAnswer.optionId',
+      },
+      {
+        label: 'check type mismatch (number vs direction)',
+        item: {
+          ...baseReview,
+          check: 'number',
+          expectedAnswer: { check: 'direction', value: secretDirection },
+        },
+        extraSecrets: [secretDirection],
+        path: 'items.0.expectedAnswer.check',
+      },
+      {
+        label: 'check type mismatch (choice vs number)',
+        item: {
+          ...baseReview,
+          format: 'find_error',
+          check: 'choice',
+          options: [
+            { id: 'a', label: 'A' },
+            { id: 'b', label: 'B' },
+          ],
+          expectedAnswer: { check: 'number', value: secretNumber },
+        },
+        path: 'items.0.expectedAnswer.check',
+      },
+      {
+        label: 'invalid discriminator check',
+        item: {
+          ...baseReview,
+          check: secretCheck,
+          expectedAnswer: { check: secretCheck, value: secretNumber },
+        },
+        path: 'items.0.check',
+      },
+      {
+        label: 'unknown key on freehand carrying expectedAnswer',
+        item: {
+          ...baseReview,
+          format: 'draw_from_memory',
+          check: 'freehand',
+          expectedAnswer: { check: 'number', value: secretNumber },
+        },
+      },
+      {
+        label: 'unknown keys carrying hints and extra answer field',
+        item: {
+          ...baseReview,
+          check: 'number',
+          hints: [{ level: 'hint', text: secretHint1 }],
+          expectedAnswer: { check: 'number', value: secretNumber, extraAnswerField: secretHint2 },
+        },
+      },
+      {
+        label: 'wrong types on expectedAnswer and tolerance',
+        item: {
+          ...baseReview,
+          check: 'number',
+          tolerance: secretHint1,
+          expectedAnswer: { check: 'number', value: secretOptionId },
+        },
+      },
+      {
+        label: 'wrong type on choice optionId',
+        item: {
+          ...baseReview,
+          format: 'find_error',
+          check: 'choice',
+          options: [
+            { id: 'a', label: 'A' },
+            { id: 'b', label: 'B' },
+          ],
+          expectedAnswer: { check: 'choice', optionId: secretNumber },
+        },
+      },
+    ];
+
+    for (const c of reviewCases) {
+      expectNoLeak(
+        'review_items_save',
+        c.label,
+        { courseId: 'course-1', items: [c.item] },
+        c.extraSecrets,
+        c.path,
+        c.message,
+      );
+    }
+  });
+
   it('lesson_set_micro_task output returns only taskId and check', () => {
     expect(parseToolOutput('lesson_set_micro_task', { taskId: 'task-1', check: 'number' }).ok).toBe(
       true,

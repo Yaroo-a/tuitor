@@ -89,6 +89,8 @@ export function maxModelTolerance(expected: number): number {
     : MAX_MODEL_RELATIVE_TOLERANCE * Math.abs(expected);
 }
 
+const MODEL_TOLERANCE_RULE_MESSAGE = `tolerance must be at most ${MAX_MODEL_RELATIVE_TOLERANCE * 100}% of |expected|, or ${MAX_MODEL_ZERO_TOLERANCE} when expected is 0`;
+
 function checkModelTolerance(
   item: {
     readonly check: 'number';
@@ -101,14 +103,10 @@ function checkModelTolerance(
   if (item.tolerance === undefined) return;
   const expected = item.expectedAnswer.value;
   if (!Number.isFinite(expected)) return;
-  const maxAllowed = maxModelTolerance(expected);
-  if (item.tolerance > maxAllowed) {
+  if (item.tolerance > maxModelTolerance(expected)) {
     ctx.addIssue({
       code: 'custom',
-      message:
-        expected === 0
-          ? `tolerance ${item.tolerance} exceeds maximum ${MAX_MODEL_ZERO_TOLERANCE} when expectedAnswer.value is 0`
-          : `tolerance ${item.tolerance} exceeds maximum ${MAX_MODEL_RELATIVE_TOLERANCE * 100}% of |expectedAnswer.value| (${maxAllowed})`,
+      message: MODEL_TOLERANCE_RULE_MESSAGE,
       path: [...basePath, 'tolerance'],
     });
   }

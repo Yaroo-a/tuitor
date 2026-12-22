@@ -64,6 +64,14 @@
   - `lesson_set_micro_task` повертає моделі лише `{ taskId, check }`.
   - `board_add_answer_frame` не містить правильної відповіді.
   - По IPC і в renderer передається виключно `PublicMicroTask` (отриманий через `toPublicMicroTask`).
+  - `ToolResultReport.input` містить `expectedAnswer` і **ніколи** не має потрапляти в renderer, логи чи повідомлення про помилки.
+  - Помилки валідації (`checkModelTolerance`, `MicroTask.superRefine`, `ReviewItem.superRefine`, `ReviewItemPayload.superRefine`), що повертаються моделі або проксіються в чат, формулюють лише правило (зі збереженням `path`) і не повторюють `expectedAnswer`, `tolerance`, `maxAllowed` чи будь-яке похідне від правильної відповіді значення.
+- **Відкритий шлях витоку — `agent:event` (статус: ВІДКРИТИЙ):**
+  - Події `AgentSessionEvent` у каналі `agent:event` (`tool_call.title`, `tool_call_update.detail`, а також можливе поле `content` адаптера з сирим входом інструмента, яке може потрапляти в `title`/`detail`) потенційно несуть сирі аргументи виклику `lesson_set_micro_task` / `review_items_save` разом із `expectedAnswer`.
+  - Цей шлях лишається **відкритим** до завершення таких задач:
+    - **`agent-bridge`:** відкидати або редагувати `title`, `detail` і будь-який сирий `content` для викликів інструментів нашого MCP-сервера, що містять відповіді (зіставлення за `callId`).
+    - **`apps/desktop` (main):** додати межовий тест, який гарантує, що жодна подія `agent:event` не містить зареєстрованого `expectedAnswer`.
+    - **`ui-pet`:** показувати лише назву інструмента та його статус (без `title`/`detail`).
 - **Захист від тривіального зарахування:** верхня межа `tolerance` не дає моделі задати надто широкий допуск у `lesson_set_micro_task` або `review_items_save`.
 
 ## Наслідки

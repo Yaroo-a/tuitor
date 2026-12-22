@@ -56,3 +56,47 @@
     -webkit-font-smoothing: antialiased;
   }
 }
+
+/* Markdown of agent answers: preflight removes block spacing and list markers. */
+@layer components {
+  .tt-md {
+    overflow-wrap: anywhere;
+
+    & > * + * {
+      margin-top: var(--tt-gap);
+    }
+    & :is(h1, h2, h3, h4, h5, h6, strong) {
+      font-weight: var(--tt-font-weight-medium);
+    }
+    & ul {
+      list-style: disc;
+    }
+    & ol {
+      list-style: decimal;
+    }
+    & :is(ul, ol) {
+      padding-left: var(--tt-pad-x-lg);
+    }
+    & :is(pre, code) {
+      font-family: var(--tt-font-mono);
+      background: var(--tt-surface-2);
+      border-radius: var(--tt-radius-sm);
+    }
+    & pre {
+      overflow-x: auto;
+      padding: var(--tt-pad);
+    }
+    & :is(table, .katex-display) {
+      display: block;
+      overflow-x: auto;
+    }
+    & :is(th, td) {
+      padding: var(--tt-pad-xs) var(--tt-pad);
+      text-align: left;
+    }
+    & blockquote {
+      padding-left: var(--tt-pad);
+      color: var(--tt-fg-muted);
+    }
+  }
+}

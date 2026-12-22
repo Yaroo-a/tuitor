@@ -1,11 +1,17 @@
 // Self-test page: the real <Board/> plus `window.boardTest` hooks for the offscreen Electron
 // driver (selftest/main.cjs). Demo content goes through the validated BoardApi, exactly as the
 // MCP server will call it.
-import { sceneCoordsToViewportCoords, viewportCoordsToSceneCoords } from '@excalidraw/excalidraw';
+import {
+  exportToBlob,
+  sceneCoordsToViewportCoords,
+  viewportCoordsToSceneCoords,
+} from '@excalidraw/excalidraw';
 import type {
+  ExcalidrawElement,
   ExcalidrawFreeDrawElement,
   ExcalidrawLinearElement,
 } from '@excalidraw/excalidraw/element/types';
+import type { AppState, BinaryFiles } from '@excalidraw/excalidraw/types';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
@@ -20,6 +26,16 @@ import {
   seriesPointsInPlot,
   type BoardHandle,
 } from '../src/index';
+
+interface ExportStrokeOptions {
+  elements: readonly ExcalidrawElement[];
+  files: BinaryFiles;
+  exportPadding: number;
+  mimeType: 'image/png';
+  getDimensions: (w: number, h: number) => { width: number; height: number; scale: number };
+  appState: Partial<AppState>;
+}
+const exportBlob = exportToBlob as unknown as (opts: ExportStrokeOptions) => Promise<Blob>;
 
 // Every CSP violation of the page (a blocked load is an attempted load that never reaches the
 // network layer, so `onBeforeRequest` in main.cjs cannot see it).
@@ -574,6 +590,118 @@ const rt = {
             Math.round(region.h * scale),
           )
         : null,
+    };
+  },
+  /** Rasterise a single freedraw stroke to a white-background PNG (×2) via Excalidraw's renderer. */
+  exportStrokePng: async (strokeId: string, padding = 20) => {
+    const el = freedraws().find((e) => e.id === strokeId);
+    if (!el) throw new Error(`stroke not found: ${strokeId}`);
+    const standalone: ExcalidrawFreeDrawElement = { ...el, frameId: null };
+    const scale = 2;
+    const blob = await exportBlob({
+      elements: [standalone],
+      files: H().excalidraw.getFiles(),
+      exportPadding: padding,
+      mimeType: 'image/png',
+      getDimensions: (w: number, h: number) => ({
+        width: Math.max(1, Math.round(w * scale)),
+        height: Math.max(1, Math.round(h * scale)),
+        scale,
+      }),
+      appState: {
+        exportBackground: true,
+        viewBackgroundColor: '#ffffff',
+        exportWithDarkMode: false,
+      },
+    });
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < buf.length; i += 0x8000)
+      bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    return { data: btoa(bin), scale };
+  },
+  /**
+   * Measure vertical pixel thickness of a horizontal dark-on-white stroke PNG at several
+   * fractional positions along its horizontal ink span `[xMin, xMax]`. Uses darkness-weighted
+   * ink coverage averaged across a 3-column window for sub-pixel precision, and also reports
+   * integer binary pixel counts (`r + g + b < 600`).
+   */
+  measureStrokeWidth: async (
+    b64: string,
+    fractions: readonly number[] = [0.08, 0.2, 0.35, 0.5, 0.65, 0.8, 0.92],
+  ) => {
+    const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+    const c = new OffscreenCanvas(bmp.width, bmp.height);
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(bmp, 0, 0);
+    const { data, width, height } = ctx.getImageData(0, 0, bmp.width, bmp.height);
+    const sumAt = (x: number, y: number) => {
+      const i = (y * width + x) * 4;
+      return data[i]! + data[i + 1]! + data[i + 2]!;
+    };
+    let xMin = width;
+    let xMax = -1;
+    let minSum = 765;
+    for (let x = 0; x < width; x++) {
+      let hasInk = false;
+      for (let y = 0; y < height; y++) {
+        const s = sumAt(x, y);
+        if (s < minSum) minSum = s;
+        if (s < 600) hasInk = true;
+      }
+      if (hasInk) {
+        if (x < xMin) xMin = x;
+        if (x > xMax) xMax = x;
+      }
+    }
+    const bgSum = 765;
+    const denom = Math.max(1, bgSum - minSum);
+    const colThickness = (x: number) => {
+      let cov = 0;
+      let bin = 0;
+      for (let y = 0; y < height; y++) {
+        const s = sumAt(x, y);
+        if (s < 600) bin++;
+        const alpha = (bgSum - s) / denom;
+        if (alpha > 0.02) cov += Math.min(1, alpha);
+      }
+      return { cov, bin };
+    };
+    const span = Math.max(0, xMax - xMin);
+    const samples = fractions.map((f) => {
+      const cx = Math.round(xMin + f * span);
+      let covSum = 0;
+      let binSum = 0;
+      let cols = 0;
+      for (let dx = -1; dx <= 1; dx++) {
+        const x = cx + dx;
+        if (x < 0 || x >= width) continue;
+        const t = colThickness(x);
+        covSum += t.cov;
+        binSum += t.bin;
+        cols++;
+      }
+      return {
+        f,
+        x: cx,
+        widthPx: cols ? Math.round((covSum / cols) * 100) / 100 : 0,
+        binaryPx: cols ? Math.round((binSum / cols) * 100) / 100 : 0,
+      };
+    });
+    const widths = samples.map((s) => s.widthPx);
+    const min = widths.length ? Math.min(...widths) : 0;
+    const max = widths.length ? Math.max(...widths) : 0;
+    const ratio = min > 0 ? Math.round((max / min) * 100) / 100 : null;
+    return {
+      pngWidth: width,
+      pngHeight: height,
+      inkSpanPx: span,
+      xMin,
+      xMax,
+      samples,
+      min,
+      max,
+      ratio,
     };
   },
   /** Formula rect relative to its frame (scene px), for the snapshot analysis. */

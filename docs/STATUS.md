@@ -43,7 +43,7 @@
 | AGENT-02 | Providers: antigravity, claude-code | agent-bridge | M1 | S | AGENT-01, SPIKE-03 | done | PR #17 |
 | AGENT-03 | MCP server skeleton + renderer bridge | agent-bridge | M1 | M | CONTRACT-04, CONTRACT-02 | done | PR #20 (Antigravity) |
 | AGENT-04 | MCP board tools (M1) | agent-bridge | M1 | S | AGENT-03, BOARD-04, BOARD-05, BOARD-06 | done | tuitor#14 |
-| AGENT-05 | Host tools in the MCP server | agent-bridge | M1 | S | AGENT-01, AGENT-04, CONTRACT-09 | review | tuitor#22 (Antigravity) |
+| AGENT-05 | Host tools in the MCP server | agent-bridge | M1 | S | AGENT-01, AGENT-04, CONTRACT-09 | review | tuitor#22 APPROVE |
 | CHECK-01 | Local checkers | learning-engine | M1 | S | CONTRACT-05 | done | PR #12 (Antigravity) |
 | LESSON-01 | Template loader + minimal runner | learning-engine | M1 | M | CONTRACT-05, CONTRACT-04 | done | PR #15 |
 | LESSON-07 | Runner and prompts on CONTRACT-08 | learning-engine | M1 | S | CONTRACT-08, LESSON-01 | done | tuitor#10 (Antigravity) |

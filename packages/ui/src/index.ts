@@ -12,6 +12,7 @@ export {
   type ThemeState,
 } from './theme/use-theme';
 export { applyTheme, resolveTheme, type ResolvedTheme } from './theme/theme';
+export { ChatPanel, type ChatPanelProps } from './chat/chat-panel';
 export { getTutorApi, type TutorApi } from './theme/bridge';
 export {
   CHAT_WIDTH,

@@ -46,3 +46,16 @@ replaces the layout. Delete it together with its test when the real design lands
 `pnpm --filter @tutor/ui test` (jsdom). Screenshots: build the renderer
 (`pnpm --filter @tutor/desktop build`), then `node packages/ui/scripts/capture-evidence.mjs`
 (offscreen; PNGs in `evidence/`).
+
+## Chat (`src/chat`)
+
+`ChatPanel` is functional only: it fills the slot it is given; the look and placement are the
+human's to design. Temporary behaviour to review together with the design:
+
+- A message written while a turn is running is queued (FIFO) and sent when the turn ends; queued
+  messages can be removed. "Зупинити" cancels the current turn only, then the queue continues.
+- A message main refuses stays at the head of the queue with "Повторити".
+- Without a `sessionId` prop the panel follows the session of the incoming `agent:event`s; a new
+  session clears the history and the queue.
+- Thoughts and usage events are not shown; links do not open and images are not loaded.
+- `$...$` is always math, so a literal dollar sign must be written as `\$`.

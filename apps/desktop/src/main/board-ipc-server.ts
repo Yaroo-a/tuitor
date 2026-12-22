@@ -24,7 +24,7 @@ import {
   MAX_CLIENT_LINE_BYTES,
 } from './board-ipc-protocol.js';
 import type { PushTarget } from './ipc.js';
-import { errorText, type Logger } from './logger.js';
+import { errorSummary, errorText, type Logger } from './logger.js';
 
 export type BoardCommandHandler = (command: BoardCommand) => Promise<BoardCommandResult>;
 
@@ -71,7 +71,7 @@ export function createBrokerCommandHandler(
           error.code === 'timeout' ? 'the board did not answer in time' : 'the board was closed',
         );
       }
-      logger.error(LOG, `board command failed: ${errorText(error)}`);
+      logger.error(LOG, `board command failed: ${errorSummary(error)}`);
       return boardError('the board command failed');
     }
   };
@@ -127,7 +127,7 @@ export class BoardIpcServer {
         resolve();
       });
     });
-    server.on('error', (error) => this.#logger.error(LOG, `server error: ${errorText(error)}`));
+    server.on('error', (error) => this.#logger.error(LOG, `server error: ${errorSummary(error)}`));
     this.#server = server;
     this.#address = address;
     return address;

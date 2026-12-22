@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createMemoryLogger, FileLogger, sanitizeLogText } from './logger.js';
+import { createMemoryLogger, errorSummary, FileLogger, sanitizeLogText } from './logger.js';
 
 let dir: string;
 beforeEach(() => {
@@ -83,5 +83,16 @@ describe('sanitizeLogText / createMemoryLogger', () => {
     logger.addSecret('secret-value-123');
     logger.info('s', 'has secret-value-123');
     expect(logger.lines).toEqual(['INFO [s] has [redacted]']);
+  });
+
+  it('errorSummary keeps error name and safe system code while dropping messages', () => {
+    const withCode = Object.assign(new Error('secret 73.1945'), { code: 'ECONNREFUSED' });
+    expect(errorSummary(withCode)).toBe('Error (ECONNREFUSED)');
+
+    const withUnsafeCode = Object.assign(new Error('secret'), { code: 'secret-opt-7f3' });
+    expect(errorSummary(withUnsafeCode)).toBe('Error');
+
+    expect(errorSummary(new TypeError('dump with secret'))).toBe('TypeError');
+    expect(errorSummary('raw secret string')).toBe('string');
   });
 });

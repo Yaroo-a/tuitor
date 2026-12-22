@@ -12,11 +12,11 @@ import { BoardIpcServer, createBrokerCommandHandler } from './board-ipc-server.j
 import { ConfigStore } from './config-store.js';
 import { emitConfigLoadFailed, EventBus } from './event-bus.js';
 import { createAppHandlers, serviceHostAgentDeps } from './handlers.js';
-import { registerIpcHandlers, sendPush } from './ipc.js';
-import { errorText, FileLogger } from './logger.js';
+import { registerIpcHandlers } from './ipc.js';
+import { errorSummary, FileLogger } from './logger.js';
 import { chromiumSwitches } from './platform-switches.js';
 import { createDevCspNonceSource, devServerOrigin } from './security.js';
-import { ServiceHost } from './service-host.js';
+import { createAgentEventPusher, ServiceHost } from './service-host.js';
 import { isSmokeMode, runSmoke, watchContents } from './smoke.js';
 import { openStorage } from './storage.js';
 import {
@@ -98,11 +98,9 @@ const host = new ServiceHost({
       onDiagnostic: (message) => logger.warn('agent', message),
     }),
   createPermissionHandler: (serverName) => createToolAllowlistHandler(serverName),
-  pushAgentEvent: (payload) => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      sendPush(mainWindow.webContents, 'agent:event', payload);
-    }
-  },
+  pushAgentEvent: createAgentEventPusher(() =>
+    mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
+  ),
 });
 
 // Switches must be set before `ready` (ADR 0001).
@@ -209,7 +207,7 @@ if (!app.requestSingleInstanceLock()) {
     });
     void Promise.race([
       host.shutdown().catch((error: unknown) => {
-        logger.error('main', `shutdown failed: ${errorText(error)}`);
+        logger.error('main', `shutdown failed: ${errorSummary(error)}`);
       }),
       timeout,
     ]).finally(() => {

@@ -66,12 +66,13 @@
   - По IPC і в renderer передається виключно `PublicMicroTask` (отриманий через `toPublicMicroTask`).
   - `ToolResultReport.input` містить `expectedAnswer` і **ніколи** не має потрапляти в renderer, логи чи повідомлення про помилки.
   - Помилки валідації (`checkModelTolerance`, `MicroTask.superRefine`, `ReviewItem.superRefine`, `ReviewItemPayload.superRefine`), що повертаються моделі або проксіються в чат, формулюють лише правило (зі збереженням `path`) і не повторюють `expectedAnswer`, `tolerance`, `maxAllowed` чи будь-яке похідне від правильної відповіді значення.
-- **Відкритий шлях витоку — `agent:event` (статус: ВІДКРИТИЙ):**
-  - Події `AgentSessionEvent` у каналі `agent:event` (`tool_call.title`, `tool_call_update.detail`, а також можливе поле `content` адаптера з сирим входом інструмента, яке може потрапляти в `title`/`detail`) потенційно несуть сирі аргументи виклику `lesson_set_micro_task` / `review_items_save` разом із `expectedAnswer`.
-  - Цей шлях лишається **відкритим** до завершення таких задач:
-    - **`agent-bridge`:** відкидати або редагувати `title`, `detail` і будь-який сирий `content` для викликів інструментів нашого MCP-сервера, що містять відповіді (зіставлення за `callId`).
-    - **`apps/desktop` (main):** додати межовий тест, який гарантує, що жодна подія `agent:event` не містить зареєстрованого `expectedAnswer`.
-    - **`ui-pet`:** показувати лише назву інструмента та його статус (без `title`/`detail`).
+- **Шлях витоку `agent:event` (статус: ЗАКРИТИЙ):**
+  - Події `AgentSessionEvent` у каналі `agent:event` (`tool_call.title`, `tool_call_update.detail`, а також сирий `content` / `rawInput` / `rawOutput` адаптера) потенційно несли аргументи виклику `lesson_set_micro_task` / `review_items_save` разом із `expectedAnswer`.
+  - Закрито трьома незалежними рубежами:
+    - **AGENT-04 (`packages/agent-bridge`):** `mapSessionUpdate` відкидає `title`, `detail`, `content`, `rawInput` і `rawOutput` для всіх викликів інструментів ще на джерелі (`leaks.test.ts`).
+    - **UI-11 (`packages/ui`):** панель чату показує лише назву інструмента та його статус і не рендерить `title`/`detail` (`chat-panel.test.tsx`).
+    - **SHELL-06 (`apps/desktop`):** другий рубіж на межі push (`sanitizeAgentEventPayload` / `createAgentEventPusher` у `service-host.ts` відсікає `title`/`detail` перед `sendPush`), безпечне логування помилок (без перекриття дефолтного `onError` у `main/mcp/host.ts` і через `errorSummary` без дампів `message`) та межовий тест `leak-boundary.test.ts`.
+  - **Залишкове обмеження:** власний текст моделі (`text_delta`, `thought_delta`) не фільтрується програмно — заборона розкривати еталонну відповідь на дошці чи в чаті тримається лише на системному промпті.
 - **Захист від тривіального зарахування:** верхня межа `tolerance` не дає моделі задати надто широкий допуск у `lesson_set_micro_task` або `review_items_save`.
 
 ## Наслідки
@@ -95,4 +96,5 @@
 - **`apps/desktop`:**
   - В `electron.vite.config.ts` (`sqlMigrations()`) перейти на ітерацію по `MIGRATIONS` із `requireFromApp.resolve(\`@tutor/contracts/migrations/${m.filename}\`)`замість`readdirSync(dirname(...)/db/migrations)`.
   - Підключити потік `ToolResultReport` від MCP-хоста до `LessonRunner` і стежити, що в IPC/renderer передається лише `PublicMicroTask`.
+  - Межа витоку `agent:event`, безпечний `onError` у `main/mcp/host.ts` і базовий межовий тест реалізовані в SHELL-06 (`apps/desktop/src/main/leak-boundary.test.ts`). Коли будуть підключені `lesson:*` обробники, задача lesson flow має доповнити таблицю каналів у цьому тесті.
 - **Неперевірені команди:** у цьому середовищі немає доступу до запуску `pnpm` / `tsc` / `eslint` / `vitest`, тому оркестратор має запустити регенерацію схем, `typecheck`, `lint` і тести.

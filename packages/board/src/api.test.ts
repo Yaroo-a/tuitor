@@ -161,8 +161,14 @@ describe('BoardApi facade', () => {
     const { e, lastScene, api } = engine();
     const f = await api.add({ element: { frame: 'F' } });
     const good = await api.add({ frameId: f.id, element: { text: 'Y = C + I + G', latex: true } });
+    expect(good).toEqual({ id: good.id });
+    expect(good.warning).toBeUndefined();
+
     const bad = await api.add({ frameId: f.id, element: { text: '\\frac{', latex: true } });
-    expect(bad).toEqual({ id: bad.id });
+    expect(bad.id).toBe('t3');
+    expect(bad.warning).toMatchObject({ code: 'latex_invalid' });
+    expect(bad.warning?.message).toBeTruthy();
+    expect(bad.warning?.message).not.toContain('\\frac{');
     expect(e.doc.list()).toHaveLength(3);
     expect(e.doc.get(bad.id)!.primitive).toEqual({ text: '\\frac{', latex: true });
 
@@ -183,8 +189,18 @@ describe('BoardApi facade', () => {
       source: '\\frac{',
     });
 
+    // Adding a valid LaTeX formula while an older invalid element exists must emit no warning.
+    const validAfterBad = await api.add({
+      frameId: f.id,
+      element: { text: 'P = a - bQ', latex: true },
+    });
+    expect(validAfterBad).toEqual({ id: validAfterBad.id });
+    expect(validAfterBad.warning).toBeUndefined();
+
     const updated = await api.update({ id: good.id, element: { text: '\\left(', latex: true } });
-    expect(updated).toEqual({ id: good.id });
+    expect(updated.id).toBe(good.id);
+    expect(updated.warning).toMatchObject({ code: 'latex_invalid' });
+    expect(updated.warning?.message).not.toContain('\\left(');
     expect(e.doc.get(good.id)!.primitive).toEqual({ text: '\\left(', latex: true });
     const updatedSpec = lastScene();
     expect(updatedSpec.skeletons.find((s) => s.id === good.id)).toMatchObject({
@@ -202,6 +218,13 @@ describe('BoardApi facade', () => {
       kind: 'latex_error',
       source: '\\frac{',
     });
+
+    // Updating a broken formula to valid LaTeX clears its warning even while `bad` stays broken.
+    const fixed = await api.update({ id: good.id, element: { text: 'Y = C + I', latex: true } });
+    expect(fixed).toEqual({ id: good.id });
+    expect(fixed.warning).toBeUndefined();
+    expect(lastScene().warnings).toHaveLength(1);
+    expect(lastScene().warnings[0]?.id).toBe(bad.id);
   });
 
   it('reverts the document when sync throws during add or update', async () => {

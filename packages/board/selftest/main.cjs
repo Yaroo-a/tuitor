@@ -248,7 +248,10 @@ async function runSelfTest(win) {
       probe.badLatex === 'ok' &&
         probe.badLatexType === 'text' &&
         probe.badLatexText === '⚠ \\frac{' &&
-        probe.badLatexWarning === true,
+        probe.badLatexWarning === true &&
+        probe.badLatexWarningCode === 'latex_invalid' &&
+        typeof probe.badLatexWarningMessage === 'string' &&
+        !probe.badLatexWarningMessage.includes('\\frac{'),
       probe,
     );
     check(
@@ -1376,6 +1379,123 @@ async function runSelfTest(win) {
       check(`screenshot ${name}`, !shot.isEmpty(), { file });
     }
     nativeTheme.themeSource = 'system';
+
+    // 11h. Verdict overlay (BOARD-07): region alignment at two zooms, strokes pass through,
+    //      eraser over a comment does not remove it, element positions unchanged, PNG excludes it.
+    const verdictDemo = await B(`addAnswerDemoFrame('freehand')`);
+    await B(`focus(${JSON.stringify(verdictDemo.answerId)})`);
+    await frames(wc, 5);
+    await B("setTool('freedraw')");
+    const verdictFrameRect0 = await B(`rect(${JSON.stringify(verdictDemo.answerId)})`);
+    await drawNewStroke(() =>
+      penStroke(wc, horizontalLine(verdictFrameRect0, 16, 0.2), () => 0.65),
+    );
+    await frames(wc, 3);
+    const positionsBeforeVerdict = JSON.stringify(await B('elementPositions()'));
+    const tutorBeforeVerdict = JSON.stringify(await B('tutor()'));
+    const snapBeforeVerdict = await js(
+      wc,
+      `window.boardTest.snapshot(${JSON.stringify(verdictDemo.answerId)})`,
+    );
+    const verdictRegion = { x: 0.2, y: 0.3, width: 0.4, height: 0.25 };
+    const verdictPayload = {
+      taskId: 'mt-freehand',
+      frameId: verdictDemo.answerId,
+      status: 'partial',
+      summary: 'Перевір знак у другому рядку.',
+      comments: [
+        { text: 'Тут має бути мінус', region: verdictRegion },
+        { text: 'Загальна логіка правильна' },
+      ],
+      checkedBy: 'model',
+    };
+    await B(`showVerdict(${JSON.stringify(verdictPayload)})`);
+    await frames(wc, 5);
+    const positionsAfterVerdict = JSON.stringify(await B('elementPositions()'));
+    const tutorAfterVerdict = JSON.stringify(await B('tutor()'));
+    const snapAfterVerdict = await js(
+      wc,
+      `window.boardTest.snapshot(${JSON.stringify(verdictDemo.answerId)})`,
+    );
+    const verdictUiZ1 = await B(`verdictUi(${JSON.stringify(verdictDemo.answerId)})`);
+    const verdictDeltaZ1 = await B(
+      `verdictRegionDelta(${JSON.stringify(verdictDemo.answerId)}, 1, ${JSON.stringify(verdictRegion)})`,
+    );
+    await B('setZoom(1.5)');
+    await frames(wc, 4);
+    const verdictDeltaZ15 = await B(
+      `verdictRegionDelta(${JSON.stringify(verdictDemo.answerId)}, 1, ${JSON.stringify(verdictRegion)})`,
+    );
+    await B('setZoom(1)');
+    await B(`focus(${JSON.stringify(verdictDemo.answerId)})`);
+    await frames(wc, 5);
+    const verdictAlignOk = (d) =>
+      d && Math.abs(d.dx) <= 2 && Math.abs(d.dy) <= 2 && Math.abs(d.dw) <= 2 && Math.abs(d.dh) <= 2;
+    M.board07Verdict = {
+      positionsUnchanged: positionsAfterVerdict === positionsBeforeVerdict,
+      tutorUnchanged: tutorAfterVerdict === tutorBeforeVerdict,
+      pngIdentical: snapAfterVerdict.snapshot.image.data === snapBeforeVerdict.snapshot.image.data,
+      verdictUiZ1,
+      verdictDeltaZ1,
+      verdictDeltaZ15,
+    };
+    check(
+      'verdict overlay: aligns at zoom 1 and 1.5, keeps element positions unchanged, and is excluded from snapshotFrame PNG',
+      M.board07Verdict.positionsUnchanged &&
+        M.board07Verdict.tutorUnchanged &&
+        M.board07Verdict.pngIdentical &&
+        verdictUiZ1 &&
+        verdictUiZ1.status === 'partial' &&
+        verdictUiZ1.panelPointerEvents === 'none' &&
+        verdictUiZ1.regions.length === 1 &&
+        verdictUiZ1.regions[0].pointerEvents === 'none' &&
+        verdictUiZ1.comments.length === 2 &&
+        verdictAlignOk(verdictDeltaZ1) &&
+        verdictAlignOk(verdictDeltaZ15),
+      M.board07Verdict,
+    );
+
+    // Draw a stroke right through the verdict region, then drag the eraser over it.
+    await B("setTool('freedraw')");
+    const verdictRectNow = await B(`rect(${JSON.stringify(verdictDemo.answerId)})`);
+    const throughPts = Array.from({ length: 18 }, (_, i) => ({
+      x: Math.round(verdictRectNow.x + verdictRectNow.w * (0.1 + (0.7 * i) / 17)),
+      y: Math.round(verdictRectNow.y + verdictRectNow.h * 0.42),
+    }));
+    const throughStroke = await drawNewStroke(() => penStroke(wc, throughPts, () => 0.65));
+    await frames(wc, 3);
+    const verdictAfterDraw = await B(`verdictUi(${JSON.stringify(verdictDemo.answerId)})`);
+    await B("setTool('eraser')");
+    await frames(wc, 3);
+    await mouseDrag(wc, throughPts, 4);
+    await frames(wc, 3);
+    const erasedThroughStroke =
+      (await B(`strokeById(${JSON.stringify(throughStroke.id)})`)) === null;
+    const verdictAfterErase = await B(`verdictUi(${JSON.stringify(verdictDemo.answerId)})`);
+    check(
+      'verdict overlay: pen strokes pass through it; eraser over a comment removes ink but keeps the verdict',
+      throughStroke.points >= 2 &&
+        verdictAfterDraw &&
+        verdictAfterDraw.stale === true &&
+        verdictAfterDraw.comments.length === 2 &&
+        erasedThroughStroke &&
+        verdictAfterErase &&
+        verdictAfterErase.status === 'partial' &&
+        verdictAfterErase.regions.length === 1 &&
+        verdictAfterErase.comments.length === 2,
+      {
+        throughStrokeId: throughStroke.id,
+        erasedThroughStroke,
+        verdictAfterDraw,
+        verdictAfterErase,
+      },
+    );
+    await B(`clearVerdict(${JSON.stringify(verdictDemo.answerId)})`);
+    await frames(wc, 2);
+    const verdictAfterClear = await B(`verdictUi(${JSON.stringify(verdictDemo.answerId)})`);
+    check('verdict overlay: clearVerdict removes it from the DOM', verdictAfterClear === null, {
+      verdictAfterClear,
+    });
 
     // 12. Offline: zero network, Xiaolai neither shipped nor requested.
     const shipped = existsSync(join(distDir, 'fonts')) ? readdirSync(join(distDir, 'fonts')) : [];

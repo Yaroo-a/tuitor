@@ -29,9 +29,14 @@ export interface InkUpdate {
   /**
    * Answer frames holding ink of the strokes drawn or edited since the previous update, in scene
    * order (the last one is the newest). Version bumps without a geometry change (index
-   * reassignment after a tutor update) and erased strokes are not reported.
+   * reassignment after a tutor update), erased strokes, and excluded old strokes are not reported.
    */
   readonly touched: readonly string[];
+  /**
+   * Answer frames that lost ink of a non-excluded stroke (erased, undone, or moved out) since the
+   * previous update. Excluded strokes dropped during a question reset are not reported here.
+   */
+  readonly erased: readonly string[];
   /** Whether any frame's stroke count differs from the previous update. */
   readonly changed: boolean;
 }
@@ -45,17 +50,26 @@ export class InkIndex {
   private readonly counts = new Map<string, number>();
   private frames: readonly FrameBounds[] = [];
   private framesKey = '';
+  private excludedVersion = 0;
   private generation = 0;
 
   count(frameId: string): number {
     return this.counts.get(frameId) ?? 0;
   }
 
-  update(elements: readonly InkElement[], answerFrameIds: ReadonlySet<string>): InkUpdate {
-    const framesChanged = this.updateFrames(elements, answerFrameIds);
+  update(
+    elements: readonly InkElement[],
+    answerFrameIds: ReadonlySet<string>,
+    excludedStrokeIds?: ReadonlyMap<string, ReadonlySet<string>>,
+    excludedVersion = 0,
+  ): InkUpdate {
+    const excludedChanged = excludedVersion !== this.excludedVersion;
+    if (excludedChanged) this.excludedVersion = excludedVersion;
+    const framesChanged = this.updateFrames(elements, answerFrameIds) || excludedChanged;
     const before = new Map(this.counts);
     const generation = ++this.generation;
     const touched: string[] = [];
+    const erasedSet = new Set<string>();
     let present = 0;
     for (const el of elements) {
       if (el.type !== 'freedraw' || el.isDeleted || isTutor(el)) continue;
@@ -78,7 +92,12 @@ export class InkIndex {
           prev.angle === (el.angle ?? 0) &&
           prev.frameId === el.frameId;
         if (sameGeometry && !framesChanged) continue;
-        const inside = this.framesWithInk(el);
+        const inside = this.framesWithInk(el, excludedStrokeIds);
+        if (!excludedChanged) {
+          for (const id of prev.inside) {
+            if (!inside.includes(id)) erasedSet.add(id);
+          }
+        }
         this.move(prev.inside, inside);
         prev.inside = inside;
         if (!sameGeometry) {
@@ -87,7 +106,7 @@ export class InkIndex {
         }
         continue;
       }
-      const inside = this.framesWithInk(el);
+      const inside = this.framesWithInk(el, excludedStrokeIds);
       this.move(NONE, inside);
       touched.push(...inside);
       this.entries.set(el.id, {
@@ -102,6 +121,9 @@ export class InkIndex {
     if (this.entries.size !== present) {
       for (const [id, entry] of this.entries) {
         if (entry.seen === generation) continue;
+        if (!excludedChanged) {
+          for (const frameId of entry.inside) erasedSet.add(frameId);
+        }
         this.move(entry.inside, NONE);
         this.entries.delete(id);
       }
@@ -115,7 +137,7 @@ export class InkIndex {
         }
       }
     }
-    return { touched, changed };
+    return { touched, erased: erasedSet.size > 0 ? [...erasedSet] : NONE, changed };
   }
 
   private updateFrames(elements: readonly InkElement[], ids: ReadonlySet<string>): boolean {
@@ -137,9 +159,13 @@ export class InkIndex {
     return true;
   }
 
-  private framesWithInk(el: InkElement): readonly string[] {
+  private framesWithInk(
+    el: InkElement,
+    excludedStrokeIds?: ReadonlyMap<string, ReadonlySet<string>>,
+  ): readonly string[] {
     let inside: string[] | null = null;
     for (const frame of this.frames) {
+      if (excludedStrokeIds?.get(frame.id)?.has(el.id)) continue;
       if (isStudentStrokeInFrame(el, frame)) (inside ??= []).push(frame.id);
     }
     return inside ?? NONE;

@@ -4,7 +4,7 @@ import type {
   ExcalidrawLinearElement,
 } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFiles } from '@excalidraw/excalidraw/types';
-import type { AnswerFramePrimitive } from '@tutor/contracts';
+import type { AnswerFramePrimitive, Verdict } from '@tutor/contracts';
 import type { AnimationScheduler } from './curves';
 
 interface MockElement {
@@ -892,6 +892,21 @@ describe('BoardController active answer frame', () => {
     expect(t.submit()).toBe(true);
   });
 
+  it('a new question in another existing frame clears an already sent active frame', async () => {
+    const t = setup();
+    t.answer(t.a);
+    expect(t.submit()).toBe(true);
+    await t.settle();
+    t.controller.doc.update({ id: t.b, element: { answer: 'mt-2b', check: 'number' } });
+    t.controller.sync();
+    expect(t.submit()).toBe(false);
+    expect(t.sent).toEqual(['mt-1']);
+    // Touching `a` again restores it as the target.
+    t.controller.markInteraction(t.a);
+    expect(t.submit()).toBe(true);
+    expect(t.sent).toEqual(['mt-1', 'mt-1']);
+  });
+
   it('version bumps of old strokes after a tutor update do not move the target', () => {
     const t = setup();
     t.controller.setAnswerConfidence(t.c, 'confident');
@@ -1033,4 +1048,303 @@ describe('BoardController onChange cost (frame budget)', () => {
     console.info(`[board-bench] onChange p50=${p50.toFixed(3)} ms p95=${p95.toFixed(3)} ms`);
     expect(p50).toBeLessThanOrEqual(BUDGET_MS);
   }, 60_000);
+});
+
+describe('BoardController verdict lifecycle and stale tracking', () => {
+  function setupVerdict() {
+    const fake = createFakeHost();
+    const controller = new BoardController(fake.host);
+    const f1 = controller.doc.add({ element: { frame: 'Step 1' } }).id;
+    const textId = controller.doc.add({ frameId: f1, element: { text: 'Condition' } }).id;
+    const a1 = controller.doc.add({
+      frameId: f1,
+      element: { answer: 'mt-1', check: 'freehand' },
+    }).id;
+    const f2 = controller.doc.add({ element: { frame: 'Step 2' } }).id;
+    const a2 = controller.doc.add({
+      frameId: f2,
+      element: { answer: 'mt-2', check: 'number', unit: 'грн' },
+    }).id;
+    controller.sync();
+
+    const makeVerdict = (over: Partial<Verdict> = {}): Verdict => ({
+      taskId: 'mt-1',
+      frameId: a1,
+      status: 'partial',
+      summary: 'Перевір знак.',
+      comments: [{ text: 'Тут мінус', region: { x: 0.2, y: 0.3, width: 0.3, height: 0.2 } }],
+      checkedBy: 'model',
+      ...over,
+    });
+
+    const addStroke = (
+      id: string,
+      frameId: string | null,
+      x: number,
+      y: number,
+      points: readonly (readonly [number, number])[] = [
+        [0, 0],
+        [30, 10],
+      ],
+    ) => {
+      const s = studentStroke(id, x, y, points, frameId);
+      fake.host.updateScene({ elements: [...fake.elements(), s] as never });
+      controller.notifyIfAnswerStrokesChanged();
+      return s;
+    };
+
+    return { fake, controller, f1, textId, a1, f2, a2, makeVerdict, addStroke };
+  }
+
+  it('shows, replaces, and clears a verdict without touching Excalidraw scene elements', () => {
+    const t = setupVerdict();
+    const sceneBefore = JSON.stringify(t.fake.elements());
+    const callsBefore = t.fake.updateCalls.length;
+    const listener = vi.fn();
+    t.controller.subscribeVerdicts(listener);
+
+    const v1 = t.makeVerdict();
+    expect(t.controller.showVerdict(v1)).toBe(t.a1);
+    expect(t.controller.verdict(t.a1)).toEqual(v1);
+    expect(t.controller.verdictEntry(t.a1)?.stale).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    // Replace with a newer verdict.
+    const v2 = t.makeVerdict({ status: 'correct', summary: 'Правильно!', comments: [] });
+    t.controller.showVerdict(v2);
+    expect(t.controller.verdict(t.a1)).toEqual(v2);
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    // Scene elements and updateScene call count stay completely untouched (not in undo stack).
+    expect(t.fake.updateCalls.length).toBe(callsBefore);
+    expect(JSON.stringify(t.fake.elements())).toBe(sceneBefore);
+
+    expect(t.controller.clearVerdict(t.a1)).toBe(true);
+    expect(t.controller.verdict(t.a1)).toBeNull();
+    expect(t.controller.clearVerdict(t.a1)).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(3);
+  });
+
+  it('rejects unknown frames, non-answer frames, invalid inputs, and mismatched taskId', () => {
+    const t = setupVerdict();
+    expectBoardErrorCode(
+      () => t.controller.showVerdict(t.makeVerdict({ frameId: 'missing' })),
+      'not_found',
+    );
+    expectBoardErrorCode(
+      () => t.controller.showVerdict(t.makeVerdict({ frameId: t.f1 })),
+      'not_found',
+    );
+    expectBoardErrorCode(
+      () => t.controller.showVerdict(t.makeVerdict({ frameId: t.textId })),
+      'not_found',
+    );
+    expectBoardErrorCode(
+      () => t.controller.showVerdict(t.makeVerdict({ taskId: 'wrong-task' })),
+      'conflict',
+    );
+    expectBoardErrorCode(
+      () => t.controller.showVerdict({ ...t.makeVerdict(), frameId: undefined }),
+      'invalid_input',
+    );
+    expectBoardErrorCode(() => t.controller.showVerdict(t.makeVerdict(), t.a2), 'invalid_input');
+    expectBoardErrorCode(() => t.controller.clearVerdict('missing'), 'not_found');
+    expectBoardErrorCode(() => t.controller.clearVerdict(t.f1), 'not_found');
+    expectBoardErrorCode(() => t.controller.clearVerdict('../bad'), 'invalid_input');
+
+    // Rejected verdicts are never stored or displayed.
+    expect(t.controller.verdict(t.a1)).toBeNull();
+    expect(t.controller.verdict(t.a2)).toBeNull();
+  });
+
+  it('clears the verdict when the answer frame is deleted or gets a new taskId', () => {
+    const t = setupVerdict();
+    t.controller.showVerdict(t.makeVerdict());
+    t.controller.showVerdict(t.makeVerdict({ frameId: t.a2, taskId: 'mt-2', checkedBy: 'code' }));
+
+    // Changing taskId on a2 clears only a2's verdict.
+    t.controller.doc.update({
+      id: t.a2,
+      element: { answer: 'mt-2b', check: 'number', unit: 'грн' },
+    });
+    t.controller.sync();
+    expect(t.controller.verdict(t.a2)).toBeNull();
+    expect(t.controller.verdict(t.a1)).not.toBeNull();
+
+    // Deleting a1 clears a1's verdict.
+    t.controller.doc.revert({ added: t.controller.doc.get(t.a1)! });
+    t.controller.sync();
+    expect(t.controller.verdict(t.a1)).toBeNull();
+  });
+
+  it('marks a verdict stale on answer edit (widget or ink inside frame) without clearing it', () => {
+    const t = setupVerdict();
+    t.controller.showVerdict(t.makeVerdict());
+    t.controller.showVerdict(t.makeVerdict({ frameId: t.a2, taskId: 'mt-2', checkedBy: 'code' }));
+
+    // Confidence change alone does not mark verdict stale.
+    t.controller.setAnswerConfidence(t.a2, 'confident');
+    expect(t.controller.verdictEntry(t.a2)?.stale).toBe(false);
+
+    // Focusing does not mark verdict stale.
+    t.controller.markInteraction(t.a2);
+    expect(t.controller.verdictEntry(t.a2)?.stale).toBe(false);
+
+    // Changing numeric answer marks a2 stale (but keeps it visible).
+    t.controller.setAnswerRawNumber(t.a2, '42');
+    expect(t.controller.verdictEntry(t.a2)?.stale).toBe(true);
+    expect(t.controller.verdict(t.a2)).not.toBeNull();
+
+    // Showing a fresh verdict resets stale to false.
+    t.controller.showVerdict(
+      t.makeVerdict({ frameId: t.a2, taskId: 'mt-2', status: 'correct', checkedBy: 'code' }),
+    );
+    expect(t.controller.verdictEntry(t.a2)?.stale).toBe(false);
+
+    // Drawing outside a1 does not mark a1 stale.
+    t.addStroke('outside', null, 9000, 9000);
+    expect(t.controller.verdictEntry(t.a1)?.stale).toBe(false);
+
+    // Drawing inside a1 marks a1 stale.
+    const r = t.fake.byId(t.a1)!;
+    t.addStroke('inside', t.a1, r.x + 20, r.y + 20);
+    expect(t.controller.verdictEntry(t.a1)?.stale).toBe(true);
+
+    // Erasing ink inside a1 also marks a fresh verdict stale.
+    t.controller.showVerdict(t.makeVerdict());
+    expect(t.controller.verdictEntry(t.a1)?.stale).toBe(false);
+    t.fake.host.updateScene({ elements: t.fake.elements().filter((e) => e.id !== 'inside') });
+    t.controller.notifyIfAnswerStrokesChanged();
+    expect(t.controller.verdictEntry(t.a1)?.stale).toBe(true);
+  });
+});
+
+describe('BoardController old strokes after question change (BOARD-06 follow-up)', () => {
+  function setup() {
+    const fake = createFakeHost();
+    const controller = new BoardController(fake.host);
+    const f1 = controller.doc.add({ element: { frame: 'Step 1' } }).id;
+    const a1 = controller.doc.add({
+      frameId: f1,
+      element: { answer: 'mt-1', check: 'freehand' },
+    }).id;
+    const f2 = controller.doc.add({ element: { frame: 'Step 2' } }).id;
+    const a2 = controller.doc.add({
+      frameId: f2,
+      element: { answer: 'mt-2', check: 'freehand' },
+    }).id;
+    controller.sync();
+
+    const addStroke = (
+      id: string,
+      frameId: string | null,
+      x: number,
+      y: number,
+      points: readonly (readonly [number, number])[] = [
+        [0, 0],
+        [30, 10],
+      ],
+      isDeleted = false,
+    ) => {
+      const s = { ...studentStroke(id, x, y, points, frameId), isDeleted };
+      fake.host.updateScene({ elements: [...fake.elements(), s] as never });
+      controller.notifyIfAnswerStrokesChanged();
+      return s;
+    };
+
+    return { fake, controller, f1, a1, f2, a2, addStroke };
+  }
+
+  it('excludes old bound and free-canvas strokes from ink count and snapshotFrame without deleting them', () => {
+    const t = setup();
+    const r1 = t.fake.byId(t.a1)!;
+    const r2 = t.fake.byId(t.a2)!;
+
+    t.addStroke('old-bound', t.a1, r1.x + 20, r1.y + 20);
+    t.addStroke('old-free', null, r1.x - 10, r1.y + 40, [
+      [0, 0],
+      [60, 0],
+    ]);
+    t.addStroke('other-frame', t.a2, r2.x + 20, r2.y + 20);
+
+    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(2);
+    expect(t.controller.countStudentStrokesInFrame(t.a2)).toBe(1);
+    t.controller.setAnswerConfidence(t.a1, 'confident');
+    expect(t.controller.canSubmitAnswer(t.a1)).toBe(true);
+
+    // Replace question on a1 (and add long text to f1 to shift a1's layout position).
+    t.controller.doc.add({
+      frameId: t.f1,
+      element: { text: 'Додаткова довга умова\n'.repeat(10) },
+    });
+    t.controller.doc.update({
+      id: t.a1,
+      element: { answer: 'mt-1-new', check: 'freehand' },
+    });
+    t.controller.sync();
+
+    // Handwriting is NOT deleted from the Excalidraw scene.
+    expect(t.fake.byId('old-bound')).toBeDefined();
+    expect(t.fake.byId('old-free')).toBeDefined();
+
+    // Excluded from ink count and snapshotFrame of a1; a2 is unaffected.
+    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(0);
+    expect(t.controller.countStudentStrokesInFrame(t.a2)).toBe(1);
+    const snapIds = t.controller.frameContent(t.a1).elements.map((e) => e.id);
+    expect(snapIds).not.toContain('old-bound');
+    expect(snapIds).not.toContain('old-free');
+    t.controller.setAnswerConfidence(t.a1, 'confident');
+    expect(t.controller.canSubmitAnswer(t.a1)).toBe(false);
+
+    // Editing/moving an old stroke (same id) still keeps it excluded.
+    const moved = t.fake.byId('old-bound')! as unknown as {
+      x: number;
+      y: number;
+      version: number;
+    };
+    const r1New = t.fake.byId(t.a1)!;
+    moved.x = r1New.x + 30;
+    moved.y = r1New.y + 30;
+    moved.version++;
+    t.controller.notifyIfAnswerStrokesChanged();
+    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(0);
+    expect(t.controller.frameContent(t.a1).elements.map((e) => e.id)).not.toContain('old-bound');
+
+    // A brand-new stroke drawn for the new question IS counted and included in snapshotFrame.
+    t.addStroke('new-stroke', t.a1, r1New.x + 25, r1New.y + 25);
+    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(1);
+    expect(t.controller.frameContent(t.a1).elements.map((e) => e.id)).toContain('new-stroke');
+
+    // Second reset unions old exclusions: BOTH mt-1 and mt-1-new strokes are excluded from mt-1-v3.
+    t.controller.doc.update({
+      id: t.a1,
+      element: { answer: 'mt-1-v3', check: 'freehand' },
+    });
+    t.controller.sync();
+    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(0);
+    const snapIdsV3 = t.controller.frameContent(t.a1).elements.map((e) => e.id);
+    expect(snapIdsV3).not.toContain('old-bound');
+    expect(snapIdsV3).not.toContain('old-free');
+    expect(snapIdsV3).not.toContain('new-stroke');
+  });
+
+  it('keeps an erased old stroke excluded if undo restores it after question change', () => {
+    const t = setup();
+    const r1 = t.fake.byId(t.a1)!;
+    const deleted = t.addStroke('erased-old', t.a1, r1.x + 20, r1.y + 20, undefined, true);
+
+    t.controller.doc.update({
+      id: t.a1,
+      element: { answer: 'mt-1-after-erase', check: 'freehand' },
+    });
+    t.controller.sync();
+
+    // Simulate Ctrl+Z bringing back the erased stroke with the same id.
+    (deleted as unknown as { isDeleted: boolean; version: number }).isDeleted = false;
+    (deleted as unknown as { isDeleted: boolean; version: number }).version++;
+    t.controller.notifyIfAnswerStrokesChanged();
+
+    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(0);
+    expect(t.controller.frameContent(t.a1).elements.map((e) => e.id)).not.toContain('erased-old');
+  });
 });

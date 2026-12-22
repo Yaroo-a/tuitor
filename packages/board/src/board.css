@@ -204,3 +204,182 @@
   align-items: center;
   gap: var(--tutor-answer-gap, 6px);
 }
+
+/*
+ * Neutral verdict overlay (BOARD-07, QUESTIONS п.18 and п.20).
+ * Uses only the existing `--tutor-answer-*` CSS variables so host themes and dark mode apply
+ * automatically without introducing a separate palette. Strictly `pointer-events: none` throughout
+ * so pen strokes pass directly through to Excalidraw, and `overflow: clip` prevents focus scroll.
+ * Status is distinguished by label text, symbol, and border style — never color alone.
+ */
+.tutor-verdict-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+  z-index: var(--tutor-answer-z, 3);
+}
+
+.tutor-verdict-frame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--tutor-answer-font, system-ui, sans-serif);
+  font-size: var(--tutor-answer-font-size, 12px);
+  line-height: 1.3;
+  color: var(--tutor-answer-fg, #1e1e1e);
+}
+
+.tutor-verdict-region {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 2px solid var(--tutor-answer-border-active, #404040);
+  border-radius: var(--tutor-answer-radius, 4px);
+}
+
+.tutor-verdict-region.tutor-verdict-status--correct {
+  border-style: solid;
+  border-color: var(--tutor-answer-border-active, #404040);
+}
+
+.tutor-verdict-region.tutor-verdict-status--partial {
+  border-style: dashed;
+  border-color: var(--tutor-answer-muted, #525252);
+}
+
+.tutor-verdict-region.tutor-verdict-status--wrong {
+  border-style: dotted;
+  border-color: var(--tutor-answer-error, #b91c1c);
+}
+
+.tutor-verdict-badge {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  pointer-events: none;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--tutor-answer-fg, #1e1e1e);
+  background: var(--tutor-answer-surface, #ffffff);
+  border: 1px solid var(--tutor-answer-border-active, #404040);
+  border-radius: 999px;
+}
+
+.tutor-verdict-panel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--tutor-answer-gap-xs, 4px);
+  box-sizing: border-box;
+  padding: var(--tutor-answer-padding, 6px 8px);
+  pointer-events: none;
+  background: var(--tutor-answer-bg, rgba(255, 255, 255, 0.92));
+  color: var(--tutor-answer-fg, #1e1e1e);
+  border: 1px solid var(--tutor-answer-border, #d4d4d4);
+  border-radius: var(--tutor-answer-radius, 4px);
+}
+
+.tutor-verdict-panel.tutor-verdict-status--correct {
+  border-style: solid;
+  border-color: var(--tutor-answer-border-active, #404040);
+}
+
+.tutor-verdict-panel.tutor-verdict-status--partial {
+  border-style: dashed;
+  border-color: var(--tutor-answer-muted, #525252);
+}
+
+.tutor-verdict-panel.tutor-verdict-status--wrong {
+  border-style: solid;
+  border-width: 2px;
+  border-color: var(--tutor-answer-error, #b91c1c);
+}
+
+.tutor-verdict-frame[data-verdict-stale='true'] .tutor-verdict-panel,
+.tutor-verdict-frame[data-verdict-stale='true'] .tutor-verdict-region {
+  opacity: 0.72;
+}
+
+.tutor-verdict-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--tutor-answer-gap, 6px);
+  pointer-events: none;
+}
+
+.tutor-verdict-symbol {
+  font-weight: 700;
+}
+
+.tutor-verdict-status-label {
+  font-weight: 600;
+}
+
+.tutor-verdict-stale {
+  color: var(--tutor-answer-muted, #525252);
+  font-size: var(--tutor-answer-error-font-size, 11px);
+  font-style: italic;
+}
+
+.tutor-verdict-summary {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  pointer-events: none;
+}
+
+.tutor-verdict-comments {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--tutor-answer-gap-xs, 3px);
+  border-top: 1px solid var(--tutor-answer-border, #d4d4d4);
+  padding-top: var(--tutor-answer-gap-xs, 4px);
+  pointer-events: none;
+}
+
+.tutor-verdict-comment {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--tutor-answer-gap, 6px);
+  pointer-events: none;
+}
+
+.tutor-verdict-comment-marker {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--tutor-answer-muted, #525252);
+  background: var(--tutor-answer-surface, #ffffff);
+  border: 1px solid var(--tutor-answer-border, #d4d4d4);
+  border-radius: var(--tutor-answer-radius, 4px);
+}
+
+.tutor-verdict-comment-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}

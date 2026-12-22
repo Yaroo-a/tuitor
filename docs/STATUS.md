@@ -25,7 +25,7 @@
 | SHELL-02 | Config loader, event bus, typed IPC | architect | M1 | M | SHELL-01, CONTRACT-02 | done | PR #25 (Antigravity) |
 | SHELL-03 | Service host | architect | M1 | M | SHELL-02, STORE-01, AGENT-03, AGENT-01 | done | tuitor#3 |
 | SHELL-05 | Config error wiring in main | architect | M1 | S | CONTRACT-07, SHELL-03 | done | tuitor#9 (Antigravity) |
-| SHELL-06 | Desktop leak boundary | architect | M1 | S | AGENT-04, LESSON-07 | todo |  |
+| SHELL-06 | Desktop leak boundary | architect | M1 | S | AGENT-04, LESSON-07 | in-progress | Antigravity → task/SHELL-06-leak-boundary |
 | STORE-01 | SQLite layer + library layout | data-ingest | M1 | M | CONTRACT-03, CONTRACT-02 | done | PR #19 |
 | BOARD-01 | Board engine + tutor/student layers | board-engine | M1 | M | SPIKE-05, CONTRACT-01 | done | PR #14 |
 | BOARD-02 | Pen pressure & smoothing | board-engine | M1 | S | BOARD-01 | done | tuitor#2 |
@@ -38,7 +38,7 @@
 | AGENT-02 | Providers: antigravity, claude-code | agent-bridge | M1 | S | AGENT-01, SPIKE-03 | done | PR #17 |
 | AGENT-03 | MCP server skeleton + renderer bridge | agent-bridge | M1 | M | CONTRACT-04, CONTRACT-02 | done | PR #20 (Antigravity) |
 | AGENT-04 | MCP board tools (M1) | agent-bridge | M1 | S | AGENT-03, BOARD-04, BOARD-05, BOARD-06 | done | tuitor#14 |
-| AGENT-05 | Check flow: snapshot → verdict | agent-bridge | M1 | M | AGENT-01, AGENT-04, BOARD-07, CHECK-01, UI-12 | todo |  |
+| AGENT-05 | Check flow: snapshot → verdict | agent-bridge | M1 | M | AGENT-01, AGENT-04, BOARD-07, CHECK-01, UI-12 | blocked | ділимо на частини, план готує architect |
 | CHECK-01 | Local checkers | learning-engine | M1 | S | CONTRACT-05 | done | PR #12 (Antigravity) |
 | LESSON-01 | Template loader + minimal runner | learning-engine | M1 | M | CONTRACT-05, CONTRACT-04 | done | PR #15 |
 | LESSON-07 | Runner and prompts on CONTRACT-08 | learning-engine | M1 | S | CONTRACT-08, LESSON-01 | done | tuitor#10 (Antigravity) |

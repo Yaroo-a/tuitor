@@ -273,6 +273,9 @@ importers:
       '@mathjax/src':
         specifier: 4.1.3
         version: 4.1.3
+      '@tutor/checkers':
+        specifier: workspace:*
+        version: link:../checkers
       '@tutor/contracts':
         specifier: workspace:*
         version: link:../contracts

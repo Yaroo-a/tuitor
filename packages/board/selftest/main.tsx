@@ -12,7 +12,8 @@ import type {
   ExcalidrawLinearElement,
 } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFiles } from '@excalidraw/excalidraw/types';
-import { StrictMode } from 'react';
+import type { AnswerFramePrimitive } from '@tutor/contracts';
+import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Board,
@@ -24,6 +25,7 @@ import {
   semanticKey,
   seriesLabelOffset,
   seriesPointsInPlot,
+  type AnswerCheckPayload,
   type BoardHandle,
 } from '../src/index';
 
@@ -50,8 +52,35 @@ document.addEventListener('securitypolicyviolation', (e) => {
   });
 });
 
+// Pointer capture taken / released anywhere on the page.
+const captureLog: { type: 'got' | 'lost'; pointerId: number; tag: string }[] = [];
+for (const type of ['got', 'lost'] as const) {
+  document.addEventListener(`${type}pointercapture`, (e) => {
+    const pe = e;
+    captureLog.push({ type, pointerId: pe.pointerId, tag: (pe.target as Element).tagName });
+  });
+}
+
+// Where the last pen-downs landed: printed when a stroke does not appear.
+const pointerLog: { x: number; y: number; type: string; target: string }[] = [];
+document.addEventListener(
+  'pointerdown',
+  (e) => {
+    const t = e.target as Element;
+    pointerLog.push({
+      x: e.clientX,
+      y: e.clientY,
+      type: e.pointerType,
+      target: `${t.tagName}.${String(t.getAttribute('class') ?? '')}`,
+    });
+  },
+  true,
+);
+
 let handle: BoardHandle | null = null;
 const ids: Record<string, string> = {};
+const checkPayloads: AnswerCheckPayload[] = [];
+let setPendingFn: (v: boolean) => void = () => {};
 
 function stats(xs: readonly number[]) {
   if (!xs.length) return { n: 0, distinct: 0, min: null, max: null, first: null, last: null };
@@ -370,7 +399,14 @@ const rt = {
     const s = freedraws().at(-1);
     return s ? strokeInfo(s) : null;
   },
-  setTool: (type: 'freedraw' | 'eraser' | 'selection') => H().excalidraw.setActiveTool({ type }),
+  focusAll: (idList: string[]) => {
+    const els = H()
+      .excalidraw.getSceneElements()
+      .filter((e) => idList.includes(e.id));
+    H().excalidraw.scrollToContent(els, { animate: false });
+  },
+  setTool: (type: 'freedraw' | 'eraser' | 'selection' | 'hand') =>
+    H().excalidraw.setActiveTool({ type }),
   tool: () => H().excalidraw.getAppState().activeTool.type,
   setPenAddon: (on: boolean) => H().pen.setEnabled(on),
   penStats: () => ({ ...H().pen.stats }),
@@ -711,6 +747,181 @@ const rt = {
     const r = s.items[ids.formula!]!;
     return { x: r.x - fr.x, y: r.y - fr.y, w: r.w, h: r.h };
   },
+  // BOARD-06 answer-frame overlay, check payloads, pending flag, and snapshot isolation hooks.
+  checkPayloads: () => [...checkPayloads],
+  clearCheckPayloads: () => {
+    checkPayloads.length = 0;
+  },
+  setPending: (v: boolean) => setPendingFn(v),
+  submitCheck: (frameId?: string) => H().submitCheck(frameId),
+  answerState: (frameId: string) => ({ ...H().controller.answerState(frameId) }),
+  frameContentIds: (frameId: string) =>
+    H()
+      .controller.frameContent(frameId)
+      .elements.map((e) => e.id),
+  strokeById: (strokeId: string) => {
+    const s = freedraws().find((e) => e.id === strokeId);
+    return s ? strokeInfo(s) : null;
+  },
+  viewportToSceneX: (clientX: number) =>
+    viewportCoordsToSceneCoords({ clientX, clientY: 0 }, H().excalidraw.getAppState()).x,
+  viewportRightSceneX: () => {
+    const st = H().excalidraw.getAppState();
+    return viewportCoordsToSceneCoords({ clientX: innerWidth, clientY: innerHeight / 2 }, st).x;
+  },
+  answerUi: (frameId: string) => {
+    const root = document.querySelector(`[data-answer-frame-id="${frameId}"]`);
+    if (!root) return null;
+    const submit = root.querySelector<HTMLButtonElement>(`[data-submit-frame-id="${frameId}"]`);
+    const input = root.querySelector<HTMLInputElement>('.tutor-answer-input');
+    const error = root.querySelector<HTMLElement>('.tutor-answer-error');
+    const checkedConf = root.querySelector<HTMLInputElement>(
+      '.tutor-answer-confidence input[type="radio"]:checked',
+    );
+    const directionBtns = [...root.querySelectorAll<HTMLButtonElement>('[data-direction]')].map(
+      (b) => b.dataset.direction ?? '',
+    );
+    const choiceRadios = [
+      ...root.querySelectorAll<HTMLInputElement>('.tutor-answer-choice-option input[type="radio"]'),
+    ].map((r) => r.value);
+    return {
+      submitDisabled: submit?.disabled ?? null,
+      submitBusy: submit?.getAttribute('aria-busy') === 'true',
+      hasNumberInput: input !== null,
+      numberValue: input?.value ?? null,
+      numberInvalid: input?.getAttribute('aria-invalid') === 'true',
+      errorText: error?.textContent ?? null,
+      directions: directionBtns,
+      choices: choiceRadios,
+      confidenceChecked: checkedConf?.value ?? null,
+    };
+  },
+  addAnswerDemoFrame: async (kind: 'freehand' | 'number' | 'direction' | 'choice') => {
+    const { api } = H();
+    const frameId = (await api.add({ element: { frame: `Тест ${kind}` } })).id;
+    await api.add({ frameId, element: { text: `Умова (${kind})` } });
+    const element: AnswerFramePrimitive =
+      kind === 'number'
+        ? { answer: `mt-${kind}`, check: 'number', unit: 'грн' }
+        : kind === 'direction'
+          ? { answer: `mt-${kind}`, check: 'direction', directions: ['left', 'right'] }
+          : kind === 'choice'
+            ? {
+                answer: `mt-${kind}`,
+                check: 'choice',
+                options: [
+                  { id: 'a', label: 'Зросте' },
+                  { id: 'b', label: 'Зменшиться' },
+                ],
+              }
+            : { answer: `mt-${kind}`, check: 'freehand' };
+    const answerId = (await api.add({ frameId, element })).id;
+    return { frameId, answerId };
+  },
+  clearPointerLog: () => {
+    pointerLog.length = 0;
+  },
+  inputDiagnostics: () => {
+    const st = H().excalidraw.getAppState();
+    return {
+      pointerDowns: [...pointerLog],
+      tool: st.activeTool.type,
+      penMode: st.penMode,
+      cursorButton: st.cursorButton,
+      newElement: st.newElement?.type ?? null,
+      scroll: [Math.round(st.scrollX), Math.round(st.scrollY)],
+      focused: document.activeElement?.tagName ?? null,
+      pen: { ...H().pen.stats },
+    };
+  },
+  /** Top-left of a viewport rect where every probed point is the bare canvas (no widget, no UI). */
+  bareCanvas: (w: number, h: number) => {
+    const bare = (x: number, y: number) =>
+      document.elementFromPoint(x, y)?.classList.contains('interactive') === true;
+    for (let y = innerHeight - h - 80; y >= 80; y -= 20) {
+      for (let x = Math.round(innerWidth * 0.3); x + w < innerWidth - 20; x += 20) {
+        let free = true;
+        for (let dy = 0; free && dy <= h; dy += 10)
+          for (let dx = 0; free && dx <= w; dx += 10) free = bare(x + dx, y + dy);
+        if (free) return { x, y, w, h };
+      }
+    }
+    return null;
+  },
+  panBy: (dx: number, dy: number) => {
+    const st = H().excalidraw.getAppState();
+    H().excalidraw.updateScene({
+      appState: { scrollX: st.scrollX + dx, scrollY: st.scrollY + dy },
+    });
+  },
+  setZoom: (value: number) =>
+    H().excalidraw.updateScene({
+      appState: { zoom: { value: value as AppState['zoom']['value'] } },
+    }),
+  focusElement: (selector: string) => document.querySelector<HTMLElement>(selector)?.focus(),
+  /** Widget overlay vs its scene frame, and every scroll offset that could shift it. */
+  overlayAlignment: (frameId: string) => {
+    const section = document.querySelector(`[data-answer-frame-id="${frameId}"]`)!;
+    const box = section.getBoundingClientRect();
+    const frame = rt.rect(frameId)!;
+    const scrolled: string[] = [];
+    for (let el: Element | null = section; el; el = el.parentElement) {
+      if (el.scrollLeft || el.scrollTop)
+        scrolled.push(`${el.tagName}.${el.className}: ${el.scrollLeft},${el.scrollTop}`);
+    }
+    return {
+      dx: Math.round(box.x - frame.x),
+      dy: Math.round(box.y - frame.y),
+      offscreen: box.x > innerWidth || box.y > innerHeight || box.right < 0 || box.bottom < 0,
+      focusInside: section.contains(document.activeElement),
+      scrolled,
+    };
+  },
+  /** Whether the centre of an element is really clickable (not clipped or covered). */
+  hittable: (selector: string) => {
+    const el = document.querySelector(selector);
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return hit !== null && el.contains(hit);
+  },
+  captureLog: () => [...captureLog],
+  clearCaptureLog: () => {
+    captureLog.length = 0;
+  },
+  scroll: () => {
+    const st = H().excalidraw.getAppState();
+    return { x: st.scrollX, y: st.scrollY };
+  },
+  /** Narrow the board inside the window (`null` restores), so a drag can leave the board. */
+  setBoardWidth: (px: number | null) => {
+    document.getElementById('root')!.style.width = px === null ? '' : `${px}px`;
+  },
+  boardRight: () => document.querySelector('.tutor-board')!.getBoundingClientRect().right,
+  /** Everything that lives on the canvas: all scene elements and binary files. */
+  sceneJson: () =>
+    JSON.stringify([H().excalidraw.getSceneElementsIncludingDeleted(), H().excalidraw.getFiles()]),
+  tutorContainsText: (needle: string) =>
+    JSON.stringify(H().controller.tutorElements()).includes(needle),
+  /** Normalized share of dark pixels inside a fractional rect `[x0, y0, x1, y1]` of a PNG. */
+  analyseFraction: async (b64: string, x0: number, y0: number, x1: number, y1: number) => {
+    const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+    const c = new OffscreenCanvas(bmp.width, bmp.height);
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(bmp, 0, 0);
+    const sx = Math.max(0, Math.floor(bmp.width * x0));
+    const sy = Math.max(0, Math.floor(bmp.height * y0));
+    const sw = Math.max(1, Math.min(bmp.width - sx, Math.ceil(bmp.width * (x1 - x0))));
+    const sh = Math.max(1, Math.min(bmp.height - sy, Math.ceil(bmp.height * (y1 - y0))));
+    const d = ctx.getImageData(sx, sy, sw, sh).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i]! + d[i + 1]! + d[i + 2]! < 600) n++;
+    return {
+      width: bmp.width,
+      height: bmp.height,
+      ink: Math.round((n / (d.length / 4)) * 10000) / 10000,
+    };
+  },
 };
 
 declare global {
@@ -720,8 +931,22 @@ declare global {
 }
 window.boardTest = rt;
 
+function SelfTestApp() {
+  const [pending, setPending] = useState(false);
+  setPendingFn = setPending;
+  return (
+    <Board
+      onReady={(h) => void setup(h)}
+      pending={pending}
+      onCheck={(payload) => {
+        checkPayloads.push(payload);
+      }}
+    />
+  );
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Board onReady={(h) => void setup(h)} />
+    <SelfTestApp />
   </StrictMode>,
 );

@@ -42,25 +42,6 @@ function lastPositive(pressures: readonly number[]): number | null {
 }
 
 /**
- * Pressures of a finished pen stroke with the trailing zero fixed: Excalidraw appends the
- * `pointerup` point with the event's pressure, which is 0 for a pen leaving the surface, so
- * every stroke would end in a thin tail. Trailing zeros take the last real pressure.
- * Returns null when nothing has to change (simulated pressure, no zero tail, all zeros).
- */
-export function fixTailPressure(el: {
-  pressures: readonly number[];
-  simulatePressure: boolean;
-}): number[] | null {
-  const p = el.pressures;
-  if (el.simulatePressure || p.length < 2 || p.at(-1) !== 0) return null;
-  let i = p.length - 2;
-  while (i >= 0 && p[i] === 0) i--;
-  if (i < 0) return null;
-  const real = p[i]!;
-  return p.map((v, j) => (j > i ? real : v));
-}
-
-/**
  * Normalise and validate the pressures of a finished stroke (after Excalidraw's `pointerup`).
  * - Non-pen strokes → `simulatePressure: true`, empty `pressures`.
  * - Pen strokes with no pressure sensor data (all zero, constant `0.5`, constant `1`) →

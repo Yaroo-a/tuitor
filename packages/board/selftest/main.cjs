@@ -747,9 +747,13 @@ async function runSelfTest(win) {
     // end of the scene, so `lastStroke()` may return an older one: pick the stroke by new id.
     const drawNewStroke = async (draw) => {
       const known = new Set((await B('strokes()')).map((s) => s.id));
+      await B('clearPointerLog()');
       await draw();
       const added = (await B('strokes()')).filter((s) => !known.has(s.id));
-      if (added.length !== 1) throw new Error(`expected 1 new stroke, got ${added.length}`);
+      if (added.length !== 1) {
+        const why = await B('inputDiagnostics()');
+        throw new Error(`expected 1 new stroke, got ${added.length}: ${JSON.stringify(why)}`);
+      }
       return added[0];
     };
 
@@ -825,6 +829,553 @@ async function runSelfTest(win) {
         file: constFile,
       },
     );
+
+    // 11c. Answer-frame overlay, widgets, confidence gating, double submit, snapshot isolation,
+    //      and pen drag leaving the board (BOARD-06). Always selects strokes by NEW element id.
+    await B('clearCheckPayloads()');
+    await B('setPending(false)');
+    const freeDemo = await B(`addAnswerDemoFrame('freehand')`);
+    await B(`focus(${JSON.stringify(freeDemo.answerId)})`);
+    await frames(wc, 5);
+    const freeRect = await B(`rect(${JSON.stringify(freeDemo.answerId)})`);
+    const freeUi0 = await B(`answerUi(${JSON.stringify(freeDemo.answerId)})`);
+    const freeConfPt = await B(
+      `center('[data-answer-frame-id="${freeDemo.answerId}"] .tutor-answer-confidence input[value="confident"]')`,
+    );
+    if (freeConfPt) await click(wc, freeConfPt);
+    await frames(wc, 3);
+    const freeUiConfOnly = await B(`answerUi(${JSON.stringify(freeDemo.answerId)})`);
+    await B("setTool('freedraw')");
+    const freePenStroke = await drawNewStroke(() =>
+      penStroke(wc, horizontalLine(freeRect, 20, 0.45), () => 0.6),
+    );
+    await frames(wc, 4);
+    const freeUiReady = await B(`answerUi(${JSON.stringify(freeDemo.answerId)})`);
+    const freeSubmitPt = await B(`center('[data-submit-frame-id="${freeDemo.answerId}"]')`);
+    if (freeSubmitPt) await click(wc, freeSubmitPt);
+    await frames(wc, 3);
+    const freePayloads1 = await B('checkPayloads()');
+    await B('setPending(true)');
+    await frames(wc, 3);
+    const freeUiPending = await B(`answerUi(${JSON.stringify(freeDemo.answerId)})`);
+    if (freeSubmitPt) await click(wc, freeSubmitPt);
+    const hotkeyWhilePending = await B(`submitCheck(${JSON.stringify(freeDemo.answerId)})`);
+    const freePayloadsPending = await B('checkPayloads()');
+    await B('setPending(false)');
+    await frames(wc, 3);
+    const freeUiAfterPending = await B(`answerUi(${JSON.stringify(freeDemo.answerId)})`);
+    M.board06Freehand = {
+      freeUi0,
+      freeUiConfOnly,
+      freePenStroke,
+      freeUiReady,
+      freePayloads1,
+      freeUiPending,
+      hotkeyWhilePending,
+      freePayloadsPending,
+      freeUiAfterPending,
+    };
+    check(
+      'answer-frame freehand: disabled before confidence and before stroke; pen works in free area; pending blocks double submit',
+      freeUi0 &&
+        freeUi0.confidenceChecked === null &&
+        freeUi0.submitDisabled === true &&
+        !freeUi0.hasNumberInput &&
+        freeUi0.directions.length === 0 &&
+        freeUi0.choices.length === 0 &&
+        freeUiConfOnly.confidenceChecked === 'confident' &&
+        freeUiConfOnly.submitDisabled === true &&
+        freePenStroke.points >= 2 &&
+        freeUiReady.submitDisabled === false &&
+        freePayloads1.length === 1 &&
+        freePayloads1[0].frameId === freeDemo.answerId &&
+        freePayloads1[0].taskId === 'mt-freehand' &&
+        freePayloads1[0].confidence === 'confident' &&
+        freePayloads1[0].answer === null &&
+        freeUiPending.submitDisabled === true &&
+        freeUiPending.submitBusy === true &&
+        hotkeyWhilePending === false &&
+        freePayloadsPending.length === 1 &&
+        freeUiAfterPending.submitDisabled === false &&
+        freeUiAfterPending.submitBusy === false,
+      M.board06Freehand,
+    );
+
+    // Structured check: number ("1,000" invalid vs "3,5" valid).
+    await B('clearCheckPayloads()');
+    const numDemo = await B(`addAnswerDemoFrame('number')`);
+    await B(`focus(${JSON.stringify(numDemo.answerId)})`);
+    await frames(wc, 5);
+    const numInputPt = await B(
+      `center('[data-answer-frame-id="${numDemo.answerId}"] .tutor-answer-input')`,
+    );
+    if (numInputPt) await click(wc, numInputPt);
+    await wc.debugger.sendCommand('Input.insertText', { text: '1,000' });
+    await frames(wc, 3);
+    const numUiBad = await B(`answerUi(${JSON.stringify(numDemo.answerId)})`);
+    const numStateBad = await B(`answerState(${JSON.stringify(numDemo.answerId)})`);
+    const numConfPt = await B(
+      `center('[data-answer-frame-id="${numDemo.answerId}"] .tutor-answer-confidence input[value="unsure"]')`,
+    );
+    if (numConfPt) await click(wc, numConfPt);
+    await frames(wc, 2);
+    const numUiBadWithConf = await B(`answerUi(${JSON.stringify(numDemo.answerId)})`);
+    if (numInputPt) await click(wc, numInputPt);
+    await key(wc, 'a', 'KeyA', 65, CTRL);
+    await wc.debugger.sendCommand('Input.insertText', { text: '3,5' });
+    await frames(wc, 3);
+    const numUiGood = await B(`answerUi(${JSON.stringify(numDemo.answerId)})`);
+    const numSubmitPt = await B(`center('[data-submit-frame-id="${numDemo.answerId}"]')`);
+    if (numSubmitPt) await click(wc, numSubmitPt);
+    await frames(wc, 3);
+    const numPayloads = await B('checkPayloads()');
+    const numSnap = await js(wc, `window.boardTest.snapshot(${JSON.stringify(numDemo.answerId)})`);
+    const confOnCanvas = await B(`tutorContainsText('unsure')`);
+    M.board06Number = {
+      numUiBad,
+      numStateBad,
+      numUiBadWithConf,
+      numUiGood,
+      numPayloads,
+      snapAnswer: numSnap.snapshot.answer,
+      confOnCanvas,
+    };
+    check(
+      'answer-frame number: "1,000" is invalid (no guess, disabled); "3,5" + confidence submits & appears in snapshotFrame without confidence on canvas',
+      numUiBad.numberInvalid === true &&
+        numStateBad.value === null &&
+        numUiBadWithConf.submitDisabled === true &&
+        numUiGood.numberInvalid === false &&
+        numUiGood.submitDisabled === false &&
+        numPayloads.length === 1 &&
+        numPayloads[0].confidence === 'unsure' &&
+        numPayloads[0].answer &&
+        numPayloads[0].answer.check === 'number' &&
+        numPayloads[0].answer.value === 3.5 &&
+        numSnap.snapshot.answer &&
+        numSnap.snapshot.answer.value === 3.5 &&
+        confOnCanvas === false,
+      M.board06Number,
+    );
+
+    // Structured check: direction buttons + hotkey submitCheck.
+    await B('clearCheckPayloads()');
+    const dirDemo = await B(`addAnswerDemoFrame('direction')`);
+    await B(`focus(${JSON.stringify(dirDemo.answerId)})`);
+    await frames(wc, 5);
+    const dirUi0 = await B(`answerUi(${JSON.stringify(dirDemo.answerId)})`);
+    const dirBtnPt = await B(
+      `center('[data-answer-frame-id="${dirDemo.answerId}"] [data-direction="right"]')`,
+    );
+    if (dirBtnPt) await click(wc, dirBtnPt);
+    await frames(wc, 2);
+    const dirUiNoConf = await B(`answerUi(${JSON.stringify(dirDemo.answerId)})`);
+    const dirConfPt = await B(
+      `center('[data-answer-frame-id="${dirDemo.answerId}"] .tutor-answer-confidence input[value="guessing"]')`,
+    );
+    if (dirConfPt) await click(wc, dirConfPt);
+    await frames(wc, 2);
+    const dirSubmitted = await B(`submitCheck(${JSON.stringify(dirDemo.answerId)})`);
+    const dirPayloads = await B('checkPayloads()');
+    check(
+      'answer-frame direction: only offered buttons shown, disabled until confidence, submitCheck hotkey path works',
+      dirUi0.directions.join(',') === 'left,right' &&
+        dirUiNoConf.submitDisabled === true &&
+        dirSubmitted === true &&
+        dirPayloads.length === 1 &&
+        dirPayloads[0].confidence === 'guessing' &&
+        dirPayloads[0].answer &&
+        dirPayloads[0].answer.check === 'direction' &&
+        dirPayloads[0].answer.value === 'right',
+      { dirUi0, dirUiNoConf, dirSubmitted, dirPayloads },
+    );
+
+    // Structured check: choice radio group.
+    await B('clearCheckPayloads()');
+    const chDemo = await B(`addAnswerDemoFrame('choice')`);
+    await B(`focus(${JSON.stringify(chDemo.answerId)})`);
+    await frames(wc, 5);
+    const chOptPt = await B(
+      `center('[data-answer-frame-id="${chDemo.answerId}"] .tutor-answer-choice-option input[value="b"]')`,
+    );
+    if (chOptPt) await click(wc, chOptPt);
+    await frames(wc, 2);
+    const chUiNoConf = await B(`answerUi(${JSON.stringify(chDemo.answerId)})`);
+    const chConfPt = await B(
+      `center('[data-answer-frame-id="${chDemo.answerId}"] .tutor-answer-confidence input[value="confident"]')`,
+    );
+    if (chConfPt) await click(wc, chConfPt);
+    await frames(wc, 2);
+    const chSubmitPt = await B(`center('[data-submit-frame-id="${chDemo.answerId}"]')`);
+    if (chSubmitPt) await click(wc, chSubmitPt);
+    await frames(wc, 3);
+    const chPayloads = await B('checkPayloads()');
+    check(
+      'answer-frame choice: radio click + confidence enables «Перевір» and sends chosen optionId',
+      chUiNoConf.submitDisabled === true &&
+        chPayloads.length === 1 &&
+        chPayloads[0].confidence === 'confident' &&
+        chPayloads[0].answer &&
+        chPayloads[0].answer.check === 'choice' &&
+        chPayloads[0].answer.optionId === 'b',
+      { chUiNoConf, chPayloads },
+    );
+
+    // Keyboard focus on a widget outside the viewport must not scroll the overlay or the board.
+    await B(`focus(${JSON.stringify(numDemo.answerId)})`);
+    await frames(wc, 5);
+    const align0 = await B(`overlayAlignment(${JSON.stringify(numDemo.answerId)})`);
+    // Right and down: only there a hidden box has something to scroll to.
+    await B('panBy(3000, 2000)');
+    await frames(wc, 5);
+    const numSel = `[data-answer-frame-id="${numDemo.answerId}"]`;
+    await B(`focusElement(${JSON.stringify(`${numSel} .tutor-answer-input`)})`);
+    await frames(wc, 3);
+    const alignFocus = await B(`overlayAlignment(${JSON.stringify(numDemo.answerId)})`);
+    await key(wc, 'Tab', 'Tab', 9);
+    await frames(wc, 3);
+    const alignTab = await B(`overlayAlignment(${JSON.stringify(numDemo.answerId)})`);
+    await B('panBy(-3000, -2000)');
+    await frames(wc, 5);
+    const alignBack = await B(`overlayAlignment(${JSON.stringify(numDemo.answerId)})`);
+    const aligned = (a) => a.dx === align0.dx && a.dy === align0.dy && a.scrolled.length === 0;
+    check(
+      'answer-frame overlay: focusing an off-screen widget (focus, Tab) scrolls nothing and keeps widgets on their frame',
+      alignFocus.offscreen &&
+        alignFocus.focusInside &&
+        alignTab.focusInside &&
+        aligned(alignFocus) &&
+        aligned(alignTab) &&
+        aligned(alignBack),
+      { align0, alignFocus, alignTab, alignBack },
+    );
+
+    // Small zoom: widgets do not scale, the button must still be reachable.
+    await B('setZoom(0.3)');
+    await frames(wc, 3);
+    await B(`focus(${JSON.stringify(chDemo.answerId)})`);
+    await frames(wc, 5);
+    const smallZoom = {
+      frame: await B(`rect(${JSON.stringify(chDemo.answerId)})`),
+      submit: await B(`hittable('[data-submit-frame-id="${chDemo.answerId}"]')`),
+    };
+    check('answer-frame at zoom 0.3: «Перевір» is not cut off', smallZoom.submit, smallZoom);
+    await B('setZoom(1)');
+    await frames(wc, 3);
+
+    // Widgets never draw: clicks and a pen drag starting on a widget, with the pen tool active.
+    await B(`focus(${JSON.stringify(chDemo.answerId)})`);
+    await frames(wc, 5);
+    await B("setTool('freedraw')");
+    const strokeIds = async () => (await B('strokes()')).map((s) => s.id).join();
+    const inkBeforeWidgets = await strokeIds();
+    const penBeforeWidgets = (await B('penStats()')).strokes;
+    const chSel = `[data-answer-frame-id="${chDemo.answerId}"]`;
+    const widgetClicks = [];
+    for (const sel of [
+      `${chSel} .tutor-answer-choice-option input[value="a"]`,
+      `${chSel} .tutor-answer-confidence input[value="unsure"]`,
+      `${chSel} .tutor-answer-widget`,
+      `${chSel} .tutor-answer-footer`,
+    ]) {
+      const pt = await B(`center(${JSON.stringify(sel)})`);
+      widgetClicks.push(Boolean(pt));
+      if (pt) await click(wc, pt);
+    }
+    const widgetPt = await B(`center(${JSON.stringify(`${chSel} .tutor-answer-widget`)})`);
+    await penStroke(
+      wc,
+      Array.from({ length: 12 }, (_, i) => ({ x: widgetPt.x + i * 4, y: widgetPt.y + i * 6 })),
+      () => 0.6,
+    );
+    const widgetInk = {
+      widgetClicks,
+      strokesUnchanged: (await strokeIds()) === inkBeforeWidgets,
+      penStrokesStarted: (await B('penStats()')).strokes - penBeforeWidgets,
+    };
+    check(
+      'answer-frame widgets: clicks and a pen drag starting on a widget draw nothing',
+      widgetClicks.every(Boolean) &&
+        widgetInk.strokesUnchanged &&
+        widgetInk.penStrokesStarted === 0,
+      widgetInk,
+    );
+
+    // Confidence never reaches the canvas (and so never the PNG).
+    const sceneJson = await B('sceneJson()');
+    const leaked = [
+      'confident',
+      'unsure',
+      'guessing',
+      'Впевненість',
+      'Впевнено',
+      'Не дуже',
+      'Вгадую',
+    ].filter((w) => sceneJson.includes(w));
+    check('confidence is nowhere on the canvas (elements and files)', leaked.length === 0, leaked);
+
+    // 11d. Snapshot isolation test: 1 stroke in target frame, 1 in another frame, 1 on free
+    //      canvas, 1 crossing the border. Exact PNG pixel size, only target-frame ink present.
+    const isoDemo = await B(`addAnswerDemoFrame('freehand')`);
+    await B(`focus(${JSON.stringify(isoDemo.answerId)})`);
+    await frames(wc, 5);
+    await B("setTool('freedraw')");
+    const isoTargetRect = await B(`rect(${JSON.stringify(isoDemo.answerId)})`);
+    const isoOtherRect = await B(`rect(${JSON.stringify(isoDemo.frameId)})`);
+    const vp = await B('viewport()');
+    const targetStroke = await drawNewStroke(() =>
+      penStroke(wc, horizontalLine(isoTargetRect, 20, 0.42), () => 0.7),
+    );
+    // The task frame sits to the left of the answer frame and is partly off-screen / under the
+    // properties island (left edge): draw only on its bare-canvas part.
+    const ISLAND_RIGHT_PX = 260;
+    const otherVisible = {
+      ...isoOtherRect,
+      x: ISLAND_RIGHT_PX,
+      w: isoOtherRect.x + isoOtherRect.w - ISLAND_RIGHT_PX,
+    };
+    if (otherVisible.w < 60) throw new Error(`other frame not visible: ${otherVisible.w}px`);
+    const otherStroke = await drawNewStroke(() =>
+      penStroke(wc, horizontalLine(otherVisible, 16, 0.15), () => 0.7),
+    );
+    // A stroke of the OTHER frame (starts there) that runs on into the target frame.
+    const intruderStartX = Math.round(otherVisible.x + 20);
+    const intruderEndX = Math.round(isoTargetRect.x + isoTargetRect.w * 0.35);
+    const intruderStroke = await drawNewStroke(() =>
+      penStroke(
+        wc,
+        Array.from({ length: 24 }, (_, i) => ({
+          x: Math.round(intruderStartX + ((intruderEndX - intruderStartX) * i) / 23),
+          y: Math.round(isoTargetRect.y + isoTargetRect.h * 0.53),
+        })),
+        () => 0.7,
+      ),
+    );
+    const freeStartX = Math.min(vp.w - 30, Math.round(isoTargetRect.x + isoTargetRect.w + 90));
+    const freeEndX = Math.min(vp.w - 15, freeStartX + 40);
+    const freeCanvasStroke = await drawNewStroke(() =>
+      penStroke(
+        wc,
+        Array.from({ length: 10 }, (_, i) => ({
+          x: Math.round(freeStartX + ((freeEndX - freeStartX) * i) / 9),
+          y: Math.round(isoTargetRect.y + isoTargetRect.h * 0.2),
+        })),
+        () => 0.7,
+      ),
+    );
+    // Crossing stroke starts on bare free canvas outside the RIGHT edge of the target frame and
+    // enters the target frame around yFrac = 0.65.
+    const crossStartX = Math.min(vp.w - 20, Math.round(isoTargetRect.x + isoTargetRect.w + 60));
+    const crossEndX = Math.round(isoTargetRect.x + isoTargetRect.w * 0.65);
+    const crossY = Math.round(isoTargetRect.y + isoTargetRect.h * 0.65);
+    const crossingStroke = await drawNewStroke(() =>
+      penStroke(
+        wc,
+        Array.from({ length: 18 }, (_, i) => ({
+          x: Math.round(crossStartX + ((crossEndX - crossStartX) * i) / 17),
+          y: crossY,
+        })),
+        () => 0.7,
+      ),
+    );
+    const isoContentIds = await B(`frameContentIds(${JSON.stringify(isoDemo.answerId)})`);
+    const isoSnap = await js(wc, `window.boardTest.snapshot(${JSON.stringify(isoDemo.answerId)})`);
+    const isoTargetBand = await js(
+      wc,
+      `window.boardTest.analyseFraction(${JSON.stringify(isoSnap.snapshot.image.data)}, 0.15, 0.36, 0.85, 0.48)`,
+    );
+    const isoCrossBand = await js(
+      wc,
+      `window.boardTest.analyseFraction(${JSON.stringify(isoSnap.snapshot.image.data)}, 0.7, 0.59, 0.98, 0.71)`,
+    );
+    const isoIntruderBand = await js(
+      wc,
+      `window.boardTest.analyseFraction(${JSON.stringify(isoSnap.snapshot.image.data)}, 0.03, 0.5, 0.3, 0.56)`,
+    );
+    // The border-crossing stroke reaches the very right edge of the PNG: it is cut there.
+    const isoCrossEdge = await js(
+      wc,
+      `window.boardTest.analyseFraction(${JSON.stringify(isoSnap.snapshot.image.data)}, 0.975, 0.63, 0.995, 0.67)`,
+    );
+    const isoEmptyTopBand = await js(
+      wc,
+      `window.boardTest.analyseFraction(${JSON.stringify(isoSnap.snapshot.image.data)}, 0.05, 0.05, 0.95, 0.25)`,
+    );
+    const isoFooterBand = await js(
+      wc,
+      `window.boardTest.analyseFraction(${JSON.stringify(isoSnap.snapshot.image.data)}, 0.05, 0.88, 0.95, 0.98)`,
+    );
+    M.board06SnapshotIsolation = {
+      frame: isoSnap.frame,
+      png: [isoSnap.width, isoSnap.height],
+      targetStrokeId: targetStroke.id,
+      otherStrokeId: otherStroke.id,
+      freeCanvasStrokeId: freeCanvasStroke.id,
+      crossingStrokeId: crossingStroke.id,
+      intruderStrokeId: intruderStroke.id,
+      strokeFrames: {
+        target: targetStroke.frameId,
+        other: otherStroke.frameId,
+        intruder: intruderStroke.frameId,
+        freeCanvas: freeCanvasStroke.frameId,
+        crossing: crossingStroke.frameId,
+      },
+      isoIntruderBand,
+      isoCrossEdge,
+      isoContentIds,
+      isoTargetBand,
+      isoCrossBand,
+      isoEmptyTopBand,
+      isoFooterBand,
+    };
+    check(
+      'snapshotFrame isolation: exact frame PNG size, includes target & clipped border-crossing ink only, excludes other frame, free canvas, and HTML overlay',
+      isoSnap.width === Math.round(isoSnap.frame.w * 2) &&
+        isoSnap.height === Math.round(isoSnap.frame.h * 2) &&
+        isoContentIds.includes(targetStroke.id) &&
+        isoContentIds.includes(crossingStroke.id) &&
+        !isoContentIds.includes(otherStroke.id) &&
+        !isoContentIds.includes(freeCanvasStroke.id) &&
+        !isoContentIds.includes(intruderStroke.id) &&
+        targetStroke.frameId === isoDemo.answerId &&
+        otherStroke.frameId === isoDemo.frameId &&
+        intruderStroke.frameId === isoDemo.frameId &&
+        intruderStroke.bbox.w > 0 &&
+        freeCanvasStroke.frameId === null &&
+        crossingStroke.frameId === null &&
+        isoIntruderBand.ink < 0.002 &&
+        isoTargetBand.ink > 0.005 &&
+        isoCrossBand.ink > 0.005 &&
+        isoCrossEdge.ink > 0.2 &&
+        isoEmptyTopBand.ink < 0.002 &&
+        isoFooterBand.ink < 0.002,
+      M.board06SnapshotIsolation,
+    );
+
+    // 11e. Pen drag leaving the board keeps its pointermove points (pointer capture).
+    await B("setTool('freedraw')");
+    await B(`focus(${JSON.stringify(isoDemo.answerId)})`);
+    await frames(wc, 4);
+    const dragTargetRect = await B(`rect(${JSON.stringify(isoDemo.answerId)})`);
+    const vpRightSceneX = await B('viewportRightSceneX()');
+    const outPts = Array.from({ length: 20 }, (_, i) => ({
+      x: Math.round(
+        dragTargetRect.x +
+          dragTargetRect.w * 0.4 +
+          ((vp.w + 120 - (dragTargetRect.x + dragTargetRect.w * 0.4)) * i) / 19,
+      ),
+      y: Math.round(dragTargetRect.y + dragTargetRect.h * 0.5),
+    }));
+    const dragOutStroke = await drawNewStroke(() => penStroke(wc, outPts, () => 0.65));
+    const dragOutInfo = await B(`strokeById(${JSON.stringify(dragOutStroke.id)})`);
+    M.board06PenOutside = { vpRightSceneX, dragOutInfo };
+    check(
+      'pen:drag leaving the board viewport keeps its pointermove points (pointer capture)',
+      Boolean(
+        dragOutInfo &&
+        dragOutInfo.points >= 18 &&
+        dragOutInfo.bbox.x + dragOutInfo.bbox.w > vpRightSceneX,
+      ),
+      M.board06PenOutside,
+    );
+
+    // 11f. Pointer capture is taken for a pen stroke and released; a drag that leaves the board
+    //      element (but not the window) keeps its points.
+    const strokesNow = async () => (await B('strokes()')).length;
+    await B('setBoardWidth(900)');
+    await frames(wc, 8);
+    await B(`focus(${JSON.stringify(isoDemo.answerId)})`);
+    await B("setTool('freedraw')");
+    await frames(wc, 8);
+    const boardRight = await B('boardRight()');
+    await B('clearCaptureLog()');
+    const leaveStroke = await drawNewStroke(() =>
+      penStroke(
+        wc,
+        Array.from({ length: 20 }, (_, i) => ({
+          x: Math.round(boardRight - 300 + (500 * i) / 19),
+          y: 640,
+        })),
+        () => 0.65,
+      ),
+    );
+    const capture = await B('captureLog()');
+    const sceneRight = await B(`viewportToSceneX(${boardRight})`);
+    M.board06Capture = { boardRight, sceneRight, leaveStroke, capture };
+    check(
+      'pen: capture is taken and released; a drag leaving the board element keeps its points',
+      leaveStroke.points >= 18 &&
+        leaveStroke.bbox.x + leaveStroke.bbox.w > sceneRight &&
+        capture.filter((c) => c.type === 'got' && c.tag === 'CANVAS').length === 1 &&
+        capture.filter((c) => c.type === 'lost').length === 1,
+      M.board06Capture,
+    );
+    await B('setBoardWidth(null)');
+    await frames(wc, 8);
+
+    // Other tools still work: panning (hand tool, Space + drag with the pen tool) draws nothing.
+    // Start points are picked on the bare canvas: the scroll after a pan depends on timing, so a
+    // fixed point can land on an answer widget, where drawing and panning are off by design.
+    const bareCanvas = async (w, h) => {
+      const area = await B(`bareCanvas(${w}, ${h})`);
+      if (!area) throw new Error(`no bare canvas area of ${w}x${h}`);
+      return area;
+    };
+    const pan = {};
+    for (const mode of ['hand', 'space']) {
+      await B(`setTool('${mode === 'hand' ? 'hand' : 'freedraw'}')`);
+      await frames(wc, 4);
+      const from = await bareCanvas(140, 60);
+      const panPts = Array.from({ length: 12 }, (_, i) => ({
+        x: from.x + i * 12,
+        y: from.y + i * 4,
+      }));
+      const scroll0 = await B('scroll()');
+      const count0 = await strokesNow();
+      const spaceKey = { key: ' ', code: 'Space', windowsVirtualKeyCode: 32 };
+      if (mode === 'space')
+        await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
+          type: 'keyDown',
+          text: ' ',
+          ...spaceKey,
+        });
+      await penStroke(wc, panPts, () => 0.6);
+      if (mode === 'space')
+        await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', ...spaceKey });
+      await frames(wc, 4);
+      const scroll1 = await B('scroll()');
+      pan[mode] = {
+        dx: Math.round(scroll1.x - scroll0.x),
+        dy: Math.round(scroll1.y - scroll0.y),
+        newStrokes: (await strokesNow()) - count0,
+      };
+    }
+    await B("setTool('freedraw')");
+    const afterPanArea = await bareCanvas(300, 120);
+    const afterPan = await drawNewStroke(() => penStroke(wc, wave(afterPanArea, 20), () => 0.6));
+    check(
+      'pen: hand tool and Space + drag pan the board without drawing; drawing works afterwards',
+      ['hand', 'space'].every((m) => pan[m].newStrokes === 0 && pan[m].dx !== 0) &&
+        afterPan.points >= 18,
+      { pan, afterPanPoints: afterPan.points },
+    );
+
+    // 11g. Screenshots of the answer frames with every widget type, filled by the checks above.
+    await B("setTool('selection')");
+    for (const [name, theme, demos] of [
+      ['answer-frames-freehand-number-light', 'light', [freeDemo, numDemo]],
+      ['answer-frames-direction-choice-dark', 'dark', [dirDemo, chDemo]],
+    ]) {
+      nativeTheme.themeSource = theme;
+      await B(`focusAll(${JSON.stringify(demos.flatMap((d) => [d.frameId, d.answerId]))})`);
+      await wait(150);
+      await frames(wc, 10);
+      const shot = await wc.capturePage();
+      const file = save(outDir, `${name}.png`, shot.toPNG());
+      if (evidenceDir) save(evidenceDir, `${name}.png`, shot.toPNG());
+      check(`screenshot ${name}`, !shot.isEmpty(), { file });
+    }
+    nativeTheme.themeSource = 'system';
 
     // 12. Offline: zero network, Xiaolai neither shipped nor requested.
     const shipped = existsSync(join(distDir, 'fonts')) ? readdirSync(join(distDir, 'fonts')) : [];

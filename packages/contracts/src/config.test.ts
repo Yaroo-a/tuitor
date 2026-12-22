@@ -3,6 +3,9 @@ import {
   AppConfig,
   AppConfigPatch,
   BoardConfig,
+  CONFIG_LOAD_ERROR_REASONS,
+  ConfigLoadErrorReason,
+  ConfigLoadErrorState,
   CourseConfig,
   DEFAULT_APP_CONFIG,
   DEFAULT_BOARD_CONFIG,
@@ -450,5 +453,47 @@ describe('valid and invalid config fields', () => {
         'claude-code': { configDir: null, claudeExecutable: null },
       },
     });
+  });
+
+  it('validates optional loadError state on RedactedAppConfig and rejects extra keys', () => {
+    expect([...CONFIG_LOAD_ERROR_REASONS]).toEqual([
+      'config_unreadable',
+      'config_invalid_json',
+      'config_invalid_schema',
+    ]);
+    const redacted = redactConfigSecrets(DEFAULT_APP_CONFIG);
+    expect(RedactedAppConfig.parse(redacted).loadError).toBeUndefined();
+
+    for (const reason of CONFIG_LOAD_ERROR_REASONS) {
+      expect(ConfigLoadErrorReason.safeParse(reason).success).toBe(true);
+      expect(ConfigLoadErrorState.parse({ reason })).toEqual({ reason });
+      expect(ConfigLoadErrorState.parse({ reason, backupWritten: false })).toEqual({
+        reason,
+        backupWritten: false,
+      });
+      expect(
+        RedactedAppConfig.parse({ ...redacted, loadError: { reason, backupWritten: true } })
+          .loadError,
+      ).toEqual({ reason, backupWritten: true });
+    }
+
+    expect(ConfigLoadErrorState.safeParse({ reason: 'disk_full' }).success).toBe(false);
+    expect(
+      ConfigLoadErrorState.safeParse({ reason: 'config_unreadable', backupWritten: 'true' })
+        .success,
+    ).toBe(false);
+    for (const extra of [
+      { path: '/home/user/.config/tutor/config.json' },
+      { paths: ['theme'] },
+      { message: 'bad JSON' },
+      { content: '{}' },
+    ]) {
+      expect(
+        RedactedAppConfig.safeParse({
+          ...redacted,
+          loadError: { reason: 'config_invalid_schema', ...extra },
+        }).success,
+      ).toBe(false);
+    }
   });
 });

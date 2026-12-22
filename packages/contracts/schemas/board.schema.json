@@ -2139,6 +2139,18 @@
                   },
                   "value": {
                     "type": "number"
+                  },
+                  "raw": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "Exact text the student typed, trimmed (1–64 chars). Parsing lives in @tutor/checkers, not in the contract."
+                  },
+                  "unit": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32,
+                    "description": "Unit label (1–32 trimmed chars). Normalization and comparison live in @tutor/checkers."
                   }
                 },
                 "required": [

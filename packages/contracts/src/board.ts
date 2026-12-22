@@ -211,6 +211,41 @@ export type ShiftDirection = z.infer<typeof ShiftDirection>;
 export const ChoiceOption = z.strictObject({ id: LocalId, label: Label });
 export type ChoiceOption = z.infer<typeof ChoiceOption>;
 
+/** Unit label attached to a numeric answer, prompt, or review item (no conversion in contracts). */
+export const NumberUnit = z
+  .string()
+  .trim()
+  .min(1)
+  .max(32)
+  .describe(
+    'Unit label (1–32 trimmed chars). Normalization and comparison live in @tutor/checkers.',
+  );
+export type NumberUnit = z.infer<typeof NumberUnit>;
+
+/** Bounded raw text typed by the student for a numeric answer (parsing lives in @tutor/checkers). */
+export const NumberRawInput = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .describe(
+    'Exact text the student typed, trimmed (1–64 chars). Parsing lives in @tutor/checkers, not in the contract.',
+  );
+export type NumberRawInput = z.infer<typeof NumberRawInput>;
+
+/**
+ * Allowed absolute tolerance (inclusive, finite, >= 0) for numeric answer checking.
+ * Shared by `NumberMicroTask`, `NumberReviewItem`, and `NumberReviewPayload`.
+ * When omitted, `@tutor/checkers` applies its documented default fallback.
+ */
+export const NumberTolerance = z
+  .number()
+  .min(0)
+  .describe(
+    'Allowed absolute tolerance for numeric check (inclusive, finite, >= 0). When omitted, @tutor/checkers applies its documented default.',
+  );
+export type NumberTolerance = z.infer<typeof NumberTolerance>;
+
 const answerBase = { answer: MicroTaskId };
 
 /**
@@ -222,13 +257,7 @@ export const AnswerFramePrimitive = z
     z.strictObject({
       ...answerBase,
       check: z.literal('number'),
-      unit: z
-        .string()
-        .trim()
-        .min(1)
-        .max(32)
-        .optional()
-        .describe('Unit shown next to the number field.'),
+      unit: NumberUnit.optional().describe('Unit shown next to the number field.'),
     }),
     z.strictObject({
       ...answerBase,
@@ -253,9 +282,19 @@ export const AnswerFramePrimitive = z
   .describe('Answer frame for a micro-task: input widget by check type plus a free pen area.');
 export type AnswerFramePrimitive = z.infer<typeof AnswerFramePrimitive>;
 
-/** Structured value the student entered in the answer widget. Freehand answers have none. */
+/**
+ * Structured value the student entered in the answer widget. Freehand answers have none.
+ * For `check: "number"`, `value` stays the parsed finite number; optional `raw` preserves the
+ * exact trimmed text the student typed and optional `unit` carries the entered unit label.
+ * String parsing and unit normalization/comparison live in `@tutor/checkers`, not in the contract.
+ */
 export const AnswerValue = z.discriminatedUnion('check', [
-  z.strictObject({ check: z.literal('number'), value: z.number() }),
+  z.strictObject({
+    check: z.literal('number'),
+    value: z.number(),
+    raw: NumberRawInput.optional(),
+    unit: NumberUnit.optional(),
+  }),
   z.strictObject({ check: z.literal('direction'), value: ShiftDirection }),
   z.strictObject({ check: z.literal('choice'), optionId: LocalId }),
 ]);

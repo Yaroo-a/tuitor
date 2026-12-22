@@ -258,6 +258,7 @@ MCP TS SDK, транспорт з ADR 0002, реєстрація інструм�
 **AGENT-04 · MCP board tools (M1)** — agent-bridge · M1 · S · AGENT-03, BOARD-04, BOARD-05, BOARD-06
 `board_add_frame`, `board_add_text`, `board_add_curve`, `board_add_answer_frame`.
 - [ ] fake agent ставить 3 примітиви + фрейм відповіді, e2e бачить їх на дошці
+- [ ] (ревʼю AGENT-03) моделі — загальний текст помилки транспорту/output-схеми, деталі лише в stderr; `bin.ts` реально запускається як stdio-процес (збірка/артефакт) і тест на чистоту stdout через справжній транспорт SDK; прибрати дублювання валідації з SDK і однакові гілки `prepareBoardCommand`
 
 **AGENT-05 · Check flow: snapshot → verdict** — agent-bridge · M1 · M · AGENT-01, AGENT-04, BOARD-07, CHECK-01
 На «Перевір»: якщо `MicroTask` має code-тип — локальний `checkers`, без моделі; інакше prompt з PNG фрейму + умовою задачі + впевненістю; модель відповідає через `submit_verdict`; вердикт → дошка + подія `task_correct|task_wrong`.

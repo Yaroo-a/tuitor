@@ -48,7 +48,7 @@
 | LESSON-01 | Template loader + minimal runner | learning-engine | M1 | M | CONTRACT-05, CONTRACT-04 | done | PR #15 |
 | LESSON-07 | Runner and prompts on CONTRACT-08 | learning-engine | M1 | S | CONTRACT-08, LESSON-01 | done | tuitor#10 (Antigravity) |
 | LESSON-08 | Runner check lifecycle and check prompt | learning-engine | M1 | M | LESSON-07 | done | tuitor#18 (Antigravity) |
-| LESSON-09 | One checkable task per stage | learning-engine | M1 | S | LESSON-08 | in-progress | Antigravity → task/LESSON-09-one-task |
+| LESSON-09 | One checkable task per stage | learning-engine | M1 | S | LESSON-08 | review | tuitor#23 (Antigravity) |
 | UI-01 | Design system, themes, lesson layout | ui-pet | M1 | M | SHELL-01 | done | PR #24 |
 | UI-02 | Chat panel | ui-pet | M1 | M | UI-01, AGENT-01 | done | tuitor#1 |
 | UI-11 | Chat hides tool payloads | ui-pet | M1 | S | UI-02, CONTRACT-08 | done | tuitor#11 (Antigravity) |

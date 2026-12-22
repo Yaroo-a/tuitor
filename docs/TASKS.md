@@ -174,6 +174,7 @@ zod-схеми всіх примітивів і `BoardApi`, експорт JSON 
 `contract-change` за звітом LESSON-01: (1) як `MicroTask` з еталонною відповіддю потрапляє в застосунок — MCP-інструмент на кшталт `lesson_set_micro_task` (еталон зберігає застосунок, ніколи не повертається в renderer/студенту) або генерація з картки кодом; (2) домовленість, що MCP-сервер передає раннеру `{toolName,input,output}` наших інструментів (`reportToolResult`), бо `AgentSessionEvent.tool_call` не містить аргументів; (3) експорт фікстур контракту для тестів споживачів.
 - [ ] раннер LESSON-01 переходить з тимчасових `registerMicroTask`/`reportToolResult` на контракт; тести
 - [ ] `reportToolResult` — лише від нашого MCP-сервера (довіра задокументована); промпт пояснює, як модель реєструє мікрозадачу
+- [ ] (STORE-01) SQL-міграції експортуються з `@tutor/contracts` (рядки або `exports`), а не через структуру каталогів; зафіксувати: `materials.rel_path` і `MaterialRef` — відносно каталогу курсу (`slides/lecture5.pdf`) — рішення оркестратора
 
 ### M1 — вертикальний зріз
 
@@ -194,6 +195,7 @@ main/preload/renderer, contextIsolation, прапорці Wayland з ADR 0001, �
 Запуск/зупинка storage, MCP-сервера, ACP-сесії; graceful shutdown, логування в файл.
 - [ ] закриття вікна не лишає дочірніх процесів CLI
 - [ ] падіння CLI → подія в UI, застосунок живий
+- [ ] (STORE-01) `@electron/rebuild` для `better-sqlite3` під Electron на 3 ОС у збірці/пакуванні; `better-sqlite3` в externals/asarUnpack; файл БД у `userData`; SQL-міграції доступні в бандлі (ресурси або експорт рядками з контракту)
 
 **STORE-01 · SQLite layer + library layout** — data-ingest · M1 · M · CONTRACT-03, CONTRACT-02
 Драйвер, міграції, репозиторії; резолвер `<library>/<course>/{slides,transcripts,assignments,notes,lessons}/` + `concepts.json`, `plan.json`; створення курсу з конфігу.

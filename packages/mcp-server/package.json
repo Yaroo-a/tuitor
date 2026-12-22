@@ -10,5 +10,9 @@
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
+    "@tutor/contracts": "workspace:*"
   }
 }

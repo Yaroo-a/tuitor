@@ -1,10 +1,22 @@
-// Errors raised by agent-bridge while starting a session (spawn, initialize, session/new).
-// Turn-level failures are not thrown: `AgentSession.prompt` resolves with a `PromptResult`
-// whose `stopReason` says what happened, so the lesson can be saved and resumed.
-import type { AuthStatus } from '@tutor/contracts';
+// Errors raised by agent-bridge while choosing a provider or starting a session (CLI lookup,
+// spawn, initialize, session/new). Turn-level failures are not thrown: `AgentSession.prompt`
+// resolves with a `PromptResult` whose `stopReason` says what happened, so the lesson can be
+// saved and resumed.
+import type { AuthStatus, ProviderId } from '@tutor/contracts';
 
 export type AgentBridgeErrorKind =
-  /** The CLI could not be started (not installed, not executable). */
+  /** The provider's CLI (or Claude's ACP adapter entry) is not installed / not found. */
+  | 'cli_missing'
+  /**
+   * On Windows, the resolved CLI is a `.cmd`/`.bat` shim that cannot run with `shell: false`.
+   * Config must point to a real `.exe` binary or `node <adapterEntry>`.
+   */
+  | 'cli_unsupported_shim'
+  /** The provider exists in the contract but is not supported in this milestone (codex in M1). */
+  | 'unsupported_provider'
+  /** Provider config is missing, malformed, or weakens the provider's permission policy. */
+  | 'config_invalid'
+  /** The CLI was found but could not be started (permissions, ...). */
   | 'spawn_failed'
   /** `initialize` or `session/new` did not answer in time. */
   | 'timeout'
@@ -20,15 +32,18 @@ export class AgentBridgeError extends Error {
   readonly kind: AgentBridgeErrorKind;
   /** Present for `auth_required`: structured status for the onboarding UI. */
   readonly auth: AuthStatus | undefined;
+  /** Provider the error is about, when known. */
+  readonly providerId: ProviderId | undefined;
 
   constructor(
     kind: AgentBridgeErrorKind,
     message: string,
-    options?: { auth?: AuthStatus; cause?: unknown },
+    options?: { auth?: AuthStatus; providerId?: ProviderId; cause?: unknown },
   ) {
     super(message, options?.cause === undefined ? undefined : { cause: options.cause });
     this.kind = kind;
     this.auth = options?.auth;
+    this.providerId = options?.providerId;
   }
 }
 

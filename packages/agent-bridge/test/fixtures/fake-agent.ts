@@ -207,6 +207,7 @@ function onRequest(message: Message): void {
         params,
         envNames: Object.keys(process.env).sort(),
         cwd: process.cwd(),
+        argv0: process.argv0,
       });
       if (scenario === 'init-hang') return;
       reply(id, {
@@ -226,13 +227,39 @@ function onRequest(message: Message): void {
         replyError(id, -32000, 'Authentication required');
         return;
       }
-      if (scenario === 'org-retry' && sessionNewAttempts <= 2) {
+      if ((scenario === 'org-retry' && sessionNewAttempts <= 2) || scenario === 'org-always') {
         replyError(id, -32603, 'Internal error', {
           startupFailureReason: 'org_config_required_unavailable',
         });
         return;
       }
-      const auto = scenario === 'auto-mode' || scenario === 'no-default-mode';
+      if (scenario === 'quota') {
+        // Claude pushes plan quota unasked (SPIKE-03); a connection-level notification.
+        send({
+          method: 'quota/status_update',
+          params: {
+            pools: [
+              {
+                poolId: 'plan',
+                meters: [
+                  {
+                    meterId: 'five_hour',
+                    usedPercent: 12,
+                    resetsAt: '2026-12-21T18:00:00Z',
+                    status: 'ok',
+                  },
+                  { meterId: 'seven_day', usedPercent: 80, status: 'warning' },
+                ],
+              },
+              { poolId: 'extra_usage', state: 'unavailable', meters: [] },
+            ],
+          },
+        });
+      }
+      const auto =
+        scenario === 'auto-mode' ||
+        scenario === 'no-default-mode' ||
+        (claude && scenario === 'quota');
       const available =
         scenario === 'no-default-mode'
           ? [{ id: 'auto', name: 'Auto' }]

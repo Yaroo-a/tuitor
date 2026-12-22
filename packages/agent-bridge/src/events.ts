@@ -1,8 +1,12 @@
 // ACP `session/update` -> contract `AgentSessionEvent`, plus the per-session event hub and an
 // AsyncIterable view of it (what the IPC layer of SHELL-02 forwards to the renderer).
-import { AgentSessionEvent, type SessionEventListener } from '@tutor/contracts';
+import {
+  AgentSessionEvent,
+  QuotaStatus,
+  type SessionEventListener,
+  type ToolIdentityExtractor,
+} from '@tutor/contracts';
 import type * as acp from '@agentclientprotocol/sdk/unstable';
-import type { ToolIdentityExtractor } from './identity.js';
 
 const MAX_TITLE_CHARS = 500;
 const MAX_DETAIL_CHARS = 2000;
@@ -91,18 +95,92 @@ export function mapSessionUpdate(
   }
 }
 
-/** Fan-out of one session's events. A throwing listener does not affect the others. */
+// Claude's `quota/status_update` (SPIKE-03, ADR 0002): pool `plan` with meters `five_hour` and
+// `seven_day` (`usedPercent`, `resetsAt`, `status`), and pool `extra_usage`.
+const QUOTA_WINDOWS = ['five_hour', 'seven_day'] as const;
+const QUOTA_PLAN_POOL = 'plan';
+const QUOTA_EXTRA_POOL = 'extra_usage';
+
+function quotaWindow(meter: acp.QuotaMeter): unknown {
+  let usedPercent = meter.usedPercent ?? undefined;
+  if (
+    usedPercent === undefined &&
+    typeof meter.used === 'number' &&
+    typeof meter.limit === 'number'
+  ) {
+    usedPercent = meter.limit > 0 ? (meter.used / meter.limit) * 100 : undefined;
+  }
+  if (usedPercent === undefined || !Number.isFinite(usedPercent)) return undefined;
+  const status =
+    meter.status === 'exceeded'
+      ? 'exhausted'
+      : meter.status === 'ok' || meter.status === 'warning'
+        ? meter.status
+        : undefined;
+  return {
+    usedPercent: Math.min(100, Math.max(0, usedPercent)),
+    ...(typeof meter.resetsAt === 'string' && meter.resetsAt.trim().length > 0
+      ? { resetsAt: meter.resetsAt.trim().slice(0, 100) }
+      : {}),
+    ...(status === undefined ? {} : { status }),
+  };
+}
+
+/**
+ * Maps ACP `quota/status_update` to the contract `QuotaStatus` (`five_hour`, `seven_day`,
+ * `extraUsageEnabled`). Meters are taken from pool `plan` first, then from any pool. Returns
+ * `null` when nothing usable is in the payload. Labels, descriptions and URLs are dropped.
+ */
+export function mapQuotaStatus(params: acp.QuotaStatusUpdateNotification): QuotaStatus | null {
+  const pools = Array.isArray(params.pools) ? params.pools : [];
+  const ordered = [
+    ...pools.filter((p) => p.poolId === QUOTA_PLAN_POOL),
+    ...pools.filter((p) => p.poolId !== QUOTA_PLAN_POOL),
+  ];
+  const candidate: Record<string, unknown> = {};
+  for (const id of QUOTA_WINDOWS) {
+    for (const pool of ordered) {
+      const meter = (Array.isArray(pool.meters) ? pool.meters : []).find((m) => m.meterId === id);
+      const window = meter ? quotaWindow(meter) : undefined;
+      if (window !== undefined) {
+        candidate[id] = window;
+        break;
+      }
+    }
+  }
+  const extra = pools.find((p) => p.poolId === QUOTA_EXTRA_POOL);
+  if (extra?.state === 'available') candidate.extraUsageEnabled = true;
+  else if (extra?.state === 'unavailable') candidate.extraUsageEnabled = false;
+  if (Object.keys(candidate).length === 0) return null;
+  const parsed = QuotaStatus.safeParse(candidate);
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Fan-out of one session's events. A throwing listener does not affect the others.
+ * The latest `quota_update` is replayed to each new listener: the agent pushes quota unasked,
+ * often before the host has subscribed.
+ */
 export class SessionEventHub {
   readonly #listeners = new Set<SessionEventListener>();
+  #lastQuota: AgentSessionEvent | undefined;
 
   on(listener: SessionEventListener): () => void {
     this.#listeners.add(listener);
+    if (this.#lastQuota) {
+      try {
+        listener(this.#lastQuota);
+      } catch {
+        // see emit()
+      }
+    }
     return () => {
       this.#listeners.delete(listener);
     };
   }
 
   emit(event: AgentSessionEvent): void {
+    if (event.type === 'quota_update') this.#lastQuota = event;
     for (const listener of [...this.#listeners]) {
       try {
         listener(event);

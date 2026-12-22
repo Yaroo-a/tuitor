@@ -9,9 +9,9 @@ import {
   type PermissionDecision,
   type PermissionHandler,
   type ToolIdentity,
+  type ToolIdentityExtractor,
 } from '@tutor/contracts';
 import type * as acp from '@agentclientprotocol/sdk/unstable';
-import type { ToolIdentityExtractor } from './identity.js';
 
 const MAX_TITLE_CHARS = 500;
 

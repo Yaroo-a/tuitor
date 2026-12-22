@@ -1,12 +1,71 @@
 // Unit tests: ACP session/update -> AgentSessionEvent mapping and the event stream helper.
 import { describe, expect, it } from 'vitest';
-import type { AgentSessionEvent } from '@tutor/contracts';
+import { antigravityIdentity, type AgentSessionEvent } from '@tutor/contracts';
 import {
-  antigravityIdentity,
+  mapQuotaStatus,
   mapSessionUpdate,
   SessionEventHub,
   sessionEventStream,
 } from '../src/index.js';
+
+describe('mapQuotaStatus', () => {
+  it('maps the plan pool meters to five_hour / seven_day', () => {
+    expect(
+      mapQuotaStatus({
+        pools: [
+          {
+            poolId: 'plan',
+            label: 'Plan',
+            url: 'https://example.invalid/usage',
+            meters: [
+              {
+                meterId: 'five_hour',
+                usedPercent: 42.5,
+                resetsAt: '2026-12-21T18:00:00Z',
+                status: 'ok',
+              },
+              { meterId: 'seven_day', usedPercent: 101, status: 'exceeded' },
+            ],
+          },
+          { poolId: 'extra_usage', state: 'unavailable', meters: [] },
+        ],
+      }),
+    ).toEqual({
+      five_hour: { usedPercent: 42.5, resetsAt: '2026-12-21T18:00:00Z', status: 'ok' },
+      seven_day: { usedPercent: 100, status: 'exhausted' },
+      extraUsageEnabled: false,
+    });
+  });
+
+  it('derives usedPercent from used/limit and ignores unknown statuses', () => {
+    expect(
+      mapQuotaStatus({
+        pools: [
+          { poolId: 'other', meters: [{ meterId: 'five_hour', used: 1, limit: 4, status: 'odd' }] },
+        ],
+      }),
+    ).toEqual({ five_hour: { usedPercent: 25 } });
+  });
+
+  it('returns null when nothing is usable', () => {
+    expect(mapQuotaStatus({ pools: [] })).toBeNull();
+    expect(
+      mapQuotaStatus({ pools: [{ poolId: 'plan', meters: [{ meterId: 'five_hour' }] }] }),
+    ).toBeNull();
+  });
+});
+
+describe('SessionEventHub quota replay', () => {
+  it('replays the latest quota_update to a late listener', () => {
+    const hub = new SessionEventHub();
+    hub.emit({ type: 'quota_update', quota: { five_hour: { usedPercent: 1 } } });
+    hub.emit({ type: 'quota_update', quota: { five_hour: { usedPercent: 2 } } });
+    hub.emit({ type: 'text_delta', text: 'x' });
+    const seen: AgentSessionEvent[] = [];
+    hub.on((e) => seen.push(e));
+    expect(seen).toEqual([{ type: 'quota_update', quota: { five_hour: { usedPercent: 2 } } }]);
+  });
+});
 
 describe('mapSessionUpdate', () => {
   it('maps text and thought chunks, drops non-text content', () => {

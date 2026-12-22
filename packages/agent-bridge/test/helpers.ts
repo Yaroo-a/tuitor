@@ -43,7 +43,8 @@ export function harness(): Harness {
             .filter((l) => l.length > 0)
             .map((l) => JSON.parse(l) as Record<string, unknown>)
         : [],
-    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+    // Windows releases a dead process's handle on its cwd with a delay (EBUSY): retry.
+    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
   };
 }
 
@@ -60,38 +61,52 @@ export interface FakeProviderOptions {
   readonly extra?: Partial<AcpProviderOptions>;
   readonly command?: string;
   readonly extraArgs?: readonly string[];
+  /** Extra `ProviderConfig` fields (requiredMode, sessionMeta, ...). */
+  readonly config?: Partial<ProviderConfigInput>;
+}
+
+export type ProviderConfigInput = AcpProviderOptions['config'];
+
+/** Provider config that runs the fake agent (as it would come from app config). */
+export function fakeConfig(h: Harness, options: FakeProviderOptions): ProviderConfigInput {
+  const id = options.id ?? 'antigravity';
+  return {
+    id,
+    command: {
+      command: options.command ?? NODE,
+      args: [
+        FAKE_AGENT,
+        '--scenario',
+        options.scenario,
+        '--identity',
+        options.identity ?? (id === 'claude-code' ? 'claude' : 'agy'),
+        '--record',
+        h.recordPath,
+        ...(options.extraArgs ?? []),
+      ],
+      env: { FAKE_PROVIDER_VAR: '1' },
+    },
+    timeouts: {
+      initializeMs: 10_000,
+      sessionNewMs: 10_000,
+      turnMs: 30_000,
+      cancelGraceMs: 2_000,
+      ...options.timeouts,
+    },
+    ...options.config,
+  };
+}
+
+/** Variables of a parent agent that must not reach the agent we start. */
+export function parentEnv(): Record<string, string | undefined> {
+  return { ...process.env, ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', CLAUDE_CODE_X: '1' };
 }
 
 export function fakeProvider(h: Harness, options: FakeProviderOptions): AcpAgentProvider {
-  const id = options.id ?? 'antigravity';
   return new AcpAgentProvider({
-    config: {
-      id,
-      command: {
-        command: options.command ?? NODE,
-        args: [
-          FAKE_AGENT,
-          '--scenario',
-          options.scenario,
-          '--identity',
-          options.identity ?? (id === 'claude-code' ? 'claude' : 'agy'),
-          '--record',
-          h.recordPath,
-          ...(options.extraArgs ?? []),
-        ],
-        env: { FAKE_PROVIDER_VAR: '1' },
-      },
-      timeouts: {
-        initializeMs: 10_000,
-        sessionNewMs: 10_000,
-        turnMs: 30_000,
-        cancelGraceMs: 2_000,
-        ...options.timeouts,
-      },
-    },
+    config: fakeConfig(h, options),
     cwd: h.dir,
-    // Variables of a parent agent that must not reach the agent we start.
-    parentEnv: { ...process.env, ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', CLAUDE_CODE_X: '1' },
+    parentEnv: parentEnv(),
     killGraceMs: 300,
     ...options.extra,
   });

@@ -1,22 +1,41 @@
-// Per-provider behaviour that is not in the command config: how to read tool identity,
-// which ACP session mode the permission policy needs, isolation `_meta` for `session/new`,
-// the reasoning-effort config option. Values come from SPIKE-02/03 (ADR 0002).
+// Per-provider session policy: which ACP mode the permission policy needs, whether the agent
+// must report its modes, isolation `_meta` for `session/new`, the reasoning-effort option and
+// how tool identity is read. Built-in values come from the contract (`PROVIDER_SESSION_DEFAULTS`,
+// `TOOL_IDENTITY_EXTRACTORS`, SPIKE-02/03); config and spawn options may only tighten them.
 //
-// TODO(CONTRACT-06): `requiredMode` and the typed `sessionMeta` (`_meta.claudeCode.options`)
-// move into `packages/contracts/src/provider.ts`; until then they live here behind
-// `ProviderProfile`, and the rest of agent-bridge only reads them through this interface.
-import type { ProviderCapabilities, ProviderId } from '@tutor/contracts';
+// Fail closed (ADR 0009): a field missing from config takes the provider default, so a Claude
+// session without explicit settings is still switched from `auto` to `default` (or does not
+// start). An override that would weaken the default (drop the required mode, skip the mode
+// report, send another provider's `_meta`) is a config error.
+import { isDeepStrictEqual } from 'node:util';
 import {
-  antigravityIdentity,
-  claudeCodeIdentity,
-  unknownIdentity,
+  PROVIDER_SESSION_DEFAULTS,
+  TOOL_IDENTITY_EXTRACTORS,
+  type ProviderCapabilities,
+  type ProviderId,
+  type RequiredSessionMode,
+  type SessionMeta,
   type ToolIdentityExtractor,
-} from './identity.js';
+} from '@tutor/contracts';
+import { AgentBridgeError } from './errors.js';
 
-/** JSON object sent as `_meta` of `session/new`. */
-export type SessionMeta = Readonly<Record<string, unknown>>;
+/** Providers supported in M1. `codex` is in the contract, but its adapter is not verified. */
+export const SUPPORTED_PROVIDER_IDS: readonly ProviderId[] = ['antigravity', 'claude-code'];
 
-export interface ProviderProfile {
+/** Default provider when app config does not choose one (ADR 0002: `agy acp`). */
+export const DEFAULT_PROVIDER_ID: ProviderId = 'antigravity';
+
+/** Throws `unsupported_provider` for providers that cannot be used in this milestone. */
+export function assertSupportedProvider(id: ProviderId): void {
+  if (SUPPORTED_PROVIDER_IDS.includes(id)) return;
+  throw new AgentBridgeError(
+    'unsupported_provider',
+    `Provider "${id}" is not supported in this version yet. Choose ${SUPPORTED_PROVIDER_IDS.map((p) => `"${p}"`).join(' or ')} in the provider settings.`,
+    { providerId: id },
+  );
+}
+
+export interface SessionPolicy {
   readonly id: ProviderId;
   /** Capabilities known before spawning; refined from `initialize` for a live session. */
   readonly capabilities: ProviderCapabilities;
@@ -26,80 +45,65 @@ export interface ProviderProfile {
    * tool call). If the agent reports another current mode, the client switches; if it cannot,
    * the session fails closed. `null`: the client leaves modes alone.
    */
-  readonly requiredMode: 'default' | null;
-  /**
-   * If true, the agent must report its modes in `session/new`; a session without a mode report
-   * fails closed. Claude's adapter starts in `auto` (its own classifier approves tools).
-   */
+  readonly requiredMode: RequiredSessionMode;
+  /** If true, a `session/new` without a mode report fails closed (Claude starts in `auto`). */
   readonly requireModeReport: boolean;
   /** `_meta` for `session/new` (isolation from the user's own agent setup). */
-  readonly sessionMeta?: SessionMeta;
+  readonly sessionMeta: SessionMeta | undefined;
   /** `session/set_config_option` id that sets reasoning effort, if the agent has one. */
-  readonly effortConfigId?: string;
+  readonly effortConfigId: string | undefined;
+}
+
+/** Optional overrides, in the shape of `ProviderConfig` / `SpawnSessionOptions`. */
+export interface SessionPolicyOverrides {
+  readonly requiredMode?: RequiredSessionMode | undefined;
+  readonly requireModeReport?: boolean | undefined;
+  readonly sessionMeta?: SessionMeta | undefined;
 }
 
 /**
- * Claude Code adapter options that keep the user's own Claude Code setup out of the tutor
- * session (ADR 0002): no settings.json/CLAUDE.md/plugins, no MCP servers but ours, no
- * built-in tools (Bash, Read, Edit, ...), no skills, no transcript in `~/.claude/projects`.
+ * Resolves the session policy of `id`: later override layers win over earlier ones, every
+ * missing field falls back to `PROVIDER_SESSION_DEFAULTS[id]`. Throws `config_invalid` when an
+ * override weakens the provider default.
  */
-export const CLAUDE_CODE_ISOLATION_META: SessionMeta = {
-  claudeCode: {
-    options: {
-      settingSources: [],
-      strictMcpConfig: true,
-      tools: [],
-      skills: [],
-      persistSession: false,
-    },
-  },
-};
+export function resolveSessionPolicy(
+  id: ProviderId,
+  ...layers: readonly (SessionPolicyOverrides | undefined)[]
+): SessionPolicy {
+  const defaults = PROVIDER_SESSION_DEFAULTS[id];
+  let requiredMode = defaults.requiredMode;
+  let requireModeReport = defaults.requireModeReport;
+  let sessionMeta = defaults.sessionMeta;
+  for (const layer of layers) {
+    if (!layer) continue;
+    if (layer.requiredMode !== undefined) requiredMode = layer.requiredMode;
+    if (layer.requireModeReport !== undefined) requireModeReport = layer.requireModeReport;
+    if (layer.sessionMeta !== undefined) sessionMeta = layer.sessionMeta;
+  }
 
-export const PROVIDER_PROFILES: Readonly<Record<ProviderId, ProviderProfile>> = {
-  antigravity: {
-    id: 'antigravity',
-    capabilities: {
-      imagePrompts: true,
-      embeddedContext: true,
-      mcp: { stdio: true, http: false },
-      usageReporting: true,
-      quotaStatus: false,
-      thoughtLevel: true,
-    },
-    extractIdentity: antigravityIdentity,
-    requiredMode: 'default',
-    requireModeReport: false,
-    effortConfigId: 'thought_level',
-  },
-  'claude-code': {
-    id: 'claude-code',
-    capabilities: {
-      imagePrompts: true,
-      mcp: { stdio: true, http: true },
-      usageReporting: true,
-      quotaStatus: true,
-      thoughtLevel: true,
-    },
-    extractIdentity: claudeCodeIdentity,
-    requiredMode: 'default',
-    requireModeReport: true,
-    sessionMeta: CLAUDE_CODE_ISOLATION_META,
-    effortConfigId: 'effort',
-  },
-  codex: {
-    // Smoke only in SPIKE-03 (no login): identity form unknown, so every tool call is denied
-    // until AGENT-08 verifies it.
-    id: 'codex',
-    capabilities: {
-      imagePrompts: true,
-      mcp: { stdio: true, http: true },
-      usageReporting: false,
-      quotaStatus: false,
-      thoughtLevel: false,
-    },
-    extractIdentity: unknownIdentity,
-    // Its modes are not mapped yet; the command preset starts it read-only via env.
-    requiredMode: null,
-    requireModeReport: false,
-  },
-};
+  const invalid = (message: string): never => {
+    throw new AgentBridgeError('config_invalid', `${id}: ${message}`, { providerId: id });
+  };
+  if (defaults.requiredMode !== null && requiredMode !== defaults.requiredMode) {
+    invalid(`requiredMode must stay "${defaults.requiredMode}" (permission policy)`);
+  }
+  if (defaults.requireModeReport && !requireModeReport) {
+    invalid('requireModeReport cannot be disabled (the agent starts outside "default")');
+  }
+  if (sessionMeta !== undefined && defaults.sessionMeta === undefined) {
+    invalid('sessionMeta is not supported by this provider');
+  }
+  if (defaults.sessionMeta !== undefined && !isDeepStrictEqual(sessionMeta, defaults.sessionMeta)) {
+    invalid('sessionMeta must match the provider isolation defaults (CLAUDE_CODE_ISOLATION_META)');
+  }
+
+  return {
+    id,
+    capabilities: defaults.capabilities,
+    extractIdentity: TOOL_IDENTITY_EXTRACTORS[id],
+    requiredMode,
+    requireModeReport,
+    sessionMeta,
+    effortConfigId: defaults.effortConfigId,
+  };
+}

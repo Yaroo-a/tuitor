@@ -1,16 +1,16 @@
 // Unit tests: tool identity extractors, permission decisions, agent environment allowlist.
 import { describe, expect, it } from 'vitest';
 import type * as acp from '@agentclientprotocol/sdk/unstable';
-import type { PermissionHandler } from '@tutor/contracts';
 import {
   antigravityIdentity,
-  buildAgentEnv,
   claudeCodeIdentity,
-  createToolAllowlistHandler,
-  decidePermission,
+  codexIdentity,
+  extractToolIdentity,
+  MCP_TOOL_NAMES,
   parseClaudeMcpToolName,
-  unknownIdentity,
-} from '../src/index.js';
+  type PermissionHandler,
+} from '@tutor/contracts';
+import { agentEnv, createToolAllowlistHandler, decidePermission } from '../src/index.js';
 
 describe('antigravityIdentity', () => {
   it('parses only the exact mcp(<server>/<tool>) title', () => {
@@ -77,9 +77,31 @@ describe('claudeCodeIdentity', () => {
   });
 });
 
-describe('unknownIdentity', () => {
-  it('never yields an identity', () => {
-    expect(unknownIdentity({ title: 'mcp(tutor/board_add_text)' })).toBeNull();
+describe('codexIdentity', () => {
+  it('never yields an identity (format not verified)', () => {
+    expect(codexIdentity({ title: 'mcp(tutor/board_add_text)' })).toBeNull();
+  });
+});
+
+describe('contract extractors over our MCP catalog', () => {
+  it('every snake_case tool name passes for agy and Claude', () => {
+    expect(MCP_TOOL_NAMES.length).toBeGreaterThan(0);
+    expect(MCP_TOOL_NAMES).toContain('board_add_frame');
+    for (const toolName of MCP_TOOL_NAMES) {
+      const expected = { serverName: 'tutor', toolName };
+      expect(extractToolIdentity('antigravity', { title: `mcp(tutor/${toolName})` })).toEqual(
+        expected,
+      );
+      expect(
+        extractToolIdentity('claude-code', {
+          _meta: { claudeCode: { toolName: `mcp__tutor__${toolName}` } },
+        }),
+      ).toEqual(expected);
+      expect(extractToolIdentity('claude-code', { name: `mcp__tutor__${toolName}` })).toEqual(
+        expected,
+      );
+      expect(extractToolIdentity('codex', { title: `mcp(tutor/${toolName})` })).toBeNull();
+    }
   });
 });
 
@@ -163,9 +185,9 @@ describe('decidePermission', () => {
   });
 });
 
-describe('buildAgentEnv', () => {
+describe('agentEnv (contract buildAgentEnv)', () => {
   it('keeps only allowlisted parent variables plus the provider env', () => {
-    const env = buildAgentEnv(
+    const env = agentEnv(
       {
         PATH: '/bin',
         HOME: '/home/u',
@@ -173,9 +195,12 @@ describe('buildAgentEnv', () => {
         ANTHROPIC_BASE_URL: 'http://proxy',
         CLAUDE_CODE_SESSION: 'x',
         OPENAI_API_KEY: 'secret',
+        DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/bus',
+        XDG_FOO_TOKEN: 't',
         UNDEF: undefined,
       },
       { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: 'true', PATH: '/custom' },
+      'linux',
     );
     expect(env).toEqual({
       PATH: '/custom',
@@ -183,5 +208,14 @@ describe('buildAgentEnv', () => {
       LC_ALL: 'C',
       AGY_CLI_FORCE_FILE_TOKEN_STORAGE: 'true',
     });
+  });
+
+  it('normalises variable name case on Windows only', () => {
+    const parent = { path: 'C:\\bin', userprofile: 'C:\\Users\\u', Api_Token: 'x' };
+    expect(agentEnv(parent, undefined, 'win32')).toEqual({
+      PATH: 'C:\\bin',
+      USERPROFILE: 'C:\\Users\\u',
+    });
+    expect(agentEnv(parent, undefined, 'linux')).toEqual({});
   });
 });

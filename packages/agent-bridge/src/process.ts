@@ -1,5 +1,7 @@
 // The agent CLI as a child process: spawned from a structured `{command, args, env}` without a
-// shell, with an allowlisted environment, and terminated together with its whole process tree.
+// shell, using the resolved absolute executable path (never a bare name, which libuv resolves
+// relative to `cwd` on Windows, and never a `.cmd`/`.bat` shim), with an allowlisted
+// environment, and terminated together with its whole process tree.
 //
 // Agents start their own processes (claude-agent-acp -> claude, agy -> helpers, our stdio MCP
 // server), so killing only the direct child would orphan them:
@@ -17,8 +19,9 @@ import {
   type ChildProcessWithoutNullStreams,
 } from 'node:child_process';
 import { Readable, Writable } from 'node:stream';
-import type { ProviderCommandConfig } from '@tutor/contracts';
-import { buildAgentEnv } from './env.js';
+import { isAbsolutePath, type ProviderCommandConfig } from '@tutor/contracts';
+import { agentEnv } from './env.js';
+import { AgentBridgeError } from './errors.js';
 import { delay } from './timing.js';
 
 const IS_WINDOWS = process.platform === 'win32';
@@ -101,9 +104,16 @@ async function waitGroupGone(pgid: number, ms: number): Promise<boolean> {
 
 export function spawnAgentProcess(options: SpawnAgentOptions): AgentProcess {
   const { command, args, env } = options.command;
+  // Require the resolved absolute path from `detectCli` so Windows never searches `cwd` first.
+  if (!isAbsolutePath(command)) {
+    throw new AgentBridgeError(
+      'config_invalid',
+      `agent command must be a resolved absolute path, got "${command}"`,
+    );
+  }
   const child: ChildProcessWithoutNullStreams = spawn(command, args, {
     cwd: options.cwd,
-    env: buildAgentEnv(options.parentEnv, env),
+    env: agentEnv(options.parentEnv, env),
     stdio: ['pipe', 'pipe', 'pipe'],
     shell: false,
     windowsHide: true,

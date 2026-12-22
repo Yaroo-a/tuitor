@@ -208,7 +208,6 @@ describe('Claude Code profile', () => {
     sessions.push(session);
     const events = collect(session);
 
-    // TODO(CONTRACT-06): isolation meta is local to agent-bridge until the contract types it.
     expect(byEvent('session/new')[0]?.params).toMatchObject({
       _meta: {
         claudeCode: {
@@ -269,7 +268,7 @@ describe('Claude Code profile', () => {
     const provider = fakeProvider(h, {
       scenario: 'org-retry',
       id: 'claude-code',
-      extra: { sessionNewRetry: { attempts: 5, initialDelayMs: 10 } },
+      extra: { sessionNewRetry: { attempts: 5, delayMs: 10 } },
     });
     const session = await provider.spawn({
       mcpServers: [TUTOR_MCP],
@@ -307,9 +306,12 @@ describe('start-up failures', () => {
     const provider = fakeProvider(h, { scenario: 'chat', command: 'tutor-no-such-agent-cli' });
     const error = await expectBridgeError(
       provider.spawn({ mcpServers: [], onPermissionRequest: () => Promise.resolve('deny') }),
-      'spawn_failed',
+      'cli_missing',
     );
     expect(error.message).toContain('tutor-no-such-agent-cli');
+    expect(error.message).toContain('PATH');
+    // Detected before spawning: the agent never ran.
+    expect(byEvent('initialize')).toEqual([]);
     expect(await provider.getAuthStatus()).toMatchObject({
       status: 'unavailable',
       onboarding: 'other',

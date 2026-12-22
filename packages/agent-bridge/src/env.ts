@@ -1,32 +1,43 @@
-// Environment of the agent process: a small allowlist of the app's own variables plus the
-// provider's `env` from config. Never the whole parent environment: when the app runs inside
-// another agent (or a dev shell), the parent carries that agent's variables
-// (ANTHROPIC_BASE_URL, CLAUDE_CODE_*, session tokens), which would redirect or confuse the
-// agent we start (ADR 0002, review of SPIKE-02).
+// Environment of the agent process: `buildAgentEnv` from the contract (allowlist of the app's
+// own variables, deny-by-pattern for secrets, plus the provider's `env` from config).
 //
-// Deliberately NOT inherited: proxy and TLS trust variables (HTTPS_PROXY, HTTP_PROXY,
-// NO_PROXY, SSL_CERT_FILE, NODE_EXTRA_CA_CERTS, ...). Behind a corporate proxy or with a
-// custom CA they must be set in the provider's `env` in app config, so the choice is explicit.
+// The contract matches names case-sensitively; on Windows variable names are case-insensitive
+// (`Path`, `PATH`, `path` are the same variable), so the bridge maps each parent name onto the
+// allowlist's spelling first (ADR 0009, «Наслідки»).
+import { AGENT_ENV_ALLOWLIST, buildAgentEnv } from '@tutor/contracts';
 
-const ALLOWED_ENV_RE =
-  /^(PATH|Path|HOME|USER|LOGNAME|SHELL|LANG|LANGUAGE|LC_[A-Z_]+|TERM|TZ|TMPDIR|TEMP|TMP|XDG_[A-Z_]+|DBUS_SESSION_BUS_ADDRESS|SystemRoot|SYSTEMROOT|windir|APPDATA|LOCALAPPDATA|USERPROFILE|HOMEDRIVE|HOMEPATH|ComSpec|PATHEXT|ProgramData|ProgramFiles|ProgramFiles\(x86\)|CommonProgramFiles)$/;
-
-/** True if a parent variable of this name is passed to the agent. */
-export function isAllowedAgentEnvName(name: string): boolean {
-  return ALLOWED_ENV_RE.test(name);
-}
+const CANONICAL_BY_UPPER: ReadonlyMap<string, string> = (() => {
+  const map = new Map<string, string>();
+  // The first spelling wins (`PATH` before `Path`, `SystemRoot` before `SYSTEMROOT`).
+  for (const name of AGENT_ENV_ALLOWLIST) {
+    const upper = name.toUpperCase();
+    if (!map.has(upper)) map.set(upper, name);
+  }
+  return map;
+})();
 
 /**
- * Builds the agent environment from `parent` (normally `process.env`) and the provider's own
- * variables. Provider variables win over inherited ones.
+ * Windows only: renames parent variables to the allowlist's spelling (`path` -> `PATH`).
+ * Other platforms are case-sensitive and the parent env is returned unchanged.
  */
-export function buildAgentEnv(
+export function normalizeParentEnv(
+  parent: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform = process.platform,
+): Record<string, string | undefined> {
+  if (platform !== 'win32') return { ...parent };
+  const out: Record<string, string | undefined> = {};
+  for (const [name, value] of Object.entries(parent)) {
+    const canonical = CANONICAL_BY_UPPER.get(name.toUpperCase()) ?? name;
+    if (out[canonical] === undefined) out[canonical] = value;
+  }
+  return out;
+}
+
+/** Environment for the agent process: allowlisted parent variables plus the provider `env`. */
+export function agentEnv(
   parent: Readonly<Record<string, string | undefined>>,
   providerEnv: Readonly<Record<string, string>> | undefined,
+  platform: NodeJS.Platform = process.platform,
 ): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [name, value] of Object.entries(parent)) {
-    if (value !== undefined && isAllowedAgentEnvName(name)) env[name] = value;
-  }
-  return { ...env, ...providerEnv };
+  return buildAgentEnv(normalizeParentEnv(parent, platform), providerEnv);
 }

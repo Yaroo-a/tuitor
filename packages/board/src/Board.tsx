@@ -200,6 +200,7 @@ export function Board({
       window.removeEventListener('resize', onResize);
       resizeObserver?.disconnect();
       controller.current?.cancelAllAnimations();
+      controller.current?.clearSubmittedAnswers();
       pen.dispose();
     };
   }, [excalidraw]);

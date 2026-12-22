@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { Verdict } from '@tutor/contracts';
+import type { AnswerFramePrimitive, Verdict } from '@tutor/contracts';
+import type { AnswerFrameState } from '../answer/state';
 import type { BoardController } from '../controller';
 import { BoardApiError } from '../errors';
 import {
@@ -17,6 +18,7 @@ import {
   VERDICT_PANEL_VISIBLE_COMMENTS,
   VerdictFrameView,
   VerdictOverlay,
+  computeAnswerFingerprint,
   computeVerdictPanelRect,
   computeVerdictRegionLayout,
   normalizeVerdictRegion,
@@ -25,6 +27,7 @@ import {
   resolveVerdictLabels,
   verdictRegionToContainerRect,
   verdictRegionToSceneRect,
+  type FingerprintElement,
   type VerdictEntry,
 } from './index';
 
@@ -428,5 +431,229 @@ describe('VerdictFrameView SSR rendering', () => {
         /pointer-events\s*:\s*none/i,
       );
     }
+  });
+});
+
+describe('computeAnswerFingerprint', () => {
+  const stateOf = (over: Partial<AnswerFrameState> = {}): AnswerFrameState => ({
+    confidence: null,
+    rawNumber: '',
+    numberStatus: 'empty',
+    numberError: null,
+    value: null,
+    ...over,
+  });
+
+  const makeEl = (over: Record<string, unknown>) =>
+    ({
+      id: 's1',
+      type: 'freedraw',
+      x: 10,
+      y: 20,
+      width: 40,
+      height: 20,
+      angle: 0,
+      strokeColor: '#1e1e1e',
+      backgroundColor: 'transparent',
+      fillStyle: 'solid',
+      strokeWidth: 2,
+      strokeStyle: 'solid',
+      roughness: 0,
+      opacity: 100,
+      points: [
+        [0, 0],
+        [20, 10],
+        [40, 20],
+      ],
+      pressures: [0.4, 0.6, 0.5],
+      simulatePressure: false,
+      version: 1,
+      versionNonce: 101,
+      updated: 1000,
+      index: 'a0',
+      seed: 123,
+      groupIds: [],
+      boundElements: [],
+      locked: false,
+      link: null,
+      ...over,
+    }) as FingerprintElement;
+
+  it('ignores confidence for every widget type and reflects actual widget value', () => {
+    const numPrim: AnswerFramePrimitive = { answer: 'mt-n', check: 'number', unit: 'грн' };
+    const n1 = computeAnswerFingerprint(
+      numPrim,
+      stateOf({
+        confidence: 'guessing',
+        rawNumber: '3,5',
+        numberStatus: 'valid',
+        value: { check: 'number', value: 3.5, raw: '3,5' },
+      }),
+    );
+    const n2 = computeAnswerFingerprint(
+      numPrim,
+      stateOf({
+        confidence: 'confident',
+        rawNumber: '3,5',
+        numberStatus: 'valid',
+        value: { check: 'number', value: 3.5, raw: '3,5' },
+      }),
+    );
+    const n3 = computeAnswerFingerprint(
+      numPrim,
+      stateOf({
+        confidence: 'confident',
+        rawNumber: '4',
+        numberStatus: 'valid',
+        value: { check: 'number', value: 4, raw: '4' },
+      }),
+    );
+    expect(n1).toBe(n2);
+    expect(n1).not.toBe(n3);
+
+    const dirPrim: AnswerFramePrimitive = {
+      answer: 'mt-d',
+      check: 'direction',
+      directions: ['left', 'right'],
+    };
+    const d1 = computeAnswerFingerprint(
+      dirPrim,
+      stateOf({ confidence: 'unsure', value: { check: 'direction', value: 'left' } }),
+    );
+    const d2 = computeAnswerFingerprint(
+      dirPrim,
+      stateOf({ confidence: 'confident', value: { check: 'direction', value: 'left' } }),
+    );
+    const d3 = computeAnswerFingerprint(
+      dirPrim,
+      stateOf({ confidence: 'confident', value: { check: 'direction', value: 'right' } }),
+    );
+    expect(d1).toBe(d2);
+    expect(d1).not.toBe(d3);
+
+    const chPrim: AnswerFramePrimitive = {
+      answer: 'mt-c',
+      check: 'choice',
+      options: [
+        { id: 'a', label: 'A' },
+        { id: 'b', label: 'B' },
+      ],
+    };
+    const c1 = computeAnswerFingerprint(
+      chPrim,
+      stateOf({ confidence: 'guessing', value: { check: 'choice', optionId: 'a' } }),
+    );
+    const c2 = computeAnswerFingerprint(
+      chPrim,
+      stateOf({ confidence: 'confident', value: { check: 'choice', optionId: 'a' } }),
+    );
+    const c3 = computeAnswerFingerprint(
+      chPrim,
+      stateOf({ confidence: 'confident', value: { check: 'choice', optionId: 'b' } }),
+    );
+    expect(c1).toBe(c2);
+    expect(c1).not.toBe(c3);
+  });
+
+  it('normalizes -0 and object key order (e.g. image crop)', () => {
+    const numPrim: AnswerFramePrimitive = { answer: 'mt-n', check: 'number' };
+    expect(
+      computeAnswerFingerprint(
+        numPrim,
+        stateOf({ rawNumber: '0', numberStatus: 'valid', value: { check: 'number', value: -0 } }),
+      ),
+    ).toBe(
+      computeAnswerFingerprint(
+        numPrim,
+        stateOf({ rawNumber: '0', numberStatus: 'valid', value: { check: 'number', value: 0 } }),
+      ),
+    );
+
+    const freePrim: AnswerFramePrimitive = { answer: 'mt-f', check: 'freehand' };
+    const imgA = makeEl({
+      id: 'i1',
+      type: 'image',
+      fileId: 'f1',
+      scale: [1, 1],
+      crop: { x: 0, y: 1, width: 10, height: 20 },
+    });
+    const imgB = makeEl({
+      id: 'i1',
+      type: 'image',
+      fileId: 'f1',
+      scale: [1, 1],
+      crop: { height: 20, width: 10, y: 1, x: 0 },
+    });
+    expect(computeAnswerFingerprint(freePrim, stateOf(), [imgA])).toBe(
+      computeAnswerFingerprint(freePrim, stateOf(), [imgB]),
+    );
+  });
+
+  it('ignores tutor elements, frames, element order, and volatile Excalidraw fields', () => {
+    const freePrim: AnswerFramePrimitive = { answer: 'mt-f', check: 'freehand' };
+    const s1 = makeEl({ id: 's1' });
+    const s2 = makeEl({ id: 's2', x: 50, y: 60 });
+    const frame = makeEl({ id: 'a1', type: 'frame' });
+    const tutorText = makeEl({
+      id: 't1',
+      type: 'text',
+      text: 'Умова',
+      customData: { author: 'tutor', boardId: 't1' },
+    });
+
+    const base = computeAnswerFingerprint(freePrim, stateOf(), [frame, tutorText, s1, s2]);
+    const reorderedAndNoisy = computeAnswerFingerprint(freePrim, stateOf(), [
+      makeEl({
+        ...s2,
+        version: 99,
+        versionNonce: 777,
+        updated: 999999,
+        index: 'z9',
+        seed: 555,
+        groupIds: ['g1'],
+        boundElements: [{ id: 'x', type: 'arrow' }],
+        locked: true,
+        link: 'https://example.invalid',
+        customData: { note: 'ignored' },
+        status: 'saved',
+      }),
+      makeEl({
+        ...s1,
+        version: 42,
+        versionNonce: 888,
+        updated: 888888,
+        index: 'z1',
+      }),
+    ]);
+    expect(base).toBe(reorderedAndNoisy);
+  });
+
+  it('changes when a stroke is moved, resized, partly erased, or restyled', () => {
+    const freePrim: AnswerFramePrimitive = { answer: 'mt-f', check: 'freehand' };
+    const s = makeEl({ id: 's1' });
+    const base = computeAnswerFingerprint(freePrim, stateOf(), [s]);
+
+    expect(computeAnswerFingerprint(freePrim, stateOf(), [makeEl({ ...s, x: 11 })])).not.toBe(base);
+    expect(computeAnswerFingerprint(freePrim, stateOf(), [makeEl({ ...s, width: 41 })])).not.toBe(
+      base,
+    );
+    expect(
+      computeAnswerFingerprint(freePrim, stateOf(), [
+        makeEl({
+          ...s,
+          points: [
+            [0, 0],
+            [40, 20],
+          ],
+          pressures: [0.4, 0.5],
+        }),
+      ]),
+    ).not.toBe(base);
+    expect(
+      computeAnswerFingerprint(freePrim, stateOf(), [makeEl({ ...s, strokeWidth: 4 })]),
+    ).not.toBe(base);
+    expect(
+      computeAnswerFingerprint(freePrim, stateOf(), [makeEl({ ...s, strokeColor: '#ff0000' })]),
+    ).not.toBe(base);
   });
 });

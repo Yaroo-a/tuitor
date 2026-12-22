@@ -1600,6 +1600,45 @@ async function runSelfTest(win) {
       verdictAfterClear,
     });
 
+    // 11i. Verdict knows the answer changed between submitCheck and showVerdict (BOARD-13).
+    const changedDemo = await B(`addAnswerDemoFrame('freehand')`);
+    await B(`focus(${JSON.stringify(changedDemo.answerId)})`);
+    await frames(wc, 5);
+    const changedConfPt = await B(
+      `center('[data-answer-frame-id="${changedDemo.answerId}"] .tutor-answer-confidence input[value="confident"]')`,
+    );
+    if (changedConfPt) await click(wc, changedConfPt);
+    await frames(wc, 2);
+    await B("setTool('freedraw')");
+    const changedRect = await B(`rect(${JSON.stringify(changedDemo.answerId)})`);
+    await drawNewStroke(() => penStroke(wc, horizontalLine(changedRect, 14, 0.25), () => 0.6));
+    await frames(wc, 3);
+    const changedSubmitted = await B(`submitCheck(${JSON.stringify(changedDemo.answerId)})`);
+    await drawNewStroke(() => penStroke(wc, horizontalLine(changedRect, 14, 0.45), () => 0.6));
+    await frames(wc, 3);
+    const changedVerdict = {
+      taskId: 'mt-freehand',
+      frameId: changedDemo.answerId,
+      status: 'partial',
+      summary: 'Перевір відповідь.',
+      comments: [],
+      checkedBy: 'model',
+    };
+    await B(`showVerdict(${JSON.stringify(changedVerdict)})`);
+    await frames(wc, 3);
+    const changedUi = await B(`verdictUi(${JSON.stringify(changedDemo.answerId)})`);
+    await B(`clearVerdict(${JSON.stringify(changedDemo.answerId)})`);
+    await frames(wc, 2);
+    M.board13VerdictChanged = { changedSubmitted, changedUi };
+    check(
+      'verdict stale on submit→show: editing freehand between submitCheck and showVerdict shows verdict as stale immediately',
+      changedSubmitted === true &&
+        changedUi !== null &&
+        changedUi.status === 'partial' &&
+        changedUi.stale === true,
+      M.board13VerdictChanged,
+    );
+
     // 12. Offline: zero network, Xiaolai neither shipped nor requested.
     const shipped = existsSync(join(distDir, 'fonts')) ? readdirSync(join(distDir, 'fonts')) : [];
     M.fonts = { shipped, requested: [...new Set(localFonts)] };

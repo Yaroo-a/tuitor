@@ -235,6 +235,7 @@ main/preload/renderer, contextIsolation, прапорці Wayland з ADR 0001, �
 - [ ] `lesson:stop` і закриття вікна не лишають процесів; `__tutorE2E` видалено
 - [ ] зібраний застосунок читає шаблони й промпти з `out/main`; `snapshotFrame` із сокета відхилено; дозволи агента обмежені списком M1
 - [ ] (SHELL-06) межовий тест витоків покриває `lesson:start`, `lesson:stop` і повідомлення `tool`
+- [ ] (ревʼю SHELL-06) `ipc.ts` і `board-ipc-server.ts` не логують повний текст помилки обробника чи `prompt()`; `errorSummary` додає кадри стека без `message`; невідомий тип події агента не проходить у renderer без явного рішення
 
 **SHELL-09 · Check flow in main** — architect · M1 · S · SHELL-08
 `lesson:check`: код-типи через `checkers`, freehand через знімок і хід моделі; подія `task_correct|task_wrong`.

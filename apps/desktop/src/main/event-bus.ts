@@ -7,6 +7,7 @@
 //   through typed `invoke` commands.
 import { AppEvent, type AppEventType } from '@tutor/contracts';
 import type { z } from 'zod';
+import { toConfigLoadErrorState, type ConfigLoadErrorCode } from './config-store.js';
 import { IpcError, sendPush, type PushTarget } from './ipc.js';
 
 export type AppEventInput = z.input<typeof AppEvent>;
@@ -100,4 +101,22 @@ export class EventBus {
       this.logError(`[event-bus] listener error for "${event.type}": ${detail}`);
     }
   }
+}
+
+/**
+ * Emits `config_load_failed` once from the error code alone via `toConfigLoadErrorState`, so file
+ * paths, parser messages, and config content can never leak onto the event bus (ADR 0013).
+ * Does nothing and returns `null` when `code` is `null`.
+ */
+export function emitConfigLoadFailed(
+  bus: EventBus,
+  code: ConfigLoadErrorCode | null,
+  now: () => Date = () => new Date(),
+): AppEvent | null {
+  if (code === null) return null;
+  return bus.emit({
+    type: 'config_load_failed',
+    timestamp: now().toISOString(),
+    ...toConfigLoadErrorState(code),
+  });
 }

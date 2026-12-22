@@ -48,7 +48,7 @@ const SafeCourseMaterialRef = MaterialRef.refine(
   (p) => !p.includes('\0') && !URL_SCHEME_RE.test(p),
   'material path must not contain NUL bytes or URL schemes',
 ).describe(
-  'Path relative to the course materials directory, without "..", NUL bytes, or URL schemes.',
+  'Path relative to the course directory (e.g. "slides/lecture5.pdf"), without "..", NUL bytes, or URL schemes.',
 );
 
 // ---------------------------------------------------------------------------
@@ -418,7 +418,7 @@ export const ReviewItem = z
       if (!item.directions.includes(item.expectedAnswer.value)) {
         ctx.addIssue({
           code: 'custom',
-          message: `expectedAnswer.value "${item.expectedAnswer.value}" is not in directions`,
+          message: 'expectedAnswer.value must be one of directions',
           path: ['expectedAnswer', 'value'],
         });
       }
@@ -434,7 +434,7 @@ export const ReviewItem = z
       if (!optionIds.includes(item.expectedAnswer.optionId)) {
         ctx.addIssue({
           code: 'custom',
-          message: `expectedAnswer.optionId "${item.expectedAnswer.optionId}" is not in options`,
+          message: 'expectedAnswer.optionId must be one of options[].id',
           path: ['expectedAnswer', 'optionId'],
         });
       }

@@ -5,6 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./fixtures": "./src/fixtures/index.ts",
+    "./migrations/*.sql": "./src/db/migrations/*.sql",
     "./schemas/board.schema.json": "./schemas/board.schema.json",
     "./schemas/config.schema.json": "./schemas/config.schema.json",
     "./schemas/events.schema.json": "./schemas/events.schema.json",

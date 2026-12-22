@@ -893,6 +893,188 @@
       }
     ]
   },
+  "PublicMicroTask": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of the micro-task this answer frame belongs to."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of the course concept practiced by this task."
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "Task statement shown to the student."
+          },
+          "check": {
+            "type": "string",
+            "const": "number"
+          },
+          "unit": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "description": "Unit label (1–32 trimmed chars). Normalization and comparison live in @tutor/checkers."
+          }
+        },
+        "required": [
+          "id",
+          "conceptId",
+          "prompt",
+          "check"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of the micro-task this answer frame belongs to."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of the course concept practiced by this task."
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "Task statement shown to the student."
+          },
+          "check": {
+            "type": "string",
+            "const": "direction"
+          },
+          "directions": {
+            "minItems": 2,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "left",
+                "right",
+                "up",
+                "down",
+                "none"
+              ]
+            },
+            "description": "Direction buttons offered to the student."
+          }
+        },
+        "required": [
+          "id",
+          "conceptId",
+          "prompt",
+          "check",
+          "directions"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of the micro-task this answer frame belongs to."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of the course concept practiced by this task."
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "Task statement shown to the student."
+          },
+          "check": {
+            "type": "string",
+            "const": "choice"
+          },
+          "options": {
+            "minItems": 2,
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Options offered to the student."
+          }
+        },
+        "required": [
+          "id",
+          "conceptId",
+          "prompt",
+          "check",
+          "options"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of the micro-task this answer frame belongs to."
+          },
+          "conceptId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+            "description": "Stable id of the course concept practiced by this task."
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "Task statement shown to the student."
+          },
+          "check": {
+            "type": "string",
+            "const": "freehand"
+          }
+        },
+        "required": [
+          "id",
+          "conceptId",
+          "prompt",
+          "check"
+        ],
+        "additionalProperties": false
+      }
+    ],
+    "description": "Student-safe micro-task projection without expectedAnswer, tolerance, hints, or rubric. The only micro-task shape allowed over IPC and in the renderer."
+  },
   "Verdict": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",

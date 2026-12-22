@@ -128,7 +128,7 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 260,
-        "description": "Slide deck file name from the course materials, e.g. \"lecture5.pdf\"."
+        "description": "Slide deck path relative to the course directory, e.g. \"slides/lecture5.pdf\"."
       },
       "page": {
         "type": "integer",
@@ -538,7 +538,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 260,
-            "description": "Slide deck file name from the course materials, e.g. \"lecture5.pdf\"."
+            "description": "Slide deck path relative to the course directory, e.g. \"slides/lecture5.pdf\"."
           },
           "page": {
             "type": "integer",
@@ -974,7 +974,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 260,
-                "description": "Slide deck file name from the course materials, e.g. \"lecture5.pdf\"."
+                "description": "Slide deck path relative to the course directory, e.g. \"slides/lecture5.pdf\"."
               },
               "page": {
                 "type": "integer",
@@ -1412,7 +1412,7 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 260,
-                        "description": "Slide deck file name from the course materials, e.g. \"lecture5.pdf\"."
+                        "description": "Slide deck path relative to the course directory, e.g. \"slides/lecture5.pdf\"."
                       },
                       "page": {
                         "type": "integer",
@@ -1681,6 +1681,45 @@
       }
     ]
   },
+  "AddElementResult": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "description": "Id of a board element, as returned by the board when it was added."
+      },
+      "warning": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "latex_invalid"
+            ],
+            "description": "Machine-readable warning code, e.g. \"latex_invalid\"."
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Short explanation of the degraded rendering (max 500 chars)."
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "additionalProperties": false,
+        "description": "Non-fatal warning emitted when an element was rendered with a fallback."
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
   "UpdateElementInput": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -1812,7 +1851,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 260,
-                    "description": "Slide deck file name from the course materials, e.g. \"lecture5.pdf\"."
+                    "description": "Slide deck path relative to the course directory, e.g. \"slides/lecture5.pdf\"."
                   },
                   "page": {
                     "type": "integer",
@@ -2078,6 +2117,77 @@
       "element"
     ],
     "additionalProperties": false
+  },
+  "UpdateElementResult": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "description": "Id of a board element, as returned by the board when it was added."
+      },
+      "warning": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "latex_invalid"
+            ],
+            "description": "Machine-readable warning code, e.g. \"latex_invalid\"."
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Short explanation of the degraded rendering (max 500 chars)."
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "additionalProperties": false,
+        "description": "Non-fatal warning emitted when an element was rendered with a fallback."
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "BoardWarningCode": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": [
+      "latex_invalid"
+    ]
+  },
+  "BoardElementWarning": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "code": {
+        "type": "string",
+        "enum": [
+          "latex_invalid"
+        ],
+        "description": "Machine-readable warning code, e.g. \"latex_invalid\"."
+      },
+      "message": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500,
+        "description": "Short explanation of the degraded rendering (max 500 chars)."
+      }
+    },
+    "required": [
+      "code",
+      "message"
+    ],
+    "additionalProperties": false,
+    "description": "Non-fatal warning emitted when an element was rendered with a fallback."
   },
   "SnapshotFrameInput": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",

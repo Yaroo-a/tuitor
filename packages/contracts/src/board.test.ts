@@ -1,24 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import {
   AddElementInput,
+  AddElementResult,
   AnnotationPrimitive,
   AnswerFramePrimitive,
   AnswerValue,
   Author,
+  BOARD_WARNING_CODES,
   BoardElement,
   BoardElementId,
+  BoardElementWarning,
   BoardElements,
   BoardPrimitive,
+  BoardWarningCode,
   CurvePrimitive,
   DiagramPrimitive,
   FramePrimitive,
   FrameSnapshot,
   ImagePrimitive,
+  MAX_BOARD_WARNING_MESSAGE_CHARS,
+  MaterialRef,
   PRIMITIVE_KINDS,
   SeriesPrimitive,
   SlidePrimitive,
   TextPrimitive,
   UpdateElementInput,
+  UpdateElementResult,
   boardApiSchemas,
   primitiveKind,
 } from './board.js';
@@ -324,5 +331,65 @@ describe('BoardApi inputs', () => {
       'snapshotFrame',
       'update',
     ]);
+  });
+
+  it('AddElementResult and UpdateElementResult support optional bounded warning', () => {
+    expect(BoardWarningCode.options).toEqual(['latex_invalid']);
+    expect([...BOARD_WARNING_CODES]).toEqual(['latex_invalid']);
+
+    expect(AddElementResult.parse({ id: 't1' })).toEqual({ id: 't1' });
+    expect(UpdateElementResult.parse({ id: 't1' })).toEqual({ id: 't1' });
+
+    const warning = { code: 'latex_invalid' as const, message: 'Shown as marked plain text.' };
+    expect(AddElementResult.parse({ id: 't1', warning })).toEqual({ id: 't1', warning });
+    expect(
+      UpdateElementResult.parse({
+        id: 't1',
+        warning: { code: 'latex_invalid', message: '  fallback  ' },
+      }),
+    ).toEqual({
+      id: 't1',
+      warning: { code: 'latex_invalid', message: 'fallback' },
+    });
+    expect(
+      BoardElementWarning.safeParse({
+        code: 'latex_invalid',
+        message: 'x'.repeat(MAX_BOARD_WARNING_MESSAGE_CHARS),
+      }).success,
+    ).toBe(true);
+
+    expect(
+      AddElementResult.safeParse({
+        id: 't1',
+        warning: { code: 'unknown_code', message: 'oops' },
+      }).success,
+    ).toBe(false);
+    expect(
+      AddElementResult.safeParse({
+        id: 't1',
+        warning: { code: 'latex_invalid', message: '   ' },
+      }).success,
+    ).toBe(false);
+    expect(
+      UpdateElementResult.safeParse({
+        id: 't1',
+        warning: {
+          code: 'latex_invalid',
+          message: 'x'.repeat(MAX_BOARD_WARNING_MESSAGE_CHARS + 1),
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      AddElementResult.safeParse({
+        id: 't1',
+        warning: { code: 'latex_invalid', message: 'msg', extra: true },
+      }).success,
+    ).toBe(false);
+    expect(AddElementResult.safeParse({ id: 't1', extra: 1 }).success).toBe(false);
+  });
+
+  it('documents MaterialRef as relative to the course directory', () => {
+    expect(MaterialRef.description).toContain('course directory');
+    expect(MaterialRef.description).toContain('slides/lecture5.pdf');
   });
 });

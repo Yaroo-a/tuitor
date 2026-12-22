@@ -115,5 +115,21 @@ describe('ReviewItem', () => {
     // Both schemas reuse the exact same shared NumberTolerance atom.
     expect(NumberReviewItem.shape.tolerance.unwrap()).toBe(NumberTolerance);
     expect(NumberMicroTask.shape.tolerance.unwrap()).toBe(NumberTolerance);
+
+    // Stored schema has no model tolerance cap (cap is enforced on MCP input schemas only).
+    expect(
+      NumberReviewItem.safeParse({
+        ...numberItem,
+        tolerance: 100,
+        expectedAnswer: { check: 'number', value: 10 },
+      }).success,
+    ).toBe(true);
+    expect(
+      NumberReviewItem.safeParse({
+        ...numberItem,
+        tolerance: 5,
+        expectedAnswer: { check: 'number', value: 0 },
+      }).success,
+    ).toBe(true);
   });
 });

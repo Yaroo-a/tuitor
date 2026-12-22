@@ -4,11 +4,14 @@
 import { z } from 'zod';
 import {
   AddElementInput,
+  AddElementResult,
   AnnotationPrimitive,
   AnswerFramePrimitive,
   BoardElement,
   BoardElementId,
+  BoardElementWarning,
   BoardPrimitive,
+  BoardWarningCode,
   CurvePrimitive,
   DiagramPrimitive,
   FramePrimitive,
@@ -19,6 +22,7 @@ import {
   SnapshotFrameInput,
   TextPrimitive,
   UpdateElementInput,
+  UpdateElementResult,
 } from './board.js';
 import {
   AppConfig,
@@ -80,6 +84,7 @@ import {
   LessonTemplate,
   LessonTemplateStage,
   MicroTask,
+  PublicMicroTask,
   QuestionMoment,
   TutorAction,
   Verdict,
@@ -111,7 +116,11 @@ export const boardSchemas = {
   BoardPrimitive,
   BoardElement,
   AddElementInput,
+  AddElementResult,
   UpdateElementInput,
+  UpdateElementResult,
+  BoardWarningCode,
+  BoardElementWarning,
   SnapshotFrameInput,
   FrameSnapshot,
 } satisfies Record<string, z.ZodType>;
@@ -151,6 +160,7 @@ export const lessonSchemas = {
   TutorAction,
   QuestionMoment,
   MicroTask,
+  PublicMicroTask,
   Verdict,
   VerdictRegion,
   VerdictComment,

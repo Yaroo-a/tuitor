@@ -83,6 +83,15 @@ function wave(rect, n, yFrac = 0.5, amp = 0.15) {
   }));
 }
 
+/** Straight horizontal line across a rect (CSS px) — perpendicular to vertical column scans. */
+function horizontalLine(rect, n, yFrac = 0.5) {
+  const y = Math.round(rect.y + rect.h * yFrac);
+  return Array.from({ length: n }, (_, i) => ({
+    x: Math.round(rect.x + rect.w * (0.1 + (0.8 * i) / (n - 1))),
+    y,
+  }));
+}
+
 /** Synthetic pen via CDP, moves in bursts of `burst` per ~16 ms (Chromium coalesces them). */
 async function penStroke(wc, pts, pressure, { burst = 4, between } = {}) {
   const ev = (type, p, force, extra = {}) =>
@@ -720,6 +729,89 @@ async function runSelfTest(win) {
         curveAfterErase === curveBefore &&
         curveAfterUndo === curveBefore,
       M.curveEraseUndo,
+    );
+
+    // 11b. Pen pressure visual snapshot test (BOARD-02): rasterise two horizontal CDP pen
+    //      strokes — a 0.1→1.0→0.1 pressure ramp and a constant 0.5 (mouse) — and assert width
+    //      variation (max/min ≥ 1.8) for the ramp and uniformity (max/min ≤ 1.3) for constant 0.5.
+    await B("setTool('freedraw')");
+    await B(`focus(${JSON.stringify(ids.answer)})`);
+    await frames(wc, 4);
+    answer = await B(`rect(${JSON.stringify(ids.answer)})`);
+    const visualN = 80;
+    const widthFractions = [0.08, 0.2, 0.35, 0.5, 0.65, 0.8, 0.92];
+    const ramp01 = (i) =>
+      Math.round((0.1 + 0.9 * Math.sin((i / (visualN - 1)) * Math.PI) ** 2) * 1000) / 1000;
+
+    await penStroke(wc, horizontalLine(answer, visualN, 0.3), ramp01);
+    const rampStroke = await B('lastStroke()');
+    const rampPng = await js(
+      wc,
+      `window.boardTest.exportStrokePng(${JSON.stringify(rampStroke.id)})`,
+    );
+    const rampBuf = Buffer.from(rampPng.data, 'base64');
+    const rampFile = save(outDir, 'pen-pressure-ramp.png', rampBuf);
+    if (evidenceDir) save(evidenceDir, 'pen-pressure-ramp.png', rampBuf);
+    const rampMeasure = await js(
+      wc,
+      `window.boardTest.measureStrokeWidth(${JSON.stringify(rampPng.data)}, ${JSON.stringify(widthFractions)})`,
+    );
+
+    await penStroke(wc, horizontalLine(answer, visualN, 0.72), () => 0.5);
+    const constStroke = await B('lastStroke()');
+    const constPng = await js(
+      wc,
+      `window.boardTest.exportStrokePng(${JSON.stringify(constStroke.id)})`,
+    );
+    const constBuf = Buffer.from(constPng.data, 'base64');
+    const constFile = save(outDir, 'pen-mouse-constant.png', constBuf);
+    if (evidenceDir) save(evidenceDir, 'pen-mouse-constant.png', constBuf);
+    const constMeasure = await js(
+      wc,
+      `window.boardTest.measureStrokeWidth(${JSON.stringify(constPng.data)}, ${JSON.stringify(widthFractions)})`,
+    );
+
+    M.penWidthVisual = {
+      ramp: { stroke: rampStroke, measure: rampMeasure, file: rampFile },
+      constantMouse: { stroke: constStroke, measure: constMeasure, file: constFile },
+    };
+    check(
+      'pen:visual pressure ramp 0.1→1.0→0.1 has variable width (max/min ≥ 1.8)',
+      rampStroke &&
+        !rampStroke.simulatePressure &&
+        rampStroke.pressures.distinct >= 8 &&
+        rampStroke.pressures.first > 0 &&
+        rampStroke.pressures.last > 0 &&
+        rampMeasure.samples.every((s) => s.widthPx > 0) &&
+        rampMeasure.ratio !== null &&
+        rampMeasure.ratio >= 1.8,
+      {
+        simulatePressure: rampStroke && rampStroke.simulatePressure,
+        pressures: rampStroke && rampStroke.pressures,
+        ratio: rampMeasure.ratio,
+        min: rampMeasure.min,
+        max: rampMeasure.max,
+        samples: rampMeasure.samples,
+        file: rampFile,
+      },
+    );
+    check(
+      'pen:visual constant 0.5 (mouse) has near-constant width (max/min ≤ 1.3)',
+      constStroke &&
+        constStroke.simulatePressure &&
+        constStroke.pressures.n === 0 &&
+        constMeasure.samples.every((s) => s.widthPx > 0) &&
+        constMeasure.ratio !== null &&
+        constMeasure.ratio <= 1.3,
+      {
+        simulatePressure: constStroke && constStroke.simulatePressure,
+        pressures: constStroke && constStroke.pressures,
+        ratio: constMeasure.ratio,
+        min: constMeasure.min,
+        max: constMeasure.max,
+        samples: constMeasure.samples,
+        file: constFile,
+      },
     );
 
     // 12. Offline: zero network, Xiaolai neither shipped nor requested.

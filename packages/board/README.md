@@ -14,9 +14,16 @@
   locked/deleted, автор), а не `version`: Excalidraw підіймає версії з безпечних причин
   (перерахунок тексту після шрифту тощо). Відновлює елементи тютора після «Розблокувати все»,
   «Очистити полотно», чужого `updateScene`; знімає підроблений `author: "tutor"` зі вставок.
-- `src/pen/` — додаток до freedraw: coalesced-семпли, фільтр чужих вказівників під час штриха,
-  заповнення нульового тиску на старті і **на кінці** (Excalidraw дописує точку `pointerup` з
-  тиском 0 — тонкий хвіст).
+- `src/pen/` — додаток до freedraw (`addon.ts`, `samples.ts`, `config.ts`): coalesced-семпли з
+  `pointermove` (без дублювання через `pointerrawupdate`), злиття точок ближче 1 CSS px (з
+  урахуванням зуму), фільтр чужих вказівників під час штриха, клампінг тиску в `[0, 1]`,
+  заповнення нульового тиску на старті, утримання останнього реального тиску на провалах `0`
+  посеред штриха й заміна хвостового `0` на `pointerup`, промоція штриха пера зі стартом `0.5`
+  при появі реального тиску та відкат до `simulatePressure: true` для суцільних `0` / `0.5` / `1`.
+  Параметри згладжування `perfect-freehand` з ADR 0001 **зашиті** в Excalidraw 0.18.1
+  (`size = strokeWidth × 4.25`, `thinning = 0.6`, `streamline = 0.5`, `smoothing = 0.5`,
+  `easing = easeOutSine`, `pressureScale = 1`); без патчу `node_modules` вони не змінюються —
+  таблиця й константи зафіксовані в `src/pen/config.ts`.
 - `src/api.ts` — `createBoardApi(engine): BoardApi`: zod-валідація входу/виходу на межі, помилки
   `BoardApiError` з `code` (`invalid_input`, `unsupported_primitive`, `not_found`, `kind_mismatch`,
   `conflict`, `not_ready`, `render_failed`). Зараз рендеряться `frame`, `text` (+ `latex` через
@@ -65,6 +72,8 @@ pnpm --filter @tutor/board selftest   # offscreen Electron, один прогі�
 `webPreferences.offscreen`): вікно на робочому столі не зʼявляється, мишу людини не чіпає.
 Перо — CDP `Input.dispatchMouseEvent` (`pointerType: "pen"`), правий клік і клавіші — CDP.
 Перевіряє: шар тютора через `BoardApi`, типізовані помилки фасаду, тиск/coalesced/хвіст пера,
+візуальні PNG-снапшоти ширини штрихів (`pen-pressure-ramp.png`: `0.1→1.0→0.1`, max/min ≥ 1.8;
+`pen-mouse-constant.png`: сталий `0.5`, max/min ≤ 1.3),
 штрихи поверх формули → гумка → undo/redo (тютор без змін), `Ctrl+A`/`Delete`, справжнє
 «Розблокувати все» з контекстного меню, меню/довідку/бібліотеку без зовнішніх посилань, знімки
 фреймів, світлу/темну тему, відсутність Xiaolai і **0 мережевих запитів**. Звіт —

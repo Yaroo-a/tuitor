@@ -1,25 +1,39 @@
-// Pen add-on over Excalidraw's freedraw tool (SPIKE-05, ADR 0005). Excalidraw 0.18.1 itself:
+// Pen add-on over Excalidraw's freedraw tool (SPIKE-05, BOARD-02, ADR 0001, ADR 0005).
+// Excalidraw 0.18.1 itself:
 //   + Pointer Events, setPointerCapture; `simulatePressure = pressure === 0.5` at pointerdown;
 //   - pointermove goes through `throttleRAF` without trailing calls and never reads
 //     `getCoalescedEvents()` → a 133–240 Hz pen gives at most ~60 points/s;
+//     (we read `getCoalescedEvents()` on `pointermove` instead of also ingesting
+//     `pointerrawupdate`, because both carry the same samples and using both would duplicate them)
 //   - no pointerId filter → mouse/touchpad moves during a pen stroke are appended to it;
-//   - pressure 0 on pointerdown stays 0 (thin dot at the start), and pointerup appends a point
-//     with the event's pressure (0 for a pen) → thin tail at the end.
-// The add-on fixes all four from the outside, with window capture-phase listeners that run
-// before Excalidraw's handlers (no fork, no patch):
+//   - pressure 0 on pointerdown stays 0 (thin dot at the start), mid-stroke zero dropouts pinch
+//     the line, and pointerup appends a point with the event's pressure (0 for a pen) → thin tail;
+//   - a pen starting with 0.5 followed by real pressure stays simulated, and a pen starting with
+//     0 followed by constant 0.5 (no pressure sensor) stays non-simulated.
+// The add-on fixes these from the outside, with window capture-phase listeners that run before
+// Excalidraw's handlers (no fork, no patch):
 //   1. foreign pointers during a stroke are stopped (stopImmediatePropagation);
-//   2. moves of the stroke's own pointer are taken over: every coalesced sample is appended to
-//      the live freedraw element (`appState.newElement`) with `mutateElement` (re-renders it);
-//   3. leading zero pressures are back-filled with the first real value;
-//   4. after Excalidraw finalises the stroke on pointerup, a trailing zero pressure takes the
-//      last real value (a bubble listener registered *after* Excalidraw's own pointerup
-//      listener, so it runs in the same dispatch, before the history entry is committed).
+//   2. moves of the stroke's own pointer are taken over: every coalesced sample is merged at
+//      1 CSS px (zoom-adjusted) and appended to `appState.newElement` via `mutateElement`;
+//   3. leading zero pressures are back-filled with the first real value, mid-stroke zero dropouts
+//      hold the last real value, and out-of-range pressures are clamped to [0, 1];
+//   4. a pen stroke that started at 0.5 promotes to real pressure on the first non-fake sample;
+//   5. after Excalidraw finalises the stroke on pointerup, `finalizeStrokePressure` repairs any
+//      trailing zero tail and falls back to `simulatePressure: true` for all-zero / constant-0.5 /
+//      constant-1 strokes (registered in a microtask after pointerdown, so it runs after
+//      Excalidraw's own pointerup listener in the same dispatch, before the history entry commits).
 // Relies on Excalidraw internals (newElement is mutable, mutateElement re-renders): the version
 // is pinned exactly and the `pen:*` checks of the self-test guard upgrades.
 import { mutateElement, viewportCoordsToSceneCoords } from '@excalidraw/excalidraw';
 import type { ExcalidrawFreeDrawElement } from '@excalidraw/excalidraw/element/types';
 import type { AppState, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
-import { appendSamples, fixTailPressure, type Sample } from './samples';
+import {
+  clampPressure,
+  detectStrokeInput,
+  minDistanceInScene,
+  type StrokeInputKind,
+} from './config';
+import { appendSamples, finalizeStrokePressure, type Sample } from './samples';
 
 export interface PenStats {
   strokes: number;
@@ -27,6 +41,8 @@ export interface PenStats {
   rejectedForeign: number;
   backfilled: number;
   tailsFixed: number;
+  promoted: number;
+  simulatedFallbacks: number;
   moves: number;
   coalesced: number;
 }
@@ -41,12 +57,22 @@ export interface PenAddon {
 
 type Host = Pick<ExcalidrawImperativeAPI, 'getAppState' | 'getSceneElements'>;
 
+interface ActiveStroke {
+  id: number;
+  kind: StrokeInputKind;
+  initialPressure: number;
+  buffer: Sample[];
+  elementId: string | null;
+}
+
 const zeroStats = (): PenStats => ({
   strokes: 0,
   injected: 0,
   rejectedForeign: 0,
   backfilled: 0,
   tailsFixed: 0,
+  promoted: 0,
+  simulatedFallbacks: 0,
   moves: 0,
   coalesced: 0,
 });
@@ -54,11 +80,19 @@ const zeroStats = (): PenStats => ({
 export function installPenAddon(host: Host, target: Window = window): PenAddon {
   const stats = zeroStats();
   let enabled = true;
-  let active: { id: number; buffer: Sample[]; elementId: string | null } | null = null;
+  let active: ActiveStroke | null = null;
+  let lastStroke: { id: string; kind: StrokeInputKind } | null = null;
+  let pendingUpAfter = false;
 
   const toScene = (e: PointerEvent, st: AppState): Sample => {
     const { x, y } = viewportCoordsToSceneCoords({ clientX: e.clientX, clientY: e.clientY }, st);
     return { x, y, p: e.pressure };
+  };
+
+  const clearPendingUp = () => {
+    pendingUpAfter = false;
+    lastStroke = null;
+    target.removeEventListener('pointerup', onUpAfter);
   };
 
   const onDown = (e: PointerEvent) => {
@@ -70,11 +104,23 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
       return;
     }
     if (host.getAppState().activeTool.type === 'freedraw' && e.button === 0) {
-      active = { id: e.pointerId, buffer: [], elementId: null };
+      const kind = detectStrokeInput(e.pointerType, e.pressure);
+      active = {
+        id: e.pointerId,
+        kind,
+        initialPressure: clampPressure(e.pressure),
+        buffer: [],
+        elementId: null,
+      };
       stats.strokes++;
-      // Excalidraw registers its window pointerup listener while handling this pointerdown;
-      // ours, added after the event, runs after it in the pointerup dispatch.
-      setTimeout(() => target.addEventListener('pointerup', onUpAfter, { once: true }), 0);
+      // Excalidraw registers its window pointerup listener synchronously while handling this
+      // pointerdown; adding ours in a microtask places it strictly after Excalidraw's listener,
+      // before any subsequent pointerup task fires.
+      pendingUpAfter = true;
+      queueMicrotask(() => {
+        if (!enabled || !pendingUpAfter) return;
+        target.addEventListener('pointerup', onUpAfter, { once: true });
+      });
     }
   };
 
@@ -98,17 +144,31 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
       return;
     }
     active.elementId = el.id;
-    const next = appendSamples(el, [...active.buffer, ...samples]);
+    const next = appendSamples(el, [...active.buffer, ...samples], {
+      minDistance: minDistanceInScene(st.zoom.value),
+      allowPromote: active.kind === 'pen',
+      initialPressure: active.initialPressure,
+    });
     active.buffer = [];
-    if (!next.added && !next.backfilled) return;
+    if (!next.added && !next.backfilled && !next.promoted && !next.pressureUpdated) return;
     stats.injected += next.added;
     if (next.backfilled) stats.backfilled++;
+    if (next.promoted) stats.promoted++;
     // informMutation=true: bumps the version, drops the shape cache, triggers a re-render.
     // The store records the stroke once, when Excalidraw finalises it on pointerup.
-    mutateElement(el, { points: next.points, pressures: next.pressures }, true);
+    mutateElement(
+      el,
+      next.promoted
+        ? {
+            points: next.points,
+            pressures: next.pressures,
+            simulatePressure: next.simulatePressure,
+          }
+        : { points: next.points, pressures: next.pressures },
+      true,
+    );
   };
 
-  let lastStrokeId: string | null = null;
   const onUp = (e: PointerEvent) => {
     if (!enabled || !active) return;
     if (e.pointerId !== active.id) {
@@ -116,28 +176,46 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
       e.stopImmediatePropagation();
       return;
     }
-    lastStrokeId = active.elementId ?? (host.getAppState().newElement?.id || null);
+    const id = active.elementId ?? (host.getAppState().newElement?.id || null);
+    lastStroke = id ? { id, kind: active.kind } : null;
     active = null;
   };
 
+  const onCancel = (e: PointerEvent) => {
+    if (!enabled || !active) return;
+    if (e.pointerId !== active.id) {
+      stats.rejectedForeign++;
+      e.stopImmediatePropagation();
+      return;
+    }
+    active = null;
+    clearPendingUp();
+  };
+
   const onUpAfter = () => {
-    const id = lastStrokeId;
-    lastStrokeId = null;
-    if (!enabled || !id) return;
-    const el = host.getSceneElements().find((x) => x.id === id) as
+    const finished = lastStroke;
+    pendingUpAfter = false;
+    lastStroke = null;
+    if (!enabled || !finished) return;
+    const el = host.getSceneElements().find((x) => x.id === finished.id) as
       ExcalidrawFreeDrawElement | undefined;
     if (!el || el.type !== 'freedraw') return;
-    const pressures = fixTailPressure(el);
-    if (!pressures) return;
-    stats.tailsFixed++;
-    mutateElement(el, { pressures }, true);
+    const result = finalizeStrokePressure(el, finished.kind);
+    if (!result) return;
+    if (result.tailFixed) stats.tailsFixed++;
+    if (result.simulatePressure && !el.simulatePressure) stats.simulatedFallbacks++;
+    mutateElement(
+      el,
+      { pressures: result.pressures, simulatePressure: result.simulatePressure },
+      true,
+    );
   };
 
   const opts = { capture: true } as const;
   target.addEventListener('pointerdown', onDown, opts);
   target.addEventListener('pointermove', onMove, opts);
   target.addEventListener('pointerup', onUp, opts);
-  target.addEventListener('pointercancel', onUp, opts);
+  target.addEventListener('pointercancel', onCancel, opts);
 
   return {
     stats,
@@ -147,6 +225,7 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
     setEnabled(v: boolean) {
       enabled = v;
       active = null;
+      if (!v) clearPendingUp();
     },
     reset() {
       Object.assign(stats, zeroStats());
@@ -154,11 +233,11 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
     dispose() {
       enabled = false;
       active = null;
+      clearPendingUp();
       target.removeEventListener('pointerdown', onDown, opts);
       target.removeEventListener('pointermove', onMove, opts);
       target.removeEventListener('pointerup', onUp, opts);
-      target.removeEventListener('pointercancel', onUp, opts);
-      target.removeEventListener('pointerup', onUpAfter);
+      target.removeEventListener('pointercancel', onCancel, opts);
     },
   };
 }

@@ -1,19 +1,23 @@
 // React-independent bridge executing main's `board:command` push requests against `BoardApi`
-// and replying via `invoke('board:command-result', { requestId, result })` (UI-12, ADR 0010).
+// and replying via `invoke('board:command-result', { requestId, result })`
+// (UI-12, UI-13, ADR 0010, ADR 0015).
 //
 // Guarantees:
 // - Exactly one `board:command-result` per `requestId`, for success and for any failure.
 // - Strict FIFO serial execution (including async commands like `snapshotFrame`); a failure
-//   does not stop the queue.
+//   or expiration does not stop the queue.
 // - Early subscription queues commands arriving before `<Board onReady>` fires, bounded by
 //   `MAX_PENDING_BOARD_COMMANDS`. Overflowing commands get an immediate typed error.
-// - No second timeout here: main's `BoardCommandBroker` owns command timeouts.
+// - Main's `BoardCommandBroker` owns execution timeouts. Before starting a queued command,
+//   this bridge checks optional `expiresAt` (epoch ms): expired commands (`now >= expiresAt`)
+//   are not run and reply once with `timeout`. A command that started in time still sends its
+//   real result if it finishes after `expiresAt`.
 // - On detach (`setBoard(null)`) or `dispose()` (unmount), the listener is removed (on dispose)
 //   and any waiting, not-yet-started commands immediately receive a typed `internal` error.
 //   An already-running command finishes and sends its single result.
 // - Never forwards stack traces, raw exception text, `BoardApiError.details`, or command
 //   payloads (which can contain task text) into results or console output.
-import { isBoardApiError, type BoardApiErrorCode } from '@tutor/board';
+import { BUILTIN_CURVES, isBoardApiError, type BoardApiErrorCode } from '@tutor/board';
 import type {
   BoardApi,
   BoardCommand,
@@ -28,12 +32,55 @@ import type { TutorApi } from '../theme/bridge';
 /** Maximum commands waiting for `<Board onReady>` or behind an active command. */
 export const MAX_PENDING_BOARD_COMMANDS = 64;
 
+/** Maximum length of `BoardCommandError.message` in `@tutor/contracts`. */
+const MAX_BOARD_ERROR_MESSAGE_LENGTH = 1000;
+
 const INTERNAL_ERROR_MESSAGE = 'Board command failed due to an internal error.';
 const QUEUE_FULL_MESSAGE = 'Board command queue is full.';
 const BOARD_UNMOUNTED_MESSAGE = 'Board unmounted before command could run.';
+const COMMAND_EXPIRED_MESSAGE = 'Board command expired before it started and was not drawn.';
+const UNKNOWN_CURVE_PREFIX = 'Board error (unknown_curve): curve id is not in the catalogue.';
+const AVAILABLE_CURVES_LABEL = ' Available curves: ';
 
 /**
- * Exhaustive mapping from `@tutor/board`'s 8 error codes to the IPC contract's 4 error codes.
+ * Formats a fixed `unknown_curve` error message listing catalogue ids within `maxLength`.
+ * Never truncates inside an id; appends the count of omitted ids when the full list does not fit.
+ */
+export function formatUnknownCurveMessage(
+  curveIds: readonly string[],
+  maxLength = MAX_BOARD_ERROR_MESSAGE_LENGTH,
+): string {
+  if (curveIds.length === 0) return UNKNOWN_CURVE_PREFIX;
+
+  const header = `${UNKNOWN_CURVE_PREFIX}${AVAILABLE_CURVES_LABEL}`;
+  const full = `${header}${curveIds.join(', ')}.`;
+  if (full.length <= maxLength) return full;
+
+  const included: string[] = [];
+  let listLength = 0;
+  for (const [index, id] of curveIds.entries()) {
+    const separatorLength = included.length === 0 ? 0 : 2;
+    const nextListLength = listLength + separatorLength + id.length;
+    const remaining = curveIds.length - (index + 1);
+    const suffix = `, and ${remaining} more.`;
+    const totalLength = header.length + nextListLength + suffix.length;
+    if (totalLength > maxLength) break;
+    included.push(id);
+    listLength = nextListLength;
+  }
+
+  const remaining = curveIds.length - included.length;
+  if (included.length === 0) {
+    return `${UNKNOWN_CURVE_PREFIX} (${remaining} available curves not shown.)`;
+  }
+  return `${header}${included.join(', ')}, and ${remaining} more.`;
+}
+
+const UNKNOWN_CURVE_MESSAGE = formatUnknownCurveMessage(BUILTIN_CURVES.map((curve) => curve.id));
+
+/**
+ * Exhaustive mapping from `@tutor/board`'s 8 error codes to the IPC contract's 5 error codes
+ * (`timeout` is produced when a command's `expiresAt` passes before it starts).
  * Uses fixed safe messages so raw exception text or input details never leave the renderer.
  * Keeping this `satisfies Record<BoardApiErrorCode, ...>` makes new board error codes fail tsc.
  */
@@ -68,7 +115,7 @@ const BOARD_API_ERROR_MAP = {
   },
   unknown_curve: {
     code: 'invalid_input',
-    message: 'Board error (unknown_curve): curve id is not in the catalogue.',
+    message: UNKNOWN_CURVE_MESSAGE,
   },
 } as const satisfies Record<
   BoardApiErrorCode,
@@ -78,6 +125,8 @@ const BOARD_API_ERROR_MAP = {
 export interface BoardCommandBridgeOptions {
   /** Override `MAX_PENDING_BOARD_COMMANDS` (must be a positive integer). */
   readonly maxQueueSize?: number;
+  /** Clock returning epoch ms for `expiresAt` checks before start (defaults to `Date.now`). */
+  readonly now?: () => number;
 }
 
 function assertNever(_value: never): never {
@@ -146,6 +195,7 @@ async function executeBoardCommand(
 export class BoardCommandBridge {
   readonly #api: TutorApi | undefined;
   readonly #maxQueueSize: number;
+  readonly #now: () => number;
   readonly #queue: BoardCommandPushPayload[] = [];
   #board: BoardApi | null = null;
   #unsubscribe: (() => void) | null = null;
@@ -160,6 +210,7 @@ export class BoardCommandBridge {
     }
     this.#api = api;
     this.#maxQueueSize = maxQueueSize;
+    this.#now = options.now ?? (() => Date.now());
   }
 
   /** Subscribes to `board:command` and returns an idempotent unsubscribe function. */
@@ -249,14 +300,31 @@ export class BoardCommandBridge {
     }
   }
 
+  #isExpired(payload: BoardCommandPushPayload): boolean {
+    return payload.expiresAt !== undefined && this.#now() >= payload.expiresAt;
+  }
+
   #pump(): void {
-    if (this.#running || !this.#board) return;
-    const next = this.#queue.shift();
-    if (!next) return;
-    const board = this.#board;
-    this.#running = true;
-    this.#activeRequestId = next.requestId;
-    void this.#runCommand(board, next);
+    while (!this.#running && this.#board && this.#queue.length > 0) {
+      const next = this.#queue.shift();
+      if (!next) return;
+      if (this.#isExpired(next)) {
+        console.warn('[board-bridge] dropped expired board command before start', {
+          requestId: next.requestId,
+          method: next.command.method,
+        });
+        this.#reply(next.requestId, {
+          ok: false,
+          error: { code: 'timeout', message: COMMAND_EXPIRED_MESSAGE },
+        });
+        continue;
+      }
+      const board = this.#board;
+      this.#running = true;
+      this.#activeRequestId = next.requestId;
+      void this.#runCommand(board, next);
+      return;
+    }
   }
 
   async #runCommand(board: BoardApi, payload: BoardCommandPushPayload): Promise<void> {

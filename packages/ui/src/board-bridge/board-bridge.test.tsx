@@ -12,6 +12,8 @@ import type {
 } from '@tutor/contracts';
 
 // Avoid loading Excalidraw and its CSS through the `@tutor/board` barrel inside jsdom.
+// `BUILTIN_CURVES` mirrors the ids exported from `packages/board/src/curves/catalog.ts`
+// (`packages/ui/tsconfig.json` has `rootDir: "src"`, so tests cannot import that file directly).
 vi.mock('@tutor/board', () => {
   class MockBoardApiError extends Error {
     override readonly name = 'BoardApiError';
@@ -23,16 +25,40 @@ vi.mock('@tutor/board', () => {
       super(message);
     }
   }
+  const BUILTIN_CURVE_IDS = [
+    'demand',
+    'supply',
+    'ad',
+    'as',
+    'ad-as',
+    'is-lm',
+    'phillips',
+    'ppf',
+    'labor-market',
+    'budget-constraint',
+    'indifference',
+    'cost-curves',
+  ] as const;
   return {
+    BUILTIN_CURVES: BUILTIN_CURVE_IDS.map((id) => ({ id })),
     BoardApiError: MockBoardApiError,
     isBoardApiError: (error: unknown): error is MockBoardApiError =>
       error instanceof MockBoardApiError,
   };
 });
 
-import { BoardApiError, type BoardApiErrorCode, type BoardHandle } from '@tutor/board';
+import {
+  BUILTIN_CURVES,
+  BoardApiError,
+  type BoardApiErrorCode,
+  type BoardHandle,
+} from '@tutor/board';
 import type { TutorApi } from '../theme/bridge';
-import { BoardCommandBridge, MAX_PENDING_BOARD_COMMANDS } from './board-bridge';
+import {
+  BoardCommandBridge,
+  MAX_PENDING_BOARD_COMMANDS,
+  formatUnknownCurveMessage,
+} from './board-bridge';
 import { useBoardBridge } from './use-board-bridge';
 
 afterEach(() => {
@@ -645,6 +671,385 @@ describe('BoardCommandBridge', () => {
     expect(resultsById(fake.results, 'dup-1')).toHaveLength(1);
 
     disconnect();
+  });
+
+  it('drops a command that is already expired on arrival and runs the next one', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const now = 1_000;
+    const fake = createFakeTutorApi();
+    const board = createFakeBoardApi({
+      add: vi.fn((input: AddElementInput) =>
+        Promise.resolve({ id: 'frame' in input.element ? input.element.frame : 'el' }),
+      ),
+    });
+    const bridge = new BoardCommandBridge(fake.api, { now: () => now });
+    const disconnect = bridge.connect();
+    bridge.setBoard(board);
+
+    fake.push({
+      requestId: 'exp-arrival',
+      expiresAt: 999,
+      command: { method: 'add', input: { element: { frame: 'SECRET_EXPIRED' } } },
+    });
+    fake.push({
+      requestId: 'fresh-after-exp',
+      expiresAt: 1_001,
+      command: { method: 'add', input: { element: { frame: 'OK' } } },
+    });
+
+    await waitFor(() => expect(fake.results).toHaveLength(2));
+    expect(resultsById(fake.results, 'exp-arrival')).toEqual([
+      {
+        requestId: 'exp-arrival',
+        result: {
+          ok: false,
+          error: {
+            code: 'timeout',
+            message: 'Board command expired before it started and was not drawn.',
+          },
+        },
+      },
+    ]);
+    expect(resultsById(fake.results, 'fresh-after-exp')).toEqual([
+      {
+        requestId: 'fresh-after-exp',
+        result: { ok: true, data: { method: 'add', output: { id: 'OK' } } },
+      },
+    ]);
+    expect(board.add).toHaveBeenCalledTimes(1);
+    expect(board.add).toHaveBeenCalledWith({ element: { frame: 'OK' } });
+    expect(JSON.stringify(warnSpy.mock.calls)).not.toContain('SECRET_EXPIRED');
+
+    disconnect();
+  });
+
+  it('drops commands that expire while waiting for the board', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let now = 1_000;
+    const fake = createFakeTutorApi();
+    const board = createFakeBoardApi({
+      add: vi.fn((input: AddElementInput) =>
+        Promise.resolve({ id: 'frame' in input.element ? input.element.frame : 'el' }),
+      ),
+    });
+    const bridge = new BoardCommandBridge(fake.api, { now: () => now });
+    const disconnect = bridge.connect();
+
+    fake.push({
+      requestId: 'wait-exp',
+      expiresAt: 1_500,
+      command: { method: 'add', input: { element: { frame: 'Expired' } } },
+    });
+    fake.push({
+      requestId: 'wait-fresh',
+      expiresAt: 2_500,
+      command: { method: 'add', input: { element: { frame: 'Fresh' } } },
+    });
+    expect(fake.results).toHaveLength(0);
+
+    // Clock crosses wait-exp's deadline before the board becomes ready.
+    now = 2_000;
+    bridge.setBoard(board);
+    await waitFor(() => expect(fake.results).toHaveLength(2));
+
+    expect(resultsById(fake.results, 'wait-exp')).toEqual([
+      {
+        requestId: 'wait-exp',
+        result: {
+          ok: false,
+          error: {
+            code: 'timeout',
+            message: 'Board command expired before it started and was not drawn.',
+          },
+        },
+      },
+    ]);
+    expect(resultsById(fake.results, 'wait-fresh')).toEqual([
+      {
+        requestId: 'wait-fresh',
+        result: { ok: true, data: { method: 'add', output: { id: 'Fresh' } } },
+      },
+    ]);
+    expect(board.add).toHaveBeenCalledTimes(1);
+    expect(board.add).toHaveBeenCalledWith({ element: { frame: 'Fresh' } });
+
+    disconnect();
+  });
+
+  it('drops commands that expire behind a slow command and keeps running later ones', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let now = 1_000;
+    const slow = createDeferred<{ id: string }>();
+    const fake = createFakeTutorApi();
+    const board = createFakeBoardApi({
+      add: vi.fn((input: AddElementInput) => {
+        const label = 'frame' in input.element ? input.element.frame : 'el';
+        if (label === 'Slow') return slow.promise;
+        return Promise.resolve({ id: label });
+      }),
+    });
+    const bridge = new BoardCommandBridge(fake.api, { now: () => now });
+    const disconnect = bridge.connect();
+    bridge.setBoard(board);
+
+    fake.push({
+      requestId: 'slow-1',
+      expiresAt: 1_500,
+      command: { method: 'add', input: { element: { frame: 'Slow' } } },
+    });
+    fake.push({
+      requestId: 'behind-exp',
+      expiresAt: 2_000,
+      command: { method: 'add', input: { element: { frame: 'BehindExpired' } } },
+    });
+    fake.push({
+      requestId: 'behind-fresh',
+      expiresAt: 3_000,
+      command: { method: 'add', input: { element: { frame: 'BehindFresh' } } },
+    });
+
+    await waitFor(() => expect(board.add).toHaveBeenCalledTimes(1));
+    // Slow command finishes after its own deadline and after behind-exp's deadline.
+    now = 2_500;
+    slow.resolve({ id: 'slow-done' });
+
+    await waitFor(() => expect(fake.results).toHaveLength(3));
+    expect(resultsById(fake.results, 'slow-1')).toEqual([
+      {
+        requestId: 'slow-1',
+        result: { ok: true, data: { method: 'add', output: { id: 'slow-done' } } },
+      },
+    ]);
+    expect(resultsById(fake.results, 'behind-exp')).toEqual([
+      {
+        requestId: 'behind-exp',
+        result: {
+          ok: false,
+          error: {
+            code: 'timeout',
+            message: 'Board command expired before it started and was not drawn.',
+          },
+        },
+      },
+    ]);
+    expect(resultsById(fake.results, 'behind-fresh')).toEqual([
+      {
+        requestId: 'behind-fresh',
+        result: { ok: true, data: { method: 'add', output: { id: 'BehindFresh' } } },
+      },
+    ]);
+    expect(board.add).toHaveBeenCalledTimes(2);
+
+    disconnect();
+  });
+
+  it('treats now === expiresAt as expired and now < expiresAt as runnable', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const now = 5_000;
+    const fake = createFakeTutorApi();
+    const board = createFakeBoardApi({
+      add: vi.fn((input: AddElementInput) =>
+        Promise.resolve({ id: 'frame' in input.element ? input.element.frame : 'el' }),
+      ),
+    });
+    const bridge = new BoardCommandBridge(fake.api, { now: () => now });
+    const disconnect = bridge.connect();
+    bridge.setBoard(board);
+
+    fake.push({
+      requestId: 'at-limit',
+      expiresAt: 5_000,
+      command: { method: 'add', input: { element: { frame: 'AtLimit' } } },
+    });
+    fake.push({
+      requestId: 'before-limit',
+      expiresAt: 5_001,
+      command: { method: 'add', input: { element: { frame: 'BeforeLimit' } } },
+    });
+
+    await waitFor(() => expect(fake.results).toHaveLength(2));
+    expect(resultsById(fake.results, 'at-limit')).toEqual([
+      {
+        requestId: 'at-limit',
+        result: {
+          ok: false,
+          error: {
+            code: 'timeout',
+            message: 'Board command expired before it started and was not drawn.',
+          },
+        },
+      },
+    ]);
+    expect(resultsById(fake.results, 'before-limit')).toEqual([
+      {
+        requestId: 'before-limit',
+        result: { ok: true, data: { method: 'add', output: { id: 'BeforeLimit' } } },
+      },
+    ]);
+    expect(board.add).toHaveBeenCalledTimes(1);
+
+    disconnect();
+  });
+
+  it('runs commands without expiresAt normally regardless of the clock', async () => {
+    const nowSpy = vi.fn(() => Number.MAX_SAFE_INTEGER);
+    const fake = createFakeTutorApi();
+    const board = createFakeBoardApi({ add: vi.fn(() => Promise.resolve({ id: 'no-exp' })) });
+    const bridge = new BoardCommandBridge(fake.api, { now: nowSpy });
+    const disconnect = bridge.connect();
+    bridge.setBoard(board);
+
+    fake.push({
+      requestId: 'no-expiry',
+      command: { method: 'add', input: { element: { frame: 'NoExpiry' } } },
+    });
+
+    await waitFor(() => expect(fake.results).toHaveLength(1));
+    expect(fake.results).toEqual([
+      {
+        requestId: 'no-expiry',
+        result: { ok: true, data: { method: 'add', output: { id: 'no-exp' } } },
+      },
+    ]);
+    expect(nowSpy).not.toHaveBeenCalled();
+
+    disconnect();
+  });
+
+  it('sends the real result when a command started in time finishes after expiresAt', async () => {
+    let now = 1_000;
+    const deferredOk = createDeferred<{ id: string }>();
+    const deferredErr = createDeferred<{ id: string }>();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const fake = createFakeTutorApi();
+    const board = createFakeBoardApi({
+      add: vi.fn((input: AddElementInput) => {
+        const label = 'frame' in input.element ? input.element.frame : 'el';
+        return label === 'LateOk' ? deferredOk.promise : deferredErr.promise;
+      }),
+    });
+    const bridge = new BoardCommandBridge(fake.api, { now: () => now });
+    const disconnect = bridge.connect();
+    bridge.setBoard(board);
+
+    fake.push({
+      requestId: 'late-ok',
+      expiresAt: 1_500,
+      command: { method: 'add', input: { element: { frame: 'LateOk' } } },
+    });
+    await waitFor(() => expect(board.add).toHaveBeenCalledTimes(1));
+    now = 9_999;
+    deferredOk.resolve({ id: 'finished-late' });
+
+    await waitFor(() => expect(resultsById(fake.results, 'late-ok')).toHaveLength(1));
+    expect(resultsById(fake.results, 'late-ok')).toEqual([
+      {
+        requestId: 'late-ok',
+        result: { ok: true, data: { method: 'add', output: { id: 'finished-late' } } },
+      },
+    ]);
+
+    now = 2_000;
+    fake.push({
+      requestId: 'late-err',
+      expiresAt: 2_500,
+      command: { method: 'add', input: { element: { frame: 'LateErr' } } },
+    });
+    await waitFor(() => expect(board.add).toHaveBeenCalledTimes(2));
+    now = 10_000;
+    deferredErr.reject(new BoardApiError('not_found', 'raw missing'));
+
+    await waitFor(() => expect(resultsById(fake.results, 'late-err')).toHaveLength(1));
+    const lateErr = resultsById(fake.results, 'late-err')[0];
+    expect(lateErr?.result.ok).toBe(false);
+    if (lateErr && !lateErr.result.ok) {
+      expect(lateErr.result.error.code).toBe('not_found');
+    }
+
+    disconnect();
+  });
+
+  it('lists curve ids on unknown_curve without leaking input or exception text', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const inputCurveSecret = 'SECRET_CURVE_INPUT_7741';
+    const rawExceptionSecret = 'SECRET_CURVE_EXCEPTION_8822';
+    const detailsSecret = 'SECRET_CURVE_DETAILS_9933';
+    const fake = createFakeTutorApi();
+    const board = createFakeBoardApi({
+      add: vi.fn(() =>
+        Promise.reject(
+          new BoardApiError('unknown_curve', rawExceptionSecret, {
+            curve: inputCurveSecret,
+            available: [detailsSecret],
+          }),
+        ),
+      ),
+    });
+    const bridge = new BoardCommandBridge(fake.api);
+    const disconnect = bridge.connect();
+    bridge.setBoard(board);
+
+    fake.push({
+      requestId: 'uc-1',
+      command: {
+        method: 'add',
+        input: {
+          frameId: 'f1',
+          element: { curve: inputCurveSecret, shift: { from: 0, to: 1 } },
+        },
+      },
+    });
+
+    await waitFor(() => expect(fake.results).toHaveLength(1));
+    const entry = fake.results[0];
+    expect(entry?.result.ok).toBe(false);
+    if (entry && !entry.result.ok) {
+      expect(entry.result.error.code).toBe('invalid_input');
+      expect(entry.result.error.message.length).toBeLessThanOrEqual(1000);
+      for (const curve of BUILTIN_CURVES) {
+        expect(entry.result.error.message).toContain(curve.id);
+      }
+      expect(entry.result.error.message).not.toContain(inputCurveSecret);
+      expect(entry.result.error.message).not.toContain(rawExceptionSecret);
+      expect(entry.result.error.message).not.toContain(detailsSecret);
+    }
+
+    const serializedConsole = JSON.stringify(errorSpy.mock.calls);
+    expect(serializedConsole).not.toContain(inputCurveSecret);
+    expect(serializedConsole).not.toContain(rawExceptionSecret);
+    expect(serializedConsole).not.toContain(detailsSecret);
+
+    disconnect();
+  });
+
+  it('truncates long curve id lists at a whole id within the 1000-character contract limit', () => {
+    const longIds = Array.from(
+      { length: 80 },
+      (_, index) => `curve-entry-${String(index).padStart(3, '0')}`,
+    );
+    const message = formatUnknownCurveMessage(longIds);
+
+    expect(message.length).toBeLessThanOrEqual(1000);
+    const prefix =
+      'Board error (unknown_curve): curve id is not in the catalogue. Available curves: ';
+    expect(message.startsWith(prefix)).toBe(true);
+
+    const suffixMatch = /, and (\d+) more\.$/.exec(message);
+    expect(suffixMatch).not.toBeNull();
+    const omittedCount = Number(suffixMatch?.[1]);
+    expect(omittedCount).toBeGreaterThan(0);
+    expect(omittedCount).toBeLessThan(longIds.length);
+
+    const listEnd = message.length - (suffixMatch?.[0].length ?? 0);
+    const listPart = message.slice(prefix.length, listEnd);
+    const includedIds = listPart.split(', ');
+    expect(includedIds).toEqual(longIds.slice(0, longIds.length - omittedCount));
+
+    // When even the first id does not fit, no partial id is emitted.
+    const hugeOnly = formatUnknownCurveMessage(['x'.repeat(1000), 'y'.repeat(1000)]);
+    expect(hugeOnly.length).toBeLessThanOrEqual(1000);
+    expect(hugeOnly).toContain('2 available curves not shown');
+    expect(hugeOnly).not.toContain('xxxx');
   });
 });
 

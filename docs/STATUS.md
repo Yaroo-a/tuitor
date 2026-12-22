@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **43 / 98**
+Готово: **46 / 98**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -43,17 +43,17 @@
 | AGENT-02 | Providers: antigravity, claude-code | agent-bridge | M1 | S | AGENT-01, SPIKE-03 | done | PR #17 |
 | AGENT-03 | MCP server skeleton + renderer bridge | agent-bridge | M1 | M | CONTRACT-04, CONTRACT-02 | done | PR #20 (Antigravity) |
 | AGENT-04 | MCP board tools (M1) | agent-bridge | M1 | S | AGENT-03, BOARD-04, BOARD-05, BOARD-06 | done | tuitor#14 |
-| AGENT-05 | Host tools in the MCP server | agent-bridge | M1 | S | AGENT-01, AGENT-04, CONTRACT-09 | review | tuitor#22 APPROVE |
+| AGENT-05 | Host tools in the MCP server | agent-bridge | M1 | S | AGENT-01, AGENT-04, CONTRACT-09 | done | tuitor#22 (Antigravity) |
 | CHECK-01 | Local checkers | learning-engine | M1 | S | CONTRACT-05 | done | PR #12 (Antigravity) |
 | LESSON-01 | Template loader + minimal runner | learning-engine | M1 | M | CONTRACT-05, CONTRACT-04 | done | PR #15 |
 | LESSON-07 | Runner and prompts on CONTRACT-08 | learning-engine | M1 | S | CONTRACT-08, LESSON-01 | done | tuitor#10 (Antigravity) |
 | LESSON-08 | Runner check lifecycle and check prompt | learning-engine | M1 | M | LESSON-07 | done | tuitor#18 (Antigravity) |
-| LESSON-09 | One checkable task per stage | learning-engine | M1 | S | LESSON-08 | review | tuitor#23 APPROVE |
+| LESSON-09 | One checkable task per stage | learning-engine | M1 | S | LESSON-08 | done | tuitor#23 (Antigravity) |
 | UI-01 | Design system, themes, lesson layout | ui-pet | M1 | M | SHELL-01 | done | PR #24 |
 | UI-02 | Chat panel | ui-pet | M1 | M | UI-01, AGENT-01 | done | tuitor#1 |
 | UI-11 | Chat hides tool payloads | ui-pet | M1 | S | UI-02, CONTRACT-08 | done | tuitor#11 (Antigravity) |
 | UI-12 | Board command bridge in the renderer | ui-pet | M1 | S | BOARD-06, SHELL-02 | done | tuitor#15 (Antigravity) |
-| UI-13 | Board bridge: expired commands, curve ids | ui-pet | M1 | S | CONTRACT-09, UI-12 | review | tuitor#20 APPROVE |
+| UI-13 | Board bridge: expired commands, curve ids | ui-pet | M1 | S | CONTRACT-09, UI-12 | done | tuitor#20 (Antigravity) |
 | UI-14 | Lesson wiring in the renderer | ui-pet | M1 | M | CONTRACT-09, BOARD-13, UI-13, SHELL-09 | todo |  |
 | QA-01 | Testkit: fake ACP agent + e2e harness | qa | M1 | M | CONTRACT-04, SHELL-01 | done | PR #23 |
 | QA-02 | M1 vertical slice e2e | qa | M1 | S | AGENT-05, UI-02, LESSON-01, SHELL-03, UI-12, SHELL-06, SHELL-09, UI-14 | todo |  |

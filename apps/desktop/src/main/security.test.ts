@@ -4,8 +4,13 @@ import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   CONTENT_SECURITY_POLICY,
+  buildDevContentSecurityPolicy,
+  contentSecurityPolicyForUrl,
+  createDevCspNonceSource,
   devServerOrigin,
+  generateCspNonce,
   isAppUrl,
+  isDevServerUrl,
   isInsideDir,
   isPermissionAllowed,
   isRequestAllowed,
@@ -19,6 +24,7 @@ describe('CONTENT_SECURITY_POLICY', () => {
     expect(CONTENT_SECURITY_POLICY).not.toMatch(/https?:|wss?:|\*/);
     const script = CONTENT_SECURITY_POLICY.split('; ').find((d) => d.startsWith('script-src'));
     expect(script).toBe("script-src 'self'");
+    expect(script).not.toContain("'unsafe-inline'");
     expect(CONTENT_SECURITY_POLICY).toContain("object-src 'none'");
     expect(CONTENT_SECURITY_POLICY).toContain("base-uri 'none'");
   });
@@ -32,6 +38,73 @@ describe('CONTENT_SECURITY_POLICY', () => {
     const html = readFileSync(new URL('../renderer/index.html', import.meta.url), 'utf8');
     const meta = /http-equiv="Content-Security-Policy"\s+content="([^"]*)"/.exec(html);
     if (meta) expect(meta[1]).not.toMatch(/https?:|wss?:|\*/);
+  });
+});
+
+describe('dev CSP', () => {
+  it('allows only the exact loopback dev origin and optional nonce without unsafe-inline in script-src', () => {
+    const devCsp = buildDevContentSecurityPolicy('http://localhost:5173');
+    const devScript = devCsp.split('; ').find((d) => d.startsWith('script-src'));
+    expect(devScript).toBe("script-src 'self' http://localhost:5173");
+    expect(devScript).not.toContain("'unsafe-inline'");
+    expect(devCsp).toContain(
+      "connect-src 'self' data: blob: http://localhost:5173 ws://localhost:5173",
+    );
+    expect(devCsp).not.toMatch(/https:|wss:|esm\.sh|\*/);
+    expect(devCsp).toContain("object-src 'none'");
+
+    const nonceCsp = buildDevContentSecurityPolicy('http://localhost:5173', 'AbCdEf0123456789+/');
+    const nonceScript = nonceCsp.split('; ').find((d) => d.startsWith('script-src'));
+    expect(nonceScript).toBe("script-src 'self' http://localhost:5173 'nonce-AbCdEf0123456789+/'");
+    expect(nonceScript).not.toContain("'unsafe-inline'");
+
+    expect(() => buildDevContentSecurityPolicy('https://localhost:5173')).toThrow();
+    expect(() => buildDevContentSecurityPolicy('http://example.com:5173')).toThrow();
+    expect(() => buildDevContentSecurityPolicy('http://localhost:5173', 'bad nonce;')).toThrow();
+  });
+
+  it('generates distinct cryptographic nonces per page load and reuses a nonce for subresources', () => {
+    const first = generateCspNonce();
+    const second = generateCspNonce();
+    expect(first).not.toBe(second);
+    expect(buildDevContentSecurityPolicy('http://localhost:5173', first)).toContain(
+      `'nonce-${first}'`,
+    );
+
+    const source = createDevCspNonceSource();
+    const load1Main = source.nextForRequest(1, 'mainFrame');
+    const load1Script = source.nextForRequest(1, 'script');
+    const load2Main = source.nextForRequest(1, 'mainFrame');
+    expect(load1Script).toBe(load1Main);
+    expect(load2Main).not.toBe(load1Main);
+
+    source.delete(1);
+    const load3 = source.nextForRequest(1, 'script');
+    expect(load3).not.toBe(load2Main);
+  });
+
+  it('uses dev CSP only for matching devOrigin URLs and keeps prod CSP everywhere else', () => {
+    expect(isDevServerUrl('http://localhost:5173/index.html', dev)).toBe(true);
+    expect(isDevServerUrl('http://localhost:9999/index.html', dev)).toBe(false);
+    expect(isDevServerUrl('http://localhost:5173/index.html', prod)).toBe(false);
+    expect(isDevServerUrl('not a url', dev)).toBe(false);
+
+    expect(contentSecurityPolicyForUrl('file:///app/out/renderer/index.html', prod)).toBe(
+      CONTENT_SECURITY_POLICY,
+    );
+    expect(contentSecurityPolicyForUrl('http://localhost:5173/', prod)).toBe(
+      CONTENT_SECURITY_POLICY,
+    );
+    const nonce = 'AbCdEf0123456789+/';
+    expect(contentSecurityPolicyForUrl('http://localhost:5173/index.html', dev, nonce)).toBe(
+      buildDevContentSecurityPolicy('http://localhost:5173', nonce),
+    );
+    expect(contentSecurityPolicyForUrl('http://localhost:9999/', dev, nonce)).toBe(
+      CONTENT_SECURITY_POLICY,
+    );
+    expect(contentSecurityPolicyForUrl('file:///app/out/renderer/index.html', dev, nonce)).toBe(
+      CONTENT_SECURITY_POLICY,
+    );
   });
 });
 

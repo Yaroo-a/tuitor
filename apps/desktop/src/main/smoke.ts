@@ -117,9 +117,16 @@ export async function runSmoke(
     }),
   );
   checks.push(
+    await check('config:update applies empty patch', async () => {
+      const raw = await js<unknown>(`window.tutor.invoke('config:update', { patch: {} })`);
+      const parsed = RedactedAppConfig.safeParse(raw);
+      return parsed.success || 'response does not match RedactedAppConfig';
+    }),
+  );
+  checks.push(
     await check('stub channel reports not_implemented', async () => {
       const msg = await js<string>(
-        `window.tutor.invoke('config:update', { patch: {} }).then(() => 'resolved', (e) => String(e.message))`,
+        `window.tutor.invoke('lesson:stop', { lessonId: 'lesson-1' }).then(() => 'resolved', (e) => String(e.message))`,
       );
       return msg.includes('not_implemented') || msg;
     }),

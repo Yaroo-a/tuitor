@@ -36,7 +36,19 @@ export type PushTarget = {
 };
 
 export type IpcErrorCode =
-  'untrusted_sender' | 'invalid_request' | 'invalid_response' | 'not_implemented';
+  | 'untrusted_sender'
+  | 'invalid_request'
+  | 'invalid_response'
+  | 'invalid_session'
+  | 'invalid_path'
+  | 'config_error'
+  | 'not_implemented'
+  | 'internal';
+
+export type RegisterIpcOptions = {
+  /** Logger for non-IpcError handler exceptions (defaults to `console.error`). */
+  readonly logError?: (line: string) => void;
+};
 
 /**
  * Error thrown to the renderer. Electron serialises only `message`, so the code is its prefix:
@@ -61,10 +73,12 @@ export function registerIpcHandlers(
   ipcMain: IpcMainLike,
   handlers: InvokeHandlers,
   isTrustedSender: (event: unknown) => boolean,
+  options: RegisterIpcOptions = {},
 ): () => void {
+  const logError = options.logError ?? ((line) => console.error(line));
   for (const channel of INVOKE_CHANNELS) {
     ipcMain.handle(channel, (event, raw) =>
-      handleInvoke(channel, handlers, event, raw, isTrustedSender),
+      handleInvoke(channel, handlers, event, raw, isTrustedSender, logError),
     );
   }
   return () => {
@@ -78,6 +92,7 @@ async function handleInvoke(
   event: unknown,
   raw: unknown,
   isTrustedSender: (event: unknown) => boolean,
+  logError: (line: string) => void,
 ): Promise<unknown> {
   if (!isTrustedSender(event)) {
     throw new IpcError('untrusted_sender', `IPC "${channel}" from a page that is not the app`);
@@ -88,7 +103,16 @@ async function handleInvoke(
     throw new IpcError('invalid_request', `${request.error.message}: ${where}`);
   }
   const handler = handlers[channel] as (request: unknown) => unknown;
-  const response = parseIpcResponse(channel, await handler(request.data));
+  let rawResponse: unknown;
+  try {
+    rawResponse = await handler(request.data);
+  } catch (error) {
+    if (error instanceof IpcError) throw error;
+    const detail = error instanceof Error ? (error.stack ?? error.message) : String(error);
+    logError(`[ipc] unhandled error in "${channel}": ${detail}`);
+    throw new IpcError('internal', `internal error in "${channel}"`);
+  }
+  const response = parseIpcResponse(channel, rawResponse);
   if (!response.ok) {
     const where = response.error.issues.map((i) => i.path || '(root)').join(', ');
     throw new IpcError('invalid_response', `${response.error.message}: ${where}`);

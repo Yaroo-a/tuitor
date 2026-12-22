@@ -1,16 +1,19 @@
-// Electron main process (SHELL-01): one window, sandboxed renderer without Node, offline
-// security policy, Chromium switches from config (ADR 0001), typed IPC over the contract
-// registry (ADR 0010). Config loader/event bus — SHELL-02; service host — SHELL-03.
+// Electron main process (SHELL-01/SHELL-02): one window, sandboxed renderer without Node, offline
+// security policy (strict prod CSP, dev-only CSP for Vite React Refresh), Chromium switches from
+// config (ADR 0001), full config store, typed event bus, and typed IPC over the contract registry
+// (ADR 0010). Service host — SHELL-03.
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain, session } from 'electron';
-import { createSkeletonHandlers } from './handlers.js';
+import { BoardCommandBroker, DEFAULT_BOARD_COMMAND_TIMEOUT_MS } from './board-command-broker.js';
+import { ConfigStore } from './config-store.js';
+import { EventBus } from './event-bus.js';
+import { createAppHandlers } from './handlers.js';
 import { registerIpcHandlers } from './ipc.js';
 import { chromiumSwitches } from './platform-switches.js';
-import { devServerOrigin } from './security.js';
+import { createDevCspNonceSource, devServerOrigin } from './security.js';
 import { isSmokeMode, runSmoke, watchContents } from './smoke.js';
-import { loadStartupConfig } from './startup-config.js';
 import {
   applySessionSecurity,
   createMainWindow,
@@ -29,9 +32,17 @@ if (smoke) {
   );
 }
 
-const startup = loadStartupConfig(join(app.getPath('userData'), 'config.json'));
-if (startup.warning) console.warn(`[config] ${startup.warning}`);
-const config = startup.config;
+const configStore = new ConfigStore(join(app.getPath('userData'), 'config.json'));
+const loaded = configStore.load();
+const config = loaded.config;
+// `configStore.load()` logs any `ConfigLoadError` to stderr once (paths only, no secrets).
+// Delivery of `loadError` to the renderer comes with CONTRACT-07 + SHELL-03 (ADR 0011).
+
+const eventBus = new EventBus();
+const boardCommands = new BoardCommandBroker({
+  defaultTimeoutMs: DEFAULT_BOARD_COMMAND_TIMEOUT_MS,
+});
+const devCspNonces = createDevCspNonceSource();
 
 // Switches must be set before `ready` (ADR 0001).
 for (const [name, value] of chromiumSwitches(
@@ -73,7 +84,12 @@ if (!app.requestSingleInstanceLock()) {
       hidden: smoke,
     });
     mainWindow = win;
+    const webContentsId = win.webContents.id;
+    const detachBus = eventBus.attachPushTarget(win.webContents);
     win.on('closed', () => {
+      detachBus();
+      devCspNonces.delete(webContentsId);
+      boardCommands.dispose();
       if (mainWindow === win) mainWindow = null;
     });
     if (smoke) {
@@ -83,16 +99,25 @@ if (!app.requestSingleInstanceLock()) {
   };
 
   void app.whenReady().then(() => {
-    applySessionSecurity(session.defaultSession, paths, policy);
+    applySessionSecurity(session.defaultSession, paths, policy, devCspNonces);
     registerIpcHandlers(
       ipcMain,
-      createSkeletonHandlers(() => config),
+      createAppHandlers({
+        configStore,
+        boardCommands,
+        // Active ACP session ownership moves to the service host in SHELL-03.
+        getActiveSessionId: () => null,
+      }),
       (event) => isTrustedIpcSender(event, paths, policy),
     );
     open();
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) open();
     });
+  });
+
+  app.on('before-quit', () => {
+    boardCommands.dispose();
   });
 
   app.on('window-all-closed', () => {

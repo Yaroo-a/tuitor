@@ -4,10 +4,14 @@ import { fileURLToPath } from 'node:url';
 import { BrowserWindow, net, type Session, type WebContents } from 'electron';
 import {
   CONTENT_SECURITY_POLICY,
+  contentSecurityPolicyForUrl,
+  createDevCspNonceSource,
   isAppUrl,
+  isDevServerUrl,
   isInsideDir,
   isPermissionAllowed,
   isRequestAllowed,
+  type DevCspNonceSource,
   type RequestPolicy,
 } from './security.js';
 
@@ -21,25 +25,34 @@ export type ShellPaths = {
  * Session-wide rules, applied once after `ready`:
  * - every non-local request is cancelled (`webRequest`), the dev server is allowed in dev only;
  * - `file:` is served by our handler: only files inside `rendererDir`, each with the CSP header;
- * - dev server responses get the same CSP header;
+ * - dev server responses get the dev-only CSP header with a per-load nonce (no `unsafe-inline`
+ *   in `script-src`);
  * - permission requests are denied except clipboard writes.
  */
 export function applySessionSecurity(
   session: Session,
   paths: ShellPaths,
   policy: RequestPolicy,
+  devNonces: DevCspNonceSource = createDevCspNonceSource(),
 ): void {
   session.webRequest.onBeforeRequest((details, callback) => {
     callback({ cancel: !isRequestAllowed(details.url, policy) });
   });
 
   session.webRequest.onHeadersReceived((details, callback) => {
-    callback({
-      responseHeaders: {
-        ...details.responseHeaders,
-        'Content-Security-Policy': [CONTENT_SECURITY_POLICY],
-      },
-    });
+    const responseHeaders: Record<string, string[]> = {};
+    for (const [key, value] of Object.entries(details.responseHeaders ?? {})) {
+      if (key.toLowerCase() !== 'content-security-policy') {
+        responseHeaders[key] = value;
+      }
+    }
+    const nonce = isDevServerUrl(details.url, policy)
+      ? devNonces.nextForRequest(details.webContentsId, details.resourceType)
+      : undefined;
+    responseHeaders['Content-Security-Policy'] = [
+      contentSecurityPolicyForUrl(details.url, policy, nonce),
+    ];
+    callback({ responseHeaders });
   });
 
   session.protocol.handle('file', async (request) => {

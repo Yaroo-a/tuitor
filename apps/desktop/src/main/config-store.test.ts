@@ -1,0 +1,332 @@
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  DEFAULT_APP_CONFIG,
+  RedactedAppConfig,
+  buildAntigravityProviderConfig,
+} from '@tutor/contracts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ConfigError, ConfigStore, createFsPathVerifier } from './config-store.js';
+
+let tempDir: string;
+
+beforeEach(() => {
+  tempDir = mkdtempSync(join(tmpdir(), 'tutor-config-store-'));
+});
+
+afterEach(() => {
+  rmSync(tempDir, { recursive: true, force: true });
+});
+
+function makeConfigPath(name = 'config.json'): string {
+  return join(tempDir, name);
+}
+
+function makeFixturePaths() {
+  const profileDir = join(tempDir, 'agy-profile');
+  const configDir = join(tempDir, 'claude-profile');
+  const adapterEntry = join(tempDir, 'adapter.js');
+  const claudeExecutable = join(tempDir, 'claude-bin');
+  const nonExecutable = join(tempDir, 'claude-nonexec');
+  mkdirSync(profileDir);
+  mkdirSync(configDir);
+  writeFileSync(adapterEntry, '// adapter\n');
+  writeFileSync(claudeExecutable, '#!/bin/sh\nexit 0\n');
+  chmodSync(claudeExecutable, 0o755);
+  writeFileSync(nonExecutable, 'not executable\n');
+  chmodSync(nonExecutable, 0o644);
+  return { profileDir, configDir, adapterEntry, claudeExecutable, nonExecutable };
+}
+
+describe('ConfigStore load', () => {
+  it('returns defaults with no error when config.json does not exist', () => {
+    const store = new ConfigStore(makeConfigPath('missing.json'), { logError: vi.fn() });
+    const result = store.load();
+    expect(result).toEqual({ config: DEFAULT_APP_CONFIG, error: null });
+    expect(store.getLoadError()).toBeNull();
+  });
+
+  it('loads invalid JSON into defaults with a typed error without modifying the broken file', () => {
+    const file = makeConfigPath();
+    const broken = '{ invalid json';
+    writeFileSync(file, broken);
+    const logError = vi.fn();
+
+    const store = new ConfigStore(file, { logError });
+    const result = store.load();
+
+    expect(result.config).toEqual(DEFAULT_APP_CONFIG);
+    expect(result.error?.code).toBe('config_invalid_json');
+    expect(store.getLoadError()?.code).toBe('config_invalid_json');
+    expect(readFileSync(file, 'utf8')).toBe(broken);
+    expect(logError).toHaveBeenCalledOnce();
+  });
+
+  it('loads schema violations into defaults, reports paths only, and never leaks secrets', () => {
+    const file = makeConfigPath();
+    const secret = 'super-secret-fred-key-xyz';
+    const raw = JSON.stringify({
+      board: { x11Compat: 'yes' },
+      dataSources: { fredApiKey: secret },
+    });
+    writeFileSync(file, raw);
+    const logError = vi.fn();
+
+    const store = new ConfigStore(file, { logError });
+    const result = store.load();
+
+    expect(result.config).toEqual(DEFAULT_APP_CONFIG);
+    expect(result.error?.code).toBe('config_invalid_schema');
+    expect(result.error?.paths).toContain('board.x11Compat');
+    expect(JSON.stringify(result.error)).not.toContain(secret);
+    expect(String(logError.mock.calls[0]?.[0] ?? '')).not.toContain(secret);
+    expect(readFileSync(file, 'utf8')).toBe(raw);
+  });
+});
+
+describe('ConfigStore update & atomic persistence', () => {
+  it('backs up a broken config.json to .bak before atomic rewrite and never clobbers an existing .bak', () => {
+    const file = makeConfigPath();
+    const broken = '{ still broken';
+    writeFileSync(file, broken);
+
+    const store = new ConfigStore(file, { logError: vi.fn() });
+    store.load();
+    store.update({ theme: 'dark' });
+
+    const bakPath = `${file}.bak`;
+    expect(existsSync(bakPath)).toBe(true);
+    expect(readFileSync(bakPath, 'utf8')).toBe(broken);
+    expect(store.getLastBackupPath()).toBe(bakPath);
+    expect(store.getLoadError()).toBeNull();
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ theme: 'dark' });
+
+    // No temp files left behind.
+    const tmpFiles = readdirSync(tempDir).filter((name) => name.includes('.tmp.'));
+    expect(tmpFiles).toEqual([]);
+
+    // Corrupt again and reload: second rewrite must keep the original .bak untouched.
+    const broken2 = '{ broken second time';
+    writeFileSync(file, broken2);
+    store.load();
+    store.update({ theme: 'light' });
+
+    expect(readFileSync(bakPath, 'utf8')).toBe(broken);
+    const secondBak = store.getLastBackupPath();
+    expect(secondBak).not.toBe(bakPath);
+    expect(secondBak).not.toBeNull();
+    expect(readFileSync(secondBak ?? '', 'utf8')).toBe(broken2);
+  });
+
+  it('keeps FRED secret in main, returns redacted config, and notifies change listeners without secrets', () => {
+    const file = makeConfigPath();
+    const secret = 'fred-secret-token-999';
+    const onChange = vi.fn();
+    const store = new ConfigStore(file, { logError: vi.fn() });
+    store.load();
+    const unsubscribe = store.onChange(onChange);
+
+    const updated = store.update({ dataSources: { fredApiKey: secret }, theme: 'dark' });
+    expect(updated.dataSources.fredApiKey).toBe(secret);
+
+    const redacted = store.getRedactedConfig();
+    expect(RedactedAppConfig.safeParse(redacted).success).toBe(true);
+    expect(redacted.dataSources).toEqual({ hasFredApiKey: true });
+    expect(JSON.stringify(redacted)).not.toContain(secret);
+
+    expect(onChange).toHaveBeenCalledOnce();
+    const eventArg = onChange.mock.calls[0]?.[0] as { config: unknown; changedKeys: string[] };
+    expect(JSON.stringify(eventArg.config)).not.toContain(secret);
+    expect(eventArg.changedKeys.sort()).toEqual(['dataSources', 'theme']);
+
+    unsubscribe();
+    store.update({ dataSources: { fredApiKey: null } });
+    expect(store.getConfig().dataSources.fredApiKey).toBeUndefined();
+    expect(store.getRedactedConfig().dataSources).toEqual({ hasFredApiKey: false });
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects cross-field invariant violations without mutating memory or disk', () => {
+    const file = makeConfigPath();
+    const store = new ConfigStore(file, { logError: vi.fn() });
+    store.load();
+    store.update({ theme: 'dark' });
+
+    expect(() =>
+      store.update({ learning: { desiredRetention: 0.7, fadingThreshold: 0.9 } }),
+    ).toThrowError(ConfigError);
+
+    expect(store.getConfig().theme).toBe('dark');
+    expect(store.getConfig().learning.desiredRetention).toBe(0.9);
+  });
+
+  it('rejects command/args/env inside provider patch (XSS -> RCE guard)', () => {
+    const store = new ConfigStore(makeConfigPath(), { logError: vi.fn() });
+    store.load();
+    expect(() =>
+      store.update({
+        providers: {
+          antigravity: {
+            command: { command: 'node', args: ['-e', 'process.exit(1)'] },
+          },
+        },
+      }),
+    ).toThrowError(ConfigError);
+  });
+});
+
+describe('ConfigStore provider path verification and presets', () => {
+  it('accepts valid verified provider paths and builds commands from presets', () => {
+    const fx = makeFixturePaths();
+    const store = new ConfigStore(makeConfigPath(), {
+      pathVerifier: createFsPathVerifier('linux'),
+      logError: vi.fn(),
+    });
+    store.load();
+
+    const updated = store.update({
+      providers: {
+        antigravity: { profileDir: fx.profileDir, thoughtLevel: 'medium' },
+        'claude-code': {
+          adapterEntry: fx.adapterEntry,
+          configDir: fx.configDir,
+          claudeExecutable: fx.claudeExecutable,
+        },
+      },
+    });
+
+    expect(updated.providers.antigravity?.command.command).toBe('agy');
+    expect(updated.providers.antigravity?.command.args).toContain(fx.profileDir);
+    expect(updated.providers['claude-code']?.command.command).toBe('node');
+    expect(updated.providers['claude-code']?.command.args).toEqual([fx.adapterEntry]);
+    expect(updated.providers['claude-code']?.command.env?.CLAUDE_CONFIG_DIR).toBe(fx.configDir);
+    expect(updated.providers['claude-code']?.command.env?.CLAUDE_CODE_EXECUTABLE).toBe(
+      fx.claudeExecutable,
+    );
+
+    // Clearing optional paths works cleanly.
+    const cleared = store.update({
+      providers: {
+        'claude-code': { configDir: null, claudeExecutable: null },
+      },
+    });
+    expect(cleared.providers['claude-code']?.command.env?.CLAUDE_CONFIG_DIR).toBeUndefined();
+    expect(cleared.providers['claude-code']?.command.env?.CLAUDE_CODE_EXECUTABLE).toBeUndefined();
+  });
+
+  it('preserves a user-configured provider binary command when updating safe fields', () => {
+    const fx = makeFixturePaths();
+    const file = makeConfigPath();
+    const customBinary = join(tempDir, 'custom-agy');
+    writeFileSync(customBinary, '#!/bin/sh\nexit 0\n');
+    const initial = {
+      ...DEFAULT_APP_CONFIG,
+      providers: {
+        antigravity: buildAntigravityProviderConfig({
+          command: customBinary,
+          profileDir: fx.profileDir,
+        }),
+      },
+    };
+    writeFileSync(file, JSON.stringify(initial));
+
+    const store = new ConfigStore(file, {
+      pathVerifier: createFsPathVerifier('linux'),
+      logError: vi.fn(),
+    });
+    store.load();
+
+    const updated = store.update({
+      providers: { antigravity: { thoughtLevel: 'high' } },
+    });
+    expect(updated.providers.antigravity?.command.command).toBe(customBinary);
+    expect(updated.providers.antigravity?.thoughtLevel).toBe('high');
+  });
+
+  it('rejects missing, wrong-kind, and non-executable provider paths with invalid_path', () => {
+    const fx = makeFixturePaths();
+    const store = new ConfigStore(makeConfigPath(), {
+      pathVerifier: createFsPathVerifier('linux'),
+      logError: vi.fn(),
+    });
+    store.load();
+
+    const missing = join(tempDir, 'does-not-exist');
+    const expectInvalidPath = (patch: unknown, field: string) => {
+      let caught: unknown;
+      try {
+        store.update(patch);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(ConfigError);
+      expect((caught as ConfigError).code).toBe('invalid_path');
+      expect((caught as ConfigError).paths).toContain(field);
+    };
+
+    expectInvalidPath(
+      { providers: { antigravity: { profileDir: missing } } },
+      'providers.antigravity.profileDir',
+    );
+    expectInvalidPath(
+      { providers: { antigravity: { profileDir: fx.adapterEntry } } },
+      'providers.antigravity.profileDir',
+    );
+    expectInvalidPath(
+      { providers: { 'claude-code': { adapterEntry: fx.profileDir } } },
+      'providers.claude-code.adapterEntry',
+    );
+    expectInvalidPath(
+      { providers: { 'claude-code': { configDir: fx.adapterEntry } } },
+      'providers.claude-code.configDir',
+    );
+    expectInvalidPath(
+      {
+        providers: { 'claude-code': { adapterEntry: fx.adapterEntry, claudeExecutable: missing } },
+      },
+      'providers.claude-code.claudeExecutable',
+    );
+    if (
+      process.platform !== 'win32' &&
+      typeof process.getuid === 'function' &&
+      process.getuid() !== 0
+    ) {
+      expectInvalidPath(
+        {
+          providers: {
+            'claude-code': { adapterEntry: fx.adapterEntry, claudeExecutable: fx.nonExecutable },
+          },
+        },
+        'providers.claude-code.claudeExecutable',
+      );
+    }
+  });
+
+  it('allows non-executable regular file check for claudeExecutable on win32 verifier', () => {
+    const fx = makeFixturePaths();
+    const verify = createFsPathVerifier('win32');
+    expect(verify(fx.nonExecutable, 'executable_file')).toEqual({ ok: true });
+    expect(verify(fx.profileDir, 'executable_file').ok).toBe(false);
+  });
+
+  it('rejects partial provider patch when required path is not yet configured', () => {
+    const store = new ConfigStore(makeConfigPath(), { logError: vi.fn() });
+    store.load();
+    expect(() => store.update({ providers: { antigravity: { thoughtLevel: 'high' } } })).toThrow(
+      /profileDir is required/,
+    );
+    expect(() => store.update({ providers: { 'claude-code': { thoughtLevel: 'high' } } })).toThrow(
+      /adapterEntry is required/,
+    );
+  });
+});

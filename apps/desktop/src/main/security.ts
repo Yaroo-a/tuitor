@@ -4,6 +4,7 @@
 // - The renderer is fully offline: only `file:` (the built renderer, served through our
 //   `file:` handler) and, in dev mode only, the electron-vite dev server origin.
 // - The CSP has no http(s) source: Excalidraw's esm.sh font fallback (ADR 0005) can never load.
+import { randomBytes } from 'node:crypto';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,6 +26,110 @@ export const CONTENT_SECURITY_POLICY = [
   "base-uri 'none'",
   "form-action 'none'",
 ].join('; ');
+
+const CSP_NONCE_RE = /^[A-Za-z0-9+/_-]{16,128}={0,2}$/;
+
+/** Generates a cryptographically random CSP script nonce (16 bytes, base64). */
+export function generateCspNonce(): string {
+  return randomBytes(16).toString('base64');
+}
+
+export type DevCspNonceSource = {
+  /** Returns a fresh nonce on each `mainFrame` load and reuses it for that load's subresources. */
+  nextForRequest(webContentsId: number | undefined, resourceType: string): string;
+  /** Drops cached nonce state when a WebContents closes. */
+  delete(webContentsId: number): void;
+};
+
+/** Tracks per-page-load CSP nonces keyed by `webContentsId` (dev server responses only). */
+export function createDevCspNonceSource(
+  generate: () => string = generateCspNonce,
+): DevCspNonceSource {
+  const byWebContents = new Map<number, string>();
+  return {
+    nextForRequest(webContentsId, resourceType) {
+      if (webContentsId === undefined) return generate();
+      if (resourceType === 'mainFrame') {
+        const nonce = generate();
+        byWebContents.set(webContentsId, nonce);
+        return nonce;
+      }
+      const existing = byWebContents.get(webContentsId);
+      if (existing !== undefined) return existing;
+      const nonce = generate();
+      byWebContents.set(webContentsId, nonce);
+      return nonce;
+    },
+    delete(webContentsId) {
+      byWebContents.delete(webContentsId);
+    },
+  };
+}
+
+/**
+ * Dev-only CSP header for the loopback electron-vite dev server (SHELL-02, ADR 0011).
+ * `script-src` never allows `'unsafe-inline'`:
+ * - when `scriptNonce` is supplied, `script-src` includes `'nonce-<scriptNonce>'` alongside
+ *   the exact loopback `devOrigin`;
+ * - otherwise `script-src` allows only `'self'` and the exact loopback `devOrigin`.
+ * Remote `http:`/`https:`/`ws:`/`wss:` and wildcards remain forbidden even in dev so Excalidraw's
+ * `esm.sh` font fallback can never load.
+ */
+export function buildDevContentSecurityPolicy(devOrigin: string, scriptNonce?: string): string {
+  const origin = devServerOrigin(devOrigin);
+  if (!origin) {
+    throw new Error('dev CSP requires a loopback http origin');
+  }
+  const wsOrigin = origin.replace(/^http:/, 'ws:');
+  let scriptSrc: string;
+  if (scriptNonce !== undefined) {
+    if (!CSP_NONCE_RE.test(scriptNonce)) {
+      throw new Error('invalid CSP script nonce');
+    }
+    scriptSrc = `script-src 'self' ${origin} 'nonce-${scriptNonce}'`;
+  } else {
+    scriptSrc = `script-src 'self' ${origin}`;
+  }
+  return [
+    "default-src 'self'",
+    scriptSrc,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data: blob:",
+    `connect-src 'self' data: blob: ${origin} ${wsOrigin}`,
+    "worker-src 'self' blob:",
+    "media-src 'self' data: blob:",
+    "object-src 'none'",
+    "frame-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join('; ');
+}
+
+/** True when `rawUrl` matches the configured loopback dev server origin. */
+export function isDevServerUrl(rawUrl: string, policy: RequestPolicy): boolean {
+  if (!policy.devOrigin) return false;
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  return url.origin === policy.devOrigin;
+}
+
+/**
+ * Returns the dev-only CSP for responses served from the configured loopback `devOrigin`, and
+ * the strict production `CONTENT_SECURITY_POLICY` for everything else (`file:`, etc.).
+ */
+export function contentSecurityPolicyForUrl(
+  rawUrl: string,
+  policy: RequestPolicy,
+  scriptNonce?: string,
+): string {
+  if (!isDevServerUrl(rawUrl, policy) || !policy.devOrigin) return CONTENT_SECURITY_POLICY;
+  return buildDevContentSecurityPolicy(policy.devOrigin, scriptNonce);
+}
 
 export type RequestPolicy = {
   /** Origin of the electron-vite dev server (`http://localhost:5173`), dev mode only. */

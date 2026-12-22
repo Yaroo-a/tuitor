@@ -1,11 +1,16 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   DEFAULT_APP_CONFIG,
   RedactedAppConfig,
   ipcChannels,
   type AppConfig,
 } from '@tutor/contracts';
-import { describe, expect, it, vi } from 'vitest';
-import { createSkeletonHandlers } from './handlers.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BoardCommandBroker } from './board-command-broker.js';
+import { ConfigStore } from './config-store.js';
+import { createAppHandlers, type AppHandlerDeps } from './handlers.js';
 import {
   INVOKE_CHANNELS,
   IpcError,
@@ -31,22 +36,54 @@ function fakeIpcMain(): IpcMainLike & { handlers: Map<string, Listener> } {
   };
 }
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 const trusted = { trusted: true };
 const isTrusted = (event: unknown): boolean => event === trusted;
-const config: AppConfig = {
+const seedConfig: AppConfig = {
   ...DEFAULT_APP_CONFIG,
   dataSources: { fredApiKey: 'secret-value-123' },
 };
 
-function setup(handlers: InvokeHandlers = createSkeletonHandlers(() => config)) {
+function createTestDeps(overrides: Partial<AppHandlerDeps> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'tutor-ipc-test-'));
+  tempDirs.push(dir);
+  const file = join(dir, 'config.json');
+  writeFileSync(file, JSON.stringify(seedConfig));
+  const configStore = new ConfigStore(file, { logError: vi.fn() });
+  configStore.load();
+  const boardCommands = new BoardCommandBroker({ logError: vi.fn() });
+  const deps: AppHandlerDeps = {
+    configStore,
+    boardCommands,
+    getActiveSessionId: () => null,
+    ...overrides,
+  };
+  return deps;
+}
+
+function setup(
+  handlersOverride?: InvokeHandlers,
+  options?: { deps?: Partial<AppHandlerDeps>; logError?: (line: string) => void },
+) {
+  const deps = createTestDeps(options?.deps);
+  const handlers = handlersOverride ?? createAppHandlers(deps);
   const ipc = fakeIpcMain();
-  const dispose = registerIpcHandlers(ipc, handlers, isTrusted);
+  const logError = options?.logError ?? vi.fn();
+  const dispose = registerIpcHandlers(ipc, handlers, isTrusted, { logError });
   const call = (channel: string, raw: unknown, event: unknown = trusted) => {
     const listener = ipc.handlers.get(channel);
     if (!listener) throw new Error(`no handler for ${channel}`);
     return Promise.resolve(listener(event, raw));
   };
-  return { ipc, dispose, call };
+  return { ipc, dispose, call, deps, logError };
 }
 
 describe('registerIpcHandlers', () => {
@@ -71,6 +108,30 @@ describe('registerIpcHandlers', () => {
     expect(response).toMatchObject({ dataSources: { hasFredApiKey: true } });
   });
 
+  it('config:update persists changes, notifies listeners, and never returns raw secrets', async () => {
+    const { call, deps } = setup();
+    const onChange = vi.fn();
+    deps.configStore.onChange(onChange);
+
+    const response = await call('config:update', {
+      patch: { theme: 'dark', dataSources: { fredApiKey: 'new-secret-value-456' } },
+    });
+    expect(RedactedAppConfig.safeParse(response).success).toBe(true);
+    expect(response).toMatchObject({ theme: 'dark', dataSources: { hasFredApiKey: true } });
+    expect(JSON.stringify(response)).not.toContain('new-secret-value-456');
+    expect(deps.configStore.getConfig().dataSources.fredApiKey).toBe('new-secret-value-456');
+    expect(onChange).toHaveBeenCalledOnce();
+  });
+
+  it('config:update rejects invalid provider paths with invalid_path', async () => {
+    const { call } = setup();
+    await expect(
+      call('config:update', {
+        patch: { providers: { antigravity: { profileDir: '/nonexistent-tutor-profile-xyz' } } },
+      }),
+    ).rejects.toThrow(/invalid_path/);
+  });
+
   it('rejects senders that are not the app page', async () => {
     const { call } = setup();
     await expect(call('config:get', {}, { trusted: false })).rejects.toThrow(/untrusted_sender/);
@@ -78,8 +139,9 @@ describe('registerIpcHandlers', () => {
 
   it('validates requests with zod before the handler runs', async () => {
     const handler = vi.fn(() => ({ accepted: true }));
+    const deps = createTestDeps();
     const { call } = setup({
-      ...createSkeletonHandlers(() => config),
+      ...createAppHandlers(deps),
       'board:command-result': handler,
     });
     await expect(call('config:get', { extra: 1 })).rejects.toThrow(/invalid_request/);
@@ -97,9 +159,75 @@ describe('registerIpcHandlers', () => {
     );
   });
 
+  it('agent:prompt and agent:cancel require a matching active sessionId', async () => {
+    const agentPrompt = vi.fn(() => ({ stopReason: 'end_turn' as const }));
+    const agentCancel = vi.fn(() => ({ cancelled: true }));
+    let activeSessionId: string | null = 'session-active';
+
+    const { call } = setup(undefined, {
+      deps: {
+        getActiveSessionId: () => activeSessionId,
+        agentPrompt,
+        agentCancel,
+      },
+    });
+
+    await expect(
+      call('agent:prompt', {
+        sessionId: 'session-stale',
+        blocks: [{ type: 'text', text: 'hi' }],
+      }),
+    ).rejects.toThrow(/invalid_session/);
+    await expect(call('agent:cancel', { sessionId: 'session-stale' })).rejects.toThrow(
+      /invalid_session/,
+    );
+    expect(agentPrompt).not.toHaveBeenCalled();
+    expect(agentCancel).not.toHaveBeenCalled();
+
+    await expect(
+      call('agent:prompt', {
+        sessionId: 'session-active',
+        blocks: [{ type: 'text', text: 'hi' }],
+      }),
+    ).resolves.toEqual({ stopReason: 'end_turn' });
+    await expect(call('agent:cancel', { sessionId: 'session-active' })).resolves.toEqual({
+      cancelled: true,
+    });
+
+    activeSessionId = null;
+    await expect(call('agent:cancel', { sessionId: 'session-active' })).rejects.toThrow(
+      /invalid_session/,
+    );
+  });
+
+  it('board:command-result accepts only a pending requestId once', async () => {
+    const { call, deps } = setup();
+    const target = { send: vi.fn(), isDestroyed: () => false };
+    const result = { ok: false as const, error: { code: 'internal' as const, message: 'x' } };
+
+    const pending = deps.boardCommands.send(
+      target,
+      { method: 'snapshotFrame', input: { frameId: 'f1' } },
+      { requestId: 'req-1' },
+    );
+    await expect(call('board:command-result', { requestId: 'req-1', result })).resolves.toEqual({
+      accepted: true,
+    });
+    await expect(pending).resolves.toEqual(result);
+
+    // Duplicate and unknown ids are rejected.
+    await expect(call('board:command-result', { requestId: 'req-1', result })).resolves.toEqual({
+      accepted: false,
+    });
+    await expect(
+      call('board:command-result', { requestId: 'req-unknown', result }),
+    ).resolves.toEqual({ accepted: false });
+  });
+
   it('validates the handler response before it leaves main', async () => {
+    const deps = createTestDeps();
     const { call } = setup({
-      ...createSkeletonHandlers(() => config),
+      ...createAppHandlers(deps),
       'board:command-result': () => ({ accepted: 'yes' }) as unknown as { accepted: boolean },
     });
     await expect(
@@ -110,16 +238,35 @@ describe('registerIpcHandlers', () => {
     ).rejects.toThrow(/invalid_response/);
   });
 
-  it('skeleton stubs: board:command-result rejects unknown ids, the rest are not implemented', async () => {
+  it('masks non-IpcError exceptions from handlers and logs details to stderr', async () => {
+    const deps = createTestDeps();
+    const logError = vi.fn();
+    const { call } = setup(
+      {
+        ...createAppHandlers(deps),
+        'lesson:stop': () => {
+          throw new Error('secret database password leaked');
+        },
+      },
+      { logError },
+    );
+
+    let caught: unknown;
+    try {
+      await call('lesson:stop', { lessonId: 'lesson-1' });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(IpcError);
+    expect((caught as IpcError).code).toBe('internal');
+    expect((caught as Error).message).not.toContain('secret database password leaked');
+    expect(logError).toHaveBeenCalledOnce();
+    expect(String(logError.mock.calls[0]?.[0] ?? '')).toContain('secret database password leaked');
+  });
+
+  it('keeps unimplemented M1 channels as not_implemented stubs', async () => {
     const { call } = setup();
-    await expect(
-      call('board:command-result', {
-        requestId: 'r1',
-        result: { ok: false, error: { code: 'internal', message: 'x' } },
-      }),
-    ).resolves.toEqual({ accepted: false });
-    await expect(call('agent:cancel', { sessionId: 's1' })).rejects.toThrow(/not_implemented/);
-    await expect(call('config:update', { patch: {} })).rejects.toThrow(/SHELL-02/);
+    await expect(call('lesson:stop', { lessonId: 'lesson-1' })).rejects.toThrow(/not_implemented/);
   });
 });
 

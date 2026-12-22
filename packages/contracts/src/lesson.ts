@@ -259,6 +259,121 @@ export const MicroTask = z
 export type MicroTask = z.infer<typeof MicroTask>;
 
 // ---------------------------------------------------------------------------
+// Student-safe micro-task projection (IPC / renderer allowlist)
+// ---------------------------------------------------------------------------
+
+const publicMicroTaskBasePick = {
+  id: true,
+  conceptId: true,
+  prompt: true,
+} as const;
+
+export const PublicNumberMicroTask = NumberMicroTask.pick({
+  ...publicMicroTaskBasePick,
+  check: true,
+  unit: true,
+});
+export type PublicNumberMicroTask = z.infer<typeof PublicNumberMicroTask>;
+
+export const PublicDirectionMicroTask = DirectionMicroTask.pick({
+  ...publicMicroTaskBasePick,
+  check: true,
+  directions: true,
+});
+export type PublicDirectionMicroTask = z.infer<typeof PublicDirectionMicroTask>;
+
+export const PublicChoiceMicroTask = ChoiceMicroTask.pick({
+  ...publicMicroTaskBasePick,
+  check: true,
+  options: true,
+});
+export type PublicChoiceMicroTask = z.infer<typeof PublicChoiceMicroTask>;
+
+export const PublicFreehandMicroTask = FreehandMicroTask.pick({
+  ...publicMicroTaskBasePick,
+  check: true,
+});
+export type PublicFreehandMicroTask = z.infer<typeof PublicFreehandMicroTask>;
+
+/**
+ * Student-safe micro-task projection derived from `MicroTask` via strict `.pick()` allowlists.
+ * Excludes `expectedAnswer`, `tolerance`, `hints`, and `rubric` (plus any future field added
+ * to `MicroTask`). This is the ONLY micro-task shape allowed over IPC and in the renderer.
+ */
+export const PublicMicroTask = z
+  .discriminatedUnion('check', [
+    PublicNumberMicroTask,
+    PublicDirectionMicroTask,
+    PublicChoiceMicroTask,
+    PublicFreehandMicroTask,
+  ])
+  .superRefine((task, ctx) => {
+    if (task.check === 'direction') {
+      if (new Set(task.directions).size !== task.directions.length) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'directions must be unique',
+          path: ['directions'],
+        });
+      }
+    } else if (task.check === 'choice') {
+      const optionIds = task.options.map((o) => o.id);
+      if (new Set(optionIds).size !== optionIds.length) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'option ids must be unique',
+          path: ['options'],
+        });
+      }
+    }
+  })
+  .describe(
+    'Student-safe micro-task projection without expectedAnswer, tolerance, hints, or rubric. The only micro-task shape allowed over IPC and in the renderer.',
+  );
+export type PublicMicroTask = z.infer<typeof PublicMicroTask>;
+
+/**
+ * Pure strict-allowlist projection from `MicroTask` to `PublicMicroTask`.
+ * Never uses object rest/spread so future fields added to `MicroTask` cannot leak by accident.
+ * Output is re-validated with `PublicMicroTask.parse` before returning.
+ */
+export function toPublicMicroTask(task: MicroTask): PublicMicroTask {
+  switch (task.check) {
+    case 'number':
+      return PublicMicroTask.parse({
+        id: task.id,
+        conceptId: task.conceptId,
+        prompt: task.prompt,
+        check: 'number',
+        ...(task.unit === undefined ? {} : { unit: task.unit }),
+      });
+    case 'direction':
+      return PublicMicroTask.parse({
+        id: task.id,
+        conceptId: task.conceptId,
+        prompt: task.prompt,
+        check: 'direction',
+        directions: [...task.directions],
+      });
+    case 'choice':
+      return PublicMicroTask.parse({
+        id: task.id,
+        conceptId: task.conceptId,
+        prompt: task.prompt,
+        check: 'choice',
+        options: task.options.map((o) => ({ id: o.id, label: o.label })),
+      });
+    case 'freehand':
+      return PublicMicroTask.parse({
+        id: task.id,
+        conceptId: task.conceptId,
+        prompt: task.prompt,
+        check: 'freehand',
+      });
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Lesson template as data (SPEC «Сценарій уроку і шаблони методу»)
 // ---------------------------------------------------------------------------
 

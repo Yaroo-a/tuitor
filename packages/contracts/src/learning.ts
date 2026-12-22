@@ -48,7 +48,7 @@ const SafeCourseMaterialRef = MaterialRef.refine(
   (p) => !p.includes('\0') && !URL_SCHEME_RE.test(p),
   'material path must not contain NUL bytes or URL schemes',
 ).describe(
-  'Path relative to the course materials directory, without "..", NUL bytes, or URL schemes.',
+  'Path relative to the course directory (e.g. "slides/lecture5.pdf"), without "..", NUL bytes, or URL schemes.',
 );
 
 // ---------------------------------------------------------------------------

@@ -84,6 +84,23 @@ export const validToolInputs: Record<McpToolName, unknown> = {
     nextLessonPreview: 'Next: equilibrium adjustments.',
     coveredConceptIds: ['concept-a', 'concept-b'],
   },
+  lesson_set_micro_task: {
+    lessonId: 'lesson-1',
+    task: {
+      id: 'task-num-1',
+      conceptId: 'concept-a',
+      prompt: 'Compute equilibrium quantity when P = 10.',
+      check: 'number',
+      unit: 'units',
+      tolerance: 0.5,
+      expectedAnswer: { check: 'number', value: 25 },
+      hints: [
+        { level: 'hint', text: 'Substitute P into demand.' },
+        { level: 'direction', text: 'Solve for Q.' },
+        { level: 'solved_step', text: 'Q = 45 - 2 * 10 = 25.' },
+      ],
+    },
+  },
   learner_get_state: {
     courseId: 'course-1',
     conceptIds: ['concept-a'],
@@ -239,6 +256,10 @@ export const validToolOutputs: Record<McpToolName, unknown> = {
     lessonId: 'lesson-1',
     saved: true,
     status: 'completed',
+  },
+  lesson_set_micro_task: {
+    taskId: 'task-num-1',
+    check: 'number',
   },
   learner_get_state: {
     courseId: 'course-1',
@@ -652,6 +673,85 @@ export const invalidToolInputs: Array<{ tool: McpToolName; caseName: string; inp
           expectedAnswer: { check: 'choice', optionId: 'z' },
         },
       ],
+    },
+  },
+  {
+    tool: 'review_items_save',
+    caseName: 'rejects tolerance above 25% of |expected|',
+    input: {
+      courseId: 'course-1',
+      items: [
+        {
+          id: 'rev-1',
+          conceptId: 'concept-a',
+          format: 'quick_calc',
+          check: 'number',
+          prompt: 'Compute X.',
+          estimatedSeconds: 60,
+          tolerance: 25.01,
+          expectedAnswer: { check: 'number', value: 100 },
+        },
+      ],
+    },
+  },
+  {
+    tool: 'review_items_save',
+    caseName: 'rejects tolerance above 0.5 when expected is 0',
+    input: {
+      courseId: 'course-1',
+      items: [
+        {
+          id: 'rev-1',
+          conceptId: 'concept-a',
+          format: 'quick_calc',
+          check: 'number',
+          prompt: 'Compute X.',
+          estimatedSeconds: 60,
+          tolerance: 0.51,
+          expectedAnswer: { check: 'number', value: 0 },
+        },
+      ],
+    },
+  },
+  {
+    tool: 'lesson_set_micro_task',
+    caseName: 'rejects tolerance above 25% of |expected|',
+    input: {
+      task: {
+        id: 'task-1',
+        conceptId: 'concept-a',
+        prompt: 'Compute X.',
+        check: 'number',
+        tolerance: 25.01,
+        expectedAnswer: { check: 'number', value: -100 },
+      },
+    },
+  },
+  {
+    tool: 'lesson_set_micro_task',
+    caseName: 'rejects tolerance above 0.5 when expected is 0',
+    input: {
+      task: {
+        id: 'task-1',
+        conceptId: 'concept-a',
+        prompt: 'Compute X.',
+        check: 'number',
+        tolerance: 0.51,
+        expectedAnswer: { check: 'number', value: 0 },
+      },
+    },
+  },
+  {
+    tool: 'lesson_set_micro_task',
+    caseName: 'rejects expectedAnswer on freehand task',
+    input: {
+      task: {
+        id: 'task-free-bad',
+        conceptId: 'concept-a',
+        prompt: 'Draw it.',
+        check: 'freehand',
+        expectedAnswer: { check: 'number', value: 1 },
+      },
     },
   },
 ];

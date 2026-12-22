@@ -103,7 +103,7 @@ export const SeriesPrimitive = z
   );
 export type SeriesPrimitive = z.infer<typeof SeriesPrimitive>;
 
-/** Material reference relative to the course library: no absolute paths, no `..`. */
+/** Material reference relative to the course directory (e.g. `slides/lecture5.pdf`): no absolute paths, no `..`. */
 export const MaterialRef = z
   .string()
   .min(1)
@@ -111,6 +111,9 @@ export const MaterialRef = z
   .refine(
     (p) => !/^([/\\]|[A-Za-z]:)/.test(p) && !p.split(/[/\\]/).includes('..'),
     'expected a path relative to the course materials, without ".."',
+  )
+  .describe(
+    'Path relative to the course directory (e.g. "slides/lecture5.pdf"); no absolute paths or "..".',
   );
 export type MaterialRef = z.infer<typeof MaterialRef>;
 
@@ -118,7 +121,7 @@ export type MaterialRef = z.infer<typeof MaterialRef>;
 export const SlidePrimitive = z
   .strictObject({
     slide: MaterialRef.describe(
-      'Slide deck file name from the course materials, e.g. "lecture5.pdf".',
+      'Slide deck path relative to the course directory, e.g. "slides/lecture5.pdf".',
     ),
     page: z.int().min(1).describe('1-based page number.'),
   })
@@ -464,7 +467,36 @@ export const AddElementInput = z.union([
 ]);
 export type AddElementInput = z.infer<typeof AddElementInput>;
 
-export const AddElementResult = z.strictObject({ id: BoardElementId });
+/** Non-fatal warning codes emitted when an element is rendered with a fallback. */
+export const BOARD_WARNING_CODES = ['latex_invalid'] as const;
+export const BoardWarningCode = z.enum(BOARD_WARNING_CODES);
+export type BoardWarningCode = z.infer<typeof BoardWarningCode>;
+
+/** Maximum length of a non-fatal board element warning message. */
+export const MAX_BOARD_WARNING_MESSAGE_CHARS = 500;
+
+/**
+ * Non-fatal warning returned alongside an element id by `BoardApi.add` / `BoardApi.update`
+ * (and the corresponding MCP board tools) when rendering degraded, e.g. invalid LaTeX was
+ * displayed as marked plain text.
+ */
+export const BoardElementWarning = z
+  .strictObject({
+    code: BoardWarningCode.describe('Machine-readable warning code, e.g. "latex_invalid".'),
+    message: z
+      .string()
+      .trim()
+      .min(1)
+      .max(MAX_BOARD_WARNING_MESSAGE_CHARS)
+      .describe('Short explanation of the degraded rendering (max 500 chars).'),
+  })
+  .describe('Non-fatal warning emitted when an element was rendered with a fallback.');
+export type BoardElementWarning = z.infer<typeof BoardElementWarning>;
+
+export const AddElementResult = z.strictObject({
+  id: BoardElementId,
+  warning: BoardElementWarning.optional(),
+});
 export type AddElementResult = z.infer<typeof AddElementResult>;
 
 /** Replaces the primitive of an existing tutor element; the board rejects a change of kind. */
@@ -474,7 +506,10 @@ export const UpdateElementInput = z.strictObject({
 });
 export type UpdateElementInput = z.infer<typeof UpdateElementInput>;
 
-export const UpdateElementResult = z.strictObject({ id: BoardElementId });
+export const UpdateElementResult = z.strictObject({
+  id: BoardElementId,
+  warning: BoardElementWarning.optional(),
+});
 export type UpdateElementResult = z.infer<typeof UpdateElementResult>;
 
 export const AnnotateInput = AnnotationPrimitive;

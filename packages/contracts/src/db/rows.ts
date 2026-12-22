@@ -231,7 +231,9 @@ export const CourseRow = z.strictObject({
   id: CourseId,
   title: z.string().min(1),
   moodle_course_id: z.string().nullable(),
-  syllabus_rel_path: SafeMaterialPath.nullable(),
+  syllabus_rel_path: SafeMaterialPath.nullable().describe(
+    'Syllabus path relative to the course directory (e.g. "syllabus.pdf" or "slides/syllabus.pdf").',
+  ),
   created_at: IsoTimestamp,
   updated_at: IsoTimestamp,
 });
@@ -241,7 +243,9 @@ export const MaterialRow = z.strictObject({
   id: z.int(),
   course_id: CourseId,
   kind: MaterialKind,
-  rel_path: SafeMaterialPath,
+  rel_path: SafeMaterialPath.describe(
+    'Material file path relative to the course directory (e.g. "slides/lecture5.pdf").',
+  ),
   page_number: z.int().min(1).nullable(),
   title: z.string(),
   content_text: z.string(),
@@ -311,7 +315,9 @@ export type DeadlineRow = z.infer<typeof DeadlineRow>;
 export const CoursePlanRow = z.strictObject({
   course_id: CourseId,
   version: z.int().min(1),
-  plan_rel_path: SafeMaterialPath.nullable(),
+  plan_rel_path: SafeMaterialPath.nullable().describe(
+    'Plan file path relative to the course directory (e.g. "plan.json").',
+  ),
   last_synced_at: IsoTimestamp.nullable(),
   updated_at: IsoTimestamp,
 });
@@ -344,7 +350,9 @@ export const LessonRow = z.strictObject({
   status: LessonStatus,
   current_stage: StageId.nullable(),
   provider_id: z.string().nullable(),
-  lesson_rel_path: SafeMaterialPath.nullable(),
+  lesson_rel_path: SafeMaterialPath.nullable().describe(
+    'Saved lesson path relative to the course directory (e.g. "lessons/lesson-1.json").',
+  ),
   summary_text: z.string().nullable(),
   started_at: IsoTimestamp,
   ended_at: IsoTimestamp.nullable(),

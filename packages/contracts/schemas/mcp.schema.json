@@ -35,6 +35,30 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
           "description": "Id of a board element, as returned by the board when it was added."
+        },
+        "warning": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "latex_invalid"
+              ],
+              "description": "Machine-readable warning code, e.g. \"latex_invalid\"."
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Short explanation of the degraded rendering (max 500 chars)."
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": false,
+          "description": "Non-fatal warning emitted when an element was rendered with a fallback."
         }
       },
       "required": [
@@ -89,6 +113,30 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
           "description": "Id of a board element, as returned by the board when it was added."
+        },
+        "warning": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "latex_invalid"
+              ],
+              "description": "Machine-readable warning code, e.g. \"latex_invalid\"."
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Short explanation of the degraded rendering (max 500 chars)."
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": false,
+          "description": "Non-fatal warning emitted when an element was rendered with a fallback."
         }
       },
       "required": [
@@ -156,6 +204,30 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
           "description": "Id of a board element, as returned by the board when it was added."
+        },
+        "warning": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "latex_invalid"
+              ],
+              "description": "Machine-readable warning code, e.g. \"latex_invalid\"."
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Short explanation of the degraded rendering (max 500 chars)."
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": false,
+          "description": "Non-fatal warning emitted when an element was rendered with a fallback."
         }
       },
       "required": [
@@ -232,6 +304,30 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
           "description": "Id of a board element, as returned by the board when it was added."
+        },
+        "warning": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "latex_invalid"
+              ],
+              "description": "Machine-readable warning code, e.g. \"latex_invalid\"."
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Short explanation of the degraded rendering (max 500 chars)."
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": false,
+          "description": "Non-fatal warning emitted when an element was rendered with a fallback."
         }
       },
       "required": [
@@ -258,7 +354,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 260,
-              "description": "Slide deck file name from the course materials, e.g. \"lecture5.pdf\"."
+              "description": "Slide deck path relative to the course directory, e.g. \"slides/lecture5.pdf\"."
             },
             "page": {
               "type": "integer",
@@ -289,6 +385,30 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
           "description": "Id of a board element, as returned by the board when it was added."
+        },
+        "warning": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "latex_invalid"
+              ],
+              "description": "Machine-readable warning code, e.g. \"latex_invalid\"."
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Short explanation of the degraded rendering (max 500 chars)."
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": false,
+          "description": "Non-fatal warning emitted when an element was rendered with a fallback."
         }
       },
       "required": [
@@ -345,6 +465,30 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
           "description": "Id of a board element, as returned by the board when it was added."
+        },
+        "warning": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "latex_invalid"
+              ],
+              "description": "Machine-readable warning code, e.g. \"latex_invalid\"."
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Short explanation of the degraded rendering (max 500 chars)."
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": false,
+          "description": "Non-fatal warning emitted when an element was rendered with a fallback."
         }
       },
       "required": [
@@ -469,6 +613,30 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
           "description": "Id of a board element, as returned by the board when it was added."
+        },
+        "warning": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "latex_invalid"
+              ],
+              "description": "Machine-readable warning code, e.g. \"latex_invalid\"."
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Short explanation of the degraded rendering (max 500 chars)."
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": false,
+          "description": "Non-fatal warning emitted when an element was rendered with a fallback."
         }
       },
       "required": [
@@ -526,7 +694,7 @@
     }
   },
   "board_add_answer_frame": {
-    "description": "Add a student answer frame next to a tutor frame (frameId is the parent tutor frame returned by board_add_frame; an answer frame cannot be a parent) for a micro-task. Uses an input widget by check type (number, direction, choice, freehand) plus a free pen area. Do not include the correct answer.",
+    "description": "Add a student answer frame next to a tutor frame (frameId is the parent tutor frame returned by board_add_frame; an answer frame cannot be a parent) for a micro-task. Call lesson_set_micro_task first and pass its taskId as element.answer. Uses an input widget by check type (number, direction, choice, freehand) plus a free pen area. Do not include the correct answer.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -679,6 +847,30 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
           "description": "Id of a board element, as returned by the board when it was added."
+        },
+        "warning": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "latex_invalid"
+              ],
+              "description": "Machine-readable warning code, e.g. \"latex_invalid\"."
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Short explanation of the degraded rendering (max 500 chars)."
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": false,
+          "description": "Non-fatal warning emitted when an element was rendered with a fallback."
         }
       },
       "required": [
@@ -874,7 +1066,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 260,
-                "description": "Path relative to the course materials directory, without \"..\", NUL bytes, or URL schemes."
+                "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
               },
               "kind": {
                 "type": "string",
@@ -928,7 +1120,7 @@
     }
   },
   "read_material": {
-    "description": "Read text from a course material file relative to the course library (max 200k chars; truncated is true if clipped). Prefer this over images for slides to save context. Supports page and offset slicing. Optional courseId defaults to the current course of the active lesson.",
+    "description": "Read text from a course material file relative to the course directory (e.g. \"slides/lecture5.pdf\"; max 200k chars; truncated is true if clipped). Prefer this over images for slides to save context. Supports page and offset slicing. Optional courseId defaults to the current course of the active lesson.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -937,7 +1129,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 260,
-          "description": "Path relative to the course materials directory, without \"..\", NUL bytes, or URL schemes."
+          "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
         },
         "courseId": {
           "description": "Optional course id from user configuration. Defaults to the current course of the active lesson.",
@@ -976,7 +1168,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 260,
-          "description": "Path relative to the course materials directory, without \"..\", NUL bytes, or URL schemes."
+          "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
         },
         "content": {
           "type": "string",
@@ -1017,7 +1209,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 260,
-          "description": "Path relative to the course materials directory, without \"..\", NUL bytes, or URL schemes."
+          "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
         },
         "page": {
           "type": "integer",
@@ -1045,7 +1237,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 260,
-          "description": "Path relative to the course materials directory, without \"..\", NUL bytes, or URL schemes."
+          "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
         },
         "page": {
           "type": "integer",
@@ -1345,6 +1537,414 @@
       "additionalProperties": false
     }
   },
+  "lesson_set_micro_task": {
+    "description": "Register a practice micro-task (prompt, conceptId, check type, options/directions/unit, expectedAnswer for code-checked types, and optional ordered hints) with the app BEFORE placing the answer frame. Order is mandatory: call lesson_set_micro_task first, then call board_add_answer_frame referring to the same task id via element.answer. Never write expectedAnswer (or reveal hints early) on the board or in chat — the app stores them privately and returns only taskId and check. For check: \"number\", optional tolerance must be <= 25% of |expectedAnswer.value| (when expectedAnswer.value is 0, tolerance must be <= 0.5); this bound is enforced at runtime because it cannot be expressed in JSON Schema. Host behaviour: registering a task id that already has a submitted answer is an error.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "lessonId": {
+          "description": "Omit to register the task in the currently active lesson.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+        },
+        "task": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                  "description": "Id of the micro-task this answer frame belongs to."
+                },
+                "conceptId": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+                  "description": "Stable id of the course concept practiced by this task."
+                },
+                "prompt": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "description": "Task statement shown to the student."
+                },
+                "hints": {
+                  "description": "Optional ordered hint ladder (hint -> direction -> solved_step).",
+                  "maxItems": 3,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "level": {
+                        "type": "string",
+                        "enum": [
+                          "hint",
+                          "direction",
+                          "solved_step"
+                        ]
+                      },
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    },
+                    "required": [
+                      "level",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "check": {
+                  "type": "string",
+                  "const": "number"
+                },
+                "unit": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32,
+                  "description": "Unit label (1–32 trimmed chars). Normalization and comparison live in @tutor/checkers."
+                },
+                "tolerance": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "Allowed absolute tolerance for numeric check (inclusive, finite, >= 0). When omitted, @tutor/checkers applies its documented default."
+                },
+                "expectedAnswer": {
+                  "type": "object",
+                  "properties": {
+                    "check": {
+                      "type": "string",
+                      "const": "number"
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "check",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "id",
+                "conceptId",
+                "prompt",
+                "check",
+                "expectedAnswer"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                  "description": "Id of the micro-task this answer frame belongs to."
+                },
+                "conceptId": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+                  "description": "Stable id of the course concept practiced by this task."
+                },
+                "prompt": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "description": "Task statement shown to the student."
+                },
+                "hints": {
+                  "description": "Optional ordered hint ladder (hint -> direction -> solved_step).",
+                  "maxItems": 3,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "level": {
+                        "type": "string",
+                        "enum": [
+                          "hint",
+                          "direction",
+                          "solved_step"
+                        ]
+                      },
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    },
+                    "required": [
+                      "level",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "check": {
+                  "type": "string",
+                  "const": "direction"
+                },
+                "directions": {
+                  "minItems": 2,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "left",
+                      "right",
+                      "up",
+                      "down",
+                      "none"
+                    ]
+                  },
+                  "description": "Direction buttons offered to the student."
+                },
+                "expectedAnswer": {
+                  "type": "object",
+                  "properties": {
+                    "check": {
+                      "type": "string",
+                      "const": "direction"
+                    },
+                    "value": {
+                      "type": "string",
+                      "enum": [
+                        "left",
+                        "right",
+                        "up",
+                        "down",
+                        "none"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "check",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "id",
+                "conceptId",
+                "prompt",
+                "check",
+                "directions",
+                "expectedAnswer"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                  "description": "Id of the micro-task this answer frame belongs to."
+                },
+                "conceptId": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+                  "description": "Stable id of the course concept practiced by this task."
+                },
+                "prompt": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "description": "Task statement shown to the student."
+                },
+                "hints": {
+                  "description": "Optional ordered hint ladder (hint -> direction -> solved_step).",
+                  "maxItems": 3,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "level": {
+                        "type": "string",
+                        "enum": [
+                          "hint",
+                          "direction",
+                          "solved_step"
+                        ]
+                      },
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    },
+                    "required": [
+                      "level",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "check": {
+                  "type": "string",
+                  "const": "choice"
+                },
+                "options": {
+                  "minItems": 2,
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Options offered to the student."
+                },
+                "expectedAnswer": {
+                  "type": "object",
+                  "properties": {
+                    "check": {
+                      "type": "string",
+                      "const": "choice"
+                    },
+                    "optionId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                    }
+                  },
+                  "required": [
+                    "check",
+                    "optionId"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "id",
+                "conceptId",
+                "prompt",
+                "check",
+                "options",
+                "expectedAnswer"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                  "description": "Id of the micro-task this answer frame belongs to."
+                },
+                "conceptId": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+                  "description": "Stable id of the course concept practiced by this task."
+                },
+                "prompt": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "description": "Task statement shown to the student."
+                },
+                "hints": {
+                  "description": "Optional ordered hint ladder (hint -> direction -> solved_step).",
+                  "maxItems": 3,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "level": {
+                        "type": "string",
+                        "enum": [
+                          "hint",
+                          "direction",
+                          "solved_step"
+                        ]
+                      },
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    },
+                    "required": [
+                      "level",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "check": {
+                  "type": "string",
+                  "const": "freehand"
+                },
+                "rubric": {
+                  "description": "Optional grading guidance used by the model when checking the snapshot.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "id",
+                "conceptId",
+                "prompt",
+                "check"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "task"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of the micro-task this answer frame belongs to."
+        },
+        "check": {
+          "type": "string",
+          "enum": [
+            "number",
+            "direction",
+            "choice",
+            "freehand"
+          ]
+        }
+      },
+      "required": [
+        "taskId",
+        "check"
+      ],
+      "additionalProperties": false
+    }
+  },
   "learner_get_state": {
     "description": "Get the learner mastery state for a course: concept states, weak and fading concepts, and recorded misconceptions. Use this to plan recap or adapt explanations.",
     "inputSchema": {
@@ -1604,7 +2204,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 260,
-                  "description": "Path relative to the course materials directory, without \"..\", NUL bytes, or URL schemes."
+                  "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
                 }
               }
             },
@@ -1859,7 +2459,7 @@
     }
   },
   "review_items_save": {
-    "description": "Save interactive review items to the course review bank (prefer code-checked formats: number, direction, choice). Code-checked items must include the local checking data (expectedAnswer, plus directions or options); freehand items must omit it. Only call during a student-initiated session.",
+    "description": "Save interactive review items to the course review bank (prefer code-checked formats: number, direction, choice). Code-checked items must include the local checking data (expectedAnswer, plus directions or options); freehand items must omit it. For check: \"number\", optional tolerance must be <= 25% of |expectedAnswer.value| (when expectedAnswer.value is 0, tolerance must be <= 0.5); this bound is enforced at runtime because it cannot be expressed in JSON Schema. Only call during a student-initiated session.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",

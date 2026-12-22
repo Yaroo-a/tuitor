@@ -63,6 +63,12 @@ describe('board JSON Schema', () => {
       required: ['annotate', 'kind'],
       properties: { kind: { enum: ['arrow', 'highlight'] } },
     });
+    expect(schemas.BoardWarningCode).toMatchObject({
+      type: 'string',
+      enum: ['latex_invalid'],
+    });
+    expect(schemas.AddElementResult.type).toBe('object');
+    expect(schemas.UpdateElementResult.type).toBe('object');
   });
 });
 
@@ -131,6 +137,16 @@ describe('mcp JSON Schema', () => {
     expect(slideImgOut).toContain('"width"');
     expect(slideImgOut).toContain('"height"');
     expect(slideImgOut).not.toContain('"base64"');
+
+    const microTaskOut = JSON.stringify(schemas.lesson_set_micro_task.outputSchema);
+    expect(microTaskOut).toContain('"taskId"');
+    expect(microTaskOut).toContain('"check"');
+    expect(microTaskOut).not.toContain('"expectedAnswer"');
+    expect(microTaskOut).not.toContain('"hints"');
+    expect(microTaskOut).not.toContain('"tolerance"');
+    expect(microTaskOut).not.toContain('"rubric"');
+
+    expect(JSON.stringify(schemas.board_add_text.outputSchema)).toContain('"warning"');
   });
 });
 
@@ -160,6 +176,12 @@ describe('lesson JSON Schema', () => {
       expect(microTaskText).toContain(`"${check}"`);
     }
     expect(JSON.stringify(schemas.Verdict)).toContain('"region"');
+
+    const publicText = JSON.stringify(schemas.PublicMicroTask);
+    expect(publicText).not.toContain('"expectedAnswer"');
+    expect(publicText).not.toContain('"tolerance"');
+    expect(publicText).not.toContain('"hints"');
+    expect(publicText).not.toContain('"rubric"');
   });
 });
 

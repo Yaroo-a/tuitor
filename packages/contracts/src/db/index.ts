@@ -12,7 +12,11 @@ export * from './rows.js';
 /** SQLite pragma used to track the highest applied migration version. */
 export const SCHEMA_VERSION_PRAGMA = 'user_version' as const;
 
-/** Metadata for a numbered SQL migration file under `src/db/migrations/`. */
+/**
+ * Metadata for a numbered SQL migration file exported via `@tutor/contracts/migrations/<filename>`
+ * (currently stored under `src/db/migrations/`). Resolve each file through the package export
+ * subpath instead of relying on directory layout relative to the package entrypoint.
+ */
 export const MigrationMeta = z.strictObject({
   version: z.int().min(1),
   name: z.string().regex(/^[a-z0-9]+(?:_[a-z0-9]+)*$/),

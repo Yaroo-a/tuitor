@@ -23,6 +23,7 @@ import {
   AnnotateResult,
   AnswerFramePrimitive,
   BoardElementId,
+  CheckType,
   CurvePrimitive,
   DiagramPrimitive,
   FramePrimitive,
@@ -48,6 +49,7 @@ import {
   HintLevel,
   LessonId,
   LessonStatus,
+  MicroTask,
   StageId,
   VerdictComment,
   VerdictStatus,
@@ -61,6 +63,56 @@ import { MAX_IMAGE_BASE64_CHARS } from './provider.js';
 
 /** Maximum text length returned by `read_material` (truncated flag signals overflow). */
 export const MAX_MATERIAL_CONTENT_CHARS = 200_000;
+
+/**
+ * Maximum relative tolerance allowed on model-supplied numeric items (25% of |expected|).
+ * Enforced ONLY on MCP input schemas (`lesson_set_micro_task`, `review_items_save`), never on
+ * stored `NumberMicroTask` / `NumberReviewItem` schemas.
+ */
+export const MAX_MODEL_RELATIVE_TOLERANCE = 0.25;
+
+/**
+ * Maximum absolute tolerance allowed on model-supplied numeric items when `expected === 0`.
+ * Enforced ONLY on MCP input schemas (`lesson_set_micro_task`, `review_items_save`), never on
+ * stored `NumberMicroTask` / `NumberReviewItem` schemas.
+ */
+export const MAX_MODEL_ZERO_TOLERANCE = 0.5;
+
+/**
+ * Maximum absolute tolerance a model may supply for a numeric expected value:
+ * - when `expected === 0`: `MAX_MODEL_ZERO_TOLERANCE` (`0.5`)
+ * - otherwise: `MAX_MODEL_RELATIVE_TOLERANCE * Math.abs(expected)` (`0.25 * |expected|`)
+ */
+export function maxModelTolerance(expected: number): number {
+  return expected === 0
+    ? MAX_MODEL_ZERO_TOLERANCE
+    : MAX_MODEL_RELATIVE_TOLERANCE * Math.abs(expected);
+}
+
+function checkModelTolerance(
+  item: {
+    readonly check: 'number';
+    readonly tolerance?: number | undefined;
+    readonly expectedAnswer: { readonly check: 'number'; readonly value: number };
+  },
+  ctx: z.RefinementCtx,
+  basePath: readonly (string | number)[],
+): void {
+  if (item.tolerance === undefined) return;
+  const expected = item.expectedAnswer.value;
+  if (!Number.isFinite(expected)) return;
+  const maxAllowed = maxModelTolerance(expected);
+  if (item.tolerance > maxAllowed) {
+    ctx.addIssue({
+      code: 'custom',
+      message:
+        expected === 0
+          ? `tolerance ${item.tolerance} exceeds maximum ${MAX_MODEL_ZERO_TOLERANCE} when expectedAnswer.value is 0`
+          : `tolerance ${item.tolerance} exceeds maximum ${MAX_MODEL_RELATIVE_TOLERANCE * 100}% of |expectedAnswer.value| (${maxAllowed})`,
+      path: [...basePath, 'tolerance'],
+    });
+  }
+}
 
 /** Course id from user configuration (no hardcoded course names). */
 export const CourseId = z
@@ -79,7 +131,7 @@ export const SafeMaterialPath = MaterialRef.refine(
   (p) => !p.includes('\0') && !URL_SCHEME_RE.test(p),
   'material path must not contain NUL bytes or URL schemes',
 ).describe(
-  'Path relative to the course materials directory, without "..", NUL bytes, or URL schemes.',
+  'Path relative to the course directory (e.g. "slides/lecture5.pdf"), without "..", NUL bytes, or URL schemes.',
 );
 export type SafeMaterialPath = z.infer<typeof SafeMaterialPath>;
 
@@ -333,6 +385,35 @@ export const LessonSaveSummaryOutput = z.strictObject({
 });
 export type LessonSaveSummaryOutput = z.infer<typeof LessonSaveSummaryOutput>;
 
+/**
+ * Input of `lesson_set_micro_task`. Reuses `MicroTask` directly (no schema duplication) and
+ * enforces model tolerance caps (`MAX_MODEL_RELATIVE_TOLERANCE` / `MAX_MODEL_ZERO_TOLERANCE`)
+ * at the MCP input boundary only.
+ */
+export const LessonSetMicroTaskInput = z
+  .strictObject({
+    lessonId: LessonId.optional().describe(
+      'Omit to register the task in the currently active lesson.',
+    ),
+    task: MicroTask,
+  })
+  .superRefine((payload, ctx) => {
+    if (payload.task.check === 'number') {
+      checkModelTolerance(payload.task, ctx, ['task']);
+    }
+  });
+export type LessonSetMicroTaskInput = z.infer<typeof LessonSetMicroTaskInput>;
+
+/**
+ * Output of `lesson_set_micro_task`. Intentionally returns ONLY `taskId` and `check` — never
+ * `expectedAnswer`, `tolerance`, `hints`, or `rubric`.
+ */
+export const LessonSetMicroTaskOutput = z.strictObject({
+  taskId: MicroTaskId,
+  check: CheckType,
+});
+export type LessonSetMicroTaskOutput = z.infer<typeof LessonSetMicroTaskOutput>;
+
 // Learner tools (aligned with TASKS.md AGENT-09)
 
 export const LearnerGetStateInput = z.strictObject({
@@ -486,6 +567,9 @@ export const ReviewItemsSaveInput = z
         });
       }
       ids.add(item.id);
+      if (item.check === 'number') {
+        checkModelTolerance(item, ctx, ['items', i]);
+      }
     }
   });
 export type ReviewItemsSaveInput = z.infer<typeof ReviewItemsSaveInput>;
@@ -560,7 +644,7 @@ export const mcpTools = {
   },
   board_add_answer_frame: {
     description:
-      'Add a student answer frame next to a tutor frame (frameId is the parent tutor frame returned by board_add_frame; an answer frame cannot be a parent) for a micro-task. Uses an input widget by check type (number, direction, choice, freehand) plus a free pen area. Do not include the correct answer.',
+      'Add a student answer frame next to a tutor frame (frameId is the parent tutor frame returned by board_add_frame; an answer frame cannot be a parent) for a micro-task. Call lesson_set_micro_task first and pass its taskId as element.answer. Uses an input widget by check type (number, direction, choice, freehand) plus a free pen area. Do not include the correct answer.',
     inputSchema: BoardAddAnswerFrameInput,
     outputSchema: AddElementResult,
   },
@@ -578,7 +662,7 @@ export const mcpTools = {
   },
   read_material: {
     description:
-      'Read text from a course material file relative to the course library (max 200k chars; truncated is true if clipped). Prefer this over images for slides to save context. Supports page and offset slicing. Optional courseId defaults to the current course of the active lesson.',
+      'Read text from a course material file relative to the course directory (e.g. "slides/lecture5.pdf"; max 200k chars; truncated is true if clipped). Prefer this over images for slides to save context. Supports page and offset slicing. Optional courseId defaults to the current course of the active lesson.',
     inputSchema: ReadMaterialInput,
     outputSchema: ReadMaterialOutput,
   },
@@ -606,6 +690,12 @@ export const mcpTools = {
     inputSchema: LessonSaveSummaryInput,
     outputSchema: LessonSaveSummaryOutput,
   },
+  lesson_set_micro_task: {
+    description:
+      'Register a practice micro-task (prompt, conceptId, check type, options/directions/unit, expectedAnswer for code-checked types, and optional ordered hints) with the app BEFORE placing the answer frame. Order is mandatory: call lesson_set_micro_task first, then call board_add_answer_frame referring to the same task id via element.answer. Never write expectedAnswer (or reveal hints early) on the board or in chat — the app stores them privately and returns only taskId and check. For check: "number", optional tolerance must be <= 25% of |expectedAnswer.value| (when expectedAnswer.value is 0, tolerance must be <= 0.5); this bound is enforced at runtime because it cannot be expressed in JSON Schema. Host behaviour: registering a task id that already has a submitted answer is an error.',
+    inputSchema: LessonSetMicroTaskInput,
+    outputSchema: LessonSetMicroTaskOutput,
+  },
   learner_get_state: {
     description:
       'Get the learner mastery state for a course: concept states, weak and fading concepts, and recorded misconceptions. Use this to plan recap or adapt explanations.',
@@ -632,7 +722,7 @@ export const mcpTools = {
   },
   review_items_save: {
     description:
-      'Save interactive review items to the course review bank (prefer code-checked formats: number, direction, choice). Code-checked items must include the local checking data (expectedAnswer, plus directions or options); freehand items must omit it. Only call during a student-initiated session.',
+      'Save interactive review items to the course review bank (prefer code-checked formats: number, direction, choice). Code-checked items must include the local checking data (expectedAnswer, plus directions or options); freehand items must omit it. For check: "number", optional tolerance must be <= 25% of |expectedAnswer.value| (when expectedAnswer.value is 0, tolerance must be <= 0.5); this bound is enforced at runtime because it cannot be expressed in JSON Schema. Only call during a student-initiated session.',
     inputSchema: ReviewItemsSaveInput,
     outputSchema: ReviewItemsSaveOutput,
   },
@@ -731,4 +821,87 @@ export function parseToolOutput(
   raw: unknown,
 ): ToolParseResult<McpToolOutput<McpToolName>> {
   return parseToolPayload<McpToolOutput<McpToolName>>(name, raw, 'outputSchema', 'invalid_output');
+}
+
+// ---------------------------------------------------------------------------
+// Trusted tool result report (MCP server -> lesson runner)
+// ---------------------------------------------------------------------------
+
+/** Typed `{ toolName, input, output }` report for a single catalog tool `N`. */
+export type ToolResultReportFor<N extends McpToolName> = {
+  readonly toolName: N;
+  readonly input: McpToolInput<N>;
+  readonly output: McpToolOutput<N>;
+};
+
+/**
+ * Discriminated union of `{ toolName, input, output }` across the entire `mcpTools` catalog.
+ *
+ * TRUST RULE: Produced EXCLUSIVELY by our own `@tutor/mcp-server` process after zod validation
+ * of both input and output. Must NEVER be constructed from ACP `tool_call` events,
+ * `tool_call_update` payloads, display titles, or agent text — those are untrusted
+ * provider/model outputs and do not carry validated arguments or results.
+ */
+export type ToolResultReport = {
+  [N in McpToolName]: ToolResultReportFor<N>;
+}[McpToolName];
+
+const ToolResultReportEnvelope = z.strictObject({
+  toolName: z.string(),
+  input: z.unknown(),
+  output: z.unknown(),
+});
+
+/**
+ * Parses a raw `{ toolName, input, output }` envelope against the catalog's zod input and
+ * output schemas (including all refinements).
+ *
+ * TRUST RULE: This validates the *shape* of a report, not its *origin*. Accept reports ONLY
+ * over a trusted channel from our own `@tutor/mcp-server` process — never from ACP `tool_call`
+ * events or titles.
+ */
+export function parseToolResultReport(raw: unknown): ToolParseResult<ToolResultReport> {
+  const envelope = ToolResultReportEnvelope.safeParse(raw);
+  if (!envelope.success) {
+    return {
+      ok: false,
+      error: {
+        code: 'invalid_input',
+        tool: '',
+        message: 'Invalid tool result report envelope',
+        issues: envelope.error.issues.map((issue) => ({
+          path: issue.path.map(String).join('.'),
+          message: issue.message,
+        })),
+      },
+    };
+  }
+
+  const { toolName, input, output } = envelope.data;
+  if (!isMcpToolName(toolName)) {
+    return {
+      ok: false,
+      error: {
+        code: 'unknown_tool',
+        tool: toolName,
+        message: `Unknown MCP tool "${toolName}"`,
+        issues: [],
+      },
+    };
+  }
+
+  const parsedInput = parseToolInput(toolName, input);
+  if (!parsedInput.ok) return parsedInput;
+
+  const parsedOutput = parseToolOutput(toolName, output);
+  if (!parsedOutput.ok) return parsedOutput;
+
+  return {
+    ok: true,
+    data: {
+      toolName,
+      input: parsedInput.data,
+      output: parsedOutput.data,
+    } as ToolResultReport,
+  };
 }

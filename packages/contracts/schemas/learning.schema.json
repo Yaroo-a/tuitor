@@ -46,7 +46,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 260,
-                "description": "Path relative to the course materials directory, without \"..\", NUL bytes, or URL schemes."
+                "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
               }
             }
           },
@@ -277,7 +277,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 260,
-                      "description": "Path relative to the course materials directory, without \"..\", NUL bytes, or URL schemes."
+                      "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
                     }
                   },
                   "lessonId": {
@@ -422,7 +422,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 260,
-                "description": "Path relative to the course materials directory, without \"..\", NUL bytes, or URL schemes."
+                "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
               }
             },
             "lessonId": {
@@ -505,7 +505,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 260,
-          "description": "Path relative to the course materials directory, without \"..\", NUL bytes, or URL schemes."
+          "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
         }
       },
       "lessonId": {
@@ -656,7 +656,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 260,
-          "description": "Path relative to the course materials directory, without \"..\", NUL bytes, or URL schemes."
+          "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
         }
       }
     },

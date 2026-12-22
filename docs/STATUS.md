@@ -25,7 +25,7 @@
 | SHELL-02 | Config loader, event bus, typed IPC | architect | M1 | M | SHELL-01, CONTRACT-02 | done | PR #25 (Antigravity) |
 | SHELL-03 | Service host | architect | M1 | M | SHELL-02, STORE-01, AGENT-03, AGENT-01 | done | tuitor#3 |
 | SHELL-05 | Config error wiring in main | architect | M1 | S | CONTRACT-07, SHELL-03 | done | tuitor#9 (Antigravity) |
-| SHELL-06 | Desktop leak boundary | architect | M1 | S | AGENT-04, LESSON-07 | in-progress | Antigravity → task/SHELL-06-leak-boundary |
+| SHELL-06 | Desktop leak boundary | architect | M1 | S | AGENT-04, LESSON-07 | review | tuitor#16 (Antigravity) |
 | STORE-01 | SQLite layer + library layout | data-ingest | M1 | M | CONTRACT-03, CONTRACT-02 | done | PR #19 |
 | BOARD-01 | Board engine + tutor/student layers | board-engine | M1 | M | SPIKE-05, CONTRACT-01 | done | PR #14 |
 | BOARD-02 | Pen pressure & smoothing | board-engine | M1 | S | BOARD-01 | done | tuitor#2 |

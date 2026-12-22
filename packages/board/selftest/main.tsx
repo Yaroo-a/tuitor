@@ -12,7 +12,7 @@ import type {
   ExcalidrawLinearElement,
 } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFiles } from '@excalidraw/excalidraw/types';
-import { StrictMode } from 'react';
+import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Board,
@@ -24,6 +24,7 @@ import {
   semanticKey,
   seriesLabelOffset,
   seriesPointsInPlot,
+  type AnswerCheckPayload,
   type BoardHandle,
 } from '../src/index';
 
@@ -52,6 +53,8 @@ document.addEventListener('securitypolicyviolation', (e) => {
 
 let handle: BoardHandle | null = null;
 const ids: Record<string, string> = {};
+const checkPayloads: AnswerCheckPayload[] = [];
+let setPendingFn: (v: boolean) => void = () => {};
 
 function stats(xs: readonly number[]) {
   if (!xs.length) return { n: 0, distinct: 0, min: null, max: null, first: null, last: null };
@@ -711,6 +714,96 @@ const rt = {
     const r = s.items[ids.formula!]!;
     return { x: r.x - fr.x, y: r.y - fr.y, w: r.w, h: r.h };
   },
+  // BOARD-06 answer-frame overlay, check payloads, pending flag, and snapshot isolation hooks.
+  checkPayloads: () => [...checkPayloads],
+  clearCheckPayloads: () => {
+    checkPayloads.length = 0;
+  },
+  setPending: (v: boolean) => setPendingFn(v),
+  submitCheck: (frameId?: string) => H().submitCheck(frameId),
+  answerState: (frameId: string) => ({ ...H().controller.answerState(frameId) }),
+  frameContentIds: (frameId: string) =>
+    H()
+      .controller.frameContent(frameId)
+      .elements.map((e) => e.id),
+  strokeById: (strokeId: string) => {
+    const s = freedraws().find((e) => e.id === strokeId);
+    return s ? strokeInfo(s) : null;
+  },
+  viewportRightSceneX: () => {
+    const st = H().excalidraw.getAppState();
+    return viewportCoordsToSceneCoords({ clientX: innerWidth, clientY: innerHeight / 2 }, st).x;
+  },
+  answerUi: (frameId: string) => {
+    const root = document.querySelector(`[data-answer-frame-id="${frameId}"]`);
+    if (!root) return null;
+    const submit = root.querySelector<HTMLButtonElement>(`[data-submit-frame-id="${frameId}"]`);
+    const input = root.querySelector<HTMLInputElement>('.tutor-answer-input');
+    const error = root.querySelector<HTMLElement>('.tutor-answer-error');
+    const checkedConf = root.querySelector<HTMLInputElement>(
+      '.tutor-answer-confidence input[type="radio"]:checked',
+    );
+    const directionBtns = [...root.querySelectorAll<HTMLButtonElement>('[data-direction]')].map(
+      (b) => b.dataset.direction ?? '',
+    );
+    const choiceRadios = [
+      ...root.querySelectorAll<HTMLInputElement>('.tutor-answer-choice-option input[type="radio"]'),
+    ].map((r) => r.value);
+    return {
+      submitDisabled: submit?.disabled ?? null,
+      submitBusy: submit?.getAttribute('aria-busy') === 'true',
+      hasNumberInput: input !== null,
+      numberValue: input?.value ?? null,
+      numberInvalid: input?.getAttribute('aria-invalid') === 'true',
+      errorText: error?.textContent ?? null,
+      directions: directionBtns,
+      choices: choiceRadios,
+      confidenceChecked: checkedConf?.value ?? null,
+    };
+  },
+  addAnswerDemoFrame: async (kind: 'freehand' | 'number' | 'direction' | 'choice') => {
+    const { api } = H();
+    const frameId = (await api.add({ element: { frame: `Тест ${kind}` } })).id;
+    await api.add({ frameId, element: { text: `Умова (${kind})` } });
+    const element =
+      kind === 'number'
+        ? ({ answer: `mt-${kind}`, check: 'number', unit: 'грн' } as const)
+        : kind === 'direction'
+          ? ({ answer: `mt-${kind}`, check: 'direction', directions: ['left', 'right'] } as const)
+          : kind === 'choice'
+            ? ({
+                answer: `mt-${kind}`,
+                check: 'choice',
+                options: [
+                  { id: 'a', label: 'Зросте' },
+                  { id: 'b', label: 'Зменшиться' },
+                ],
+              } as const)
+            : ({ answer: `mt-${kind}`, check: 'freehand' } as const);
+    const answerId = (await api.add({ frameId, element })).id;
+    return { frameId, answerId };
+  },
+  tutorContainsText: (needle: string) =>
+    JSON.stringify(H().controller.tutorElements()).includes(needle),
+  /** Normalized share of dark pixels inside a fractional rect `[x0, y0, x1, y1]` of a PNG. */
+  analyseFraction: async (b64: string, x0: number, y0: number, x1: number, y1: number) => {
+    const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+    const c = new OffscreenCanvas(bmp.width, bmp.height);
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(bmp, 0, 0);
+    const sx = Math.max(0, Math.floor(bmp.width * x0));
+    const sy = Math.max(0, Math.floor(bmp.height * y0));
+    const sw = Math.max(1, Math.min(bmp.width - sx, Math.ceil(bmp.width * (x1 - x0))));
+    const sh = Math.max(1, Math.min(bmp.height - sy, Math.ceil(bmp.height * (y1 - y0))));
+    const d = ctx.getImageData(sx, sy, sw, sh).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i]! + d[i + 1]! + d[i + 2]! < 600) n++;
+    return {
+      width: bmp.width,
+      height: bmp.height,
+      ink: Math.round((n / (d.length / 4)) * 10000) / 10000,
+    };
+  },
 };
 
 declare global {
@@ -720,8 +813,22 @@ declare global {
 }
 window.boardTest = rt;
 
+function SelfTestApp() {
+  const [pending, setPending] = useState(false);
+  setPendingFn = setPending;
+  return (
+    <Board
+      onReady={(h) => void setup(h)}
+      pending={pending}
+      onCheck={(payload) => {
+        checkPayloads.push(payload);
+      }}
+    />
+  );
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Board onReady={(h) => void setup(h)} />
+    <SelfTestApp />
   </StrictMode>,
 );

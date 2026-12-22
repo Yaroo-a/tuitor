@@ -8,7 +8,7 @@ import {
   isFakePressure,
   minDistanceInScene,
 } from './config';
-import { appendSamples, finalizeStrokePressure, fixTailPressure } from './samples';
+import { appendSamples, finalizeStrokePressure } from './samples';
 
 const el = (over: Partial<Parameters<typeof appendSamples>[0]> = {}) => ({
   x: 100,
@@ -185,27 +185,18 @@ describe('appendSamples (coalesced pen samples)', () => {
   });
 });
 
-describe('fixTailPressure (pointerup appends pressure 0)', () => {
-  it('replaces the trailing zero with the last real pressure', () => {
-    expect(fixTailPressure({ pressures: [0.3, 0.6, 0.7, 0], simulatePressure: false })).toEqual([
-      0.3, 0.6, 0.7, 0.7,
-    ]);
-  });
-
-  it('replaces several trailing zeros', () => {
-    expect(fixTailPressure({ pressures: [0.5, 0, 0], simulatePressure: false })).toEqual([
-      0.5, 0.5, 0.5,
-    ]);
-  });
-
-  it('leaves strokes without a zero tail, simulated strokes and all-zero strokes alone', () => {
-    expect(fixTailPressure({ pressures: [0.3, 0.6], simulatePressure: false })).toBeNull();
-    expect(fixTailPressure({ pressures: [0.5, 0], simulatePressure: true })).toBeNull();
-    expect(fixTailPressure({ pressures: [0, 0], simulatePressure: false })).toBeNull();
-  });
-});
-
 describe('finalizeStrokePressure (post-pointerup normalisation)', () => {
+  it('replaces multiple trailing zeros with the last real pressure', () => {
+    expect(
+      finalizeStrokePressure({ pressures: [0.3, 0.6, 0, 0], simulatePressure: false }, 'pen'),
+    ).toEqual({
+      pressures: [0.3, 0.6, 0.6, 0.6],
+      simulatePressure: false,
+      reason: 'real',
+      tailFixed: true,
+    });
+  });
+
   it('fixes leading zeros, mid-stroke dropouts and trailing zeros on real pen strokes', () => {
     expect(
       finalizeStrokePressure({ pressures: [0, 0, 0.3, 0, 0.6, 0], simulatePressure: false }, 'pen'),

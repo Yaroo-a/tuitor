@@ -15,7 +15,28 @@ import type {
   NonDeleted,
 } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
-import { AnswerValue, type BoardElement, type CurveShift } from '@tutor/contracts';
+import {
+  AnswerValue,
+  type BoardElement,
+  type Confidence,
+  type CurveShift,
+  type ShiftDirection,
+} from '@tutor/contracts';
+import {
+  EMPTY_ANSWER_STATE,
+  asAnswerPrimitive,
+  buildCheckPayload,
+  buildNumberAnswerValue,
+  canSubmitAnswer,
+  createEmptyAnswerState,
+  isElementInFrameSnapshot,
+  isStudentStrokeInFrame,
+  parseNumberInput,
+  reconcileAnswerStates,
+  type AnswerCheckPayload,
+  type AnswerFrameState,
+  type OnCheckCallback,
+} from './answer';
 import {
   CurveAnimator,
   DEFAULT_CURVE_ANIMATION_MS,
@@ -120,7 +141,12 @@ export class BoardController {
   private readonly curveSpecs = new Map<string, CurveShift | null>();
   private canonical = new Map<string, SceneElement>();
   private last: TutorSceneSpec | null = null;
-  private readonly answers = new Map<string, AnswerValue>();
+  private readonly answerStates = new Map<string, AnswerFrameState>();
+  private readonly inFlightChecks = new Set<string>();
+  private readonly lastStrokeCounts = new Map<string, number>();
+  private readonly answerListeners = new Set<() => void>();
+  private activeAnswerFrameId: string | null = null;
+  private checkPending = false;
 
   constructor(
     readonly host: ExcalidrawHost,
@@ -206,6 +232,22 @@ export class BoardController {
     this.curveSpecs.clear();
     for (const [id, value] of nextSpecs) this.curveSpecs.set(id, value);
     this.refreshCanonical();
+
+    reconcileAnswerStates(this.answerStates, docList);
+    const activeAnswerIds = new Set(
+      docList.filter((el) => asAnswerPrimitive(el) !== null).map((el) => el.id),
+    );
+    for (const id of [...this.inFlightChecks]) {
+      if (!activeAnswerIds.has(id)) this.inFlightChecks.delete(id);
+    }
+    if (this.activeAnswerFrameId !== null && !activeAnswerIds.has(this.activeAnswerFrameId)) {
+      this.activeAnswerFrameId = null;
+    }
+    this.lastStrokeCounts.clear();
+    for (const id of activeAnswerIds) {
+      this.lastStrokeCounts.set(id, this.countStudentStrokesInFrame(id));
+    }
+    this.notifyAnswers();
 
     for (const item of toPlay) {
       this.animator.play(item.id, item.shift.from, item.shift.to, this.animationDurationMs);
@@ -383,44 +425,286 @@ export class BoardController {
     return this.last;
   }
 
+  /** Last built tutor scene, or `null` before the first `sync()`. */
+  tryScene(): TutorSceneSpec | null {
+    return this.last;
+  }
+
   tutorElements(): SceneElement[] {
     return this.host.getSceneElementsIncludingDeleted().filter(isTutor);
   }
 
-  /** Structured answer of an answer frame (widgets arrive with BOARD-06). */
+  private notifyAnswers(): void {
+    for (const listener of this.answerListeners) listener();
+  }
+
+  /** Subscribe to answer-frame state, stroke-count, pending, or scene-frame updates. */
+  subscribeAnswers(listener: () => void): () => void {
+    this.answerListeners.add(listener);
+    return () => {
+      this.answerListeners.delete(listener);
+    };
+  }
+
+  /** Current input state for an answer frame (never includes defaults for confidence). */
+  answerState(frameId: string): AnswerFrameState {
+    return this.answerStates.get(frameId) ?? EMPTY_ANSWER_STATE;
+  }
+
+  /** Set the host-controlled pending flag (blocks double submit while a check is running). */
+  setCheckPending(pending: boolean): void {
+    if (this.checkPending === pending) return;
+    this.checkPending = pending;
+    if (!pending) {
+      this.inFlightChecks.clear();
+    }
+    this.notifyAnswers();
+  }
+
+  isCheckPending(): boolean {
+    return this.checkPending;
+  }
+
+  isCheckInFlight(frameId: string): boolean {
+    return this.inFlightChecks.has(frameId);
+  }
+
+  /** Set the student's self-reported confidence for an answer frame (never written to canvas/PNG). */
+  setAnswerConfidence(frameId: string, confidence: Confidence | null): void {
+    const prev = this.answerStates.get(frameId) ?? createEmptyAnswerState();
+    if (prev.confidence === confidence) return;
+    this.answerStates.set(frameId, { ...prev, confidence });
+    if (asAnswerPrimitive(this.doc.get(frameId))) this.activeAnswerFrameId = frameId;
+    this.notifyAnswers();
+  }
+
+  /** Keep raw numeric text verbatim and convert only unambiguous input to `AnswerValue`. */
+  setAnswerRawNumber(frameId: string, raw: string): void {
+    const prev = this.answerStates.get(frameId) ?? createEmptyAnswerState();
+    const parsed = parseNumberInput(raw);
+    const primitive = asAnswerPrimitive(this.doc.get(frameId));
+    const unit = primitive?.check === 'number' ? primitive.unit : undefined;
+    const value = buildNumberAnswerValue(parsed, raw, unit);
+    const numberError = parsed.status === 'invalid' ? parsed.reason : null;
+    this.answerStates.set(frameId, {
+      ...prev,
+      rawNumber: raw,
+      numberStatus: parsed.status,
+      numberError,
+      value,
+    });
+    if (primitive) this.activeAnswerFrameId = frameId;
+    this.notifyAnswers();
+  }
+
+  /** Select a direction option for a `direction` answer frame. */
+  setAnswerDirection(frameId: string, value: ShiftDirection | null): void {
+    const primitive = asAnswerPrimitive(this.doc.get(frameId));
+    if (
+      value !== null &&
+      primitive?.check === 'direction' &&
+      !primitive.directions.includes(value)
+    ) {
+      return;
+    }
+    const prev = this.answerStates.get(frameId) ?? createEmptyAnswerState();
+    this.answerStates.set(frameId, {
+      ...prev,
+      rawNumber: '',
+      numberStatus: 'empty',
+      numberError: null,
+      value: value === null ? null : { check: 'direction', value },
+    });
+    if (primitive) this.activeAnswerFrameId = frameId;
+    this.notifyAnswers();
+  }
+
+  /** Select a choice option id for a `choice` answer frame. */
+  setAnswerChoice(frameId: string, optionId: string | null): void {
+    const primitive = asAnswerPrimitive(this.doc.get(frameId));
+    if (
+      optionId !== null &&
+      primitive?.check === 'choice' &&
+      !primitive.options.some((o) => o.id === optionId)
+    ) {
+      return;
+    }
+    const prev = this.answerStates.get(frameId) ?? createEmptyAnswerState();
+    this.answerStates.set(frameId, {
+      ...prev,
+      rawNumber: '',
+      numberStatus: 'empty',
+      numberError: null,
+      value: optionId === null ? null : { check: 'choice', optionId },
+    });
+    if (primitive) this.activeAnswerFrameId = frameId;
+    this.notifyAnswers();
+  }
+
+  /** Structured answer value of an answer frame (read by `snapshotFrame`). */
   setAnswerValue(frameId: string, value: AnswerValue | null): void {
-    if (value === null) this.answers.delete(frameId);
-    else this.answers.set(frameId, AnswerValue.parse(value));
+    const prev = this.answerStates.get(frameId) ?? createEmptyAnswerState();
+    if (value === null) {
+      this.answerStates.set(frameId, {
+        ...prev,
+        rawNumber: '',
+        numberStatus: 'empty',
+        numberError: null,
+        value: null,
+      });
+    } else {
+      const parsed = AnswerValue.parse(value);
+      this.answerStates.set(
+        frameId,
+        parsed.check === 'number'
+          ? {
+              ...prev,
+              rawNumber: String(parsed.value),
+              numberStatus: 'valid',
+              numberError: null,
+              value: parsed,
+            }
+          : {
+              ...prev,
+              rawNumber: '',
+              numberStatus: 'empty',
+              numberError: null,
+              value: parsed,
+            },
+      );
+      if (asAnswerPrimitive(this.doc.get(frameId))) this.activeAnswerFrameId = frameId;
+    }
+    this.notifyAnswers();
   }
 
   answerValue(frameId: string): AnswerValue | null {
-    return this.answers.get(frameId) ?? null;
+    return this.answerStates.get(frameId)?.value ?? null;
   }
 
-  /** A frame plus everything that belongs to it: children by frameId and ink overlapping it. */
+  /** Count non-deleted student freedraw strokes belonging to (or overlapping) an answer frame. */
+  countStudentStrokesInFrame(frameId: string): number {
+    const all = this.host.getSceneElements();
+    const frame = all.find((e) => e.id === frameId && e.type === 'frame');
+    if (!frame) return 0;
+    let count = 0;
+    for (const el of all) {
+      if (isStudentStrokeInFrame(el, frame)) count++;
+    }
+    return count;
+  }
+
+  /** Notify overlay subscribers only when the student stroke count of an answer frame changed. */
+  notifyIfAnswerStrokesChanged(): void {
+    let changed = false;
+    const seen = new Set<string>();
+    for (const el of this.doc.list()) {
+      if (asAnswerPrimitive(el) === null) continue;
+      seen.add(el.id);
+      const count = this.countStudentStrokesInFrame(el.id);
+      if (this.lastStrokeCounts.get(el.id) !== count) {
+        this.lastStrokeCounts.set(el.id, count);
+        changed = true;
+      }
+    }
+    for (const id of [...this.lastStrokeCounts.keys()]) {
+      if (!seen.has(id)) {
+        this.lastStrokeCounts.delete(id);
+        changed = true;
+      }
+    }
+    if (changed) this.notifyAnswers();
+  }
+
+  private resolveTargetAnswerFrameId(explicitFrameId?: string): string | null {
+    if (explicitFrameId !== undefined) {
+      return asAnswerPrimitive(this.doc.get(explicitFrameId)) ? explicitFrameId : null;
+    }
+    if (
+      this.activeAnswerFrameId !== null &&
+      asAnswerPrimitive(this.doc.get(this.activeAnswerFrameId))
+    ) {
+      return this.activeAnswerFrameId;
+    }
+    const docList = this.doc.list();
+    for (let i = docList.length - 1; i >= 0; i--) {
+      const el = docList[i]!;
+      if (asAnswerPrimitive(el) !== null) return el.id;
+    }
+    return null;
+  }
+
+  private submitContext(frameId: string) {
+    const primitive = asAnswerPrimitive(this.doc.get(frameId));
+    if (!primitive) return null;
+    return {
+      primitive,
+      state: this.answerState(frameId),
+      strokeCount: primitive.check === 'freehand' ? this.countStudentStrokesInFrame(frameId) : 0,
+      pending: this.checkPending,
+      inFlight: this.inFlightChecks.has(frameId),
+    };
+  }
+
+  /** Whether «Перевір» is enabled for `frameId`. */
+  canSubmitAnswer(frameId: string): boolean {
+    const ctx = this.submitContext(frameId);
+    return ctx !== null && canSubmitAnswer(ctx);
+  }
+
+  /** Payload that would be sent to `onCheck` for `frameId`, or `null` if disabled/pending. */
+  buildCheckPayload(frameId: string): AnswerCheckPayload | null {
+    const ctx = this.submitContext(frameId);
+    return ctx === null ? null : buildCheckPayload(frameId, ctx);
+  }
+
+  /**
+   * Submit an answer frame using the same enabled rule as the «Перевір» button.
+   * Blocks double submission while `pending` or while an async `onCheck` promise is in flight.
+   * Returns `true` if `onCheck` was invoked, `false` otherwise.
+   */
+  submitCheck(frameId?: string, onCheck?: OnCheckCallback): boolean {
+    const targetId = this.resolveTargetAnswerFrameId(frameId);
+    if (!targetId || !onCheck) return false;
+    const payload = this.buildCheckPayload(targetId);
+    if (!payload) return false;
+    this.activeAnswerFrameId = targetId;
+    const result = onCheck(payload);
+    if (result instanceof Promise) {
+      this.inFlightChecks.add(targetId);
+      this.notifyAnswers();
+      const clear = () => {
+        this.inFlightChecks.delete(targetId);
+        this.notifyAnswers();
+      };
+      void result.then(clear, clear);
+    }
+    return true;
+  }
+
+  /**
+   * A frame plus everything that belongs to it: its children (`frameId === frame.id`) and
+   * free-canvas student ink (`frameId === null`) overlapping it. Student elements belonging to
+   * other frames never appear.
+   */
   frameContent(frameId: string) {
     const all = this.host.getSceneElements();
     const frame = all.find((e) => e.id === frameId && e.type === 'frame') as
       NonDeleted<ExcalidrawFrameLikeElement> | undefined;
     if (!frame) throw new BoardApiError('not_found', `no frame "${frameId}" on the board`);
-    const elements = all.filter((e) => {
-      if (e.id === frameId || e.frameId === frameId) return true;
-      if (isTutor(e)) return false;
-      const x1 = e.x + Math.min(0, e.width);
-      const y1 = e.y + Math.min(0, e.height);
-      return (
-        x1 < frame.x + frame.width &&
-        frame.x < x1 + Math.abs(e.width) &&
-        y1 < frame.y + frame.height &&
-        frame.y < y1 + Math.abs(e.height)
-      );
-    });
+    const elements = all.filter((e) => isElementInFrameSnapshot(e, frame));
     return { frame, elements };
   }
 
   /**
-   * PNG (base64) of exactly this frame: fixed light palette regardless of the on-screen theme,
-   * ×SNAPSHOT_SCALE. `exportToBlob` ignores `appState.exportScale`, the scale is in getDimensions.
+   * PNG (base64) of exactly this frame rectangle without padding, fixed light palette regardless
+   * of the on-screen theme, ×SNAPSHOT_SCALE. Student ink crossing the border is clipped at the
+   * frame edge; ink belonging to other frames or the free canvas outside it never appears.
+   *
+   * Note: answer-frame overlay widgets (number input, direction buttons, choice radio group,
+   * confidence selector, «Перевір» button) are HTML elements layered over the canvas and are NOT
+   * included in the PNG. Confidence is never placed on the canvas or into the PNG.
+   *
+   * `exportToBlob` ignores `appState.exportScale`, the scale is in `getDimensions`.
    */
   async snapshotPng(frameId: string): Promise<{ data: string; width: number; height: number }> {
     const { frame, elements } = this.frameContent(frameId);
@@ -437,8 +721,8 @@ export class BoardController {
       exportPadding: 0,
       mimeType: 'image/png',
       getDimensions: (w: number, h: number) => ({
-        width: w * SNAPSHOT_SCALE,
-        height: h * SNAPSHOT_SCALE,
+        width: Math.round(w * SNAPSHOT_SCALE),
+        height: Math.round(h * SNAPSHOT_SCALE),
         scale: SNAPSHOT_SCALE,
       }),
       appState,

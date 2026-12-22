@@ -826,6 +826,312 @@ async function runSelfTest(win) {
       },
     );
 
+    // 11c. Answer-frame overlay, widgets, confidence gating, double submit, snapshot isolation,
+    //      and pen drag leaving the board (BOARD-06). Always selects strokes by NEW element id.
+    await B('clearCheckPayloads()');
+    await B('setPending(false)');
+    const freeDemo = await B(`addAnswerDemoFrame('freehand')`);
+    await B(`focus(${JSON.stringify(freeDemo.answerId)})`);
+    await frames(wc, 5);
+    const freeRect = await B(`rect(${JSON.stringify(freeDemo.answerId)})`);
+    const freeUi0 = await B(`answerUi(${JSON.stringify(freeDemo.answerId)})`);
+    const freeConfPt = await B(
+      `center('[data-answer-frame-id="${freeDemo.answerId}"] .tutor-answer-confidence input[value="confident"]')`,
+    );
+    if (freeConfPt) await click(wc, freeConfPt);
+    await frames(wc, 3);
+    const freeUiConfOnly = await B(`answerUi(${JSON.stringify(freeDemo.answerId)})`);
+    await B("setTool('freedraw')");
+    const freePenStroke = await drawNewStroke(() =>
+      penStroke(wc, horizontalLine(freeRect, 20, 0.45), () => 0.6),
+    );
+    await frames(wc, 4);
+    const freeUiReady = await B(`answerUi(${JSON.stringify(freeDemo.answerId)})`);
+    const freeSubmitPt = await B(`center('[data-submit-frame-id="${freeDemo.answerId}"]')`);
+    if (freeSubmitPt) await click(wc, freeSubmitPt);
+    await frames(wc, 3);
+    const freePayloads1 = await B('checkPayloads()');
+    await B('setPending(true)');
+    await frames(wc, 3);
+    const freeUiPending = await B(`answerUi(${JSON.stringify(freeDemo.answerId)})`);
+    if (freeSubmitPt) await click(wc, freeSubmitPt);
+    const hotkeyWhilePending = await B(`submitCheck(${JSON.stringify(freeDemo.answerId)})`);
+    const freePayloadsPending = await B('checkPayloads()');
+    await B('setPending(false)');
+    await frames(wc, 3);
+    const freeUiAfterPending = await B(`answerUi(${JSON.stringify(freeDemo.answerId)})`);
+    M.board06Freehand = {
+      freeUi0,
+      freeUiConfOnly,
+      freePenStroke,
+      freeUiReady,
+      freePayloads1,
+      freeUiPending,
+      hotkeyWhilePending,
+      freePayloadsPending,
+      freeUiAfterPending,
+    };
+    check(
+      'answer-frame freehand: disabled before confidence and before stroke; pen works in free area; pending blocks double submit',
+      freeUi0 &&
+        freeUi0.confidenceChecked === null &&
+        freeUi0.submitDisabled === true &&
+        !freeUi0.hasNumberInput &&
+        freeUi0.directions.length === 0 &&
+        freeUi0.choices.length === 0 &&
+        freeUiConfOnly.confidenceChecked === 'confident' &&
+        freeUiConfOnly.submitDisabled === true &&
+        freePenStroke.points >= 2 &&
+        freeUiReady.submitDisabled === false &&
+        freePayloads1.length === 1 &&
+        freePayloads1[0].frameId === freeDemo.answerId &&
+        freePayloads1[0].taskId === 'mt-freehand' &&
+        freePayloads1[0].confidence === 'confident' &&
+        freePayloads1[0].answer === null &&
+        freeUiPending.submitDisabled === true &&
+        freeUiPending.submitBusy === true &&
+        hotkeyWhilePending === false &&
+        freePayloadsPending.length === 1 &&
+        freeUiAfterPending.submitDisabled === false &&
+        freeUiAfterPending.submitBusy === false,
+      M.board06Freehand,
+    );
+
+    // Structured check: number ("1,000" invalid vs "3,5" valid).
+    await B('clearCheckPayloads()');
+    const numDemo = await B(`addAnswerDemoFrame('number')`);
+    await B(`focus(${JSON.stringify(numDemo.answerId)})`);
+    await frames(wc, 5);
+    const numInputPt = await B(
+      `center('[data-answer-frame-id="${numDemo.answerId}"] .tutor-answer-input')`,
+    );
+    if (numInputPt) await click(wc, numInputPt);
+    await wc.debugger.sendCommand('Input.insertText', { text: '1,000' });
+    await frames(wc, 3);
+    const numUiBad = await B(`answerUi(${JSON.stringify(numDemo.answerId)})`);
+    const numStateBad = await B(`answerState(${JSON.stringify(numDemo.answerId)})`);
+    const numConfPt = await B(
+      `center('[data-answer-frame-id="${numDemo.answerId}"] .tutor-answer-confidence input[value="unsure"]')`,
+    );
+    if (numConfPt) await click(wc, numConfPt);
+    await frames(wc, 2);
+    const numUiBadWithConf = await B(`answerUi(${JSON.stringify(numDemo.answerId)})`);
+    if (numInputPt) await click(wc, numInputPt);
+    await key(wc, 'a', 'KeyA', 65, CTRL);
+    await wc.debugger.sendCommand('Input.insertText', { text: '3,5' });
+    await frames(wc, 3);
+    const numUiGood = await B(`answerUi(${JSON.stringify(numDemo.answerId)})`);
+    const numSubmitPt = await B(`center('[data-submit-frame-id="${numDemo.answerId}"]')`);
+    if (numSubmitPt) await click(wc, numSubmitPt);
+    await frames(wc, 3);
+    const numPayloads = await B('checkPayloads()');
+    const numSnap = await js(wc, `window.boardTest.snapshot(${JSON.stringify(numDemo.answerId)})`);
+    const confOnCanvas = await B(`tutorContainsText('unsure')`);
+    M.board06Number = {
+      numUiBad,
+      numStateBad,
+      numUiBadWithConf,
+      numUiGood,
+      numPayloads,
+      snapAnswer: numSnap.snapshot.answer,
+      confOnCanvas,
+    };
+    check(
+      'answer-frame number: "1,000" is invalid (no guess, disabled); "3,5" + confidence submits & appears in snapshotFrame without confidence on canvas',
+      numUiBad.numberInvalid === true &&
+        numStateBad.value === null &&
+        numUiBadWithConf.submitDisabled === true &&
+        numUiGood.numberInvalid === false &&
+        numUiGood.submitDisabled === false &&
+        numPayloads.length === 1 &&
+        numPayloads[0].confidence === 'unsure' &&
+        numPayloads[0].answer &&
+        numPayloads[0].answer.check === 'number' &&
+        numPayloads[0].answer.value === 3.5 &&
+        numSnap.snapshot.answer &&
+        numSnap.snapshot.answer.value === 3.5 &&
+        confOnCanvas === false,
+      M.board06Number,
+    );
+
+    // Structured check: direction buttons + hotkey submitCheck.
+    await B('clearCheckPayloads()');
+    const dirDemo = await B(`addAnswerDemoFrame('direction')`);
+    await B(`focus(${JSON.stringify(dirDemo.answerId)})`);
+    await frames(wc, 5);
+    const dirUi0 = await B(`answerUi(${JSON.stringify(dirDemo.answerId)})`);
+    const dirBtnPt = await B(
+      `center('[data-answer-frame-id="${dirDemo.answerId}"] [data-direction="right"]')`,
+    );
+    if (dirBtnPt) await click(wc, dirBtnPt);
+    await frames(wc, 2);
+    const dirUiNoConf = await B(`answerUi(${JSON.stringify(dirDemo.answerId)})`);
+    const dirConfPt = await B(
+      `center('[data-answer-frame-id="${dirDemo.answerId}"] .tutor-answer-confidence input[value="guessing"]')`,
+    );
+    if (dirConfPt) await click(wc, dirConfPt);
+    await frames(wc, 2);
+    const dirSubmitted = await B(`submitCheck(${JSON.stringify(dirDemo.answerId)})`);
+    const dirPayloads = await B('checkPayloads()');
+    check(
+      'answer-frame direction: only offered buttons shown, disabled until confidence, submitCheck hotkey path works',
+      dirUi0.directions.join(',') === 'left,right' &&
+        dirUiNoConf.submitDisabled === true &&
+        dirSubmitted === true &&
+        dirPayloads.length === 1 &&
+        dirPayloads[0].confidence === 'guessing' &&
+        dirPayloads[0].answer &&
+        dirPayloads[0].answer.check === 'direction' &&
+        dirPayloads[0].answer.value === 'right',
+      { dirUi0, dirUiNoConf, dirSubmitted, dirPayloads },
+    );
+
+    // Structured check: choice radio group.
+    await B('clearCheckPayloads()');
+    const chDemo = await B(`addAnswerDemoFrame('choice')`);
+    await B(`focus(${JSON.stringify(chDemo.answerId)})`);
+    await frames(wc, 5);
+    const chOptPt = await B(
+      `center('[data-answer-frame-id="${chDemo.answerId}"] .tutor-answer-choice-option input[value="b"]')`,
+    );
+    if (chOptPt) await click(wc, chOptPt);
+    await frames(wc, 2);
+    const chUiNoConf = await B(`answerUi(${JSON.stringify(chDemo.answerId)})`);
+    const chConfPt = await B(
+      `center('[data-answer-frame-id="${chDemo.answerId}"] .tutor-answer-confidence input[value="confident"]')`,
+    );
+    if (chConfPt) await click(wc, chConfPt);
+    await frames(wc, 2);
+    const chSubmitPt = await B(`center('[data-submit-frame-id="${chDemo.answerId}"]')`);
+    if (chSubmitPt) await click(wc, chSubmitPt);
+    await frames(wc, 3);
+    const chPayloads = await B('checkPayloads()');
+    check(
+      'answer-frame choice: radio click + confidence enables «Перевір» and sends chosen optionId',
+      chUiNoConf.submitDisabled === true &&
+        chPayloads.length === 1 &&
+        chPayloads[0].confidence === 'confident' &&
+        chPayloads[0].answer &&
+        chPayloads[0].answer.check === 'choice' &&
+        chPayloads[0].answer.optionId === 'b',
+      { chUiNoConf, chPayloads },
+    );
+
+    // 11d. Snapshot isolation test: 1 stroke in target frame, 1 in another frame, 1 on free
+    //      canvas, 1 crossing the border. Exact PNG pixel size, only target-frame ink present.
+    const isoDemo = await B(`addAnswerDemoFrame('freehand')`);
+    await B(`focus(${JSON.stringify(isoDemo.answerId)})`);
+    await frames(wc, 5);
+    await B("setTool('freedraw')");
+    const isoTargetRect = await B(`rect(${JSON.stringify(isoDemo.answerId)})`);
+    const isoOtherRect = await B(`rect(${JSON.stringify(isoDemo.frameId)})`);
+    const vp = await B('viewport()');
+    const targetStroke = await drawNewStroke(() =>
+      penStroke(wc, horizontalLine(isoTargetRect, 20, 0.42), () => 0.7),
+    );
+    const otherStroke = await drawNewStroke(() =>
+      penStroke(wc, horizontalLine(isoOtherRect, 16, 0.15), () => 0.7),
+    );
+    const freeStartX = Math.min(vp.w - 30, Math.round(isoTargetRect.x + isoTargetRect.w + 90));
+    const freeEndX = Math.min(vp.w - 15, freeStartX + 40);
+    const freeCanvasStroke = await drawNewStroke(() =>
+      penStroke(
+        wc,
+        Array.from({ length: 10 }, (_, i) => ({
+          x: Math.round(freeStartX + ((freeEndX - freeStartX) * i) / 9),
+          y: Math.round(isoTargetRect.y + isoTargetRect.h * 0.2),
+        })),
+        () => 0.7,
+      ),
+    );
+    // Crossing stroke starts on bare free canvas outside the RIGHT edge of the target frame and
+    // enters the target frame around yFrac = 0.65.
+    const crossStartX = Math.min(vp.w - 20, Math.round(isoTargetRect.x + isoTargetRect.w + 60));
+    const crossEndX = Math.round(isoTargetRect.x + isoTargetRect.w * 0.65);
+    const crossY = Math.round(isoTargetRect.y + isoTargetRect.h * 0.65);
+    const crossingStroke = await drawNewStroke(() =>
+      penStroke(
+        wc,
+        Array.from({ length: 18 }, (_, i) => ({
+          x: Math.round(crossStartX + ((crossEndX - crossStartX) * i) / 17),
+          y: crossY,
+        })),
+        () => 0.7,
+      ),
+    );
+    const isoContentIds = await B(`frameContentIds(${JSON.stringify(isoDemo.answerId)})`);
+    const isoSnap = await js(wc, `window.boardTest.snapshot(${JSON.stringify(isoDemo.answerId)})`);
+    const isoTargetBand = await js(
+      wc,
+      `window.boardTest.analyseFraction(${JSON.stringify(isoSnap.snapshot.image.data)}, 0.15, 0.36, 0.85, 0.48)`,
+    );
+    const isoCrossBand = await js(
+      wc,
+      `window.boardTest.analyseFraction(${JSON.stringify(isoSnap.snapshot.image.data)}, 0.7, 0.59, 0.98, 0.71)`,
+    );
+    const isoEmptyTopBand = await js(
+      wc,
+      `window.boardTest.analyseFraction(${JSON.stringify(isoSnap.snapshot.image.data)}, 0.05, 0.05, 0.95, 0.25)`,
+    );
+    const isoFooterBand = await js(
+      wc,
+      `window.boardTest.analyseFraction(${JSON.stringify(isoSnap.snapshot.image.data)}, 0.05, 0.88, 0.95, 0.98)`,
+    );
+    M.board06SnapshotIsolation = {
+      frame: isoSnap.frame,
+      png: [isoSnap.width, isoSnap.height],
+      targetStrokeId: targetStroke.id,
+      otherStrokeId: otherStroke.id,
+      freeCanvasStrokeId: freeCanvasStroke.id,
+      crossingStrokeId: crossingStroke.id,
+      isoContentIds,
+      isoTargetBand,
+      isoCrossBand,
+      isoEmptyTopBand,
+      isoFooterBand,
+    };
+    check(
+      'snapshotFrame isolation: exact frame PNG size, includes target & clipped border-crossing ink only, excludes other frame, free canvas, and HTML overlay',
+      isoSnap.width === Math.round(isoSnap.frame.w * 2) &&
+        isoSnap.height === Math.round(isoSnap.frame.h * 2) &&
+        isoContentIds.includes(targetStroke.id) &&
+        isoContentIds.includes(crossingStroke.id) &&
+        !isoContentIds.includes(otherStroke.id) &&
+        !isoContentIds.includes(freeCanvasStroke.id) &&
+        isoTargetBand.ink > 0.005 &&
+        isoCrossBand.ink > 0.005 &&
+        isoEmptyTopBand.ink < 0.002 &&
+        isoFooterBand.ink < 0.002,
+      M.board06SnapshotIsolation,
+    );
+
+    // 11e. Pen drag leaving the board keeps its pointermove points (pointer capture).
+    await B("setTool('freedraw')");
+    await B(`focus(${JSON.stringify(isoDemo.answerId)})`);
+    await frames(wc, 4);
+    const dragTargetRect = await B(`rect(${JSON.stringify(isoDemo.answerId)})`);
+    const vpRightSceneX = await B('viewportRightSceneX()');
+    const outPts = Array.from({ length: 20 }, (_, i) => ({
+      x: Math.round(
+        dragTargetRect.x +
+          dragTargetRect.w * 0.4 +
+          ((vp.w + 120 - (dragTargetRect.x + dragTargetRect.w * 0.4)) * i) / 19,
+      ),
+      y: Math.round(dragTargetRect.y + dragTargetRect.h * 0.5),
+    }));
+    const dragOutStroke = await drawNewStroke(() => penStroke(wc, outPts, () => 0.65));
+    const dragOutInfo = await B(`strokeById(${JSON.stringify(dragOutStroke.id)})`);
+    M.board06PenOutside = { vpRightSceneX, dragOutInfo };
+    check(
+      'pen:drag leaving the board viewport keeps its pointermove points (pointer capture)',
+      Boolean(
+        dragOutInfo &&
+        dragOutInfo.points >= 18 &&
+        dragOutInfo.bbox.x + dragOutInfo.bbox.w > vpRightSceneX,
+      ),
+      M.board06PenOutside,
+    );
+
     // 12. Offline: zero network, Xiaolai neither shipped nor requested.
     const shipped = existsSync(join(distDir, 'fonts')) ? readdirSync(join(distDir, 'fonts')) : [];
     M.fonts = { shipped, requested: [...new Set(localFonts)] };

@@ -25,3 +25,177 @@
 .tutor-board .layer-ui__library {
   display: none !important;
 }
+
+/*
+ * Neutral answer-frame overlay (BOARD-06, QUESTIONS п.20).
+ * All colours and sizes use CSS custom properties with neutral fallbacks so the host app
+ * can supply design tokens without this package importing @tutor/ui.
+ * Sits above Excalidraw's ink canvases (z-index 1–2) and below Excalidraw's UI/menus (4+).
+ * The frame body and spacer keep `pointer-events: none` so pen strokes reach the canvas.
+ */
+.tutor-board[data-theme='dark'] {
+  --tutor-answer-bg: rgba(30, 30, 30, 0.92);
+  --tutor-answer-fg: #f5f5f5;
+  --tutor-answer-muted: #a3a3a3;
+  --tutor-answer-border: #525252;
+  --tutor-answer-border-active: #d4d4d4;
+  --tutor-answer-surface: #262626;
+  --tutor-answer-surface-active: #404040;
+  --tutor-answer-error: #f87171;
+  --tutor-answer-focus: #e5e5e5;
+}
+
+.tutor-answer-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: var(--tutor-answer-z, 3);
+}
+
+.tutor-answer-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-sizing: border-box;
+  overflow: hidden;
+  pointer-events: none;
+  font-family: var(--tutor-answer-font, system-ui, sans-serif);
+  font-size: var(--tutor-answer-font-size, 12px);
+  line-height: 1.25;
+  color: var(--tutor-answer-fg, #1e1e1e);
+}
+
+.tutor-answer-widget,
+.tutor-answer-footer {
+  pointer-events: auto;
+  box-sizing: border-box;
+  background: var(--tutor-answer-bg, rgba(255, 255, 255, 0.92));
+  border-color: var(--tutor-answer-border, #d4d4d4);
+  padding: var(--tutor-answer-padding, 4px 6px);
+}
+
+.tutor-answer-widget {
+  border-bottom: 1px solid var(--tutor-answer-border, #d4d4d4);
+}
+
+.tutor-answer-spacer {
+  flex: 1 1 auto;
+  pointer-events: none;
+}
+
+.tutor-answer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--tutor-answer-gap, 6px);
+  border-top: 1px solid var(--tutor-answer-border, #d4d4d4);
+}
+
+.tutor-answer-number {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tutor-answer-gap-xs, 2px);
+}
+
+.tutor-answer-number-row {
+  display: flex;
+  align-items: center;
+  gap: var(--tutor-answer-gap, 6px);
+}
+
+.tutor-answer-label,
+.tutor-answer-legend,
+.tutor-answer-unit {
+  color: var(--tutor-answer-muted, #525252);
+  font-size: var(--tutor-answer-font-size, 12px);
+}
+
+.tutor-answer-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--tutor-answer-input-padding, 3px 6px);
+  font: inherit;
+  color: var(--tutor-answer-fg, #1e1e1e);
+  background: var(--tutor-answer-surface, #ffffff);
+  border: 1px solid var(--tutor-answer-border, #d4d4d4);
+  border-radius: var(--tutor-answer-radius, 4px);
+}
+
+.tutor-answer-input[aria-invalid='true'] {
+  border-color: var(--tutor-answer-error, #b91c1c);
+}
+
+.tutor-answer-error {
+  color: var(--tutor-answer-error, #b91c1c);
+  font-size: var(--tutor-answer-error-font-size, 11px);
+}
+
+.tutor-answer-directions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tutor-answer-gap, 4px);
+}
+
+.tutor-answer-direction-btn,
+.tutor-answer-submit {
+  font: inherit;
+  color: var(--tutor-answer-fg, #1e1e1e);
+  background: var(--tutor-answer-surface, #ffffff);
+  border: 1px solid var(--tutor-answer-border, #d4d4d4);
+  border-radius: var(--tutor-answer-radius, 4px);
+  padding: var(--tutor-answer-control-padding, 3px 8px);
+  cursor: pointer;
+}
+
+.tutor-answer-direction-btn[aria-pressed='true'] {
+  background: var(--tutor-answer-surface-active, #e5e5e5);
+  border-color: var(--tutor-answer-border-active, #404040);
+  font-weight: 600;
+}
+
+.tutor-answer-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.tutor-answer-input:focus-visible,
+.tutor-answer-direction-btn:focus-visible,
+.tutor-answer-submit:focus-visible,
+.tutor-answer-confidence-option input:focus-visible,
+.tutor-answer-choice-option input:focus-visible {
+  outline: 2px solid var(--tutor-answer-focus, #262626);
+  outline-offset: 1px;
+}
+
+.tutor-answer-choices {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.tutor-answer-choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tutor-answer-gap-xs, 2px);
+}
+
+.tutor-answer-choice-option,
+.tutor-answer-confidence-option {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tutor-answer-gap-xs, 3px);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tutor-answer-confidence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tutor-answer-gap, 6px);
+}

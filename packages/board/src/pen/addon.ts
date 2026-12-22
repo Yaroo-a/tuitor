@@ -63,6 +63,40 @@ interface ActiveStroke {
   initialPressure: number;
   buffer: Sample[];
   elementId: string | null;
+  captureTarget: Element | null;
+}
+
+interface PendingCapture {
+  target: Element;
+  pointerId: number;
+}
+
+const isCanvasTarget = (eventTarget: EventTarget | null): eventTarget is Element =>
+  eventTarget instanceof Element &&
+  (eventTarget.tagName === 'CANVAS' || eventTarget.classList.contains('interactive')) &&
+  eventTarget.closest('[data-tutor-interactive]') === null;
+
+function capturePointer(target: Element, pointerId: number): Element | null {
+  if (typeof target.setPointerCapture !== 'function') return null;
+  try {
+    target.setPointerCapture(pointerId);
+    return target;
+  } catch {
+    // Synthetic or already-ended pointers cannot be captured.
+    return null;
+  }
+}
+
+function releaseCapture(target: Element | null, pointerId: number): void {
+  if (!target || typeof target.releasePointerCapture !== 'function') return;
+  try {
+    if (typeof target.hasPointerCapture === 'function' && !target.hasPointerCapture(pointerId)) {
+      return;
+    }
+    target.releasePointerCapture(pointerId);
+  } catch {
+    // Capture may already have been lost or released by the browser.
+  }
 }
 
 const zeroStats = (): PenStats => ({
@@ -82,14 +116,25 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
   let enabled = true;
   let active: ActiveStroke | null = null;
   let lastStroke: { id: string; kind: StrokeInputKind } | null = null;
+  let pendingCapture: PendingCapture | null = null;
 
   const toScene = (e: PointerEvent, st: AppState): Sample => {
     const { x, y } = viewportCoordsToSceneCoords({ clientX: e.clientX, clientY: e.clientY }, st);
     return { x, y, p: e.pressure };
   };
 
+  const releaseActiveCapture = () => {
+    if (!active) return;
+    releaseCapture(active.captureTarget, active.id);
+    active.captureTarget = null;
+  };
+
   const clearPendingUp = () => {
     lastStroke = null;
+    if (pendingCapture) {
+      releaseCapture(pendingCapture.target, pendingCapture.pointerId);
+      pendingCapture = null;
+    }
     target.removeEventListener('pointerup', onUpAfter);
   };
 
@@ -101,14 +146,20 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
       e.preventDefault();
       return;
     }
-    if (host.getAppState().activeTool.type === 'freedraw' && e.button === 0) {
+    if (
+      host.getAppState().activeTool.type === 'freedraw' &&
+      e.button === 0 &&
+      isCanvasTarget(e.target)
+    ) {
       const kind = detectStrokeInput(e.pointerType, e.pressure);
+      const captureTarget = capturePointer(e.target, e.pointerId);
       active = {
         id: e.pointerId,
         kind,
         initialPressure: clampPressure(e.pressure),
         buffer: [],
         elementId: null,
+        captureTarget,
       };
       stats.strokes++;
     }
@@ -166,15 +217,23 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
       e.stopImmediatePropagation();
       return;
     }
-    const id = active.elementId ?? (host.getAppState().newElement?.id || null);
-    lastStroke = id ? { id, kind: active.kind } : null;
+    const finishedStroke = active;
+    const id = finishedStroke.elementId ?? (host.getAppState().newElement?.id || null);
+    lastStroke = id ? { id, kind: finishedStroke.kind } : null;
     active = null;
     // Excalidraw added its window `pointerup` listener (bubble phase) while handling this
     // stroke's `pointerdown`. A bubble listener added now, during the capture phase of the same
     // event, is appended after it: it sees the finalised stroke, before the history commit.
     // (Adding it at `pointerdown` via a microtask does not work: for trusted events microtasks
     // run between listeners, i.e. before Excalidraw has registered its own.)
-    if (lastStroke) target.addEventListener('pointerup', onUpAfter, { once: true });
+    if (lastStroke) {
+      pendingCapture = finishedStroke.captureTarget
+        ? { target: finishedStroke.captureTarget, pointerId: finishedStroke.id }
+        : null;
+      target.addEventListener('pointerup', onUpAfter, { once: true });
+    } else {
+      releaseCapture(finishedStroke.captureTarget, finishedStroke.id);
+    }
   };
 
   const onCancel = (e: PointerEvent) => {
@@ -184,6 +243,7 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
       e.stopImmediatePropagation();
       return;
     }
+    releaseActiveCapture();
     active = null;
     clearPendingUp();
   };
@@ -191,6 +251,10 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
   const onUpAfter = () => {
     const finished = lastStroke;
     lastStroke = null;
+    if (pendingCapture) {
+      releaseCapture(pendingCapture.target, pendingCapture.pointerId);
+      pendingCapture = null;
+    }
     if (!enabled || !finished) return;
     const el = host.getSceneElements().find((x) => x.id === finished.id) as
       ExcalidrawFreeDrawElement | undefined;
@@ -219,6 +283,7 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
     },
     setEnabled(v: boolean) {
       enabled = v;
+      releaseActiveCapture();
       active = null;
       if (!v) clearPendingUp();
     },
@@ -227,6 +292,7 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
     },
     dispose() {
       enabled = false;
+      releaseActiveCapture();
       active = null;
       clearPendingUp();
       target.removeEventListener('pointerdown', onDown, opts);

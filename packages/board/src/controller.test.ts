@@ -539,3 +539,211 @@ describe('BoardController curve lifecycle', () => {
     expect(controller.replay(active.id)).toBe(true);
   });
 });
+
+describe('BoardController answer state, submitCheck, and frame isolation', () => {
+  const pushStudentStroke = (
+    fake: ReturnType<typeof createFakeHost>,
+    over: Partial<MockElement> & { id: string; frameId: string | null },
+  ) => {
+    const stroke: MockElement = {
+      type: 'freedraw',
+      x: 0,
+      y: 0,
+      width: 40,
+      height: 20,
+      angle: 0,
+      version: 1,
+      versionNonce: 1,
+      updated: 1,
+      index: null,
+      isDeleted: false,
+      locked: false,
+      strokeColor: '#1e1e1e',
+      backgroundColor: 'transparent',
+      fillStyle: 'solid',
+      strokeWidth: 2,
+      strokeStyle: 'solid',
+      roughness: 0,
+      opacity: 100,
+      groupIds: [],
+      link: null,
+      points: [
+        [0, 0],
+        [40, 20],
+      ],
+      ...over,
+    };
+    fake.host.updateScene({
+      elements: [...fake.elements(), stroke as unknown as ExcalidrawElement],
+      captureUpdate: 'NEVER',
+    });
+  };
+
+  it('persists answer state across syncs, keeps confidence off canvas, and removes state when frame is removed', () => {
+    const fake = createFakeHost();
+    const controller = new BoardController(fake.host);
+    const f = controller.doc.add({ element: { frame: 'Step' } });
+    const a = controller.doc.add({
+      frameId: f.id,
+      element: { answer: 'mt-1', check: 'number', unit: 'грн' },
+    });
+    controller.sync();
+
+    // Ambiguous input keeps raw text but yields null answerValue
+    controller.setAnswerRawNumber(a.id, '1,000');
+    expect(controller.answerState(a.id).rawNumber).toBe('1,000');
+    expect(controller.answerState(a.id).numberStatus).toBe('invalid');
+    expect(controller.answerValue(a.id)).toBeNull();
+
+    // Valid input + confidence
+    controller.setAnswerRawNumber(a.id, '3,5');
+    controller.setAnswerConfidence(a.id, 'confident');
+    expect(controller.answerValue(a.id)).toEqual({ check: 'number', value: 3.5 });
+
+    // Survives another sync
+    controller.sync();
+    expect(controller.answerValue(a.id)).toEqual({ check: 'number', value: 3.5 });
+    expect(controller.answerState(a.id).confidence).toBe('confident');
+
+    // Confidence is never written to any scene element
+    const serializedScene = JSON.stringify(fake.elements());
+    expect(serializedScene).not.toContain('confident');
+
+    // Removed when the answer frame is removed from the document
+    controller.doc.revert({ added: a });
+    controller.sync();
+    expect(controller.answerValue(a.id)).toBeNull();
+    expect(controller.answerState(a.id).confidence).toBeNull();
+  });
+
+  it('prevents double submit via host pending flag and unresolved async onCheck promise', async () => {
+    const fake = createFakeHost();
+    const controller = new BoardController(fake.host);
+    const f = controller.doc.add({ element: { frame: 'Step' } });
+    const a = controller.doc.add({
+      frameId: f.id,
+      element: { answer: 'mt-1', check: 'direction', directions: ['left', 'right'] },
+    });
+    controller.sync();
+
+    let resolveCheck: () => void = () => {};
+    const onCheck = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveCheck = resolve;
+        }),
+    );
+
+    // Disabled before confidence and value
+    expect(controller.submitCheck(a.id, onCheck)).toBe(false);
+    controller.setAnswerDirection(a.id, 'right');
+    expect(controller.submitCheck(a.id, onCheck)).toBe(false);
+    controller.setAnswerConfidence(a.id, 'unsure');
+
+    // Host pending blocks submission
+    controller.setCheckPending(true);
+    expect(controller.canSubmitAnswer(a.id)).toBe(false);
+    expect(controller.submitCheck(a.id, onCheck)).toBe(false);
+    expect(onCheck).not.toHaveBeenCalled();
+
+    // First submit succeeds; second submit blocked while async promise is unresolved
+    controller.setCheckPending(false);
+    expect(controller.submitCheck(undefined, onCheck)).toBe(true);
+    expect(onCheck).toHaveBeenCalledTimes(1);
+    expect(onCheck).toHaveBeenCalledWith({
+      frameId: a.id,
+      taskId: 'mt-1',
+      confidence: 'unsure',
+      answer: { check: 'direction', value: 'right' },
+    });
+    expect(controller.submitCheck(a.id, onCheck)).toBe(false);
+    expect(onCheck).toHaveBeenCalledTimes(1);
+
+    // After promise settles, submit is enabled again
+    resolveCheck();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(controller.canSubmitAnswer(a.id)).toBe(true);
+  });
+
+  it('isolates frameContent to target frame and free-canvas overlaps only', () => {
+    const fake = createFakeHost();
+    const controller = new BoardController(fake.host);
+    const f = controller.doc.add({ element: { frame: 'Step' } });
+    const a = controller.doc.add({
+      frameId: f.id,
+      element: { answer: 'mt-free', check: 'freehand' },
+    });
+    controller.sync();
+
+    const frameRect = fake.byId(a.id)!;
+    pushStudentStroke(fake, {
+      id: 'stroke-in',
+      frameId: a.id,
+      x: frameRect.x + 20,
+      y: frameRect.y + 20,
+      width: 50,
+      height: 20,
+    });
+    pushStudentStroke(fake, {
+      id: 'stroke-other-overlap',
+      frameId: f.id,
+      x: frameRect.x + 10,
+      y: frameRect.y + 10,
+      width: 60,
+      height: 30,
+    });
+    pushStudentStroke(fake, {
+      id: 'stroke-free-outside',
+      frameId: null,
+      x: frameRect.x + frameRect.width + 200,
+      y: frameRect.y + 200,
+      width: 40,
+      height: 20,
+    });
+    pushStudentStroke(fake, {
+      id: 'stroke-free-crossing',
+      frameId: null,
+      x: frameRect.x - 20,
+      y: frameRect.y + 80,
+      width: 80,
+      height: 20,
+    });
+
+    const contentIds = controller.frameContent(a.id).elements.map((e) => e.id);
+    expect(contentIds).toContain(a.id);
+    expect(contentIds).toContain('stroke-in');
+    expect(contentIds).toContain('stroke-free-crossing');
+    expect(contentIds).not.toContain('stroke-other-overlap');
+    expect(contentIds).not.toContain('stroke-free-outside');
+    expect(controller.countStudentStrokesInFrame(a.id)).toBe(2);
+
+    // Freehand enabled rule responds to student strokes + confidence
+    const onCheck = vi.fn();
+    expect(controller.canSubmitAnswer(a.id)).toBe(false);
+    controller.setAnswerConfidence(a.id, 'guessing');
+    expect(controller.canSubmitAnswer(a.id)).toBe(true);
+    expect(controller.submitCheck(a.id, onCheck)).toBe(true);
+    expect(onCheck).toHaveBeenCalledWith({
+      frameId: a.id,
+      taskId: 'mt-free',
+      confidence: 'guessing',
+      answer: null,
+    });
+
+    const listener = vi.fn();
+    controller.subscribeAnswers(listener);
+    controller.notifyIfAnswerStrokesChanged();
+    expect(listener).not.toHaveBeenCalled();
+    pushStudentStroke(fake, {
+      id: 'stroke-in-2',
+      frameId: a.id,
+      x: frameRect.x + 30,
+      y: frameRect.y + 50,
+      width: 40,
+      height: 20,
+    });
+    controller.notifyIfAnswerStrokesChanged();
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+});

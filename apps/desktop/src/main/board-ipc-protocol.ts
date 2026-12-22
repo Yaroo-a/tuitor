@@ -48,11 +48,12 @@ export type LineResult =
   | { readonly ok: false; readonly reason: 'invalid_json' };
 
 /**
- * Splits a byte stream into `\n`-terminated JSON lines. Fails closed (`onOverflow`) when a line
- * grows past `maxBytes` — the connection is then dropped by the caller.
+ * Splits a byte stream into `\n`-terminated JSON lines. Buffers raw bytes until `\n` so
+ * multibyte UTF-8 characters split across chunks are decoded intact. Fails closed (`onOverflow`)
+ * when a line grows past `maxBytes` — the connection is then dropped by the caller.
  */
 export class LineDecoder {
-  #buffer = '';
+  #chunks: Buffer[] = [];
   #bytes = 0;
 
   constructor(
@@ -62,33 +63,44 @@ export class LineDecoder {
   ) {}
 
   push(chunk: Buffer | string): void {
-    const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+    const buf = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
     let start = 0;
     for (;;) {
-      const nl = text.indexOf('\n', start);
+      const nl = buf.indexOf(0x0a, start);
       if (nl === -1) break;
-      const piece = text.slice(start, nl);
+      const piece = buf.subarray(start, nl);
       start = nl + 1;
-      if (!this.#grow(piece)) return;
-      const line = this.#buffer;
-      this.#buffer = '';
-      this.#bytes = 0;
+      if (!this.#grow(piece, false)) return;
+      const line = this.#takeLine();
       if (line.trim() === '') continue;
       this.onLine(parseLine(line));
     }
-    this.#grow(text.slice(start));
+    if (start < buf.length) this.#grow(buf.subarray(start), true);
   }
 
-  #grow(piece: string): boolean {
-    this.#bytes += Buffer.byteLength(piece);
+  #grow(piece: Buffer, copy: boolean): boolean {
+    if (piece.length === 0) return true;
+    this.#bytes += piece.length;
     if (this.#bytes > this.maxBytes) {
-      this.#buffer = '';
+      this.#chunks = [];
       this.#bytes = 0;
       this.onOverflow();
       return false;
     }
-    this.#buffer += piece;
+    // Copy trailing bytes so callers may safely reuse their buffer between push() calls.
+    this.#chunks.push(copy ? Buffer.from(piece) : piece);
     return true;
+  }
+
+  #takeLine(): string {
+    const chunks = this.#chunks;
+    const total = this.#bytes;
+    this.#chunks = [];
+    this.#bytes = 0;
+    if (chunks.length === 0) return '';
+    const first = chunks[0];
+    if (chunks.length === 1 && first !== undefined) return first.toString('utf8');
+    return Buffer.concat(chunks, total).toString('utf8');
   }
 }
 

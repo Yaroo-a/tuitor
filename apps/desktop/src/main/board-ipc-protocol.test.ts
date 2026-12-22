@@ -38,6 +38,67 @@ describe('LineDecoder', () => {
     expect(overflows).toBe(2);
     expect(lines).toEqual([]);
   });
+
+  it('preserves multibyte UTF-8 Cyrillic and emoji split at every byte boundary', () => {
+    const cases: Array<{ payload: unknown; raw: Buffer }> = [
+      { payload: 'попит', raw: Buffer.from(`${JSON.stringify('попит')}\n`, 'utf8') },
+      {
+        payload: { text: 'попит 🎓🔥' },
+        raw: Buffer.from(`${JSON.stringify({ text: 'попит 🎓🔥' })}\n`, 'utf8'),
+      },
+    ];
+    for (const { payload, raw } of cases) {
+      // Every two-chunk split boundary (including inside 2-byte Cyrillic and 4-byte emoji chars).
+      for (let i = 1; i < raw.length; i++) {
+        const lines: unknown[] = [];
+        const decoder = new LineDecoder(
+          1024,
+          (l) => lines.push(l),
+          () => lines.push('overflow'),
+        );
+        decoder.push(raw.subarray(0, i));
+        decoder.push(raw.subarray(i));
+        expect(lines).toEqual([{ ok: true, value: payload }]);
+      }
+      // One byte per chunk.
+      const byteLines: unknown[] = [];
+      const byteDecoder = new LineDecoder(
+        1024,
+        (l) => byteLines.push(l),
+        () => byteLines.push('overflow'),
+      );
+      for (let i = 0; i < raw.length; i++) {
+        byteDecoder.push(raw.subarray(i, i + 1));
+      }
+      expect(byteLines).toEqual([{ ok: true, value: payload }]);
+    }
+  });
+
+  it('counts raw UTF-8 bytes for maxBytes across chunk boundaries', () => {
+    let overflows = 0;
+    const lines: unknown[] = [];
+    const emoji = Buffer.from('🎓', 'utf8'); // 4 bytes
+    const a = new LineDecoder(
+      3,
+      (l) => lines.push(l),
+      () => overflows++,
+    );
+    a.push(emoji.subarray(0, 2));
+    a.push(emoji.subarray(2));
+    expect(overflows).toBe(1);
+    expect(lines).toEqual([]);
+
+    const exact = Buffer.from(`${JSON.stringify('п')}\n`, 'utf8'); // 4 bytes before newline
+    const b = new LineDecoder(
+      4,
+      (l) => lines.push(l),
+      () => overflows++,
+    );
+    b.push(exact.subarray(0, 2));
+    b.push(exact.subarray(2));
+    expect(overflows).toBe(1);
+    expect(lines).toEqual([{ ok: true, value: 'п' }]);
+  });
 });
 
 describe('messages', () => {

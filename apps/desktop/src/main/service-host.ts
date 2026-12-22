@@ -90,7 +90,7 @@ export interface ServiceHostStatus {
 
 interface ActiveSession {
   readonly session: AgentSession;
-  readonly unsubscribe: () => void;
+  unsubscribe: () => void;
 }
 
 const LOG = 'service-host';
@@ -147,12 +147,21 @@ export class ServiceHost {
     }
   }
 
-  /** Starts (or returns) the one ACP session. Only on an explicit student action. */
+  /**
+   * Starts (or returns) the one ACP session. Only on an explicit student action.
+   * Serialized with any in-flight start or stop: callers wait for `#stopping` to finish before
+   * starting a new session so the old stop cannot revoke the new session's board token.
+   */
   startSession(): Promise<string> {
     if (this.#shutdown) {
       return Promise.reject(new ServiceHostError('shutting_down', 'the app is shutting down'));
     }
-    if (this.#active) return Promise.resolve(this.#active.session.sessionId);
+    if (this.#active && !this.#stopping) {
+      return Promise.resolve(this.#active.session.sessionId);
+    }
+    if (this.#stopping) {
+      return this.#stopping.catch(() => undefined).then(() => this.startSession());
+    }
     this.#starting ??= this.#startSession().finally(() => {
       this.#starting = null;
     });
@@ -165,6 +174,9 @@ export class ServiceHost {
       throw new ServiceHostError('not_started', 'services are not started');
     }
     await this.#started;
+    if (this.#shutdown) {
+      throw new ServiceHostError('shutting_down', 'the app is shutting down');
+    }
     if (this.#boardAddress === null) {
       throw new ServiceHostError('session_failed', 'the board channel is not available');
     }
@@ -197,8 +209,9 @@ export class ServiceHost {
         onPermissionRequest: this.#deps.createPermissionHandler(TUTOR_MCP_SERVER_NAME),
       });
     } catch (error) {
-      this.#deps.boardChannel.revokeSession();
+      // Log before revokeSession so the logger still redacts the session token if present.
       logger.error(LOG, `agent session failed to start: ${errorText(error)}`);
+      this.#deps.boardChannel.revokeSession();
       throw new ServiceHostError('session_failed', 'the agent session could not be started');
     }
 
@@ -209,16 +222,27 @@ export class ServiceHost {
     }
 
     const sessionId = session.sessionId;
-    const unsubscribe = session.onEvent((event) => {
-      try {
-        this.#deps.pushAgentEvent({ sessionId, event });
-      } catch (error) {
-        logger.error(LOG, `agent event relay failed: ${errorText(error)}`);
-      }
-      if (event.type === 'process_exit') this.#onProcessExit(session, event.code, event.signal);
-    });
-    this.#active = { session, unsubscribe };
+    // Register #active before subscribing so a synchronous `process_exit` replay during
+    // `onEvent()` still drops the session, revokes its token and unsubscribes.
+    const active: ActiveSession = { session, unsubscribe: () => undefined };
+    this.#active = active;
     logger.info(LOG, `agent session ${sessionId} started (provider ${session.providerId})`);
+    try {
+      active.unsubscribe = session.onEvent((event) => {
+        try {
+          this.#deps.pushAgentEvent({ sessionId, event });
+        } catch (error) {
+          logger.error(LOG, `agent event relay failed: ${errorText(error)}`);
+        }
+        if (event.type === 'process_exit') this.#onProcessExit(session, event.code, event.signal);
+      });
+    } catch (error) {
+      if (this.#active === active) this.#active = null;
+      logger.error(LOG, `agent event subscription failed: ${errorText(error)}`);
+      this.#deps.boardChannel.revokeSession();
+      await this.#killQuietly(session);
+      throw new ServiceHostError('session_failed', 'the agent session could not be started');
+    }
     return sessionId;
   }
 

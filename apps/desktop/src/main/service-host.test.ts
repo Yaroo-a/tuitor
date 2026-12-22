@@ -54,20 +54,33 @@ class FakeSession implements AgentSession {
   }
 }
 
-function fakeChannel(): BoardChannel & { calls: string[] } {
+function boardTokenFromSpawn(spawn: SpawnSessionOptions): string | undefined {
+  const server = spawn.mcpServers[0];
+  return server?.transport === 'stdio' ? server.command.env?.[BOARD_IPC_TOKEN_ENV] : undefined;
+}
+
+function fakeChannel(): BoardChannel & { calls: string[]; readonly activeToken: string | null } {
   const calls: string[] = [];
   let n = 0;
+  let token: string | null = null;
   return {
     calls,
+    get activeToken() {
+      return token;
+    },
     listen: () => {
       calls.push('listen');
       return Promise.resolve('/tmp/tutor-x/board.sock');
     },
     openSession: () => {
       calls.push('open');
-      return String(++n).repeat(64).slice(0, 64);
+      token = String(++n).repeat(64).slice(0, 64);
+      return token;
     },
-    revokeSession: () => calls.push('revoke'),
+    revokeSession: () => {
+      calls.push('revoke');
+      token = null;
+    },
     close: () => {
       calls.push('close');
       return Promise.resolve();
@@ -193,7 +206,24 @@ describe('ServiceHost', () => {
     const { host: early } = makeHost();
     await expect(early.startSession()).rejects.toMatchObject({ code: 'not_started' });
 
-    const { host, channel, logger } = makeHost({
+    const failureOrder: string[] = [];
+    const baseLogger = createMemoryLogger();
+    const logger = {
+      ...baseLogger,
+      error: (scope: string, message: string) => {
+        failureOrder.push('log-error');
+        baseLogger.error(scope, message);
+      },
+    };
+    const channel = fakeChannel();
+    const originalRevoke = channel.revokeSession.bind(channel);
+    channel.revokeSession = () => {
+      failureOrder.push('revoke');
+      originalRevoke();
+    };
+    const { host } = makeHost({
+      logger,
+      boardChannel: channel,
       createProvider: () => {
         throw new Error('cli missing at /home/someone/bin/agy');
       },
@@ -203,7 +233,9 @@ describe('ServiceHost', () => {
     expect(error).toBeInstanceOf(ServiceHostError);
     expect((error as Error).message).not.toContain('/home/someone');
     expect(channel.calls.at(-1)).toBe('revoke');
-    expect(logger.lines.some((l) => l.includes('cli missing'))).toBe(true);
+    expect(channel.activeToken).toBeNull();
+    expect(failureOrder).toEqual(['log-error', 'revoke']);
+    expect(baseLogger.lines.some((l) => l.includes('cli missing'))).toBe(true);
   });
 
   it('relays session events to the renderer; CLI crash -> process_exit pushed, session dropped, app alive', async () => {
@@ -312,5 +344,137 @@ describe('ServiceHost', () => {
     await expect(starting).rejects.toMatchObject({ code: 'shutting_down' });
     await down;
     expect(late.kill).toHaveBeenCalled();
+  });
+
+  it('serializes startSession behind an in-flight stopSession so the new token stays valid', async () => {
+    let releaseKill!: () => void;
+    const { host, sessions, spawns, channel } = makeHost();
+    await host.start();
+    await host.startSession();
+    const s1 = sessions[0]!;
+    s1.kill.mockImplementationOnce(
+      () =>
+        new Promise<void>((r) => {
+          releaseKill = r;
+        }),
+    );
+
+    const stop = host.stopSession();
+    const restart = host.startSession();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(spawns).toHaveLength(1);
+
+    releaseKill();
+    const [, nextId] = await Promise.all([stop, restart]);
+    expect(nextId).toBe('s2');
+    expect(host.activeSessionId()).toBe('s2');
+    expect(sessions).toHaveLength(2);
+    expect(s1.kill).toHaveBeenCalledTimes(1);
+    expect(sessions[1]!.kill).not.toHaveBeenCalled();
+    expect(channel.calls).toEqual(['listen', 'open', 'revoke', 'open']);
+    const expectedToken = boardTokenFromSpawn(spawns[1]!);
+    expect(channel.activeToken).toBe(expectedToken);
+    expect(channel.activeToken).not.toBeNull();
+  });
+
+  it('serializes two concurrent startSession calls into one session', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const spawns: SpawnSessionOptions[] = [];
+    const sessions: FakeSession[] = [];
+    const { host, channel } = makeHost({
+      createProvider: () => ({
+        id: 'antigravity',
+        capabilities: {} as AgentProvider['capabilities'],
+        getAuthStatus: () => Promise.resolve({ status: 'ok' }),
+        spawn: async (options) => {
+          spawns.push(options);
+          await gate;
+          const s = new FakeSession(`s${sessions.length + 1}`);
+          sessions.push(s);
+          return s;
+        },
+      }),
+    });
+    await host.start();
+    const first = host.startSession();
+    const second = host.startSession();
+    release();
+    await expect(Promise.all([first, second])).resolves.toEqual(['s1', 's1']);
+    expect(spawns).toHaveLength(1);
+    expect(sessions).toHaveLength(1);
+    expect(channel.calls.filter((c) => c === 'open')).toHaveLength(1);
+    expect(host.activeSessionId()).toBe('s1');
+    expect(channel.activeToken).not.toBeNull();
+  });
+
+  it('startSession during a stopSession waiting on an earlier start leaves one live session', async () => {
+    let releaseFirst!: () => void;
+    const gate = new Promise<void>((r) => {
+      releaseFirst = r;
+    });
+    const spawns: SpawnSessionOptions[] = [];
+    const sessions: FakeSession[] = [];
+    const { host, channel } = makeHost({
+      createProvider: () => ({
+        id: 'antigravity',
+        capabilities: {} as AgentProvider['capabilities'],
+        getAuthStatus: () => Promise.resolve({ status: 'ok' }),
+        spawn: async (options) => {
+          spawns.push(options);
+          if (spawns.length === 1) await gate;
+          const s = new FakeSession(`s${sessions.length + 1}`);
+          sessions.push(s);
+          return s;
+        },
+      }),
+    });
+    await host.start();
+    const s1Start = host.startSession();
+    const stop = host.stopSession();
+    const s2Start = host.startSession();
+    releaseFirst();
+    const [firstId, , secondId] = await Promise.all([s1Start, stop, s2Start]);
+    expect(firstId).toBe('s1');
+    expect(secondId).toBe('s2');
+    expect(host.activeSessionId()).toBe('s2');
+    expect(sessions[0]!.kill).toHaveBeenCalledTimes(1);
+    expect(sessions[1]!.kill).not.toHaveBeenCalled();
+    expect(channel.calls).toEqual(['listen', 'open', 'revoke', 'open']);
+    const expectedToken = boardTokenFromSpawn(spawns[1]!);
+    expect(channel.activeToken).toBe(expectedToken);
+  });
+
+  it('handles process_exit emitted synchronously during onEvent subscription', async () => {
+    const unsubscribe = vi.fn();
+    const earlyExit = new FakeSession('early-exit');
+    earlyExit.onEvent = (listener) => {
+      earlyExit.listeners.add(listener);
+      listener({ type: 'process_exit', code: 1, signal: null });
+      return () => {
+        unsubscribe();
+        earlyExit.listeners.delete(listener);
+      };
+    };
+    const { host, pushed, channel } = makeHost({
+      createProvider: () => ({
+        id: 'antigravity',
+        capabilities: {} as AgentProvider['capabilities'],
+        getAuthStatus: () => Promise.resolve({ status: 'ok' }),
+        spawn: () => Promise.resolve(earlyExit),
+      }),
+    });
+    await host.start();
+    await host.startSession();
+    await Promise.resolve();
+    expect(pushed).toEqual([
+      { sessionId: 'early-exit', event: { type: 'process_exit', code: 1, signal: null } },
+    ]);
+    expect(host.activeSessionId()).toBeNull();
+    expect(channel.activeToken).toBeNull();
+    expect(channel.calls.at(-1)).toBe('revoke');
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
 });

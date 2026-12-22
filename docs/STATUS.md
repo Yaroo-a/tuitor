@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **47 / 98**
+Готово: **48 / 98**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -28,8 +28,8 @@
 | SHELL-05 | Config error wiring in main | architect | M1 | S | CONTRACT-07, SHELL-03 | done | tuitor#9 (Antigravity) |
 | SHELL-06 | Desktop leak boundary | architect | M1 | S | AGENT-04, LESSON-07 | done | tuitor#16 (Antigravity) |
 | SHELL-07 | Turn queue, session intent, board timeout | architect | M1 | M | CONTRACT-09, SHELL-06 | done | tuitor#21 |
-| SHELL-08 | Lesson host: start, stop, tool reports | architect | M1 | M | SHELL-07, AGENT-05, LESSON-09 | review | tuitor#24 APPROVE |
-| SHELL-09 | Check flow in main | architect | M1 | S | SHELL-08 | todo |  |
+| SHELL-08 | Lesson host: start, stop, tool reports | architect | M1 | M | SHELL-07, AGENT-05, LESSON-09 | done | tuitor#24 |
+| SHELL-09 | Check flow in main | architect | M1 | S | SHELL-08 | in-progress | Claude → task/SHELL-09-check-flow |
 | STORE-01 | SQLite layer + library layout | data-ingest | M1 | M | CONTRACT-03, CONTRACT-02 | done | PR #19 |
 | BOARD-01 | Board engine + tutor/student layers | board-engine | M1 | M | SPIKE-05, CONTRACT-01 | done | PR #14 |
 | BOARD-02 | Pen pressure & smoothing | board-engine | M1 | S | BOARD-01 | done | tuitor#2 |

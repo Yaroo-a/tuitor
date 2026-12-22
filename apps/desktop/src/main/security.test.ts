@@ -13,6 +13,7 @@ import {
   isDevServerUrl,
   isInsideDir,
   isPermissionAllowed,
+  isPermissionRequestAllowed,
   isRequestAllowed,
 } from './security.js';
 
@@ -182,5 +183,68 @@ describe('isPermissionAllowed', () => {
     for (const p of ['media', 'microphone', 'geolocation', 'notifications', 'clipboard-read']) {
       expect(isPermissionAllowed(p), p).toBe(false);
     }
+  });
+});
+
+describe('isPermissionRequestAllowed (origin check, SHELL-03)', () => {
+  const rendererDir = process.platform === 'win32' ? 'C:\\app\\out\\renderer' : '/app/out/renderer';
+  const appPage =
+    process.platform === 'win32'
+      ? 'file:///C:/app/out/renderer/index.html'
+      : 'file:///app/out/renderer/index.html';
+  const clip = 'clipboard-sanitized-write';
+
+  it('allows the allowlisted permission only for the app top-level page', () => {
+    expect(
+      isPermissionRequestAllowed(
+        clip,
+        { requestingUrl: appPage, isMainFrame: true },
+        rendererDir,
+        prod,
+      ),
+    ).toBe(true);
+    expect(
+      isPermissionRequestAllowed(
+        clip,
+        { requestingUrl: appPage, isMainFrame: undefined },
+        rendererDir,
+        prod,
+      ),
+    ).toBe(true);
+  });
+
+  it('denies sub-frames, foreign/opaque origins, a missing URL, and non-allowlisted permissions', () => {
+    const cases: [string, string | undefined, boolean | undefined][] = [
+      [clip, appPage, false],
+      [clip, 'https://example.invalid/', true],
+      [clip, 'file:///etc/passwd', true],
+      [clip, 'data:text/html,x', true],
+      [clip, 'blob:file:///x', true],
+      [clip, undefined, true],
+      [clip, '', true],
+      ['media', appPage, true],
+      ['notifications', appPage, true],
+    ];
+    for (const [permission, requestingUrl, isMainFrame] of cases) {
+      expect(
+        isPermissionRequestAllowed(permission, { requestingUrl, isMainFrame }, rendererDir, prod),
+        `${permission} ${String(requestingUrl)} ${String(isMainFrame)}`,
+      ).toBe(false);
+    }
+  });
+
+  it('accepts the dev server origin only in dev', () => {
+    const url = 'http://localhost:5173/';
+    expect(
+      isPermissionRequestAllowed(clip, { requestingUrl: url, isMainFrame: true }, rendererDir, dev),
+    ).toBe(true);
+    expect(
+      isPermissionRequestAllowed(
+        clip,
+        { requestingUrl: url, isMainFrame: true },
+        rendererDir,
+        prod,
+      ),
+    ).toBe(false);
   });
 });

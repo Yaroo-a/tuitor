@@ -102,3 +102,48 @@ jobs:
           name: desktop-smoke-report
           path: smoke-report/
           if-no-files-found: warn
+
+  # SHELL-03: better-sqlite3 (Node-API prebuild) under Electron on all 3 OSes, resolved like the
+  # built main bundle, with the bundled SQL migrations and FTS5 (ADR 0012).
+  desktop-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm install --frozen-lockfile
+      - name: Install Electron binary
+        run: node apps/desktop/node_modules/electron/install.js
+      - run: pnpm --filter @tutor/desktop build
+      - name: SQLite under Electron
+        run: node scripts/check-native-sqlite.mjs
+
+  # SHELL-03: service host e2e (fake ACP agent, our MCP server process, board channel, crash,
+  # no processes left after close). Headless Ozone, real Chromium sandbox.
+  desktop-e2e-shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm install --frozen-lockfile
+      - name: Install Electron binary
+        run: node apps/desktop/node_modules/electron/install.js
+      - name: Allow user namespaces for the Chromium sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: e2e (headless)
+        run: pnpm e2e:shell

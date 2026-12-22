@@ -268,6 +268,8 @@ function verifyPatchProviderPaths(patch: AppConfigPatch, verifyPath: PathVerifie
     readonly path: string | null | undefined;
     readonly kind: PathCheckKind;
   }[] = [
+    // SHELL-03: the course library root must be an existing directory (null clears it).
+    { field: 'libraryPath', path: patch.libraryPath, kind: 'directory' },
     {
       field: 'providers.antigravity.profileDir',
       path: patch.providers?.antigravity?.profileDir,

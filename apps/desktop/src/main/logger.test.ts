@@ -1,0 +1,87 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createMemoryLogger, FileLogger, sanitizeLogText } from './logger.js';
+
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'tutor-logger-'));
+});
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const fixedNow = () => new Date('2026-12-22T10:00:00.000Z');
+
+describe('FileLogger', () => {
+  it('writes one line per call into <dir>/main.log, private to the user', () => {
+    const logs = join(dir, 'logs');
+    const logger = new FileLogger({ dir: logs, mirror: null, now: fixedNow });
+    logger.info('main', 'start');
+    logger.error('ipc', 'boom');
+    expect(readFileSync(join(logs, 'main.log'), 'utf8')).toBe(
+      '2026-12-22T10:00:00.000Z INFO [main] start\n2026-12-22T10:00:00.000Z ERROR [ipc] boom\n',
+    );
+    if (process.platform !== 'win32') {
+      expect(statSync(join(logs, 'main.log')).mode & 0o777).toBe(0o600);
+      expect(statSync(logs).mode & 0o777).toBe(0o700);
+    }
+  });
+
+  it('rotates by size and keeps at most maxFiles files', () => {
+    const logger = new FileLogger({
+      dir,
+      mirror: null,
+      maxBytes: 1024,
+      maxFiles: 3,
+      now: fixedNow,
+    });
+    for (let i = 0; i < 100; i++) logger.info('t', `line ${i} ${'x'.repeat(40)}`);
+    const files = readdirSync(dir).sort();
+    expect(files).toEqual(['main.1.log', 'main.2.log', 'main.log']);
+    for (const f of files) expect(statSync(join(dir, f)).size).toBeLessThanOrEqual(1024);
+    // Newest line is in main.log, older ones moved down.
+    expect(readFileSync(join(dir, 'main.log'), 'utf8')).toContain('line 99 ');
+    expect(readFileSync(join(dir, 'main.1.log'), 'utf8')).not.toContain('line 99 ');
+  });
+
+  it('redacts registered secrets and cannot be split by control characters', () => {
+    const lines: string[] = [];
+    const logger = new FileLogger({ dir, mirror: (l) => lines.push(l), now: fixedNow });
+    const token = 'a'.repeat(64);
+    logger.addSecret(token);
+    logger.warn('board', `token=${token}\nFAKE INFO [main] forged`);
+    const text = readFileSync(join(dir, 'main.log'), 'utf8');
+    expect(text).not.toContain(token);
+    expect(text).toContain('[redacted]');
+    expect(text.split('\n').filter(Boolean)).toHaveLength(1);
+    expect(lines[0]).toContain('\\nFAKE');
+    logger.removeSecret(token);
+    logger.info('board', token);
+    expect(readFileSync(join(dir, 'main.log'), 'utf8')).toContain(token);
+  });
+
+  it('never throws when the directory cannot be written', () => {
+    const file = join(dir, 'a-file');
+    writeFileSync(file, '');
+    // The log dir would be below a regular file: mkdir fails with ENOTDIR.
+    const blocker = new FileLogger({ dir: join(file, 'logs'), mirror: null });
+    expect(() => blocker.info('x', 'y')).not.toThrow();
+    expect(() => blocker.info('x', 'again')).not.toThrow();
+  });
+});
+
+describe('sanitizeLogText / createMemoryLogger', () => {
+  it('escapes control characters and caps the length', () => {
+    expect(sanitizeLogText('a\u0007b\tc')).toBe('a\\x07b\\tc');
+    expect(sanitizeLogText('x'.repeat(10), 4)).toBe('xxxx…');
+  });
+
+  it('memory logger redacts like the file logger', () => {
+    const logger = createMemoryLogger();
+    logger.addSecret('secret-value-123');
+    logger.info('s', 'has secret-value-123');
+    expect(logger.lines).toEqual(['INFO [s] has [redacted]']);
+  });
+});

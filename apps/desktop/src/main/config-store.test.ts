@@ -330,3 +330,34 @@ describe('ConfigStore provider path verification and presets', () => {
     );
   });
 });
+
+describe('ConfigStore libraryPath verification (SHELL-03)', () => {
+  it('accepts an existing directory, rejects a missing path or a file, and allows clearing', () => {
+    const store = new ConfigStore(makeConfigPath(), {
+      logError: vi.fn(),
+      pathVerifier: createFsPathVerifier('linux'),
+    });
+    store.load();
+    const library = join(tempDir, 'library');
+    mkdirSync(library);
+    expect(store.update({ libraryPath: library }).libraryPath).toBe(library);
+
+    const file = join(tempDir, 'not-a-dir.txt');
+    writeFileSync(file, 'x');
+    for (const bad of [join(tempDir, 'missing'), file]) {
+      let caught: unknown;
+      try {
+        store.update({ libraryPath: bad });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(ConfigError);
+      expect((caught as ConfigError).code).toBe('invalid_path');
+      expect((caught as ConfigError).paths).toEqual(['libraryPath']);
+      expect((caught as ConfigError).message).not.toContain(bad);
+    }
+    expect(store.getConfig().libraryPath).toBe(library);
+
+    expect(store.update({ libraryPath: null }).libraryPath).toBeUndefined();
+  });
+});

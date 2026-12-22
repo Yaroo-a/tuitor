@@ -1,12 +1,14 @@
-// Lesson runner (LESSON-01, updated for CONTRACT-08 in LESSON-07).
+// Lesson runner (LESSON-01, updated for CONTRACT-08 in LESSON-07, check lifecycle in LESSON-08).
 //
 // Flow: runStage() sends the stage prompt (system prompt only on the first turn) to the agent
-// session; the agent registers a micro-task via `lesson_set_micro_task` and places the board
-// elements including `board_add_answer_frame`; the app's MCP host reports validated tool results
-// via reportToolResult(). When an answer frame and its micro-task are matched (in either order),
-// the runner waits for the student's answer (phase `awaiting_answer`). submitAnswer() checks
-// number/direction/choice with @tutor/checkers; freehand becomes `needs_model` (the «Перевір»
-// flow itself is AGENT-05).
+// session; before drawing an answer frame or registering a task, main asks preflightToolCall()
+// (read-only). After executing the tool, the app's MCP host reports validated tool results via
+// reportToolResult(). When an answer frame and its micro-task are matched (in either order), the
+// runner waits for the student's answer (phase `awaiting_answer`). submitAnswer() checks
+// number/direction/choice with @tutor/checkers; freehand starts an active model check (phase
+// `needs_model`). acceptVerdict() completes the check (`checked`); cancelActiveCheck() /
+// failActiveCheck() return to `awaiting_answer` without incrementing attempts. After `partial` or
+// `wrong`, the same task may be submitted again until `correct`.
 //
 // Trust & leakage boundary (docs/adr/0014-micro-task-registration.md):
 // - reportToolResult() MUST be called only by the app's own MCP host after zod validation of
@@ -14,20 +16,32 @@
 //   titles, or agent text.
 // - Full `MicroTask` objects (expectedAnswer, tolerance, hints, rubric) stay private inside the
 //   runner. getState() (meant for IPC/renderer) exposes only `PublicMicroTask` (via
-//   `toPublicMicroTask`) and `PublicCheckResult` (omits `rubric` on `needs_model`).
+//   `toPublicMicroTask`) and `PublicCheckResult` (via `toPublicCheckResult`, omits `rubric`).
+// - submitAnswer() returns the internal `CheckResult` (including `rubric` for main/model grading
+//   of freehand tasks). Never send it directly to renderer or logs; project with
+//   `toPublicCheckResult()` or read `getState().lastCheck`.
 // - Error messages and rejection outcomes never echo raw task contents or validation inputs.
 import { checkAnswer } from '@tutor/checkers';
 import type { CheckResult, CodeVerdictResult, NeedsModelResult } from '@tutor/checkers';
-import { parseToolResultReport, toPublicMicroTask } from '@tutor/contracts';
+import {
+  SubmitVerdictInput,
+  Verdict,
+  parseToolInput,
+  parseToolResultReport,
+  toPublicMicroTask,
+} from '@tutor/contracts';
 import type {
   AgentSession,
+  AnswerFramePrimitive,
   AnswerValue,
   BoardElementId,
   CheckType,
+  ChoiceOption,
   HintLevel,
   LessonId,
   LessonTemplate,
   LessonTemplateStage,
+  McpToolInput,
   MicroTask,
   MicroTaskId,
   PromptResult,
@@ -42,6 +56,26 @@ export type LessonPhase =
   'idle' | 'agent_turn' | 'awaiting_answer' | 'checked' | 'needs_model' | 'stalled' | 'failed';
 
 export type StallReason = 'no_answer_frame' | 'task_not_registered' | 'task_frame_mismatch';
+
+/** Tools checked by `preflightToolCall()` before main registers a task or draws an answer frame. */
+export type PreflightToolName = 'lesson_set_micro_task' | 'board_add_answer_frame';
+
+/** Typed refusal codes returned by `preflightToolCall()` without mutating runner state. */
+export type ToolPreflightRejectionCode =
+  | 'invalid_input'
+  | 'no_active_turn'
+  | 'lesson_mismatch'
+  | 'task_already_submitted'
+  | 'task_not_registered'
+  | 'task_frame_mismatch';
+
+export type ToolPreflightOutcome =
+  | { readonly accepted: true }
+  | {
+      readonly accepted: false;
+      readonly code: ToolPreflightRejectionCode;
+      readonly message: string;
+    };
 
 /**
  * Rejection codes returned by `reportToolResult()` so the MCP host can turn rejections into
@@ -60,7 +94,7 @@ export type ToolReportRejectionCode =
  * Note on `task_frame_mismatch`: this rejection is returned **after** the runner has already
  * updated state (recorded the task or answer frame and set `activeTask: null` with
  * `stallReason: 'task_frame_mismatch'`). The board/task side effect did happen; the host should
- * tell the model to fix the check type, not to repeat the same call blindly.
+ * tell the model to fix the mismatched field, not to repeat the same call blindly.
  */
 export type ToolReportOutcome =
   | { readonly accepted: true }
@@ -69,6 +103,45 @@ export type ToolReportOutcome =
       readonly code: ToolReportRejectionCode;
       readonly message: string;
     };
+
+/** Typed refusal codes returned by `acceptVerdict()`. */
+export type VerdictRejectionCode =
+  'invalid_verdict' | 'no_active_check' | 'verdict_mismatch' | 'verdict_already_submitted';
+
+export type VerdictOutcome =
+  | { readonly accepted: true; readonly verdict: Verdict }
+  | {
+      readonly accepted: false;
+      readonly code: VerdictRejectionCode;
+      readonly message: string;
+    };
+
+export type EndCheckReason = 'cancelled' | 'failed' | 'no_verdict';
+
+export type EndCheckOutcome =
+  | {
+      readonly ended: true;
+      readonly reason: EndCheckReason;
+      readonly state: LessonRunnerState;
+    }
+  | {
+      readonly ended: false;
+      readonly code: 'no_active_check';
+      readonly message: string;
+    };
+
+export type LessonRunnerErrorCode = 'check_in_progress' | 'task_already_correct' | 'cannot_submit';
+
+/** Typed error thrown when `submitAnswer()` is refused due to runner lifecycle state. */
+export class LessonRunnerError extends Error {
+  override readonly name = 'LessonRunnerError';
+  constructor(
+    readonly code: LessonRunnerErrorCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 /** Student-safe `needs_model` projection: omits model-only `rubric`. */
 export type PublicNeedsModelResult = Omit<NeedsModelResult, 'rubric'>;
@@ -93,6 +166,8 @@ export interface LessonRunnerState {
   readonly answerFrame: AnswerFrameRef | null;
   readonly activeTask: PublicMicroTask | null;
   readonly hintLevel: HintLevel;
+  /** Number of checks on the current task that produced a verdict (0 before the first verdict). */
+  readonly attempt: number;
   readonly stallReason: StallReason | null;
   readonly stopReason: PromptResult['stopReason'] | null;
   /** Names of this lesson's MCP tools the agent called during the current stage. */
@@ -113,14 +188,96 @@ export interface LessonRunnerOptions {
   readonly lessonId?: LessonId;
 }
 
+interface ActiveModelCheck {
+  readonly taskId: MicroTaskId;
+  readonly frameId: BoardElementId;
+}
+
+type TaskFrameMismatchField = 'check' | 'unit' | 'directions' | 'options';
+
 const ADD_ANSWER_FRAME = 'board_add_answer_frame';
 const ADD_FRAME = 'board_add_frame';
 const SET_MICRO_TASK = 'lesson_set_micro_task';
 
 const ACCEPTED: ToolReportOutcome = { accepted: true };
+const PREFLIGHT_ACCEPTED: ToolPreflightOutcome = { accepted: true };
+
+const HINT_RANK: Readonly<Record<HintLevel, number>> = {
+  none: 0,
+  hint: 1,
+  direction: 2,
+  solved_step: 3,
+};
+
+const MISMATCH_MESSAGES: Readonly<Record<TaskFrameMismatchField, string>> = {
+  check: 'Answer frame field "check" does not match the registered micro-task.',
+  unit: 'Answer frame field "unit" does not match the registered micro-task.',
+  directions: 'Answer frame field "directions" does not match the registered micro-task.',
+  options: 'Answer frame field "options" does not match the registered micro-task.',
+};
+
+function preflightReject(code: ToolPreflightRejectionCode, message: string): ToolPreflightOutcome {
+  return { accepted: false, code, message };
+}
 
 function reject(code: ToolReportRejectionCode, message: string): ToolReportOutcome {
   return { accepted: false, code, message };
+}
+
+function rejectVerdict(code: VerdictRejectionCode, message: string): VerdictOutcome {
+  return { accepted: false, code, message };
+}
+
+function sameStringSet(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const setA = new Set(a);
+  if (setA.size !== a.length) return false;
+  const seen = new Set<string>();
+  for (const item of b) {
+    if (seen.has(item) || !setA.has(item)) return false;
+    seen.add(item);
+  }
+  return true;
+}
+
+function sameOptions(a: readonly ChoiceOption[], b: readonly ChoiceOption[]): boolean {
+  if (a.length !== b.length) return false;
+  const byId = new Map<string, string>();
+  for (const option of a) {
+    if (byId.has(option.id)) return false;
+    byId.set(option.id, option.label);
+  }
+  const seen = new Set<string>();
+  for (const option of b) {
+    if (seen.has(option.id) || byId.get(option.id) !== option.label) return false;
+    seen.add(option.id);
+  }
+  return true;
+}
+
+/**
+ * Compares a registered micro-task against an answer-frame element.
+ * Order of `directions` and `options` is not significant; options match by both `id` and `label`.
+ * Returns the first mismatched field name, or `null` when compatible.
+ */
+function compareTaskAndAnswerFrame(
+  task: MicroTask,
+  element: AnswerFramePrimitive,
+): TaskFrameMismatchField | null {
+  if (task.check !== element.check) return 'check';
+  switch (task.check) {
+    case 'number':
+      if (element.check !== 'number') return 'check';
+      return task.unit === element.unit ? null : 'unit';
+    case 'direction':
+      if (element.check !== 'direction') return 'check';
+      return sameStringSet(task.directions, element.directions) ? null : 'directions';
+    case 'choice':
+      if (element.check !== 'choice') return 'check';
+      return sameOptions(task.options, element.options) ? null : 'options';
+    case 'freehand':
+      return null;
+  }
 }
 
 function toPublicTask(task: MicroTask): PublicMicroTask {
@@ -131,8 +288,45 @@ function toPublicTask(task: MicroTask): PublicMicroTask {
   }
 }
 
-function toPublicCheckResult(result: CheckResult): PublicCheckResult {
-  if (result.kind === 'verdict') return result;
+function toPublicVerdict(verdict: Verdict): Verdict {
+  return {
+    taskId: verdict.taskId,
+    status: verdict.status,
+    summary: verdict.summary,
+    checkedBy: verdict.checkedBy,
+    ...(verdict.frameId !== undefined ? { frameId: verdict.frameId } : {}),
+    ...(verdict.comments !== undefined
+      ? {
+          comments: verdict.comments.map((comment) => ({
+            text: comment.text,
+            ...(comment.targetId !== undefined ? { targetId: comment.targetId } : {}),
+            ...(comment.region !== undefined
+              ? {
+                  region: {
+                    x: comment.region.x,
+                    y: comment.region.y,
+                    width: comment.region.width,
+                    height: comment.region.height,
+                  },
+                }
+              : {}),
+          })),
+        }
+      : {}),
+    ...(verdict.nextHintAvailable !== undefined
+      ? { nextHintAvailable: verdict.nextHintAvailable }
+      : {}),
+  };
+}
+
+/**
+ * Strict-allowlist projection from an internal `CheckResult` to a student-safe
+ * `PublicCheckResult`. Never uses rest/spread so `rubric` or future private fields cannot leak.
+ */
+export function toPublicCheckResult(result: CheckResult): PublicCheckResult {
+  if (result.kind === 'verdict') {
+    return { kind: 'verdict', verdict: toPublicVerdict(result.verdict) };
+  }
   return {
     kind: 'needs_model',
     taskId: result.taskId,
@@ -148,6 +342,16 @@ export class LessonRunner {
   readonly #stageTasks = new Map<string, MicroTask>();
   /** Task ids whose answer has already been submitted in this lesson (cannot be re-registered). */
   readonly #submittedTaskIds = new Set<string>();
+  /** Count of checks that produced a verdict, keyed by task id. */
+  readonly #attemptsByTask = new Map<string, number>();
+  /** Full validated element of the current stage's answer frame (for full field comparison). */
+  #answerFrameElement: AnswerFramePrimitive | null = null;
+  /** Active freehand model check awaiting a verdict, if any. */
+  #activeCheck: ActiveModelCheck | null = null;
+  /** Last check that already accepted a verdict (so duplicates return `verdict_already_submitted`). */
+  #acceptedVerdictForCheck: ActiveModelCheck | null = null;
+  /** Previous public `lastCheck` restored when a retry check is cancelled or fails without verdict. */
+  #previousLastCheck: PublicCheckResult | null = null;
   #systemSent = false;
   #state: LessonRunnerState = {
     phase: 'idle',
@@ -156,6 +360,7 @@ export class LessonRunner {
     answerFrame: null,
     activeTask: null,
     hintLevel: 'none',
+    attempt: 0,
     stallReason: null,
     stopReason: null,
     toolsCalled: [],
@@ -173,6 +378,87 @@ export class LessonRunner {
 
   #patch(patch: Partial<LessonRunnerState>): void {
     this.#state = { ...this.#state, ...patch };
+  }
+
+  #incrementAttempt(taskId: string): number {
+    const next = (this.#attemptsByTask.get(taskId) ?? 0) + 1;
+    this.#attemptsByTask.set(taskId, next);
+    return next;
+  }
+
+  /**
+   * Read-only check called by main BEFORE registering a task (`lesson_set_micro_task`) or
+   * drawing an answer frame (`board_add_answer_frame`). Never mutates runner state.
+   */
+  preflightToolCall(
+    toolName: 'lesson_set_micro_task',
+    input: McpToolInput<'lesson_set_micro_task'>,
+  ): ToolPreflightOutcome;
+  preflightToolCall(
+    toolName: 'board_add_answer_frame',
+    input: McpToolInput<'board_add_answer_frame'>,
+  ): ToolPreflightOutcome;
+  preflightToolCall(
+    toolName: PreflightToolName,
+    input: McpToolInput<'lesson_set_micro_task'> | McpToolInput<'board_add_answer_frame'>,
+  ): ToolPreflightOutcome {
+    if (toolName === SET_MICRO_TASK) {
+      const parsed = parseToolInput(SET_MICRO_TASK, input);
+      if (!parsed.ok) {
+        return preflightReject('invalid_input', 'Invalid input for lesson_set_micro_task.');
+      }
+      const { lessonId, task } = parsed.data;
+      if (
+        this.#opts.lessonId !== undefined &&
+        lessonId !== undefined &&
+        lessonId !== this.#opts.lessonId
+      ) {
+        return preflightReject('lesson_mismatch', 'Micro-task targets a different lesson.');
+      }
+      if (this.#submittedTaskIds.has(task.id)) {
+        return preflightReject(
+          'task_already_submitted',
+          'Micro-task answer has already been submitted.',
+        );
+      }
+      if (this.#state.phase !== 'agent_turn') {
+        return preflightReject('no_active_turn', 'No stage turn is active.');
+      }
+      if (this.#answerFrameElement !== null && this.#state.answerFrame?.taskId === task.id) {
+        const mismatch = compareTaskAndAnswerFrame(task, this.#answerFrameElement);
+        if (mismatch !== null) {
+          return preflightReject('task_frame_mismatch', MISMATCH_MESSAGES[mismatch]);
+        }
+      }
+      return PREFLIGHT_ACCEPTED;
+    }
+
+    const parsed = parseToolInput(ADD_ANSWER_FRAME, input);
+    if (!parsed.ok) {
+      return preflightReject('invalid_input', 'Invalid input for board_add_answer_frame.');
+    }
+    const { element } = parsed.data;
+    if (this.#submittedTaskIds.has(element.answer)) {
+      return preflightReject(
+        'task_already_submitted',
+        'Micro-task answer has already been submitted.',
+      );
+    }
+    if (this.#state.phase !== 'agent_turn') {
+      return preflightReject('no_active_turn', 'No stage turn is active.');
+    }
+    const task = this.#stageTasks.get(element.answer);
+    if (!task) {
+      return preflightReject(
+        'task_not_registered',
+        'No micro-task is registered for this answer frame. Call lesson_set_micro_task first.',
+      );
+    }
+    const mismatch = compareTaskAndAnswerFrame(task, element);
+    if (mismatch !== null) {
+      return preflightReject('task_frame_mismatch', MISMATCH_MESSAGES[mismatch]);
+    }
+    return PREFLIGHT_ACCEPTED;
   }
 
   /**
@@ -193,18 +479,12 @@ export class LessonRunner {
    *   Reports for all other valid catalog tools (e.g. `submit_verdict`, chat, other board tools)
    *   are accepted as a no-op in every phase.
    * - `lesson_set_micro_task` and `board_add_answer_frame` outside an active stage turn
-   *   (`phase !== 'agent_turn'`) are rejected with `no_active_turn` so ended turns never corrupt
-   *   current state. `board_add_frame` outside `agent_turn` (e.g. the model draws while the
-   *   student is answering or during a check) is a legitimate board action, so it is accepted as
-   *   a no-op without changing stage state. Note: `ToolResultReport` has no
-   *   `turnId`/`stageId`/`callId`, so the host must not deliver delayed in-flight reports from a
-   *   previous stage after a new turn starts.
+   *   (`phase !== 'agent_turn'`) are rejected with `no_active_turn` without throwing and leave
+   *   state unchanged so late reports never corrupt current state or become tool failures.
+   *   `board_add_frame` outside `agent_turn` is accepted as a no-op without changing stage state.
    * - Re-registering an unsubmitted task replaces it for the current stage. If an answer frame
-   *   already references that task id, check types are re-validated immediately: a match updates
-   *   `activeTask` (public projection) and clears any previous mismatch; a mismatch sets
-   *   `activeTask: null`, `stallReason: 'task_frame_mismatch'`, and returns
-   *   `task_frame_mismatch` (the side effect already happened — tell the model to fix the check
-   *   type, not to repeat the call blindly).
+   *   already references that task id, all matching fields (`check`, `unit`, `directions`,
+   *   `options`) are re-validated via the same comparison used by `preflightToolCall()`.
    */
   reportToolResult(call: ToolResultReport): ToolReportOutcome {
     const parsed = parseToolResultReport(call);
@@ -236,9 +516,7 @@ export class LessonRunner {
       const task = report.input.task;
       this.#stageTasks.set(task.id, task);
       if (this.#state.answerFrame?.taskId === task.id) {
-        return this.#resolveTask()
-          ? ACCEPTED
-          : reject('task_frame_mismatch', 'Micro-task check type does not match the answer frame.');
+        return this.#resolveTask();
       }
       return ACCEPTED;
     }
@@ -253,6 +531,7 @@ export class LessonRunner {
       if (this.#state.phase !== 'agent_turn') {
         return reject('no_active_turn', 'No stage turn is active.');
       }
+      this.#answerFrameElement = report.input.element;
       this.#patch({
         answerFrame: {
           frameId: report.output.id,
@@ -260,13 +539,7 @@ export class LessonRunner {
           check: report.input.element.check,
         },
       });
-      if (!this.#resolveTask()) {
-        return reject(
-          'task_frame_mismatch',
-          'Micro-task check type does not match the answer frame.',
-        );
-      }
-      return ACCEPTED;
+      return this.#resolveTask();
     }
 
     // Untracked catalog tools (e.g. submit_verdict, other board/materials/learner tools) are
@@ -274,20 +547,22 @@ export class LessonRunner {
     return ACCEPTED;
   }
 
-  #resolveTask(): boolean {
+  #resolveTask(): ToolReportOutcome {
     const frame = this.#state.answerFrame;
-    if (!frame) return true;
+    const frameElement = this.#answerFrameElement;
+    if (!frame || !frameElement) return ACCEPTED;
     const task = this.#stageTasks.get(frame.taskId);
     if (!task) {
       this.#patch({ activeTask: null, stallReason: null });
-      return true;
+      return ACCEPTED;
     }
-    if (task.check !== frame.check) {
+    const mismatch = compareTaskAndAnswerFrame(task, frameElement);
+    if (mismatch !== null) {
       this.#patch({ activeTask: null, stallReason: 'task_frame_mismatch' });
-      return false;
+      return reject('task_frame_mismatch', MISMATCH_MESSAGES[mismatch]);
     }
     this.#patch({ activeTask: toPublicTask(task), stallReason: null });
-    return true;
+    return ACCEPTED;
   }
 
   /** Sends the stage prompt to the agent and waits for the turn to end. */
@@ -295,12 +570,17 @@ export class LessonRunner {
     if (this.#state.phase === 'agent_turn') throw new Error('A stage turn is already running.');
     const stage = this.#findStage(stageId);
     this.#stageTasks.clear();
+    this.#answerFrameElement = null;
+    this.#activeCheck = null;
+    this.#acceptedVerdictForCheck = null;
+    this.#previousLastCheck = null;
     this.#patch({
       phase: 'agent_turn',
       stageId: stage.id,
       activeFrameId: null,
       answerFrame: null,
       activeTask: null,
+      attempt: 0,
       stallReason: null,
       stopReason: null,
       toolsCalled: [],
@@ -334,8 +614,11 @@ export class LessonRunner {
       unsubscribe();
     }
 
+    const taskReady = this.#state.answerFrame !== null && this.#state.activeTask !== null;
     this.#patch({ stopReason: result.stopReason });
-    if (result.stopReason !== 'end_turn') {
+    if (result.stopReason === 'cancelled' && taskReady) {
+      this.#patch({ phase: 'awaiting_answer', stallReason: null });
+    } else if (result.stopReason !== 'end_turn') {
       this.#patch({ phase: 'failed' });
     } else if (!this.#state.answerFrame) {
       this.#patch({ phase: 'stalled', stallReason: 'no_answer_frame' });
@@ -351,26 +634,163 @@ export class LessonRunner {
   }
 
   /**
-   * Checks the student's answer. number/direction/choice are graded here by code; freehand
-   * (`answer` omitted) yields `needs_model` for the «Перевір» flow (AGENT-05).
+   * Checks the student's answer. number/direction/choice are graded here by code and increment
+   * `attempt` immediately; freehand (`answer` omitted) starts an active model check (phase
+   * `needs_model`) without incrementing `attempt` until a verdict is accepted.
    *
-   * Returns the full `CheckResult` (including `rubric` for host/model grading of freehand tasks).
-   * Never send the returned value over IPC or write it to logs; use `getState().lastCheck`
-   * (student-safe `PublicCheckResult`) instead.
+   * After `partial` or `wrong`, the same task may be submitted again until `correct`.
+   * Throws `LessonRunnerError` with code:
+   * - `check_in_progress` when a freehand model check is already active
+   * - `task_already_correct` when the task already received a `correct` verdict
+   * - `cannot_submit` in other phases or when no task/frame is ready
+   *
+   * Returns the internal `CheckResult` (including `rubric` for host/model grading of freehand
+   * tasks). Never send it directly over IPC or write it to logs; use `toPublicCheckResult()` or
+   * `getState().lastCheck` (student-safe `PublicCheckResult`) instead.
    */
   submitAnswer(answer?: AnswerValue | null): CheckResult {
-    const { phase, activeTask, answerFrame, hintLevel } = this.#state;
-    const fullTask = activeTask ? this.#stageTasks.get(activeTask.id) : undefined;
-    if (phase !== 'awaiting_answer' || !activeTask || !fullTask || !answerFrame) {
-      throw new Error(`Cannot submit an answer in phase "${phase}".`);
+    const { phase, activeTask, answerFrame, hintLevel, lastCheck } = this.#state;
+    if (phase === 'needs_model') {
+      throw new LessonRunnerError('check_in_progress', 'A model check is already in progress.');
     }
+    const lastVerdictStatus = lastCheck?.kind === 'verdict' ? lastCheck.verdict.status : null;
+    if (phase === 'checked' && lastVerdictStatus === 'correct') {
+      throw new LessonRunnerError(
+        'task_already_correct',
+        'Task has already been answered correctly.',
+      );
+    }
+    const canRetry =
+      phase === 'checked' && (lastVerdictStatus === 'partial' || lastVerdictStatus === 'wrong');
+    const fullTask = activeTask ? this.#stageTasks.get(activeTask.id) : undefined;
+    if ((phase !== 'awaiting_answer' && !canRetry) || !activeTask || !fullTask || !answerFrame) {
+      throw new LessonRunnerError('cannot_submit', `Cannot submit an answer in phase "${phase}".`);
+    }
+
     const result = checkAnswer(fullTask, answer, { frameId: answerFrame.frameId, hintLevel });
     this.#submittedTaskIds.add(fullTask.id);
+    if (result.kind === 'needs_model') {
+      this.#previousLastCheck = lastCheck;
+      this.#acceptedVerdictForCheck = null;
+      this.#activeCheck = { taskId: fullTask.id, frameId: answerFrame.frameId };
+      this.#patch({
+        lastCheck: toPublicCheckResult(result),
+        phase: 'needs_model',
+      });
+      return result;
+    }
+
+    const nextAttempt = this.#incrementAttempt(fullTask.id);
+    this.#acceptedVerdictForCheck = null;
+    this.#previousLastCheck = null;
     this.#patch({
       lastCheck: toPublicCheckResult(result),
-      phase: result.kind === 'needs_model' ? 'needs_model' : 'checked',
+      phase: 'checked',
+      attempt: nextAttempt,
     });
     return result;
+  }
+
+  /**
+   * Accepts a model verdict from `submit_verdict` for the currently active `freehand` check.
+   * Accepts only when a check is active, `taskId` matches, `frameId` matches or is omitted, and
+   * no verdict has been accepted for this check yet. On acceptance, moves to `checked` and
+   * increments `attempt` by one.
+   */
+  acceptVerdict(input: SubmitVerdictInput): VerdictOutcome {
+    const parsed = SubmitVerdictInput.safeParse(input);
+    if (!parsed.success) {
+      return rejectVerdict('invalid_verdict', 'Invalid verdict payload.');
+    }
+    const data = parsed.data;
+    const active = this.#activeCheck;
+    if (!active) {
+      const prev = this.#acceptedVerdictForCheck;
+      if (
+        this.#state.phase === 'checked' &&
+        prev !== null &&
+        data.taskId === prev.taskId &&
+        (data.frameId === undefined || data.frameId === prev.frameId)
+      ) {
+        return rejectVerdict(
+          'verdict_already_submitted',
+          'A verdict has already been accepted for this check.',
+        );
+      }
+      return rejectVerdict('no_active_check', 'No model check is currently active.');
+    }
+
+    if (data.taskId !== active.taskId) {
+      return rejectVerdict('verdict_mismatch', 'Verdict taskId does not match the active check.');
+    }
+    if (data.frameId !== undefined && data.frameId !== active.frameId) {
+      return rejectVerdict('verdict_mismatch', 'Verdict frameId does not match the active check.');
+    }
+
+    const fullTask = this.#stageTasks.get(active.taskId);
+    const nextHintAvailable =
+      data.status === 'correct'
+        ? false
+        : (fullTask?.hints?.some(
+            (step) => HINT_RANK[step.level] > HINT_RANK[this.#state.hintLevel],
+          ) ?? false);
+
+    const verdict: Verdict = Verdict.parse({
+      taskId: data.taskId,
+      frameId: active.frameId,
+      status: data.status,
+      summary: data.summary,
+      ...(data.comments !== undefined && data.comments.length > 0
+        ? { comments: data.comments }
+        : {}),
+      checkedBy: 'model',
+      nextHintAvailable,
+    });
+
+    this.#activeCheck = null;
+    this.#acceptedVerdictForCheck = { taskId: active.taskId, frameId: active.frameId };
+    this.#previousLastCheck = null;
+    const nextAttempt = this.#incrementAttempt(active.taskId);
+    this.#patch({
+      phase: 'checked',
+      lastCheck: toPublicCheckResult({ kind: 'verdict', verdict }),
+      attempt: nextAttempt,
+    });
+    return { accepted: true, verdict };
+  }
+
+  /**
+   * Cancels the active `freehand` model check, returning to `awaiting_answer` without counting
+   * as an attempt. Restores the previous verdict (if retrying) or clears `lastCheck`.
+   */
+  cancelActiveCheck(): EndCheckOutcome {
+    return this.#endActiveCheck('cancelled');
+  }
+
+  /**
+   * Ends the active `freehand` model check after a failure or turn completion without a verdict,
+   * returning to `awaiting_answer` without counting as an attempt.
+   */
+  failActiveCheck(reason: 'failed' | 'no_verdict' = 'failed'): EndCheckOutcome {
+    return this.#endActiveCheck(reason);
+  }
+
+  #endActiveCheck(reason: EndCheckReason): EndCheckOutcome {
+    if (!this.#activeCheck || this.#state.phase !== 'needs_model') {
+      return {
+        ended: false,
+        code: 'no_active_check',
+        message: 'No model check is currently active.',
+      };
+    }
+    const restoredLastCheck = this.#previousLastCheck;
+    this.#activeCheck = null;
+    this.#previousLastCheck = null;
+    this.#patch({
+      phase: 'awaiting_answer',
+      lastCheck: restoredLastCheck,
+    });
+    return { ended: true, reason, state: this.#state };
   }
 
   #findStage(stageId: string): LessonTemplateStage {

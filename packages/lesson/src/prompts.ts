@@ -5,11 +5,18 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MAX_MODEL_RELATIVE_TOLERANCE, MAX_MODEL_ZERO_TOLERANCE } from '@tutor/contracts';
-import type { LessonTemplate, LessonTemplateStage } from '@tutor/contracts';
+import type {
+  BoardElementId,
+  Confidence,
+  LessonTemplate,
+  LessonTemplateStage,
+  MicroTaskId,
+} from '@tutor/contracts';
 
 export interface TutorPromptTexts {
   readonly system: string;
   readonly stage: string;
+  readonly check: string;
 }
 
 /** Lesson-level data for filling prompt placeholders. */
@@ -19,17 +26,37 @@ export interface LessonPromptContext {
   readonly extraContext?: readonly string[];
 }
 
-const DEFAULT_PROMPTS_DIR = fileURLToPath(new URL('../prompts/', import.meta.url));
+/** Text-only inputs for building a freehand model-check prompt (never contains image data). */
+export interface CheckPromptInput {
+  readonly taskId: MicroTaskId;
+  readonly frameId: BoardElementId;
+  readonly taskPrompt: string;
+  readonly confidence: Confidence;
+  readonly rubric?: string;
+}
+
+/** Default directory containing shipped prompt markdown files. */
+export const DEFAULT_PROMPTS_DIR = fileURLToPath(new URL('../prompts/', import.meta.url));
+
+const CONFIDENCE_LABELS: Readonly<Record<Confidence, string>> = {
+  confident: 'впевнено',
+  unsure: 'не дуже',
+  guessing: 'вгадую',
+};
+
+const DEFAULT_RUBRIC_TEXT =
+  'Не задана; оціни правильність, повноту й логіку міркувань за умовою задачі.';
 
 /** Loads prompt files. `promptsDir` comes from config; defaults to the package `prompts/` folder. */
 export async function loadTutorPrompts(
   promptsDir: string = DEFAULT_PROMPTS_DIR,
 ): Promise<TutorPromptTexts> {
-  const [system, stage] = await Promise.all([
+  const [system, stage, check] = await Promise.all([
     readFile(path.join(promptsDir, 'tutor-system.md'), 'utf8'),
     readFile(path.join(promptsDir, 'stage.md'), 'utf8'),
+    readFile(path.join(promptsDir, 'check.md'), 'utf8'),
   ]);
-  return { system: toLf(system), stage: toLf(stage) };
+  return { system: toLf(system), stage: toLf(stage), check: toLf(check) };
 }
 
 /** A Windows checkout may have CRLF files; the model must get the same prompt on every OS. */
@@ -37,10 +64,17 @@ function toLf(text: string): string {
   return text.replace(/\r\n/g, '\n');
 }
 
-/** Replaces `{{name}}` placeholders. Unknown placeholders are an error, not silent blanks. */
+/**
+ * Replaces `{{name}}` placeholders in a single non-recursive pass. Inserted values are never
+ * re-scanned, so student or task text cannot trigger placeholder substitution or injection.
+ * Unknown placeholders are an error, not silent blanks.
+ */
 export function renderPromptText(text: string, values: Readonly<Record<string, string>>): string {
   return text
     .replace(/\{\{(\w+)\}\}/g, (_m, name: string) => {
+      if (!Object.prototype.hasOwnProperty.call(values, name)) {
+        throw new Error(`Prompt placeholder "{{${name}}}" has no value.`);
+      }
       const value = values[name];
       if (value === undefined) throw new Error(`Prompt placeholder "{{${name}}}" has no value.`);
       return value;
@@ -106,5 +140,24 @@ export function buildStagePrompt(
       : '',
     actions,
     questionMoments: moments,
+  });
+}
+
+/**
+ * Builds the text-only prompt for grading a `freehand` answer-frame snapshot.
+ * Never handles images; main attaches the single frame PNG separately.
+ */
+export function buildCheckPrompt(texts: TutorPromptTexts, input: CheckPromptInput): string {
+  const rubric =
+    input.rubric !== undefined && input.rubric.trim().length > 0
+      ? input.rubric
+      : DEFAULT_RUBRIC_TEXT;
+  const confidenceText = `${CONFIDENCE_LABELS[input.confidence]} (${input.confidence})`;
+  return renderPromptText(texts.check, {
+    taskId: input.taskId,
+    frameId: input.frameId,
+    taskPrompt: input.taskPrompt,
+    rubric,
+    confidence: confidenceText,
   });
 }

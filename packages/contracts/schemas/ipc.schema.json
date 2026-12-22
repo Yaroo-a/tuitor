@@ -2587,6 +2587,105 @@
     },
     "response": null
   },
+  "agent:turn": {
+    "kind": "push",
+    "description": "Notify renderer when a queued session turn (stage, chat, or check) starts or finishes; finished stage turns optionally include taskReady.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Opaque correlation id (session id or board command request id)."
+            },
+            "turnId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Opaque correlation id (session id or board command request id)."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "stage",
+                "chat",
+                "check"
+              ]
+            },
+            "state": {
+              "type": "string",
+              "const": "started"
+            }
+          },
+          "required": [
+            "sessionId",
+            "turnId",
+            "kind",
+            "state"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "sessionId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Opaque correlation id (session id or board command request id)."
+            },
+            "turnId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Opaque correlation id (session id or board command request id)."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "stage",
+                "chat",
+                "check"
+              ]
+            },
+            "state": {
+              "type": "string",
+              "const": "finished"
+            },
+            "stopReason": {
+              "type": "string",
+              "enum": [
+                "end_turn",
+                "cancelled",
+                "max_tokens",
+                "limit_reached",
+                "timeout",
+                "killed",
+                "error"
+              ]
+            },
+            "taskReady": {
+              "description": "Whether the model registered a task and showed its answer frame. Allowed only on a finished turn of kind \"stage\".",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "sessionId",
+            "turnId",
+            "kind",
+            "state",
+            "stopReason"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "response": null
+  },
   "agent:prompt": {
     "kind": "invoke",
     "description": "Send text-only chat prompt blocks to an active ACP session. Images are rejected here; main attaches the answer-frame PNG for \"Check\".",
@@ -3649,6 +3748,12 @@
               "additionalProperties": false
             }
           ]
+        },
+        "expiresAt": {
+          "description": "Optional deadline in epoch milliseconds (positive integer). Main sets it; the renderer must not start a command whose expiresAt has passed. Optional because the MCP bridge uses the same schema.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -3976,7 +4081,8 @@
                         "invalid_input",
                         "not_found",
                         "forbidden",
-                        "internal"
+                        "internal",
+                        "timeout"
                       ]
                     },
                     "message": {

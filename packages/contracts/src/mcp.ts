@@ -822,7 +822,7 @@ export function parseToolOutput(
 }
 
 // ---------------------------------------------------------------------------
-// Trusted tool result report (MCP server -> lesson runner)
+// Trusted tool result report (Electron main -> lesson runner)
 // ---------------------------------------------------------------------------
 
 /** Typed `{ toolName, input, output }` report for a single catalog tool `N`. */
@@ -835,10 +835,12 @@ export type ToolResultReportFor<N extends McpToolName> = {
 /**
  * Discriminated union of `{ toolName, input, output }` across the entire `mcpTools` catalog.
  *
- * TRUST RULE: Produced EXCLUSIVELY by our own `@tutor/mcp-server` process after zod validation
- * of both input and output. Must NEVER be constructed from ACP `tool_call` events,
- * `tool_call_update` payloads, display titles, or agent text — those are untrusted
- * provider/model outputs and do not carry validated arguments or results.
+ * TRUST RULE: Composed EXCLUSIVELY by Electron main from a tool call that arrived over the
+ * authenticated local channel (ADR 0012) from our own `@tutor/mcp-server` process and was
+ * validated with zod (input), together with the result main produced or received from the board.
+ * Must NEVER be constructed from ACP `tool_call` events, `tool_call_update` payloads, display
+ * titles, or agent text — those are untrusted provider/model outputs and do not carry validated
+ * arguments or results. See docs/adr/0015-lesson-host.md.
  */
 export type ToolResultReport = {
   [N in McpToolName]: ToolResultReportFor<N>;
@@ -855,8 +857,10 @@ const ToolResultReportEnvelope = z.strictObject({
  * output schemas (including all refinements).
  *
  * TRUST RULE: This validates the *shape* of a report, not its *origin*. Accept reports ONLY
- * over a trusted channel from our own `@tutor/mcp-server` process — never from ACP `tool_call`
- * events or titles.
+ * when composed by Electron main from a zod-validated call arriving over the authenticated local
+ * channel from our own `@tutor/mcp-server` process together with the result main produced or
+ * received from the board — never from ACP `tool_call` events, display titles, or agent text.
+ * See docs/adr/0015-lesson-host.md.
  */
 export function parseToolResultReport(raw: unknown): ToolParseResult<ToolResultReport> {
   const envelope = ToolResultReportEnvelope.safeParse(raw);

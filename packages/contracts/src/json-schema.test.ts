@@ -329,6 +329,26 @@ describe('ipc JSON Schema', () => {
     expect(promptText).not.toContain('"image/png"');
     expect(promptText).not.toContain('"mimeType"');
   });
+
+  it('includes agent:turn push schema, board:command expiresAt, and timeout error code', () => {
+    expect(schemas['agent:turn'].kind).toBe('push');
+    expect(schemas['agent:turn'].response).toBeNull();
+    const turnText = JSON.stringify(schemas['agent:turn'].request);
+    for (const token of [
+      'started',
+      'finished',
+      'stage',
+      'chat',
+      'check',
+      'stopReason',
+      'taskReady',
+      'turnId',
+    ]) {
+      expect(turnText).toContain(`"${token}"`);
+    }
+    expect(JSON.stringify(schemas['board:command'].request)).toContain('"expiresAt"');
+    expect(JSON.stringify(schemas['board:command-result'].request)).toContain('"timeout"');
+  });
 });
 
 describe('config JSON Schema', () => {

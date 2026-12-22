@@ -21,7 +21,7 @@
 | CONTRACT-06 | Provider contract alignment after SPIKE-03 | architect | M0 | S | CONTRACT-04, SPIKE-03 | done | PR #13 (Antigravity) |
 | CONTRACT-07 | Answer input and review tolerance | architect | M1 | S | CONTRACT-05, CHECK-01 | done | tuitor#4 (Antigravity), tuitor#5 |
 | CONTRACT-08 | Micro-task registration and tool results | architect | M1 | S | CONTRACT-05, LESSON-01 | done | tuitor#7 (Antigravity) |
-| CONTRACT-09 | Turn channel, board timeout and expiry | architect | M1 | S | CONTRACT-08 | review | tuitor#17 (Antigravity) |
+| CONTRACT-09 | Turn channel, board timeout and expiry | architect | M1 | S | CONTRACT-08 | review | tuitor#17 APPROVE |
 | SHELL-01 | Electron skeleton | architect | M1 | M | ARCH-01, SPIKE-01 | done | PR #22 |
 | SHELL-02 | Config loader, event bus, typed IPC | architect | M1 | M | SHELL-01, CONTRACT-02 | done | PR #25 (Antigravity) |
 | SHELL-03 | Service host | architect | M1 | M | SHELL-02, STORE-01, AGENT-03, AGENT-01 | done | tuitor#3 |

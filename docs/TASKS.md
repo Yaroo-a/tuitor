@@ -226,6 +226,7 @@ main/preload/renderer, contextIsolation, прапорці Wayland з ADR 0001, �
 - [ ] (ревʼю SHELL-03) stop → start → stop без очікування не лишає сесію запущеною
 - [ ] обрив CLI і зупинка завершують усі ходи в черзі, жоден проміс не висить
 - [ ] таймаут брокера дає код `timeout`; кожен `board:command` має `expiresAt`
+- [ ] (ревʼю CONTRACT-09) записано й перевірено інваріант `agent:turn`: хід, відхилений у черзі до старту, не дає ні `started`, ні `finished`; renderer, що пропустив `started`, приймає `finished`
 
 **SHELL-08 · Lesson host: start, stop, tool reports** — architect · M1 · M · SHELL-07, AGENT-05, LESSON-08
 `LessonHost` у main володіє уроком і `LessonRunner`; повідомлення `tool` у внутрішньому протоколі сокета; `@tutor/lesson` у збірці desktop.
@@ -233,6 +234,7 @@ main/preload/renderer, contextIsolation, прапорці Wayland з ADR 0001, �
 - [ ] e2e: фейковий агент реєструє задачу, ставить фрейм, раннер у `awaiting_answer`; невідповідні варіанти відхилено до малювання, фрейму на дошці немає
 - [ ] (ревʼю LESSON-07) після малювання `no_active_turn` ніколи не стає помилкою інструмента; запізнілий звіт не змінює стан; до малювання в чат-ході main може відмовити
 - [ ] `lesson:stop` і закриття вікна не лишають процесів; `__tutorE2E` видалено
+- [ ] (ревʼю CONTRACT-09) перезавантаження renderer (Ctrl+R) зупиняє урок, після нього `lesson:start` працює
 - [ ] зібраний застосунок читає шаблони й промпти з `out/main`; `snapshotFrame` із сокета відхилено; дозволи агента обмежені списком M1
 - [ ] (SHELL-06) межовий тест витоків покриває `lesson:start`, `lesson:stop` і повідомлення `tool`
 - [ ] (ревʼю SHELL-06) `ipc.ts` і `board-ipc-server.ts` не логують повний текст помилки обробника чи `prompt()`; `errorSummary` додає кадри стека без `message`; невідомий тип події агента не проходить у renderer без явного рішення

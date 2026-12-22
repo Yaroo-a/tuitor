@@ -8,7 +8,12 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AgentEventPayload, BoardCommandPushPayload, PromptResult } from '@tutor/contracts';
+import type {
+  AgentEventPayload,
+  AgentTurnPayload,
+  BoardCommandPushPayload,
+  PromptResult,
+} from '@tutor/contracts';
 import { launchTutorApp, type TutorApp } from '@tutor/testkit/electron';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -98,9 +103,12 @@ async function installBoardResponder(tutor: TutorApp): Promise<void> {
       tutor: Bridge;
       __board: unknown[];
       __events: unknown[];
+      __turns: unknown[];
     };
     w.__board = [];
     w.__events = [];
+    w.__turns = [];
+    w.tutor.on('agent:turn', (payload) => w.__turns.push(payload));
     w.tutor.on('agent:event', (payload) => w.__events.push(payload));
     w.tutor.on('board:command', (payload) => {
       w.__board.push(payload);
@@ -115,9 +123,17 @@ async function installBoardResponder(tutor: TutorApp): Promise<void> {
 
 const rendererState = (tutor: TutorApp) =>
   tutor.page.evaluate(() => {
-    const w = window as unknown as { __board: unknown[]; __events: unknown[] };
-    return { board: w.__board, events: w.__events };
-  }) as Promise<{ board: BoardCommandPushPayload[]; events: AgentEventPayload[] }>;
+    const w = window as unknown as {
+      __board: unknown[];
+      __events: unknown[];
+      __turns: unknown[];
+    };
+    return { board: w.__board, events: w.__events, turns: w.__turns };
+  }) as Promise<{
+    board: BoardCommandPushPayload[];
+    events: AgentEventPayload[];
+    turns: AgentTurnPayload[];
+  }>;
 
 const prompt = (tutor: TutorApp, sessionId: string, text: string) =>
   tutor.page.evaluate(
@@ -127,6 +143,10 @@ const prompt = (tutor: TutorApp, sessionId: string, text: string) =>
       ).tutor.invoke('agent:prompt', { sessionId, blocks: [{ type: 'text', text }] }),
     { sessionId, text },
   ) as Promise<PromptResult>;
+
+/** Texts of the prompts the fake agent really received, over all its sessions. */
+const received = (tutor: TutorApp, text: string): number =>
+  tutor.agent!.log().filter((e) => e.event === 'prompt' && JSON.stringify(e).includes(text)).length;
 
 const env = { TUTOR_E2E_HOOKS: '1' };
 
@@ -154,6 +174,7 @@ describe('service host (SHELL-03)', () => {
               { do: 'say', text: 'Готово.' },
             ],
           },
+          { when: { contains: ['Друге'], image: false }, steps: [{ do: 'say', text: 'Так.' }] },
         ],
       },
     });
@@ -166,12 +187,25 @@ describe('service host (SHELL-03)', () => {
     await installBoardResponder(tutor);
 
     const sessionId = await h.startSession();
-    const result = await prompt(tutor, sessionId, 'Поясни попит');
+    // Two prompts at once: the queue runs them one after another (SHELL-07).
+    const [result, second] = await Promise.all([
+      prompt(tutor, sessionId, 'Поясни попит'),
+      prompt(tutor, sessionId, 'Друге питання'),
+    ]);
     expect(result.stopReason).toBe('end_turn');
+    expect(second.stopReason).toBe('end_turn');
 
     // The renderer got exactly the agent's command, validated, without coordinates.
     const state = await rendererState(tutor);
+    expect(state.turns.map((t) => `${t.kind}:${t.state}`)).toEqual([
+      'chat:started',
+      'chat:finished',
+      'chat:started',
+      'chat:finished',
+    ]);
+    expect(state.turns[0]!.turnId).toBe(state.turns[1]!.turnId);
     expect(state.board).toHaveLength(1);
+    expect(state.board[0]!.expiresAt).toBeGreaterThan(0);
     expect(state.board[0]!.command).toEqual({
       method: 'add',
       input: { element: { frame: 'Крок 1: попит' } },
@@ -232,6 +266,7 @@ describe('service host (SHELL-03)', () => {
           {
             steps: [
               { do: 'say', text: 'Зараз впаду' },
+              { do: 'wait', ms: 500 },
               { do: 'crash', exitCode: 3 },
             ],
           },
@@ -241,13 +276,20 @@ describe('service host (SHELL-03)', () => {
     const h = hooks(tutor);
     await installBoardResponder(tutor);
     const sessionId = await h.startSession();
-    const result = await prompt(tutor, sessionId, 'Привіт');
+    const [result, queued] = await Promise.all([
+      prompt(tutor, sessionId, 'Привіт'),
+      prompt(tutor, sessionId, 'Питання в черзі').catch((error: unknown) => String(error)),
+    ]);
     expect(['error', 'killed']).toContain(result.stopReason);
+    // The queued prompt was rejected without reaching the agent and without a turn event.
+    expect(queued).toContain('[invalid_session]');
+    expect(received(tutor, 'Питання в черзі')).toBe(0);
 
     await expect
       .poll(async () => (await rendererState(tutor!)).events.map((e) => e.event))
       .toContainEqual({ type: 'process_exit', code: 3, signal: null });
     expect((await h.status()).sessionId).toBeNull();
+    expect((await rendererState(tutor)).turns.map((t) => t.state)).toEqual(['started', 'finished']);
 
     // Alive: window present, IPC answers, a new session can be started.
     expect(tutor.app.windows()).toHaveLength(1);
@@ -260,6 +302,10 @@ describe('service host (SHELL-03)', () => {
     const next = await h.startSession();
     expect(next).not.toBe('');
     expect((await h.status()).sessionId).toBe(next);
+    // Repeating the rejected prompt delivers it exactly once.
+    await prompt(tutor, next, 'Питання в черзі');
+    expect(received(tutor, 'Питання в черзі')).toBe(1);
+    await h.startSession();
 
     // Quit (app.quit -> graceful shutdown): nothing left behind.
     const mainPid = tutor.app.process().pid!;

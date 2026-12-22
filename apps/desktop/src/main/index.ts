@@ -16,7 +16,7 @@ import { registerIpcHandlers } from './ipc.js';
 import { errorSummary, FileLogger } from './logger.js';
 import { chromiumSwitches } from './platform-switches.js';
 import { createDevCspNonceSource, devServerOrigin } from './security.js';
-import { createAgentEventPusher, ServiceHost } from './service-host.js';
+import { createAgentEventPusher, createAgentTurnPusher, ServiceHost } from './service-host.js';
 import { isSmokeMode, runSmoke, watchContents } from './smoke.js';
 import { openStorage } from './storage.js';
 import {
@@ -61,14 +61,12 @@ const boardCommands = new BoardCommandBroker({
 });
 const devCspNonces = createDevCspNonceSource();
 let mainWindow: BrowserWindow | null = null;
+const rendererTarget = () =>
+  mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null;
 
 const boardChannel = new BoardIpcServer({
   logger,
-  handleCommand: createBrokerCommandHandler(
-    boardCommands,
-    () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null),
-    logger,
-  ),
+  handleCommand: createBrokerCommandHandler(boardCommands, rendererTarget, logger),
 });
 
 // Built next to this file by electron.vite.config.ts: `mcp-server.js` (run by the agent CLI
@@ -98,9 +96,8 @@ const host = new ServiceHost({
       onDiagnostic: (message) => logger.warn('agent', message),
     }),
   createPermissionHandler: (serverName) => createToolAllowlistHandler(serverName),
-  pushAgentEvent: createAgentEventPusher(() =>
-    mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
-  ),
+  pushAgentEvent: createAgentEventPusher(rendererTarget),
+  pushAgentTurn: createAgentTurnPusher(rendererTarget),
 });
 
 // Switches must be set before `ready` (ADR 0001).

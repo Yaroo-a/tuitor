@@ -34,13 +34,21 @@ afterEach(() => {
 describe('BoardCommandBroker', () => {
   it('accepts a matching pending requestId once and rejects duplicates', async () => {
     const logError = vi.fn();
+    vi.useFakeTimers({ now: 1_000_000 });
     const broker = new BoardCommandBroker({ logError });
     const target = fakeTarget();
 
     const promise = broker.send(target, snapshotCommand, { requestId: 'req-1' });
     expect(broker.pendingCount).toBe(1);
     expect(target.sent).toEqual([
-      ['board:command', { requestId: 'req-1', command: snapshotCommand }],
+      [
+        'board:command',
+        {
+          requestId: 'req-1',
+          command: snapshotCommand,
+          expiresAt: 1_000_000 + DEFAULT_BOARD_COMMAND_TIMEOUT_MS,
+        },
+      ],
     ]);
 
     expect(broker.handleResult('req-1', errorResult)).toEqual({ accepted: true });
@@ -84,6 +92,21 @@ describe('BoardCommandBroker', () => {
     await expectation;
     expect(broker.pendingCount).toBe(0);
     expect(logError).toHaveBeenCalledOnce();
+  });
+
+  it('stamps expiresAt with the same deadline as its own timeout', async () => {
+    vi.useFakeTimers({ now: 5_000 });
+    const broker = new BoardCommandBroker({ logError: vi.fn() });
+    const target = fakeTarget();
+    let rejectedAt = 0;
+    const done = broker
+      .send(target, snapshotCommand, { timeoutMs: 250 })
+      .catch(() => (rejectedAt = Date.now()));
+    const payload = target.sent[0]?.[1] as { expiresAt: number };
+    expect(payload.expiresAt).toBe(5_250);
+    await vi.advanceTimersByTimeAsync(250);
+    await done;
+    expect(rejectedAt).toBe(payload.expiresAt);
   });
 
   it('rejects non-positive or non-finite timeouts', () => {

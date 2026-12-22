@@ -44,6 +44,10 @@ interface Connection {
 
 const LOG = 'board-ipc';
 
+/** Shown to the model: a timed-out command may still have been drawn. */
+export const BOARD_TIMEOUT_TEXT =
+  'The board did not answer in time. Its state is unknown: the element may have appeared. Do not blindly repeat the command.';
+
 function boardError(message: string): BoardCommandResult {
   return { ok: false, error: { code: 'internal', message } };
 }
@@ -67,9 +71,9 @@ export function createBrokerCommandHandler(
       return await broker.send(target, command);
     } catch (error) {
       if (error instanceof BoardCommandError) {
-        return boardError(
-          error.code === 'timeout' ? 'the board did not answer in time' : 'the board was closed',
-        );
+        return error.code === 'timeout'
+          ? { ok: false, error: { code: 'timeout', message: BOARD_TIMEOUT_TEXT } }
+          : boardError('the board was closed');
       }
       logger.error(LOG, `board command failed: ${errorSummary(error)}`);
       return boardError('the board command failed');

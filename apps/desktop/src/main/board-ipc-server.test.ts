@@ -4,7 +4,11 @@ import { dirname } from 'node:path';
 import type { BoardCommand, BoardCommandResult } from '@tutor/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BoardCommandBroker } from './board-command-broker.js';
-import { BoardIpcServer, createBrokerCommandHandler } from './board-ipc-server.js';
+import {
+  BOARD_TIMEOUT_TEXT,
+  BoardIpcServer,
+  createBrokerCommandHandler,
+} from './board-ipc-server.js';
 import { encodeMessage } from './board-ipc-protocol.js';
 import type { PushTarget } from './ipc.js';
 import { createMemoryLogger } from './logger.js';
@@ -159,7 +163,7 @@ describe('createBrokerCommandHandler', () => {
     });
     await expect(createBrokerCommandHandler(broker, () => silent, logger)(frame)).resolves.toEqual({
       ok: false,
-      error: { code: 'internal', message: 'the board did not answer in time' },
+      error: { code: 'timeout', message: BOARD_TIMEOUT_TEXT },
     });
 
     const slowBroker = new BoardCommandBroker({ logError: () => undefined });

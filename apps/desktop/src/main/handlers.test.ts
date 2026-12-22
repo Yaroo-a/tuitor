@@ -14,6 +14,7 @@ import { emitConfigLoadFailed, EventBus } from './event-bus.js';
 import { createAppHandlers, serviceHostAgentDeps } from './handlers.js';
 import { IpcError } from './ipc.js';
 import { ServiceHostError } from './service-host.js';
+import { TurnNotStartedError } from './session-turns.js';
 
 const tempDirs: string[] = [];
 const fixedNow = () => new Date('2026-12-22T12:00:00.000Z');
@@ -83,12 +84,12 @@ describe('agent:* handlers on the service host (SHELL-03)', () => {
     cleanup();
   });
 
-  it('rejects a foreign session id, maps host errors and a busy turn to IpcError', async () => {
+  it('rejects a foreign session id, maps host errors and a turn that never started to IpcError', async () => {
     let active: string | null = 's1';
     const host = {
       activeSessionId: () => active,
       prompt: vi.fn(() =>
-        Promise.reject(new Error('a turn is already in progress in this session')),
+        Promise.reject(new TurnNotStartedError('session_ended', 'the agent session has ended')),
       ),
       cancel: vi.fn(() =>
         Promise.reject(new ServiceHostError('no_session', 'no such agent session')),
@@ -101,7 +102,7 @@ describe('agent:* handlers on the service host (SHELL-03)', () => {
     ).rejects.toThrow(/\[invalid_session\]/);
     await expect(
       Promise.resolve().then(() => handlers['agent:prompt']({ sessionId: 's1', blocks })),
-    ).rejects.toThrow(/\[invalid_request\] a turn is already in progress/);
+    ).rejects.toThrow(/\[invalid_session\] the agent session has ended/);
     const cancelError = await Promise.resolve()
       .then(() => handlers['agent:cancel']({ sessionId: 's1' }))
       .catch((e: unknown) => e);

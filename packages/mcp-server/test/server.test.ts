@@ -56,10 +56,7 @@ function mockBridge(impl?: (command: BoardCommand) => Promise<BoardCommandResult
   return { bridge: { request }, request };
 }
 
-const VALID_NON_BOARD_INPUTS: Record<
-  Exclude<McpToolName, `board_${string}`>,
-  Record<string, unknown>
-> = {
+const VALID_NON_BOARD_INPUTS = {
   submit_verdict: {
     taskId: 'task-1',
     frameId: 'answer-1',
@@ -107,7 +104,11 @@ const VALID_NON_BOARD_INPUTS: Record<
       },
     ],
   },
-};
+} satisfies Partial<Record<Exclude<McpToolName, `board_${string}`>, Record<string, unknown>>>;
+
+// Catalog tools allowed to have no example above. Plain strings, so the file compiles
+// whether or not the current contract already declares them.
+const TOOLS_WITHOUT_EXAMPLE: readonly string[] = ['lesson_set_micro_task'];
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -336,6 +337,16 @@ describe('createToolDispatcher: non-board stubs', () => {
       const result = await dispatcher.call(name, args);
       expect(result.isError, name).toBe(true);
       expect(firstText(result), name).toContain('[not_implemented]');
+    }
+
+    const withoutExample = MCP_TOOL_NAMES.filter(
+      (name) => !name.startsWith('board_') && !Object.hasOwn(VALID_NON_BOARD_INPUTS, name),
+    );
+    for (const name of withoutExample) {
+      expect(TOOLS_WITHOUT_EXAMPLE, `add an example input for ${name}`).toContain(name);
+      const result = await dispatcher.call(name, {});
+      expect(result.isError, name).toBe(true);
+      expect(firstText(result), name).toMatch(/\[(invalid_input|not_implemented)\]/);
     }
 
     const slideImage = await dispatcher.call(

@@ -280,7 +280,7 @@ MCP TS SDK, транспорт з ADR 0002, реєстрація інструм�
 - [ ] (ревʼю CONTRACT-08) витік еталона через `agent:event`: `title`/`detail`/вміст викликів наших інструментів з відповіддю прибираються або редагуються за `callId` (перевірити й Claude-адаптер); приклад `lesson_set_micro_task` у тестах mcp-server
 - [ ] (ревʼю UI-11) `PromptResult.errorMessage` не містить сирого входу інструментів: він іде в повідомлення чату лише через `redactSecrets` (`packages/agent-bridge/src/session.ts`)
 
-**AGENT-05 · Check flow: snapshot → verdict** — agent-bridge · M1 · M · AGENT-01, AGENT-04, BOARD-07, CHECK-01
+**AGENT-05 · Check flow: snapshot → verdict** — agent-bridge · M1 · M · AGENT-01, AGENT-04, BOARD-07, CHECK-01, UI-12
 На «Перевір»: якщо `MicroTask` має code-тип — локальний `checkers`, без моделі; інакше prompt з PNG фрейму + умовою задачі + впевненістю; модель відповідає через `submit_verdict`; вердикт → дошка + подія `task_correct|task_wrong`.
 - [ ] тест: code-тип не викликає модель
 - [ ] тест: у prompt лише один image — фрейм відповіді
@@ -291,6 +291,7 @@ MCP TS SDK, транспорт з ADR 0002, реєстрація інструм�
 - [ ] (ревʼю CONTRACT-08) тест межі в desktop: жоден `agent:event`, `lesson:*` чи запис у лог не містить зареєстрованого еталона
 - [ ] (ревʼю LESSON-07) хост передає звіти інструментів у раннер і не подає `no_active_turn` для `board_add_answer_frame` як невдачу інструмента; варіанти у фреймі відповіді звіряються з варіантами задачі
 - [ ] (ревʼю BOARD-07) якщо студент змінив відповідь, поки йшла перевірка, вердикт показується одразу з позначкою «відповідь змінено» (порівняти відповідь у момент надсилання й отримання)
+- [ ] (AGENT-04) підключення `onCheck` дошки і показу вердикту в renderer: зона ui-pet, узгодити окремим PR
 
 **CHECK-01 · Local checkers** — learning-engine · M1 · S · CONTRACT-05
 Перевірки: число (допуск, одиниці), напрямок зсуву, вибір варіанта → `Verdict`.
@@ -321,17 +322,23 @@ Tailwind + shadcn/Radix, токени, темна/світла теми, роз�
 ADR 0014: у чаті для викликів наших інструментів видно лише назву й статус; `title`, `detail` і вміст виклику не показуються, бо можуть містити еталон. Другий рубіж після AGENT-04. Без змін вигляду (QUESTIONS п.20).
 - [ ] тест: подія з еталоном у `title`/`detail` не потрапляє в DOM ні згорнутою, ні розгорнутою
 
+**UI-12 · Board command bridge in the renderer** — ui-pet · M1 · S · BOARD-06, SHELL-02
+Renderer виконує `board:command` від main через board API і повертає `board:command-result`. Без цього кожен `board_*` моделі завершується таймаутом. Без змін вигляду (QUESTIONS п.20).
+- [ ] кожна команда контракту доходить до `BoardApi` і дає рівно один результат, успіх або типізовану помилку
+- [ ] команди до готовності дошки чекають або дають зрозумілу помилку, а не губляться; розмонтування знімає підписку
+
 **QA-01 · Testkit: fake ACP agent + e2e harness** — qa · M1 · M · CONTRACT-04, SHELL-01
 Фейковий ACP-агент, що програє скрипти (JSON) викликів MCP і відповідей; Playwright-Electron harness; запис усіх prompt у лог для асертів.
 - [ ] CI запускає e2e без реальних моделей
 - [ ] скрипт сценарію пишеться без коду
 
-**QA-02 · M1 vertical slice e2e** — qa · M1 · S · AGENT-05, UI-02, LESSON-01, SHELL-03
+**QA-02 · M1 vertical slice e2e** — qa · M1 · S · AGENT-05, UI-02, LESSON-01, SHELL-03, UI-12
 e2e за критерієм M1 + чекліст ручного прогону з реальним `agy`.
 - [ ] e2e зелений у CI на Linux
 - [ ] `docs/qa/m1-manual.md` заповнений
 - [ ] (QA-01) борг testkit: сценарії `--grandchild` і режим `auto` для Claude
 - [ ] (SHELL-03) перенести e2e хоста `scripts/e2e/` → `e2e/specs/`; e2e на Windows/macOS
+- [ ] (AGENT-04) `e2e/specs/board-tools.e2e.ts`: фейковий агент ставить 3 примітиви і фрейм відповіді, їх видно на дошці у вікні застосунку
 
 ### M2 — повне ядро
 

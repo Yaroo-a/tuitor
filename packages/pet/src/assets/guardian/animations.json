@@ -1,0 +1,81 @@
+{
+  "frameWidth": 169,
+  "frameHeight": 178,
+  "animations": {
+    "idle": {
+      "event": null,
+      "loop": true,
+      "loopFrom": 0,
+      "sheet": "sheets/idle.png",
+      "durationsMs": [420, 250, 250, 200, 420, 250, 420, 250, 250, 200, 420, 250, 560, 170]
+    },
+    "happy": {
+      "event": "task_correct",
+      "loop": false,
+      "loopFrom": 0,
+      "sheet": "sheets/happy.png",
+      "durationsMs": [170, 140, 180, 140, 170, 700, 420]
+    },
+    "support": {
+      "event": "task_wrong",
+      "loop": false,
+      "loopFrom": 0,
+      "sheet": "sheets/support.png",
+      "durationsMs": [350, 220, 220, 220, 310, 220, 310, 220, 840]
+    },
+    "thinking": {
+      "event": "stuck",
+      "loop": true,
+      "loopFrom": 0,
+      "sheet": "sheets/thinking.png",
+      "durationsMs": [360, 280, 360, 280, 360, 280, 360, 280]
+    },
+    "hint": {
+      "event": "hint_used",
+      "loop": false,
+      "loopFrom": 0,
+      "sheet": "sheets/hint.png",
+      "durationsMs": [350, 210, 170, 280, 280, 280, 700]
+    },
+    "mastered": {
+      "event": "concept_mastered",
+      "loop": false,
+      "loopFrom": 0,
+      "sheet": "sheets/mastered.png",
+      "durationsMs": [
+        280, 130, 130, 130, 130, 130, 130, 130, 130, 130, 130, 140, 140, 140, 80, 80, 80, 80, 80,
+        80, 80, 840, 150, 150, 150, 150, 150, 150, 150, 150, 150, 150, 150, 150, 150, 150, 980
+      ]
+    },
+    "lesson_done": {
+      "event": "lesson_done",
+      "loop": true,
+      "loopFrom": 0,
+      "sheet": "sheets/lesson_done.png",
+      "durationsMs": [200, 200, 200, 200, 200, 200, 200, 200]
+    },
+    "sad": {
+      "event": "concept_fading",
+      "loop": true,
+      "loopFrom": 6,
+      "sheet": "sheets/sad.png",
+      "durationsMs": [
+        420, 310, 310, 310, 310, 310, 210, 210, 210, 210, 210, 210, 210, 210, 210, 210, 210, 210
+      ]
+    },
+    "recover": {
+      "event": null,
+      "loop": false,
+      "loopFrom": 0,
+      "sheet": "sheets/recover.png",
+      "durationsMs": [420, 280, 280, 280, 280, 280, 280, 980]
+    },
+    "sleep": {
+      "event": null,
+      "loop": true,
+      "loopFrom": 9,
+      "sheet": "sheets/sleep.png",
+      "durationsMs": [560, 350, 420, 210, 180, 220, 700, 490, 420, 630, 490, 770, 490]
+    }
+  }
+}

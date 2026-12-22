@@ -9,17 +9,6 @@ import {
 import type * as acp from '@agentclientprotocol/sdk/unstable';
 
 const MAX_TITLE_CHARS = 500;
-const MAX_DETAIL_CHARS = 2000;
-
-function textOf(content: readonly acp.ToolCallContent[] | null | undefined): string | undefined {
-  if (!content) return undefined;
-  const parts: string[] = [];
-  for (const item of content) {
-    if (item.type === 'content' && item.content.type === 'text') parts.push(item.content.text);
-  }
-  const text = parts.join('\n');
-  return text.length === 0 ? undefined : text.slice(0, MAX_DETAIL_CHARS);
-}
 
 function valid(candidates: unknown[]): AgentSessionEvent[] {
   const events: AgentSessionEvent[] = [];
@@ -33,6 +22,12 @@ function valid(candidates: unknown[]): AgentSessionEvent[] {
 /**
  * Maps one ACP session update to zero or more contract events. Updates the chat does not need
  * (plans, available commands, mode changes, ...) map to nothing; malformed ones are dropped.
+ *
+ * Leak boundary (ADR 0014): a tool call carries only `callId`, identity and status. Its title,
+ * content, `rawInput` and `rawOutput` are never forwarded, because agents put raw arguments and
+ * results there (e.g. `expectedAnswer` of `lesson_set_micro_task`). This holds for every call:
+ * a `tool_call_update` usually has no identity, and a foreign or unrecognised tool can echo the
+ * same data, so there is nothing safe to keep selectively.
  */
 export function mapSessionUpdate(
   update: acp.SessionUpdate,
@@ -49,36 +44,17 @@ export function mapSessionUpdate(
         : [];
     case 'tool_call': {
       const events: unknown[] = [
-        {
-          type: 'tool_call',
-          callId: update.toolCallId,
-          identity: extractIdentity(update),
-          title: update.title.slice(0, MAX_TITLE_CHARS),
-        },
+        { type: 'tool_call', callId: update.toolCallId, identity: extractIdentity(update) },
       ];
       if (update.status) {
-        const detail = textOf(update.content);
-        events.push({
-          type: 'tool_call_update',
-          callId: update.toolCallId,
-          status: update.status,
-          ...(detail === undefined ? {} : { detail }),
-        });
+        events.push({ type: 'tool_call_update', callId: update.toolCallId, status: update.status });
       }
       return valid(events);
     }
-    case 'tool_call_update': {
-      if (!update.status) return [];
-      const detail = textOf(update.content);
-      return valid([
-        {
-          type: 'tool_call_update',
-          callId: update.toolCallId,
-          status: update.status,
-          ...(detail === undefined ? {} : { detail }),
-        },
-      ]);
-    }
+    case 'tool_call_update':
+      return update.status
+        ? valid([{ type: 'tool_call_update', callId: update.toolCallId, status: update.status }])
+        : [];
     case 'usage_update':
       return valid([{ type: 'usage_update', context: { used: update.used, size: update.size } }]);
     case 'session_info_update':
@@ -159,17 +135,20 @@ export function mapQuotaStatus(params: acp.QuotaStatusUpdateNotification): Quota
 /**
  * Fan-out of one session's events. A throwing listener does not affect the others.
  * The latest `quota_update` is replayed to each new listener: the agent pushes quota unasked,
- * often before the host has subscribed.
+ * often before the host has subscribed. `process_exit` is replayed too (after the quota), so a
+ * late subscriber still learns that the session is over.
  */
 export class SessionEventHub {
   readonly #listeners = new Set<SessionEventListener>();
   #lastQuota: AgentSessionEvent | undefined;
+  #exit: AgentSessionEvent | undefined;
 
   on(listener: SessionEventListener): () => void {
     this.#listeners.add(listener);
-    if (this.#lastQuota) {
+    for (const replay of [this.#lastQuota, this.#exit]) {
+      if (!replay) continue;
       try {
-        listener(this.#lastQuota);
+        listener(replay);
       } catch {
         // see emit()
       }
@@ -181,6 +160,7 @@ export class SessionEventHub {
 
   emit(event: AgentSessionEvent): void {
     if (event.type === 'quota_update') this.#lastQuota = event;
+    if (event.type === 'process_exit') this.#exit = event;
     for (const listener of [...this.#listeners]) {
       try {
         listener(event);

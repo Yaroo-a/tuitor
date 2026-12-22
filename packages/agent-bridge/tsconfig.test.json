@@ -3,9 +3,15 @@
   "compilerOptions": {
     "types": ["node"],
     "rootDir": ".",
+    "allowImportingTsExtensions": true,
     "outDir": "dist/test",
     "tsBuildInfoFile": "dist/test/tsconfig.test.tsbuildinfo"
   },
-  "references": [{ "path": "./tsconfig.src.json" }, { "path": "../contracts/tsconfig.src.json" }],
+  "references": [
+    { "path": "./tsconfig.src.json" },
+    { "path": "../contracts/tsconfig.src.json" },
+    { "path": "../mcp-server/tsconfig.src.json" },
+    { "path": "../testkit" }
+  ],
   "include": ["test"]
 }

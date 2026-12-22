@@ -2,6 +2,7 @@
 // process, real NDJSON over stdio). No real agent CLI and no model are involved.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AgentSessionEvent, type AgentSession } from '@tutor/contracts';
+import { REDACTED } from '@tutor/testkit';
 import { AgentBridgeError, sessionEventStream } from '../src/index.js';
 import {
   collect,
@@ -78,31 +79,25 @@ describe('chat turn (agy identity)', () => {
     });
     // Every event is a valid contract event.
     for (const e of events) expect(AgentSessionEvent.safeParse(e).success).toBe(true);
+    // Tool calls carry identity and status only: no title, no detail.
     expect(events).toEqual([
       { type: 'thought_delta', text: 'Plan the answer.' },
       { type: 'text_delta', text: 'Hello, ' },
       {
         type: 'tool_call',
-        callId: 'call-ours',
+        callId: 'call-1-1',
         identity: { serverName: 'tutor', toolName: 'board_add_text' },
-        title: 'mcp(tutor/board_add_text)',
       },
-      { type: 'tool_call_update', callId: 'call-ours', status: 'pending' },
-      { type: 'tool_call_update', callId: 'call-ours', status: 'in_progress' },
-      { type: 'tool_call_update', callId: 'call-ours', status: 'completed', detail: 'ok' },
+      { type: 'tool_call_update', callId: 'call-1-1', status: 'pending' },
+      { type: 'tool_call_update', callId: 'call-1-1', status: 'in_progress' },
+      { type: 'tool_call_update', callId: 'call-1-1', status: 'completed' },
       {
         type: 'tool_call',
-        callId: 'call-foreign',
+        callId: 'call-1-2',
         identity: { serverName: 'other-server', toolName: 'board_add_text' },
-        title: 'mcp(other-server/board_add_text)',
       },
-      { type: 'tool_call_update', callId: 'call-foreign', status: 'pending' },
-      {
-        type: 'tool_call_update',
-        callId: 'call-foreign',
-        status: 'failed',
-        detail: 'user denied permission',
-      },
+      { type: 'tool_call_update', callId: 'call-1-2', status: 'pending' },
+      { type: 'tool_call_update', callId: 'call-1-2', status: 'failed' },
       { type: 'usage_update', context: { used: 3700, size: 1_000_000 } },
       { type: 'session_info', title: 'Fake lesson' },
       { type: 'text_delta', text: 'world.' },
@@ -152,7 +147,7 @@ describe('chat turn (agy identity)', () => {
           name: 'tutor',
           command: 'node',
           args: ['tutor-mcp.js'],
-          env: [{ name: 'TUTOR_IPC', value: 'pipe-1' }],
+          env: [{ name: 'TUTOR_IPC', value: REDACTED }],
         },
       ],
     });
@@ -361,7 +356,7 @@ describe('turn lifecycle', () => {
     const provider = fakeProvider(h, {
       scenario: 'hang',
       timeouts: { turnMs: 5000, cancelGraceMs: 500 },
-      extraArgs: ['--grandchild'],
+      grandchild: true,
     });
     const session = await provider.spawn({
       mcpServers: [],
@@ -388,7 +383,7 @@ describe('turn lifecycle', () => {
   }, 40_000);
 
   it('kill() terminates the agent and the processes it started', async () => {
-    const provider = fakeProvider(h, { scenario: 'chat', extraArgs: ['--grandchild'] });
+    const provider = fakeProvider(h, { scenario: 'chat', grandchild: true });
     const session = await provider.spawn({
       mcpServers: [],
       onPermissionRequest: () => Promise.resolve('deny'),
@@ -406,7 +401,7 @@ describe('turn lifecycle', () => {
   it.skipIf(process.platform === 'win32')(
     'an agent crash does not leave its helpers behind (POSIX)',
     async () => {
-      const provider = fakeProvider(h, { scenario: 'crash', extraArgs: ['--grandchild'] });
+      const provider = fakeProvider(h, { scenario: 'crash', grandchild: true });
       const session = await provider.spawn({
         mcpServers: [],
         onPermissionRequest: () => Promise.resolve('deny'),

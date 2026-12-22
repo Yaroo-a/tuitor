@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./ts-resolve": "./bin/ts-resolve.mjs"
   },
   "scripts": {
     "typecheck": "tsc -b",
@@ -14,5 +15,8 @@
   "dependencies": {
     "@modelcontextprotocol/server": "2.6.0",
     "@tutor/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0"
   }
 }

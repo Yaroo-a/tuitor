@@ -33,4 +33,4 @@ export {
   MCP_SERVER_VERSION,
   type CreateMcpServerOptions,
 } from './server.js';
-export { startStdioServer, type StartStdioServerOptions } from './bin.js';
+export { startStdioServer, type StartStdioServerOptions } from './stdio.js';

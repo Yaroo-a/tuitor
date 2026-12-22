@@ -18,6 +18,8 @@ export interface CreateMcpServerOptions {
   name?: string;
   /** MCP server version announced during `initialize`. Defaults to `'0.0.0'`. */
   version?: string;
+  /** Diagnostics sink. Defaults to stderr. Never receives task content. */
+  logError?: (line: string) => void;
 }
 
 /**
@@ -29,6 +31,7 @@ export function createMcpServer(options: CreateMcpServerOptions): McpServer {
   const dispatcher = createToolDispatcher({
     bridge: options.bridge,
     tools: options.tools,
+    logError: options.logError,
   });
 
   const server = new McpServer({
@@ -45,7 +48,8 @@ export function createMcpServer(options: CreateMcpServerOptions): McpServer {
         inputSchema: def.inputSchema,
         outputSchema: def.outputSchema,
       },
-      (rawArgs: unknown) => dispatcher.call(name, rawArgs),
+      // The SDK has already validated `input` against `def.inputSchema`.
+      (input: unknown) => dispatcher.execute(name, input),
     );
   }
 

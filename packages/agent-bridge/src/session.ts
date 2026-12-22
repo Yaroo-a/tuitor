@@ -22,6 +22,7 @@ import type { SessionEventHub } from './events.js';
 import type { AgentProcess, ProcessExit } from './process.js';
 
 const PromptBlocks = z.array(PromptContentBlock).min(1);
+const AUTH_REQUIRED_MESSAGE = 'Authentication required';
 
 function mapStopReason(reason: acp.StopReason): { stopReason: StopReason; note?: string } {
   switch (reason) {
@@ -31,7 +32,11 @@ function mapStopReason(reason: acp.StopReason): { stopReason: StopReason; note?:
       return { stopReason: reason };
     default:
       // `max_turn_requests`, `refusal` and anything newer: the turn did not finish normally.
-      return { stopReason: 'error', note: reason };
+      // Only known values are passed on: the text comes from the agent.
+      return {
+        stopReason: 'error',
+        note: reason === 'refusal' || reason === 'max_turn_requests' ? reason : 'unknown',
+      };
   }
 }
 
@@ -200,6 +205,8 @@ export class AcpAgentSession implements AgentSession {
     if (outcome.kind === 'exit') {
       return { stopReason: 'error', errorMessage: 'agent process exited during the turn' };
     }
+    // `errorMessage` reaches the chat. An agent's error text can quote raw tool input (ADR
+    // 0014), so only our own wording and the numeric JSON-RPC code are reported.
     const info = rpcErrorInfo(outcome.error);
     if (info) {
       const auth = mapAcpAuthError(
@@ -207,21 +214,21 @@ export class AcpAgentSession implements AgentSession {
         this.#loginCommand ? { loginCommand: this.#loginCommand } : undefined,
       );
       if (auth?.status === 'required') {
-        this.#hub.emit({ type: 'auth_required', status: auth });
-        return { stopReason: 'error', errorMessage: info.message };
+        this.#hub.emit({
+          type: 'auth_required',
+          status: { ...auth, reason: AUTH_REQUIRED_MESSAGE },
+        });
+        return { stopReason: 'error', errorMessage: AUTH_REQUIRED_MESSAGE };
       }
       if (isLimitError(info)) {
-        return { stopReason: 'limit_reached', errorMessage: info.message };
+        return { stopReason: 'limit_reached', errorMessage: 'usage limit reached' };
       }
-      return { stopReason: 'error', errorMessage: info.message };
+      return { stopReason: 'error', errorMessage: `agent error (code ${Math.trunc(info.code)})` };
     }
     if (this.#exit) {
       return { stopReason: 'error', errorMessage: 'agent process exited during the turn' };
     }
-    return {
-      stopReason: 'error',
-      errorMessage: outcome.error instanceof Error ? outcome.error.message : 'turn failed',
-    };
+    return { stopReason: 'error', errorMessage: 'turn failed' };
   }
 
   async cancel(): Promise<void> {

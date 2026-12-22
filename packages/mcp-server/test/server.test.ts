@@ -68,6 +68,15 @@ const VALID_NON_BOARD_INPUTS = {
   get_slide_image: { slide: 'slides/lecture1.pdf', page: 2 },
   lesson_get_state: { lessonId: 'lesson-1' },
   lesson_set_stage: { lessonId: 'lesson-1', stageId: 'case' },
+  lesson_set_micro_task: {
+    task: {
+      id: 'task-1',
+      conceptId: 'concept-a',
+      prompt: 'Compute equilibrium price.',
+      check: 'number',
+      expectedAnswer: { check: 'number', value: 42 },
+    },
+  },
   lesson_save_summary: {
     lessonId: 'lesson-1',
     summary: 'Covered shifts vs movement along a curve.',
@@ -104,11 +113,7 @@ const VALID_NON_BOARD_INPUTS = {
       },
     ],
   },
-} satisfies Partial<Record<Exclude<McpToolName, `board_${string}`>, Record<string, unknown>>>;
-
-// Catalog tools allowed to have no example above. Plain strings, so the file compiles
-// whether or not the current contract already declares them.
-const TOOLS_WITHOUT_EXAMPLE: readonly string[] = ['lesson_set_micro_task'];
+} satisfies Record<Exclude<McpToolName, `board_${string}`>, Record<string, unknown>>;
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -272,12 +277,17 @@ describe('createToolDispatcher: validation and board proxying', () => {
     const throwing = mockBridge(() =>
       Promise.reject(new BoardBridgeError('bridge_error', 'IPC channel closed')),
     );
-    const errRes = await createToolDispatcher({ bridge: throwing.bridge }).call('board_add_frame', {
-      element: { frame: 'Step 1' },
-    });
+    const log: string[] = [];
+    const logError = (line: string): void => void log.push(line);
+    const errRes = await createToolDispatcher({ bridge: throwing.bridge, logError }).call(
+      'board_add_frame',
+      { element: { frame: 'Step 1' } },
+    );
     expect(errRes.isError).toBe(true);
     expect(firstText(errRes)).toContain('[bridge_error]');
-    expect(firstText(errRes)).toContain('IPC channel closed');
+    expect(firstText(errRes)).toContain('The board is not available.');
+    expect(firstText(errRes)).not.toContain('IPC channel closed');
+    expect(log).toEqual(['board_add_frame: bridge_error (request n/a)']);
 
     const rendererErr = mockBridge(() =>
       Promise.resolve({
@@ -306,7 +316,8 @@ describe('createToolDispatcher: validation and board proxying', () => {
     });
     expect(badIdRes.isError).toBe(true);
     expect(firstText(badIdRes)).toContain('[invalid_output]');
-    expect(firstText(badIdRes)).toContain('id');
+    expect(firstText(badIdRes)).toContain('unexpected result');
+    expect(firstText(badIdRes)).not.toContain('bad id');
 
     const wrongMethod = mockBridge(() =>
       Promise.resolve({
@@ -320,7 +331,42 @@ describe('createToolDispatcher: validation and board proxying', () => {
     );
     expect(wrongMethodRes.isError).toBe(true);
     expect(firstText(wrongMethodRes)).toContain('[invalid_output]');
-    expect(firstText(wrongMethodRes)).toContain('Expected board command output method "add"');
+    expect(firstText(wrongMethodRes)).toContain('unexpected result');
+    expect(firstText(wrongMethodRes)).not.toContain('method');
+  });
+});
+
+describe('createToolDispatcher: errors never carry internals', () => {
+  const SECRET = 'SECRET-task-content-9137';
+  const cases: [string, () => Promise<BoardCommandResult>][] = [
+    ['thrown Error', () => Promise.reject(new Error(SECRET))],
+    [
+      'BoardCommandError-like rejection',
+      () => Promise.reject(Object.assign(new Error(SECRET), { name: 'BoardCommandError' })),
+    ],
+    [
+      'send failure',
+      () => Promise.reject(new BoardBridgeError('bridge_error', `send failed: ${SECRET}`)),
+    ],
+    [
+      'renderer internal error',
+      () => Promise.resolve({ ok: false, error: { code: 'internal', message: SECRET } }),
+    ],
+    ['not a result at all', () => Promise.resolve(undefined as unknown as BoardCommandResult)],
+  ];
+
+  it.each(cases)('%s -> generic tool error, nothing secret on stderr', async (_label, impl) => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const { bridge } = mockBridge(impl);
+
+    const result = await createToolDispatcher({ bridge }).call('board_add_frame', {
+      element: { frame: 'Step 1' },
+    });
+
+    expect(result.isError).toBe(true);
+    expect(firstText(result)).not.toContain(SECRET);
+    expect(stderr).toHaveBeenCalled();
+    expect(JSON.stringify(stderr.mock.calls)).not.toContain(SECRET);
   });
 });
 
@@ -342,12 +388,7 @@ describe('createToolDispatcher: non-board stubs', () => {
     const withoutExample = MCP_TOOL_NAMES.filter(
       (name) => !name.startsWith('board_') && !Object.hasOwn(VALID_NON_BOARD_INPUTS, name),
     );
-    for (const name of withoutExample) {
-      expect(TOOLS_WITHOUT_EXAMPLE, `add an example input for ${name}`).toContain(name);
-      const result = await dispatcher.call(name, {});
-      expect(result.isError, name).toBe(true);
-      expect(firstText(result), name).toMatch(/\[(invalid_input|not_implemented)\]/);
-    }
+    expect(withoutExample).toEqual([]);
 
     const slideImage = await dispatcher.call(
       'get_slide_image',

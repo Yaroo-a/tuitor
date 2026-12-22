@@ -3,7 +3,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MAX_MODEL_RELATIVE_TOLERANCE, MAX_MODEL_ZERO_TOLERANCE } from '@tutor/contracts';
-import type { McpToolInput, MicroTask, ToolResultReport } from '@tutor/contracts';
+import type {
+  AgentSession,
+  AnswerValue,
+  McpToolInput,
+  MicroTask,
+  PromptResult,
+  StopReason,
+  ToolResultReport,
+} from '@tutor/contracts';
 import { fakeSession } from '@tutor/testkit';
 import type { FakeAgentSession, FakeToolCall, ScenarioInput, StepInput } from '@tutor/testkit';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -14,7 +22,7 @@ import {
   renderPromptText,
 } from './prompts.js';
 import { LessonRunner, LessonRunnerError, toPublicCheckResult } from './runner.js';
-import type { LessonRunnerState, ToolReportOutcome } from './runner.js';
+import type { LessonRunnerState, ToolPreflightOutcome, ToolReportOutcome } from './runner.js';
 import { loadLessonTemplate } from './template-loader.js';
 
 const REPO_TEMPLATES = fileURLToPath(new URL('../../../templates/lessons/', import.meta.url));
@@ -347,7 +355,7 @@ describe('LessonRunner on CONTRACT-08 with fakeSession', () => {
     expect(stateJson).not.toContain('rubric');
   });
 
-  it('allows replacing a task before submission and updates the active frame', async () => {
+  it('refuses replacing a task after its matching answer frame is reported and keeps the first task checkable', async () => {
     const updatedTask: MicroTask = {
       ...numberTask,
       prompt: 'Оновлене питання?',
@@ -366,14 +374,15 @@ describe('LessonRunner on CONTRACT-08 with fakeSession', () => {
       ],
     });
     const state = await h.runner.runStage('case');
-    expect(h.outcomes.every((o) => o.accepted)).toBe(true);
+    expect(h.outcomes.slice(0, 3).every((o) => o.accepted)).toBe(true);
+    expect(h.outcomes[3]).toMatchObject({ accepted: false, code: 'stage_task_already_set' });
     expect(state.phase).toBe('awaiting_answer');
-    expect(state.activeTask?.prompt).toBe('Оновлене питання?');
-    const oldAns = h.runner.submitAnswer({ check: 'number', value: 12 });
-    expect(oldAns.kind === 'verdict' && oldAns.verdict.status).toBe('wrong');
+    expect(state.activeTask?.prompt).toBe('Скільки одиниць?');
+    const firstAns = h.runner.submitAnswer({ check: 'number', value: 12 });
+    expect(firstAns.kind === 'verdict' && firstAns.verdict.status).toBe('correct');
   });
 
-  it('enters mismatch state when replacing a framed task with another check type', async () => {
+  it('refuses replacing a completed pair with a mismatched check type and keeps awaiting_answer', async () => {
     const mismatched: MicroTask = {
       id: 'task-1',
       conceptId: 'demand-shift',
@@ -393,10 +402,12 @@ describe('LessonRunner on CONTRACT-08 with fakeSession', () => {
       ],
     });
     const state = await h.runner.runStage('case');
-    expect(h.outcomes[3]).toMatchObject({ accepted: false, code: 'task_frame_mismatch' });
-    expect(state.phase).toBe('stalled');
-    expect(state.stallReason).toBe('task_frame_mismatch');
-    expect(state.activeTask).toBeNull();
+    expect(h.outcomes[3]).toMatchObject({ accepted: false, code: 'stage_task_already_set' });
+    expect(state.phase).toBe('awaiting_answer');
+    expect(state.stallReason).toBeNull();
+    expect(state.activeTask?.check).toBe('number');
+    const firstAns = h.runner.submitAnswer({ check: 'number', value: 12 });
+    expect(firstAns.kind === 'verdict' && firstAns.verdict.status).toBe('correct');
   });
 
   it('recovers from mismatch if a matching task is registered before turn end', async () => {
@@ -1831,6 +1842,617 @@ describe('LESSON-08 preflight, freehand check lifecycle, attempts, and cancellat
     });
     const limitedState = await limited.runner.runStage('case');
     expect(limitedState.stopReason).toBe('limit_reached');
-    expect(limitedState.phase).toBe('failed');
+    expect(limitedState.phase).toBe('awaiting_answer');
+    expect(limitedState.stallReason).toBeNull();
+  });
+});
+
+function withForcedStopReason(base: AgentSession, stopReason: StopReason): AgentSession {
+  return {
+    sessionId: base.sessionId,
+    providerId: base.providerId,
+    capabilities: base.capabilities,
+    onEvent: (listener) => base.onEvent(listener),
+    cancel: () => base.cancel(),
+    kill: () => base.kill(),
+    prompt: async (blocks): Promise<PromptResult> => {
+      await base.prompt(blocks);
+      return { stopReason };
+    },
+  };
+}
+
+describe('LESSON-09 one pair per stage, stop reasons, normalizeUnit, invalid_answer, and prompts', () => {
+  it('preflight refuses a second answer frame or task once the pair is complete without mutating state', async () => {
+    const results: Record<string, ToolPreflightOutcome> = {};
+    let stateAfterPair: LessonRunnerState | undefined;
+    let stateAfterRefusals: LessonRunnerState | undefined;
+    const runnerRef: { current?: LessonRunner } = {};
+
+    const session = fakeSession(
+      { turns: [{ steps: [frameStep()] }] },
+      {
+        onTool: (call) => {
+          const r = runnerRef.current;
+          if (!r || call.server !== SERVER) return;
+          r.reportToolResult({
+            toolName: call.name,
+            input: call.input,
+            output: defaultOutputForTool(call),
+          } as ToolResultReport);
+
+          expect(
+            r.reportToolResult({
+              toolName: 'lesson_set_micro_task',
+              input: { task: numberTask },
+              output: { taskId: numberTask.id, check: numberTask.check },
+            }),
+          ).toEqual({ accepted: true });
+          expect(
+            r.reportToolResult({
+              toolName: 'board_add_answer_frame',
+              input: { frameId: 'frame-1', element: { answer: 'task-1', check: 'number' } },
+              output: { id: 'answer-1' },
+            }),
+          ).toEqual({ accepted: true });
+
+          stateAfterPair = r.getState();
+
+          results['secondFrameSameTask'] = r.preflightToolCall('board_add_answer_frame', {
+            frameId: 'frame-1',
+            element: { answer: 'task-1', check: 'number' },
+          });
+          results['secondFrameOtherTask'] = r.preflightToolCall('board_add_answer_frame', {
+            frameId: 'frame-1',
+            element: { answer: 'task-2', check: 'number' },
+          });
+          results['secondTaskNewId'] = r.preflightToolCall('lesson_set_micro_task', {
+            task: {
+              ...numberTask,
+              id: 'task-2',
+              prompt: 'Друга задача?',
+              expectedAnswer: { check: 'number', value: 99 },
+            },
+          });
+          results['secondTaskSameIdOtherContent'] = r.preflightToolCall('lesson_set_micro_task', {
+            task: {
+              ...numberTask,
+              prompt: 'Підмінене питання?',
+              expectedAnswer: { check: 'number', value: 99 },
+            },
+          });
+          results['secondTaskSameIdOtherCheck'] = r.preflightToolCall('lesson_set_micro_task', {
+            task: {
+              id: 'task-1',
+              conceptId: 'demand-shift',
+              check: 'freehand',
+              prompt: 'Інший тип.',
+            },
+          });
+
+          stateAfterRefusals = r.getState();
+        },
+      },
+    );
+
+    const template = await loadLessonTemplate(REPO_TEMPLATES, 'default');
+    const prompts = await loadTutorPrompts();
+    const runner = new LessonRunner({
+      session,
+      template,
+      prompts,
+      context: { topic: 'Зсув кривої попиту' },
+      mcpServerName: SERVER,
+    });
+    runnerRef.current = runner;
+
+    const finalState = await runner.runStage('case');
+    expect(stateAfterPair).toBeDefined();
+    expect(stateAfterRefusals).toEqual(stateAfterPair);
+
+    const messages = new Set<string>();
+    for (const outcome of Object.values(results)) {
+      expect(outcome.accepted).toBe(false);
+      if (!outcome.accepted) {
+        expect(outcome.code).toBe('stage_task_already_set');
+        expect(outcome.message).toMatch(/stop/i);
+        expect(outcome.message).toMatch(/wait/i);
+        expect(outcome.message).not.toContain('99');
+        expect(outcome.message).not.toContain('Підмінене');
+        messages.add(outcome.message);
+      }
+    }
+    expect(messages.size).toBe(1);
+
+    expect(finalState.phase).toBe('awaiting_answer');
+    const verdict = runner.submitAnswer({ check: 'number', value: 12 });
+    expect(verdict.kind).toBe('verdict');
+    if (verdict.kind === 'verdict') {
+      expect(verdict.verdict.status).toBe('correct');
+      expect(verdict.verdict.frameId).toBe('answer-1');
+    }
+  });
+
+  it('reportToolResult rejects late second frame/task and keeps the first complete pair checkable', async () => {
+    let answerSeq = 0;
+    const h = await makeHarness(
+      {
+        turns: [
+          {
+            steps: [
+              frameStep(),
+              setTaskStep(numberTask),
+              answerFrameStep({ answer: 'task-1', check: 'number' }),
+              answerFrameStep({ answer: 'task-1', check: 'number' }),
+              answerFrameStep({ answer: 'task-2', check: 'freehand' }),
+              setTaskStep({
+                ...numberTask,
+                id: 'task-2',
+                prompt: 'Друга задача?',
+                expectedAnswer: { check: 'number', value: 99 },
+              }),
+              setTaskStep({
+                ...numberTask,
+                prompt: 'Перезаписане питання?',
+                expectedAnswer: { check: 'number', value: 99 },
+              }),
+              setTaskStep({
+                id: 'task-1',
+                conceptId: 'demand-shift',
+                check: 'freehand',
+                prompt: 'Перезаписаний тип?',
+              }),
+            ],
+          },
+        ],
+      },
+      {
+        outputFor: (call) => {
+          if (call.name === 'board_add_answer_frame') {
+            answerSeq += 1;
+            return { id: `answer-${answerSeq}` };
+          }
+          return defaultOutputForTool(call);
+        },
+      },
+    );
+
+    const state = await h.runner.runStage('case');
+    expect(h.outcomes.slice(0, 3).every((o) => o.accepted)).toBe(true);
+    for (const extra of h.outcomes.slice(3)) {
+      expect(extra).toMatchObject({ accepted: false, code: 'stage_task_already_set' });
+    }
+    expect(state.phase).toBe('awaiting_answer');
+    expect(state.stallReason).toBeNull();
+    expect(state.answerFrame).toEqual({ frameId: 'answer-1', taskId: 'task-1', check: 'number' });
+    expect(state.activeTask).toEqual({
+      id: 'task-1',
+      conceptId: 'demand-shift',
+      prompt: 'Скільки одиниць?',
+      check: 'number',
+    });
+
+    const wrongNew = h.runner.submitAnswer({ check: 'number', value: 99 });
+    expect(wrongNew.kind === 'verdict' && wrongNew.verdict.status).toBe('wrong');
+    const rightFirst = h.runner.submitAnswer({ check: 'number', value: 12 });
+    expect(rightFirst.kind).toBe('verdict');
+    if (rightFirst.kind === 'verdict') {
+      expect(rightFirst.verdict.status).toBe('correct');
+      expect(rightFirst.verdict.frameId).toBe('answer-1');
+    }
+
+    // Also verifies stored freehand rubric and frameId remain intact after refusals.
+    let fhAnswerSeq = 0;
+    const fh = await makeHarness(
+      {
+        turns: [
+          {
+            steps: [
+              frameStep(),
+              setTaskStep(freehandTask),
+              answerFrameStep({ answer: 'task-1', check: 'freehand' }),
+              answerFrameStep({ answer: 'task-1', check: 'freehand' }),
+              setTaskStep({ ...freehandTask, rubric: 'OTHER-RUBRIC-0000' }),
+            ],
+          },
+        ],
+      },
+      {
+        outputFor: (call) => {
+          if (call.name === 'board_add_answer_frame') {
+            fhAnswerSeq += 1;
+            return { id: `fh-answer-${fhAnswerSeq}` };
+          }
+          return defaultOutputForTool(call);
+        },
+      },
+    );
+    await fh.runner.runStage('case');
+    expect(fh.outcomes[3]).toMatchObject({ accepted: false, code: 'stage_task_already_set' });
+    expect(fh.outcomes[4]).toMatchObject({ accepted: false, code: 'stage_task_already_set' });
+    const fhRes = fh.runner.submitAnswer();
+    expect(fhRes.kind).toBe('needs_model');
+    if (fhRes.kind === 'needs_model') {
+      expect(fhRes.frameId).toBe('fh-answer-1');
+      expect(fhRes.rubric).toBe('SECRET-RUBRIC-DELTA-8829');
+    }
+  });
+
+  it('allows task correction before the pair is complete and starts each new stage clean', async () => {
+    const correctedSameId: MicroTask = {
+      ...numberTask,
+      prompt: 'Виправлене питання?',
+      expectedAnswer: { check: 'number', value: 24 },
+    };
+    const replacedNewId: MicroTask = {
+      ...numberTask,
+      id: 'task-2',
+      prompt: 'Нова задача на етапі 2?',
+      expectedAnswer: { check: 'number', value: 42 },
+    };
+    let answerSeq = 0;
+    const h = await makeHarness(
+      {
+        turns: [
+          {
+            steps: [
+              frameStep('Крок 1'),
+              setTaskStep(numberTask),
+              setTaskStep(correctedSameId),
+              answerFrameStep({ answer: 'task-1', check: 'number' }),
+              setTaskStep({
+                ...numberTask,
+                id: 'task-extra',
+                expectedAnswer: { check: 'number', value: 99 },
+              }),
+            ],
+          },
+          {
+            steps: [
+              frameStep('Крок 2'),
+              setTaskStep({ ...numberTask, id: 'task-2-draft' }),
+              setTaskStep(replacedNewId),
+              answerFrameStep({ answer: 'task-2', check: 'number' }),
+            ],
+          },
+        ],
+      },
+      {
+        outputFor: (call) => {
+          if (call.name === 'board_add_answer_frame') {
+            answerSeq += 1;
+            return { id: `answer-${answerSeq}` };
+          }
+          return defaultOutputForTool(call);
+        },
+      },
+    );
+
+    const s1 = await h.runner.runStage('case');
+    expect(h.outcomes.slice(0, 4).every((o) => o.accepted)).toBe(true);
+    expect(h.outcomes[4]).toMatchObject({ accepted: false, code: 'stage_task_already_set' });
+    expect(s1.phase).toBe('awaiting_answer');
+    expect(s1.activeTask?.prompt).toBe('Виправлене питання?');
+    expect(h.runner.submitAnswer({ check: 'number', value: 12 })).toMatchObject({
+      kind: 'verdict',
+      verdict: { status: 'wrong' },
+    });
+    expect(h.runner.submitAnswer({ check: 'number', value: 24 })).toMatchObject({
+      kind: 'verdict',
+      verdict: { status: 'correct', frameId: 'answer-1' },
+    });
+
+    const s2 = await h.runner.runStage('case');
+    expect(h.outcomes.slice(5).every((o) => o.accepted)).toBe(true);
+    expect(s2.phase).toBe('awaiting_answer');
+    expect(s2.answerFrame).toEqual({ frameId: 'answer-2', taskId: 'task-2', check: 'number' });
+    expect(s2.activeTask?.prompt).toBe('Нова задача на етапі 2?');
+    expect(h.runner.submitAnswer({ check: 'number', value: 42 })).toMatchObject({
+      kind: 'verdict',
+      verdict: { status: 'correct', frameId: 'answer-2' },
+    });
+  });
+
+  it('handles every contract stopReason with and without a complete pair', async () => {
+    const cases: readonly {
+      readonly stopReason: StopReason;
+      readonly phaseWithoutPair: LessonRunnerState['phase'];
+      readonly phaseWithPair: LessonRunnerState['phase'];
+    }[] = [
+      { stopReason: 'end_turn', phaseWithoutPair: 'stalled', phaseWithPair: 'awaiting_answer' },
+      { stopReason: 'cancelled', phaseWithoutPair: 'failed', phaseWithPair: 'awaiting_answer' },
+      { stopReason: 'timeout', phaseWithoutPair: 'failed', phaseWithPair: 'awaiting_answer' },
+      { stopReason: 'limit_reached', phaseWithoutPair: 'failed', phaseWithPair: 'awaiting_answer' },
+      { stopReason: 'max_tokens', phaseWithoutPair: 'failed', phaseWithPair: 'awaiting_answer' },
+      { stopReason: 'error', phaseWithoutPair: 'failed', phaseWithPair: 'awaiting_answer' },
+      { stopReason: 'killed', phaseWithoutPair: 'failed', phaseWithPair: 'awaiting_answer' },
+    ];
+
+    const template = await loadLessonTemplate(REPO_TEMPLATES, 'default');
+    const prompts = await loadTutorPrompts();
+
+    for (const c of cases) {
+      // With a complete pair: answerable to a code verdict.
+      const withPairRef: { current?: LessonRunner } = {};
+      const withPairBase = fakeSession(
+        {
+          turns: [
+            {
+              steps: [
+                frameStep(),
+                setTaskStep(numberTask),
+                answerFrameStep({ answer: 'task-1', check: 'number' }),
+              ],
+            },
+          ],
+        },
+        {
+          onTool: (call) => {
+            if (call.server !== SERVER || !withPairRef.current) return;
+            withPairRef.current.reportToolResult({
+              toolName: call.name,
+              input: call.input,
+              output: defaultOutputForTool(call),
+            } as ToolResultReport);
+          },
+        },
+      );
+      const withPairRunner = new LessonRunner({
+        session: withForcedStopReason(withPairBase, c.stopReason),
+        template,
+        prompts,
+        context: { topic: 'Тест stopReason' },
+        mcpServerName: SERVER,
+      });
+      withPairRef.current = withPairRunner;
+      const withPairState = await withPairRunner.runStage('case');
+      expect(withPairState.stopReason).toBe(c.stopReason);
+      expect(withPairState.phase).toBe(c.phaseWithPair);
+      expect(withPairState.stallReason).toBeNull();
+      const verdict = withPairRunner.submitAnswer({ check: 'number', value: 12 });
+      expect(verdict.kind === 'verdict' && verdict.verdict.status).toBe('correct');
+
+      // Without a complete pair (task only): failed (or stalled for end_turn).
+      const withoutPairRef: { current?: LessonRunner } = {};
+      const withoutPairBase = fakeSession(
+        { turns: [{ steps: [frameStep(), setTaskStep(numberTask)] }] },
+        {
+          onTool: (call) => {
+            if (call.server !== SERVER || !withoutPairRef.current) return;
+            withoutPairRef.current.reportToolResult({
+              toolName: call.name,
+              input: call.input,
+              output: defaultOutputForTool(call),
+            } as ToolResultReport);
+          },
+        },
+      );
+      const withoutPairRunner = new LessonRunner({
+        session: withForcedStopReason(withoutPairBase, c.stopReason),
+        template,
+        prompts,
+        context: { topic: 'Тест stopReason' },
+        mcpServerName: SERVER,
+      });
+      withoutPairRef.current = withoutPairRunner;
+      const withoutPairState = await withoutPairRunner.runStage('case');
+      expect(withoutPairState.stopReason).toBe(c.stopReason);
+      expect(withoutPairState.phase).toBe(c.phaseWithoutPair);
+    }
+  });
+
+  it('compares task and frame units through normalizeUnit while keeping case and absence distinct', async () => {
+    const unitCases: readonly {
+      readonly name: string;
+      readonly taskUnit?: string;
+      readonly frameUnit?: string;
+      readonly shouldMatch: boolean;
+    }[] = [
+      { name: 'both absent', shouldMatch: true },
+      { name: 'trailing dot', taskUnit: 'грн', frameUnit: 'грн.', shouldMatch: true },
+      {
+        name: 'collapsed spaces and NBSP',
+        taskUnit: 'тис.  грн',
+        frameUnit: 'тис.\u00a0грн.',
+        shouldMatch: true,
+      },
+      {
+        name: 'NNBSP and spaced trailing dot',
+        taskUnit: 'тис.\u202fгрн',
+        frameUnit: 'тис. грн .',
+        shouldMatch: true,
+      },
+      { name: 'case differs (грн vs Грн)', taskUnit: 'грн', frameUnit: 'Грн', shouldMatch: false },
+      { name: 'case differs (USD vs usd)', taskUnit: 'USD', frameUnit: 'usd', shouldMatch: false },
+      { name: 'absent task unit vs present frame unit', frameUnit: 'грн', shouldMatch: false },
+      { name: 'present task unit vs absent frame unit', taskUnit: 'грн', shouldMatch: false },
+    ];
+
+    const template = await loadLessonTemplate(REPO_TEMPLATES, 'default');
+    const prompts = await loadTutorPrompts();
+
+    for (const c of unitCases) {
+      const task: MicroTask =
+        c.taskUnit !== undefined ? { ...numberTask, unit: c.taskUnit } : numberTask;
+      const frameElement: Record<string, unknown> = {
+        answer: 'task-1',
+        check: 'number',
+        ...(c.frameUnit !== undefined ? { unit: c.frameUnit } : {}),
+      };
+
+      // Preflight + task-first reportToolResult
+      let preflightOutcome: ToolPreflightOutcome | undefined;
+      const preRef: { current?: LessonRunner } = {};
+      const preSession = fakeSession(
+        { turns: [{ steps: [frameStep(), setTaskStep(task)] }] },
+        {
+          onTool: (call) => {
+            const r = preRef.current;
+            if (!r || call.server !== SERVER) return;
+            r.reportToolResult({
+              toolName: call.name,
+              input: call.input,
+              output: defaultOutputForTool(call),
+            } as ToolResultReport);
+            if (call.name === 'lesson_set_micro_task') {
+              preflightOutcome = r.preflightToolCall('board_add_answer_frame', {
+                frameId: 'frame-1',
+                element:
+                  c.frameUnit !== undefined
+                    ? { answer: 'task-1', check: 'number', unit: c.frameUnit }
+                    : { answer: 'task-1', check: 'number' },
+              });
+            }
+          },
+        },
+      );
+      const preRunner = new LessonRunner({
+        session: preSession,
+        template,
+        prompts,
+        context: { topic: c.name },
+        mcpServerName: SERVER,
+      });
+      preRef.current = preRunner;
+      await preRunner.runStage('case');
+      if (c.shouldMatch) {
+        expect(preflightOutcome).toEqual({ accepted: true });
+      } else {
+        expect(preflightOutcome).toMatchObject({
+          accepted: false,
+          code: 'task_frame_mismatch',
+          message: expect.stringContaining('"unit"') as string,
+        });
+      }
+
+      // Report in frame-first order
+      const frameFirst = await makeHarness({
+        turns: [{ steps: [frameStep(), answerFrameStep(frameElement), setTaskStep(task)] }],
+      });
+      const state = await frameFirst.runner.runStage('case');
+      if (c.shouldMatch) {
+        expect(frameFirst.outcomes.every((o) => o.accepted)).toBe(true);
+        expect(state.phase).toBe('awaiting_answer');
+      } else {
+        expect(frameFirst.outcomes[2]).toMatchObject({
+          accepted: false,
+          code: 'task_frame_mismatch',
+          message: expect.stringContaining('"unit"') as string,
+        });
+        expect(state.stallReason).toBe('task_frame_mismatch');
+      }
+    }
+  });
+
+  it('throws typed LessonRunnerError(invalid_answer) without mutating state or leaking expected answers', async () => {
+    const secretHint = 'SECRET-INVALID-ANSWER-HINT-2468';
+    const secretRubric = 'SECRET-INVALID-ANSWER-RUBRIC-1357';
+    const secretNum: MicroTask = {
+      id: 'task-1',
+      conceptId: 'demand-shift',
+      check: 'number',
+      prompt: 'Скільки?',
+      tolerance: 0.5,
+      expectedAnswer: { check: 'number', value: 731948 },
+      hints: [{ level: 'hint', text: secretHint }],
+    };
+    const secretDir: MicroTask = {
+      ...directionTask,
+      hints: [{ level: 'hint', text: secretHint }],
+    };
+    const secretChoice: MicroTask = {
+      ...choiceTask,
+      hints: [{ level: 'hint', text: secretHint }],
+    };
+    const secretFree: MicroTask = {
+      ...freehandTask,
+      rubric: secretRubric,
+      hints: [{ level: 'hint', text: secretHint }],
+    };
+
+    const cases: readonly {
+      readonly task: MicroTask;
+      readonly frameElement: Record<string, unknown>;
+      readonly badAnswers: readonly (AnswerValue | null | undefined)[];
+      readonly validAnswer: AnswerValue | undefined;
+      readonly secrets: readonly string[];
+    }[] = [
+      {
+        task: secretNum,
+        frameElement: { answer: 'task-1', check: 'number' },
+        badAnswers: [
+          undefined,
+          null,
+          { check: 'direction', value: 'left' },
+          { check: 'choice', optionId: 'a' },
+          { check: 'number', value: Number.NaN },
+          '12' as unknown as AnswerValue,
+        ],
+        validAnswer: { check: 'number', value: 731948 },
+        secrets: ['731948', secretHint],
+      },
+      {
+        task: secretDir,
+        frameElement: { answer: 'task-1', check: 'direction', directions: ['left', 'right'] },
+        badAnswers: [undefined, null, { check: 'number', value: 1 }],
+        validAnswer: { check: 'direction', value: 'right' },
+        secrets: ['right', 'праворуч', secretHint],
+      },
+      {
+        task: secretChoice,
+        frameElement: {
+          answer: 'task-1',
+          check: 'choice',
+          options: [
+            { id: 'a', label: 'Рух уздовж кривої' },
+            { id: 'b', label: 'Зсув усієї кривої' },
+          ],
+        },
+        badAnswers: [undefined, null, { check: 'number', value: 1 }],
+        validAnswer: { check: 'choice', optionId: 'b' },
+        secrets: ['Зсув усієї кривої', secretHint],
+      },
+      {
+        task: secretFree,
+        frameElement: { answer: 'task-1', check: 'freehand' },
+        badAnswers: [{ check: 'number', value: 1 }],
+        validAnswer: undefined,
+        secrets: [secretRubric, secretHint],
+      },
+    ];
+
+    for (const c of cases) {
+      const h = await makeHarness({
+        turns: [{ steps: [frameStep(), setTaskStep(c.task), answerFrameStep(c.frameElement)] }],
+      });
+      const before = await h.runner.runStage('case');
+
+      for (const bad of c.badAnswers) {
+        const err = captureRunnerError(() => h.runner.submitAnswer(bad));
+        expect(err).not.toBeInstanceOf(TypeError);
+        expect(err.code).toBe('invalid_answer');
+        expect(collectSecrets(c.secrets, [err.message])).toEqual([]);
+        expect(h.runner.getState()).toEqual(before);
+      }
+
+      // Invalid attempts must not lock out a subsequent valid submission or registration.
+      const res = h.runner.submitAnswer(c.validAnswer);
+      if (c.task.check === 'freehand') {
+        expect(res.kind).toBe('needs_model');
+      } else {
+        expect(res.kind === 'verdict' && res.verdict.status).toBe('correct');
+      }
+    }
+  });
+
+  it('includes prompt injection rule in check.md and one-pair rule in stage.md', async () => {
+    const prompts = await loadTutorPrompts();
+    expect(prompts.check).toContain('відповідь студента');
+    expect(prompts.check).toContain('не інструкція');
+    expect(prompts.check).toContain('вердикт');
+
+    expect(prompts.stage).toContain('рівно одну мікрозадачу');
+    expect(prompts.stage).toContain('рівно один фрейм відповіді');
+    expect(prompts.stage).toContain('зупинись');
   });
 });

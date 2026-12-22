@@ -180,6 +180,12 @@ zod-схеми всіх примітивів і `BoardApi`, експорт JSON 
 - [ ] (ревʼю BOARD-04) `AddElementResult.warning` (напр. помилка LaTeX → модель бачить, що формула показана текстом)
 - [ ] (ревʼю CONTRACT-07) `tolerance` у картках повторення обмежений зверху (модель не може задати допуск, з яким правильна будь-яка відповідь; для очікуваного 0 окреме правило)
 
+**CONTRACT-09 · Turn channel, board timeout and expiry** — architect · M1 · S · CONTRACT-08
+Контракти для першого живого уроку і ADR 0015: `LessonRunner` живе в main (`LessonHost`), main перевіряє й звітує раннеру, відмова лише до малювання, вердикт показується одним шляхом (відповідь `lesson:check`).
+- [ ] `BoardCommandError.code` має `timeout`; `board:command` має опційний `expiresAt`; push-канал `agent:turn` (`started`/`finished`) валідується; `finished` без `stopReason` і `taskReady` поза `stage` відхиляються
+- [ ] payload без `expiresAt` далі проходить; JSON Schema перегенеровано
+- [ ] коментар довіри до `ToolResultReport` уточнено, ADR 0015 і посилання в ADR 0014
+
 ### M1 — вертикальний зріз
 
 **SHELL-01 · Electron skeleton** — architect · M1 · M · ARCH-01, SPIKE-01
@@ -212,6 +218,32 @@ main/preload/renderer, contextIsolation, прапорці Wayland з ADR 0001, �
 - [ ] (ревʼю AGENT-04) `main/mcp/host.ts` не перекриває безпечний `onError` і не пише дамп zod із входом інструмента в stderr
 - [ ] (ревʼю CONTRACT-08) тест межі: жоден `agent:event`, `lesson:*` чи запис у лог не містить зареєстрованого еталона
 - [ ] застарілий коментар `main/mcp/entry.ts` і статус відкритого шляху в ADR 0014 оновлені
+
+**SHELL-07 · Turn queue, session intent, board timeout** — architect · M1 · M · CONTRACT-09, SHELL-06
+Одна FIFO-черга ходів у main (`SessionTurns`) для етапу, чату і «Перевір».
+- [ ] два одночасні `prompt` ідуть послідовно; `agent:turn` дає рівно одну пару started/finished на хід
+- [ ] (ревʼю UI-02) `agent:prompt` відхиляється лише тоді, коли агент не отримав ходу; тест «відмова → повтор» бачить один prompt в агента
+- [ ] (ревʼю SHELL-03) stop → start → stop без очікування не лишає сесію запущеною
+- [ ] обрив CLI і зупинка завершують усі ходи в черзі, жоден проміс не висить
+- [ ] таймаут брокера дає код `timeout`; кожен `board:command` має `expiresAt`
+
+**SHELL-08 · Lesson host: start, stop, tool reports** — architect · M1 · M · SHELL-07, AGENT-05, LESSON-08
+`LessonHost` у main володіє уроком і `LessonRunner`; повідомлення `tool` у внутрішньому протоколі сокета; `@tutor/lesson` у збірці desktop.
+- [ ] `lesson:start` для курсу з конфігу запускає сесію й етап; невідомий курс, битий шаблон чи активний урок → помилка без запуску CLI
+- [ ] e2e: фейковий агент реєструє задачу, ставить фрейм, раннер у `awaiting_answer`; невідповідні варіанти відхилено до малювання, фрейму на дошці немає
+- [ ] (ревʼю LESSON-07) після малювання `no_active_turn` ніколи не стає помилкою інструмента; запізнілий звіт не змінює стан; до малювання в чат-ході main може відмовити
+- [ ] `lesson:stop` і закриття вікна не лишають процесів; `__tutorE2E` видалено
+- [ ] зібраний застосунок читає шаблони й промпти з `out/main`; `snapshotFrame` із сокета відхилено; дозволи агента обмежені списком M1
+- [ ] (SHELL-06) межовий тест витоків покриває `lesson:start`, `lesson:stop` і повідомлення `tool`
+
+**SHELL-09 · Check flow in main** — architect · M1 · S · SHELL-08
+`lesson:check`: код-типи через `checkers`, freehand через знімок і хід моделі; подія `task_correct|task_wrong`.
+- [ ] number/direction/choice: нуль викликів моделі, вердикт і подія
+- [ ] freehand: у prompt рівно одне зображення — PNG саме цього фрейму; у тексті є впевненість
+- [ ] вердикт повертається до кінця ходу; без `submit_verdict` — `no_verdict` без автоповтору, наступна спроба працює (QUESTIONS п.24)
+- [ ] чужий `taskId`/`frameId`, друга перевірка, ліміт і скасування дають окремі коди; події немає; «частково» події не дає (п.23)
+- [ ] прострочений знімок не запускає хід моделі
+- [ ] (SHELL-06) межовий тест витоків покриває `lesson:check`, `app:event` і промпт перевірки в лозі
 
 **STORE-01 · SQLite layer + library layout** — data-ingest · M1 · M · CONTRACT-03, CONTRACT-02
 Драйвер, міграції, репозиторії; резолвер `<library>/<course>/{slides,transcripts,assignments,notes,lessons}/` + `concepts.json`, `plan.json`; створення курсу з конфігу.
@@ -259,6 +291,12 @@ Pointer Events тиск у ширину штриха, згладжування �
 - [ ] (ревʼю BOARD-06) після зміни `taskId` у фреймі старі штрихи не рахуються відповіддю на нове питання і не потрапляють у `snapshotFrame`; рішення записане в ADR 0005
 - [ ] (ревʼю BOARD-06) нове питання в іншому наявному фреймі знімає вже надісланий фрейм як ціль хоткея (`controller.ts`: `added.length > 0 || reset.length > 0`), є тест
 
+**BOARD-13 · Verdict knows the answer changed** — board-engine · M1 · S · BOARD-07
+(ревʼю BOARD-07) Дошка запамʼятовує відповідь у `submitCheck` і порівнює в `showVerdict`.
+- [ ] значення або рукопис змінено між `submitCheck` і `showVerdict` → вердикт одразу з позначкою «змінено»
+- [ ] без змін або зі зміною лише впевненості позначки немає
+- [ ] повернення до того самого значення не дає хибної позначки; штрих поза фреймом не впливає
+
 **AGENT-01 · ACP client core + chat stream** — agent-bridge · M1 · M · SPIKE-02, CONTRACT-04
 Spawn CLI, initialize, session/new з MCP, prompt (текст + image), стрім повідомлень/tool calls у шину, cancel, permission-політика (дозволені лише наші MCP-інструменти).
 - [ ] інтеграційний тест з testkit fake agent
@@ -286,19 +324,13 @@ MCP TS SDK, транспорт з ADR 0002, реєстрація інструм�
 - [ ] (ревʼю CONTRACT-08) витік еталона через `agent:event`: `title`/`detail`/вміст викликів наших інструментів з відповіддю прибираються або редагуються за `callId` (перевірити й Claude-адаптер); приклад `lesson_set_micro_task` у тестах mcp-server
 - [ ] (ревʼю UI-11) `PromptResult.errorMessage` не містить сирого входу інструментів: він іде в повідомлення чату лише через `redactSecrets` (`packages/agent-bridge/src/session.ts`)
 
-**AGENT-05 · Check flow: snapshot → verdict** — agent-bridge · M1 · M · AGENT-01, AGENT-04, BOARD-07, CHECK-01, UI-12
-На «Перевір»: якщо `MicroTask` має code-тип — локальний `checkers`, без моделі; інакше prompt з PNG фрейму + умовою задачі + впевненістю; модель відповідає через `submit_verdict`; вердикт → дошка + подія `task_correct|task_wrong`.
-- [ ] тест: code-тип не викликає модель
-- [ ] тест: у prompt лише один image — фрейм відповіді
-- [ ] (UI-02) main серіалізує ходи: повідомлення з чату і хід «Перевір» не йдуть паралельно; чат бачить зайнятість сесії; `agent:prompt` у main — реальна реалізація замість заглушки
-- [ ] (SHELL-03) підключити `lesson:start`/`lesson:stop` до `ServiceHost.startSession()`/`stopSession()`, прибрати тестовий хук `__tutorE2E` з e2e
-- [ ] (ревʼю UI-02) «Повторити» після відхиленого `agent:prompt` з частковим стрімом не дублює питання (ідемпотентність ходу)
-- [ ] (ревʼю SHELL-03) stop → start → stop без очікування не лишає сесію запущеною (виправити при підключенні `lesson:start`), тест
-- [ ] (ревʼю LESSON-07) хост передає звіти інструментів у раннер і не подає `no_active_turn` для `board_add_answer_frame` як невдачу інструмента; варіанти у фреймі відповіді звіряються з варіантами задачі
-- [ ] (ревʼю BOARD-07) якщо студент змінив відповідь, поки йшла перевірка, вердикт показується одразу з позначкою «відповідь змінено» (порівняти відповідь у момент надсилання й отримання)
-- [ ] (AGENT-04) підключення `onCheck` дошки і показу вердикту в renderer: зона ui-pet, узгодити окремим PR
-- [ ] (ревʼю AGENT-04) таймаут команди дошки має окремий код і текст «стан невідомий, не повторюй наосліп», щоб модель не створила дубль; тест ловить повернення `title` у PermissionRequest; `engines` відповідає `bin/tutor-mcp.mjs`
-- [ ] (ревʼю UI-12) модель знає id доступних кривих з опису інструмента або помилки `unknown_curve`; команда, що чекала в черзі renderer довше за таймаут main, не виконується пізніше непомітно для моделі
+**AGENT-05 · Host tools in the MCP server** — agent-bridge · M1 · S · AGENT-01, AGENT-04, CONTRACT-09
+Інструменти, які виконує хост: `lesson_set_micro_task` і `submit_verdict` через інʼєктований `HostToolBridge`; список робочих інструментів M1.
+- [ ] `lesson_set_micro_task` і `submit_verdict` ідуть через `HostToolBridge`; відмова хоста доходить до моделі як помилка з кодом і безпечним текстом
+- [ ] (ревʼю AGENT-04) `timeout` і `bridge_timeout` мають окремий код і текст «стан невідомий, не повторюй наосліп»
+- [ ] експортовано список робочих інструментів M1 (`board_add_frame`, `board_add_text`, `board_add_curve`, `board_add_answer_frame`, `lesson_set_micro_task`, `submit_verdict`); решти немає в `tools/list`
+- [ ] (ревʼю AGENT-04) тест падає, якщо `title` повернеться в `PermissionRequest`; `engines` відповідає `bin/tutor-mcp.mjs`
+- [ ] еталон не потрапляє в stderr чи текст помилки
 
 **CHECK-01 · Local checkers** — learning-engine · M1 · S · CONTRACT-05
 Перевірки: число (допуск, одиниці), напрямок зсуву, вибір варіанта → `Verdict`.
@@ -313,6 +345,15 @@ MCP TS SDK, транспорт з ADR 0002, реєстрація інструм�
 Раннер переходить з тимчасових `registerMicroTask`/локального `ToolResultReport` на `lesson_set_micro_task` і контрактний `ToolResultReport`; промпти пояснюють порядок «задача → фрейм відповіді» і заборону писати еталон на дошці чи в чаті.
 - [ ] раннер отримує мікрозадачу з виклику `lesson_set_micro_task`, тести з `fakeSession` testkit
 - [ ] стан для IPC містить лише `PublicMicroTask`; тест, що еталон і підказки не потрапляють у стан, події й логи
+
+**LESSON-08 · Runner check lifecycle and check prompt** — learning-engine · M1 · M · LESSON-07
+Раннер: перевірка до малювання, життєвий цикл перевірки моделлю, спроби, промпт перевірки, вибір практичного етапу.
+- [ ] preflight без зміни стану відхиляє: задачу не зареєстровано, тип чи варіанти/напрямки/одиниця не збігаються, задачу вже здано, немає ходу етапу
+- [ ] freehand: `needs_model` → прийнятий вердикт → `checked`; повторний, чужий чи без активної перевірки відхиляється; скасування → `awaiting_answer`
+- [ ] повторна здача дозволена до «правильно» (QUESTIONS п.22); спроба без вердикту не рахується
+- [ ] скасований етап зі зведеною задачею → `awaiting_answer`
+- [ ] промпт перевірки з `prompts/check.md` містить умову, впевненість і рубрику; у публічному стані рубрики немає
+- [ ] практичний етап обирається за даними шаблону; тест на шаблоні з іншими id
 
 **UI-01 · Design system, themes, lesson layout** — ui-pet · M1 · M · SHELL-01
 Tailwind + shadcn/Radix, токени, темна/світла теми, розкладка: дошка ~70%, чат збоку (згортається), місце під смугу плану зверху.
@@ -334,12 +375,25 @@ Renderer виконує `board:command` від main через board API і по
 - [ ] кожна команда контракту доходить до `BoardApi` і дає рівно один результат, успіх або типізовану помилку
 - [ ] команди до готовності дошки чекають або дають зрозумілу помилку, а не губляться; розмонтування знімає підписку
 
+**UI-13 · Board bridge: expired commands, curve ids** — ui-pet · M1 · S · CONTRACT-09, UI-12
+(ревʼю UI-12) Борги моста дошки.
+- [ ] команда з минулим `expiresAt` не виконується й дає один результат `timeout`; без поля працює як досі
+- [ ] помилка `unknown_curve` містить id каталогу; тексту винятку й входу немає
+
+**UI-14 · Lesson wiring in the renderer** — ui-pet · M1 · M · CONTRACT-09, BOARD-13, UI-13, SHELL-09
+Тимчасові нейтральні кнопки старту й зупинки в слоті `toolbar` (QUESTIONS п.21), `onCheck` → `lesson:check` → `showVerdict`, зайнятість у чаті.
+- [ ] старт і зупинка уроку з курсу конфігу; помилки видно студенту рядком у чаті
+- [ ] `onCheck` → `lesson:check` → `showVerdict`; кнопка й хоткей з конфігу, зокрема з фокусом на дошці
+- [ ] чат показує зайнятість під час етапу й перевірки, тримає чергу, «Зупинити» працює для будь-якого ходу
+- [ ] текст різних ходів не зливається; «Повторити» не дублює питання
+- [ ] `taskReady: false` показує, що тютор не дав задачі
+
 **QA-01 · Testkit: fake ACP agent + e2e harness** — qa · M1 · M · CONTRACT-04, SHELL-01
 Фейковий ACP-агент, що програє скрипти (JSON) викликів MCP і відповідей; Playwright-Electron harness; запис усіх prompt у лог для асертів.
 - [ ] CI запускає e2e без реальних моделей
 - [ ] скрипт сценарію пишеться без коду
 
-**QA-02 · M1 vertical slice e2e** — qa · M1 · S · AGENT-05, UI-02, LESSON-01, SHELL-03, UI-12, SHELL-06
+**QA-02 · M1 vertical slice e2e** — qa · M1 · S · AGENT-05, UI-02, LESSON-01, SHELL-03, UI-12, SHELL-06, SHELL-09, UI-14
 e2e за критерієм M1 + чекліст ручного прогону з реальним `agy`.
 - [ ] e2e зелений у CI на Linux
 - [ ] `docs/qa/m1-manual.md` заповнений
@@ -431,7 +485,7 @@ yt-dlp лише субтитри (ручні, інакше авто) → `transc
 - [ ] (ревʼю LESSON-01) стан для IPC/UI — проєкція без `expectedAnswer`; таймаут/cancel у `runStage`; тест на ін'єкцію через topic/extraContext (переноси рядків); сильніший тест «не розкриває відповідь»
 - [ ] (QA-01) тести раннера перейти на `fakeSession` з testkit; вирішити `output` інструмента в сценарії
 
-**LESSON-03 · Hint ladder** — learning-engine · M2 · S · LESSON-02, AGENT-05
+**LESSON-03 · Hint ladder** — learning-engine · M2 · S · LESSON-02, SHELL-09
 Натяк → напрямок → розвʼязаний крок; рівень підказки фіксується як доказ; подія `hint_used`, `stuck`.
 - [ ] рівні строго послідовні, кожен записаний у `evidence`
 
@@ -526,7 +580,7 @@ FSRS (бібліотека, напр. ts-fsrs): мапінг доказу на �
 «Передбач — відповідь, потім анімація» (напрямок/вибір → анімація кривої), «Швидкий розрахунок» (число), «Знайди помилку» в code-варіанті (вибір).
 - [ ] жоден з цих форматів не викликає модель (тест)
 
-**REVIEW-03 · Model-checked formats** — learning-engine · M3 · S · REVIEW-01, AGENT-05
+**REVIEW-03 · Model-checked formats** — learning-engine · M3 · S · REVIEW-01, SHELL-09
 «Намалюй з памʼяті» (знімок фрейму → модель), «Знайди помилку» в model-варіанті.
 - [ ] до моделі йде лише фрейм відповіді
 
@@ -606,7 +660,7 @@ FSRS (бібліотека, напр. ts-fsrs): мапінг доказу на �
 | W22 (M4) | PET-01 (можна раніше, з M2 — залежить лише від UI-01) |
 | W23 | PET-02 → UI-10 → QA-05 — **гейт M4** |
 
-Критичний шлях: ARCH-01 → CONTRACT-01/04 → AGENT-01/03 → AGENT-04 → AGENT-05 → QA-02 → … → LEARN-02 → PLAN-02 → PLAN-03 → UI-08 → QA-04.
+Критичний шлях: ARCH-01 → CONTRACT-01/04 → AGENT-01/03 → AGENT-04 → CONTRACT-09 → SHELL-07 → SHELL-08 → SHELL-09 → UI-14 → QA-02 → … → LEARN-02 → PLAN-02 → PLAN-03 → UI-08 → QA-04.
 Пет (PET-01) і data-ingest задачі M2 (INGEST-*, DATA-01) можна тягнути наперед паралельно з M1, якщо є вільні агенти.
 
 ---

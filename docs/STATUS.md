@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **39 / 89**
+Готово: **39 / 97**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -21,11 +21,15 @@
 | CONTRACT-06 | Provider contract alignment after SPIKE-03 | architect | M0 | S | CONTRACT-04, SPIKE-03 | done | PR #13 (Antigravity) |
 | CONTRACT-07 | Answer input and review tolerance | architect | M1 | S | CONTRACT-05, CHECK-01 | done | tuitor#4 (Antigravity), tuitor#5 |
 | CONTRACT-08 | Micro-task registration and tool results | architect | M1 | S | CONTRACT-05, LESSON-01 | done | tuitor#7 (Antigravity) |
+| CONTRACT-09 | Turn channel, board timeout and expiry | architect | M1 | S | CONTRACT-08 | in-progress | Antigravity → task/CONTRACT-09-turn-channel |
 | SHELL-01 | Electron skeleton | architect | M1 | M | ARCH-01, SPIKE-01 | done | PR #22 |
 | SHELL-02 | Config loader, event bus, typed IPC | architect | M1 | M | SHELL-01, CONTRACT-02 | done | PR #25 (Antigravity) |
 | SHELL-03 | Service host | architect | M1 | M | SHELL-02, STORE-01, AGENT-03, AGENT-01 | done | tuitor#3 |
 | SHELL-05 | Config error wiring in main | architect | M1 | S | CONTRACT-07, SHELL-03 | done | tuitor#9 (Antigravity) |
 | SHELL-06 | Desktop leak boundary | architect | M1 | S | AGENT-04, LESSON-07 | review | tuitor#16 (Antigravity) |
+| SHELL-07 | Turn queue, session intent, board timeout | architect | M1 | M | CONTRACT-09, SHELL-06 | todo |  |
+| SHELL-08 | Lesson host: start, stop, tool reports | architect | M1 | M | SHELL-07, AGENT-05, LESSON-08 | todo |  |
+| SHELL-09 | Check flow in main | architect | M1 | S | SHELL-08 | todo |  |
 | STORE-01 | SQLite layer + library layout | data-ingest | M1 | M | CONTRACT-03, CONTRACT-02 | done | PR #19 |
 | BOARD-01 | Board engine + tutor/student layers | board-engine | M1 | M | SPIKE-05, CONTRACT-01 | done | PR #14 |
 | BOARD-02 | Pen pressure & smoothing | board-engine | M1 | S | BOARD-01 | done | tuitor#2 |
@@ -34,20 +38,24 @@
 | BOARD-05 | Function curve with parameter animation | board-engine | M1 | M | BOARD-04 | done | PR #26 (Antigravity + Claude) |
 | BOARD-06 | Answer frame + confidence + frame snapshot | board-engine | M1 | M | BOARD-02, BOARD-04, CONTRACT-05 | done | tuitor#6 |
 | BOARD-07 | Verdict overlay | board-engine | M1 | S | BOARD-06 | done | tuitor#13 (Antigravity) |
+| BOARD-13 | Verdict knows the answer changed | board-engine | M1 | S | BOARD-07 | todo |  |
 | AGENT-01 | ACP client core + chat stream | agent-bridge | M1 | M | SPIKE-02, CONTRACT-04 | done | PR #11 |
 | AGENT-02 | Providers: antigravity, claude-code | agent-bridge | M1 | S | AGENT-01, SPIKE-03 | done | PR #17 |
 | AGENT-03 | MCP server skeleton + renderer bridge | agent-bridge | M1 | M | CONTRACT-04, CONTRACT-02 | done | PR #20 (Antigravity) |
 | AGENT-04 | MCP board tools (M1) | agent-bridge | M1 | S | AGENT-03, BOARD-04, BOARD-05, BOARD-06 | done | tuitor#14 |
-| AGENT-05 | Check flow: snapshot → verdict | agent-bridge | M1 | M | AGENT-01, AGENT-04, BOARD-07, CHECK-01, UI-12 | blocked | ділимо на частини, план готує architect |
+| AGENT-05 | Host tools in the MCP server | agent-bridge | M1 | S | AGENT-01, AGENT-04, CONTRACT-09 | todo | звужено, решта в SHELL-07…09, UI-13, UI-14 |
 | CHECK-01 | Local checkers | learning-engine | M1 | S | CONTRACT-05 | done | PR #12 (Antigravity) |
 | LESSON-01 | Template loader + minimal runner | learning-engine | M1 | M | CONTRACT-05, CONTRACT-04 | done | PR #15 |
 | LESSON-07 | Runner and prompts on CONTRACT-08 | learning-engine | M1 | S | CONTRACT-08, LESSON-01 | done | tuitor#10 (Antigravity) |
+| LESSON-08 | Runner check lifecycle and check prompt | learning-engine | M1 | M | LESSON-07 | todo |  |
 | UI-01 | Design system, themes, lesson layout | ui-pet | M1 | M | SHELL-01 | done | PR #24 |
 | UI-02 | Chat panel | ui-pet | M1 | M | UI-01, AGENT-01 | done | tuitor#1 |
 | UI-11 | Chat hides tool payloads | ui-pet | M1 | S | UI-02, CONTRACT-08 | done | tuitor#11 (Antigravity) |
 | UI-12 | Board command bridge in the renderer | ui-pet | M1 | S | BOARD-06, SHELL-02 | done | tuitor#15 (Antigravity) |
+| UI-13 | Board bridge: expired commands, curve ids | ui-pet | M1 | S | CONTRACT-09, UI-12 | todo |  |
+| UI-14 | Lesson wiring in the renderer | ui-pet | M1 | M | CONTRACT-09, BOARD-13, UI-13, SHELL-09 | todo |  |
 | QA-01 | Testkit: fake ACP agent + e2e harness | qa | M1 | M | CONTRACT-04, SHELL-01 | done | PR #23 |
-| QA-02 | M1 vertical slice e2e | qa | M1 | S | AGENT-05, UI-02, LESSON-01, SHELL-03, UI-12, SHELL-06 | todo |  |
+| QA-02 | M1 vertical slice e2e | qa | M1 | S | AGENT-05, UI-02, LESSON-01, SHELL-03, UI-12, SHELL-06, SHELL-09, UI-14 | todo |  |
 | SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | todo |  |
 | BOARD-08 | Real data series primitive | board-engine | M2 | M | BOARD-03, DATA-01 | todo |  |
 | BOARD-09 | Slide with annotations | board-engine | M2 | M | BOARD-03, INGEST-01 | todo |  |
@@ -65,7 +73,7 @@
 | INGEST-05 | YouTube subtitles + term reconciliation | data-ingest | M2 | M | INGEST-03, INGEST-01 | todo |  |
 | DATA-01 | External data: World Bank, FRED, NBU, Wikimedia | data-ingest | M2 | M | STORE-01 | todo |  |
 | LESSON-02 | Full default template runner | learning-engine | M2 | M | LESSON-01, AGENT-06 | todo |  |
-| LESSON-03 | Hint ladder | learning-engine | M2 | S | LESSON-02, AGENT-05 | todo |  |
+| LESSON-03 | Hint ladder | learning-engine | M2 | S | LESSON-02, SHELL-09 | todo |  |
 | LESSON-04 | Lesson summary & save | learning-engine | M2 | S | LESSON-02, BOARD-12 | todo |  |
 | UI-03 | Lesson controls | ui-pet | M2 | M | UI-01, LESSON-02, LESSON-03, AGENT-08 | todo |  |
 | UI-04 | Home screen | ui-pet | M2 | M | UI-01, INGEST-03 | todo |  |
@@ -86,7 +94,7 @@
 | LESSON-06 | Exam prep mode | learning-engine | M3 | M | LESSON-05, LEARN-05, INGEST-04 | todo |  |
 | REVIEW-01 | Daily session scheduler | learning-engine | M3 | M | LEARN-06, AGENT-09 | todo |  |
 | REVIEW-02 | Code-checked formats | learning-engine | M3 | M | REVIEW-01, CHECK-01, BOARD-05 | todo |  |
-| REVIEW-03 | Model-checked formats | learning-engine | M3 | S | REVIEW-01, AGENT-05 | todo |  |
+| REVIEW-03 | Model-checked formats | learning-engine | M3 | S | REVIEW-01, SHELL-09 | todo |  |
 | UI-07 | Course map | ui-pet | M3 | M | LEARN-06, UI-01 | todo |  |
 | UI-08 | Course plan view & edit | ui-pet | M3 | M | PLAN-01, PLAN-03, UI-01 | todo |  |
 | UI-09 | Daily review screen | ui-pet | M3 | S | REVIEW-02, REVIEW-03, UI-04 | todo |  |

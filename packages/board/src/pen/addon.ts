@@ -20,7 +20,7 @@
 //   4. a pen stroke that started at 0.5 promotes to real pressure on the first non-fake sample;
 //   5. after Excalidraw finalises the stroke on pointerup, `finalizeStrokePressure` repairs any
 //      trailing zero tail and falls back to `simulatePressure: true` for all-zero / constant-0.5 /
-//      constant-1 strokes (registered in a microtask after pointerdown, so it runs after
+//      constant-1 strokes (registered during the capture phase of that pointerup, so it runs after
 //      Excalidraw's own pointerup listener in the same dispatch, before the history entry commits).
 // Relies on Excalidraw internals (newElement is mutable, mutateElement re-renders): the version
 // is pinned exactly and the `pen:*` checks of the self-test guard upgrades.
@@ -82,7 +82,6 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
   let enabled = true;
   let active: ActiveStroke | null = null;
   let lastStroke: { id: string; kind: StrokeInputKind } | null = null;
-  let pendingUpAfter = false;
 
   const toScene = (e: PointerEvent, st: AppState): Sample => {
     const { x, y } = viewportCoordsToSceneCoords({ clientX: e.clientX, clientY: e.clientY }, st);
@@ -90,7 +89,6 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
   };
 
   const clearPendingUp = () => {
-    pendingUpAfter = false;
     lastStroke = null;
     target.removeEventListener('pointerup', onUpAfter);
   };
@@ -113,14 +111,6 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
         elementId: null,
       };
       stats.strokes++;
-      // Excalidraw registers its window pointerup listener synchronously while handling this
-      // pointerdown; adding ours in a microtask places it strictly after Excalidraw's listener,
-      // before any subsequent pointerup task fires.
-      pendingUpAfter = true;
-      queueMicrotask(() => {
-        if (!enabled || !pendingUpAfter) return;
-        target.addEventListener('pointerup', onUpAfter, { once: true });
-      });
     }
   };
 
@@ -179,6 +169,12 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
     const id = active.elementId ?? (host.getAppState().newElement?.id || null);
     lastStroke = id ? { id, kind: active.kind } : null;
     active = null;
+    // Excalidraw added its window `pointerup` listener (bubble phase) while handling this
+    // stroke's `pointerdown`. A bubble listener added now, during the capture phase of the same
+    // event, is appended after it: it sees the finalised stroke, before the history commit.
+    // (Adding it at `pointerdown` via a microtask does not work: for trusted events microtasks
+    // run between listeners, i.e. before Excalidraw has registered its own.)
+    if (lastStroke) target.addEventListener('pointerup', onUpAfter, { once: true });
   };
 
   const onCancel = (e: PointerEvent) => {
@@ -194,7 +190,6 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
 
   const onUpAfter = () => {
     const finished = lastStroke;
-    pendingUpAfter = false;
     lastStroke = null;
     if (!enabled || !finished) return;
     const el = host.getSceneElements().find((x) => x.id === finished.id) as

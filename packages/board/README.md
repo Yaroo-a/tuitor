@@ -73,7 +73,7 @@ pnpm --filter @tutor/board selftest   # offscreen Electron, один прогі�
 Перо — CDP `Input.dispatchMouseEvent` (`pointerType: "pen"`), правий клік і клавіші — CDP.
 Перевіряє: шар тютора через `BoardApi`, типізовані помилки фасаду, тиск/coalesced/хвіст пера,
 візуальні PNG-снапшоти ширини штрихів (`pen-pressure-ramp.png`: `0.1→1.0→0.1`, max/min ≥ 1.8;
-`pen-mouse-constant.png`: сталий `0.5`, max/min ≤ 1.3),
+`pen-mouse-constant.png`: штрих мишею, `simulatePressure`, max/min ≤ 1.3),
 штрихи поверх формули → гумка → undo/redo (тютор без змін), `Ctrl+A`/`Delete`, справжнє
 «Розблокувати все» з контекстного меню, меню/довідку/бібліотеку без зовнішніх посилань, знімки
 фреймів, світлу/темну тему, відсутність Xiaolai і **0 мережевих запитів**. Звіт —

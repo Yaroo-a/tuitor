@@ -732,7 +732,7 @@ async function runSelfTest(win) {
     );
 
     // 11b. Pen pressure visual snapshot test (BOARD-02): rasterise two horizontal CDP pen
-    //      strokes — a 0.1→1.0→0.1 pressure ramp and a constant 0.5 (mouse) — and assert width
+    //      strokes — a CDP pen 0.1→1.0→0.1 pressure ramp and a mouse drag (0.5) — and assert width
     //      variation (max/min ≥ 1.8) for the ramp and uniformity (max/min ≤ 1.3) for constant 0.5.
     await B("setTool('freedraw')");
     await B(`focus(${JSON.stringify(ids.answer)})`);
@@ -743,8 +743,19 @@ async function runSelfTest(win) {
     const ramp01 = (i) =>
       Math.round((0.1 + 0.9 * Math.sin((i / (visualN - 1)) * Math.PI) ** 2) * 1000) / 1000;
 
-    await penStroke(wc, horizontalLine(answer, visualN, 0.3), ramp01);
-    const rampStroke = await B('lastStroke()');
+    // Excalidraw inserts a stroke drawn inside a frame next to that frame's children, not at the
+    // end of the scene, so `lastStroke()` may return an older one: pick the stroke by new id.
+    const drawNewStroke = async (draw) => {
+      const known = new Set((await B('strokes()')).map((s) => s.id));
+      await draw();
+      const added = (await B('strokes()')).filter((s) => !known.has(s.id));
+      if (added.length !== 1) throw new Error(`expected 1 new stroke, got ${added.length}`);
+      return added[0];
+    };
+
+    const rampStroke = await drawNewStroke(() =>
+      penStroke(wc, horizontalLine(answer, visualN, 0.3), ramp01),
+    );
     const rampPng = await js(
       wc,
       `window.boardTest.exportStrokePng(${JSON.stringify(rampStroke.id)})`,
@@ -757,8 +768,9 @@ async function runSelfTest(win) {
       `window.boardTest.measureStrokeWidth(${JSON.stringify(rampPng.data)}, ${JSON.stringify(widthFractions)})`,
     );
 
-    await penStroke(wc, horizontalLine(answer, visualN, 0.72), () => 0.5);
-    const constStroke = await B('lastStroke()');
+    const constStroke = await drawNewStroke(() =>
+      mouseDrag(wc, horizontalLine(answer, visualN, 0.72)),
+    );
     const constPng = await js(
       wc,
       `window.boardTest.exportStrokePng(${JSON.stringify(constStroke.id)})`,

@@ -57,12 +57,17 @@ import {
   type CurveSeriesDef,
   type Point2D,
 } from './curves';
-import { BoardApiError } from './errors';
+import { BoardApiError, isBoardApiError } from './errors';
 import type { Rect } from './layout';
 import { TutorDocument } from './tutor/document';
 import { guardTutor, isTutor } from './tutor/guard';
 import { buildTutorScene, type TutorSceneSpec } from './tutor/scene';
-import { parseVerdictInput, reconcileVerdicts, type VerdictEntry } from './verdict';
+import {
+  computeAnswerFingerprint,
+  parseVerdictInput,
+  reconcileVerdicts,
+  type VerdictEntry,
+} from './verdict';
 
 export const SNAPSHOT_SCALE = 2;
 
@@ -158,6 +163,15 @@ export class BoardController {
   private readonly answerKeys = new Map<string, string>();
   /** Frame id → token of the submit that is still in flight. */
   private readonly inFlightChecks = new Map<string, symbol>();
+  /**
+   * Frame id → fingerprint captured at `submitCheck`, retained until the next submit, a failed
+   * submit with the same token, frame removal, question reset, or `dispose()`, so `showVerdict`
+   * can detect edits made while a check was running (BOARD-13).
+   */
+  private readonly submittedFingerprints = new Map<
+    string,
+    { readonly token: symbol; readonly fingerprint: string }
+  >();
   private readonly voidCheckTimers = new Set<ReturnType<typeof setTimeout>>();
   /** Answer frame id → active verdict overlay entry (HTML only, never in Excalidraw scene). */
   private readonly verdicts = new Map<string, VerdictEntry>();
@@ -375,6 +389,9 @@ export class BoardController {
     for (const id of [...this.inFlightChecks.keys()]) {
       if (!this.answerIds.has(id) || reset.includes(id)) this.inFlightChecks.delete(id);
     }
+    for (const id of [...this.submittedFingerprints.keys()]) {
+      if (!this.answerIds.has(id) || reset.includes(id)) this.submittedFingerprints.delete(id);
+    }
     for (const id of [...this.sentAnswerFrames]) {
       if (!this.answerIds.has(id) || reset.includes(id)) this.sentAnswerFrames.delete(id);
     }
@@ -515,6 +532,7 @@ export class BoardController {
   dispose(): void {
     for (const timer of this.voidCheckTimers) clearTimeout(timer);
     this.voidCheckTimers.clear();
+    this.submittedFingerprints.clear();
     this.animator.dispose();
   }
 
@@ -612,11 +630,33 @@ export class BoardController {
     return this.verdicts.get(frameId)?.verdict ?? null;
   }
 
+  private captureAnswerFingerprint(frameId: string): string | null {
+    const primitive = asAnswerPrimitive(this.doc.get(frameId));
+    if (!primitive) return null;
+    const state = this.answerState(frameId);
+    if (primitive.check !== 'freehand') {
+      return computeAnswerFingerprint(primitive, state);
+    }
+    try {
+      const { elements } = this.frameContent(frameId);
+      return computeAnswerFingerprint(primitive, state, elements);
+    } catch (error) {
+      if (isBoardApiError(error) && error.code === 'not_found') return null;
+      throw error;
+    }
+  }
+
   /**
    * Display a validated contract `Verdict` on an answer frame (HTML tutor overlay — never writes
    * to Excalidraw elements, undo history, or `snapshotFrame` PNGs). Replaces any previous verdict
    * for that frame. Rejects invalid inputs with `invalid_input`, unknown or non-answer frames with
    * `not_found`, and mismatched `taskId` with `conflict`.
+   *
+   * When a fingerprint was recorded at `submitCheck`, compares it with the current answer and
+   * shows the verdict as `stale` immediately if the answer changed in the meantime. The
+   * fingerprint is kept until the next submit, a failed submit with the same token, frame
+   * removal, question reset, or `dispose()`, so showing the verdict again still reflects the
+   * comparison against the submitted answer.
    */
   showVerdict(verdict: Verdict, frameId?: string): string {
     const parsed = parseVerdictInput(verdict, frameId);
@@ -637,7 +677,13 @@ export class BoardController {
         },
       );
     }
-    this.verdicts.set(parsed.frameId, { verdict: parsed.verdict, stale: false });
+    const submitted = this.submittedFingerprints.get(parsed.frameId);
+    let stale = false;
+    if (submitted !== undefined) {
+      const current = this.captureAnswerFingerprint(parsed.frameId);
+      stale = current === null || current !== submitted.fingerprint;
+    }
+    this.verdicts.set(parsed.frameId, { verdict: parsed.verdict, stale });
     this.notifyVerdicts();
     return parsed.frameId;
   }
@@ -929,6 +975,12 @@ export class BoardController {
     // Guard before calling out, so a re-entrant submit from `onCheck` is refused too.
     const token = Symbol(targetId);
     this.inFlightChecks.set(targetId, token);
+    const fingerprint = this.captureAnswerFingerprint(targetId);
+    if (fingerprint !== null) {
+      this.submittedFingerprints.set(targetId, { token, fingerprint });
+    } else {
+      this.submittedFingerprints.delete(targetId);
+    }
     const release = () => {
       // The frame may have got a new question (and a new submit) in the meantime.
       if (this.inFlightChecks.get(targetId) !== token) return;
@@ -937,6 +989,9 @@ export class BoardController {
     };
     const fail = () => {
       if (this.inFlightChecks.get(targetId) === token) this.sentAnswerFrames.delete(targetId);
+      if (this.submittedFingerprints.get(targetId)?.token === token) {
+        this.submittedFingerprints.delete(targetId);
+      }
       release();
     };
     let result: void | Promise<void>;

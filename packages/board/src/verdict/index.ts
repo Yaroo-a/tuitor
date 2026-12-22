@@ -30,8 +30,10 @@ export {
   type VerdictLabels,
 } from './labels';
 export {
+  computeAnswerFingerprint,
   parseVerdictInput,
   reconcileVerdicts,
+  type FingerprintElement,
   type ParsedVerdictTarget,
   type VerdictEntry,
 } from './state';

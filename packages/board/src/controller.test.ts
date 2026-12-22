@@ -1667,3 +1667,508 @@ describe('BoardController old strokes after question change (BOARD-06 follow-up)
     expect(afterNewIds).toContain('new-rect');
   });
 });
+
+describe('BoardController verdict knows the answer changed (BOARD-13)', () => {
+  function setup() {
+    const fake = createFakeHost();
+    const controller = new BoardController(fake.host);
+    const add = (element: AnswerFramePrimitive) => {
+      const frameId = controller.doc.add({ element: { frame: 'Step' } }).id;
+      const answerId = controller.doc.add({ frameId, element }).id;
+      return { frameId, answerId };
+    };
+    const num = add({ answer: 'mt-num', check: 'number', unit: 'грн' });
+    const dir = add({
+      answer: 'mt-dir',
+      check: 'direction',
+      directions: ['left', 'right'],
+    });
+    const ch = add({
+      answer: 'mt-choice',
+      check: 'choice',
+      options: [
+        { id: 'a', label: 'A' },
+        { id: 'b', label: 'B' },
+      ],
+    });
+    const free = add({ answer: 'mt-free', check: 'freehand' });
+    const other = add({ answer: 'mt-other', check: 'freehand' });
+    controller.sync();
+
+    const makeVerdict = (
+      frameId: string,
+      taskId: string,
+      over: Partial<Verdict> = {},
+    ): Verdict => ({
+      taskId,
+      frameId,
+      status: 'partial',
+      summary: 'Перевір.',
+      comments: [],
+      checkedBy: frameId === free.answerId || frameId === other.answerId ? 'model' : 'code',
+      ...over,
+    });
+
+    const addStroke = (
+      id: string,
+      frameId: string | null,
+      x: number,
+      y: number,
+      points: readonly (readonly [number, number])[] = [
+        [0, 0],
+        [20, 10],
+        [40, 20],
+      ],
+    ) => {
+      const el = studentStroke(id, x, y, points, frameId);
+      fake.host.updateScene({ elements: [...fake.elements(), el] });
+      controller.notifyIfAnswerStrokesChanged();
+      return el;
+    };
+
+    const replaceStroke = (id: string, patch: Record<string, unknown>) => {
+      fake.host.updateScene({
+        elements: fake.elements().map((e) => {
+          if (e.id !== id) return e;
+          return { ...e, ...patch };
+        }),
+      });
+      controller.notifyIfAnswerStrokesChanged();
+    };
+
+    const removeStroke = (id: string) => {
+      fake.host.updateScene({ elements: fake.elements().filter((e) => e.id !== id) });
+      controller.notifyIfAnswerStrokesChanged();
+    };
+
+    const submitPending = (frameId: string) => {
+      let resolve: () => void = () => {};
+      const ok = controller.submitCheck(
+        frameId,
+        () =>
+          new Promise<void>((res) => {
+            resolve = res;
+          }),
+      );
+      expect(ok).toBe(true);
+      return async () => {
+        resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      };
+    };
+
+    return {
+      fake,
+      controller,
+      num,
+      dir,
+      ch,
+      free,
+      other,
+      makeVerdict,
+      addStroke,
+      replaceStroke,
+      removeStroke,
+      submitPending,
+    };
+  }
+
+  const flushMicrotasks = async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  };
+
+  it('number: unchanged, confidence-only, and reverted values are not stale; edited or invalidated values are stale', async () => {
+    const t = setup();
+    t.controller.setAnswerRawNumber(t.num.answerId, '3,5');
+    t.controller.setAnswerConfidence(t.num.answerId, 'unsure');
+
+    // Unchanged.
+    const finish1 = t.submitPending(t.num.answerId);
+    t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(false);
+    await finish1();
+
+    // Changed between submit and show → stale.
+    const finish2 = t.submitPending(t.num.answerId);
+    t.controller.setAnswerRawNumber(t.num.answerId, '4,2');
+    t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(true);
+    await finish2();
+
+    // Confidence-only change → not stale.
+    const finish3 = t.submitPending(t.num.answerId);
+    t.controller.setAnswerConfidence(t.num.answerId, 'confident');
+    t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(false);
+    await finish3();
+
+    // Changed and changed back to exact same value → not stale.
+    const finish4 = t.submitPending(t.num.answerId);
+    t.controller.setAnswerRawNumber(t.num.answerId, '99');
+    t.controller.setAnswerRawNumber(t.num.answerId, '4,2');
+    t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(false);
+    await finish4();
+
+    // Invalidated raw input → stale.
+    const finish5 = t.submitPending(t.num.answerId);
+    t.controller.setAnswerRawNumber(t.num.answerId, 'abc');
+    t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(true);
+    await finish5();
+
+    // Scratch ink inside a numeric frame does not affect its widget fingerprint.
+    t.controller.setAnswerRawNumber(t.num.answerId, '4,2');
+    const r = t.fake.byId(t.num.answerId)!;
+    const finish6 = t.submitPending(t.num.answerId);
+    t.addStroke('scratch', t.num.answerId, r.x + 10, r.y + 10);
+    t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(false);
+    await finish6();
+  });
+
+  it('direction: unchanged, confidence-only, and reverted values are not stale; changed value is stale', async () => {
+    const t = setup();
+    t.controller.setAnswerDirection(t.dir.answerId, 'left');
+    t.controller.setAnswerConfidence(t.dir.answerId, 'guessing');
+
+    const finish1 = t.submitPending(t.dir.answerId);
+    t.controller.showVerdict(t.makeVerdict(t.dir.answerId, 'mt-dir'));
+    expect(t.controller.verdictEntry(t.dir.answerId)?.stale).toBe(false);
+    await finish1();
+
+    const finish2 = t.submitPending(t.dir.answerId);
+    t.controller.setAnswerDirection(t.dir.answerId, 'right');
+    t.controller.showVerdict(t.makeVerdict(t.dir.answerId, 'mt-dir'));
+    expect(t.controller.verdictEntry(t.dir.answerId)?.stale).toBe(true);
+    await finish2();
+
+    const finish3 = t.submitPending(t.dir.answerId);
+    t.controller.setAnswerConfidence(t.dir.answerId, 'confident');
+    t.controller.showVerdict(t.makeVerdict(t.dir.answerId, 'mt-dir'));
+    expect(t.controller.verdictEntry(t.dir.answerId)?.stale).toBe(false);
+    await finish3();
+
+    const finish4 = t.submitPending(t.dir.answerId);
+    t.controller.setAnswerDirection(t.dir.answerId, 'left');
+    t.controller.setAnswerDirection(t.dir.answerId, 'right');
+    t.controller.showVerdict(t.makeVerdict(t.dir.answerId, 'mt-dir'));
+    expect(t.controller.verdictEntry(t.dir.answerId)?.stale).toBe(false);
+    await finish4();
+  });
+
+  it('choice: unchanged, confidence-only, and reverted values are not stale; changed value is stale', async () => {
+    const t = setup();
+    t.controller.setAnswerChoice(t.ch.answerId, 'a');
+    t.controller.setAnswerConfidence(t.ch.answerId, 'unsure');
+
+    const finish1 = t.submitPending(t.ch.answerId);
+    t.controller.showVerdict(t.makeVerdict(t.ch.answerId, 'mt-choice'));
+    expect(t.controller.verdictEntry(t.ch.answerId)?.stale).toBe(false);
+    await finish1();
+
+    const finish2 = t.submitPending(t.ch.answerId);
+    t.controller.setAnswerChoice(t.ch.answerId, 'b');
+    t.controller.showVerdict(t.makeVerdict(t.ch.answerId, 'mt-choice'));
+    expect(t.controller.verdictEntry(t.ch.answerId)?.stale).toBe(true);
+    await finish2();
+
+    const finish3 = t.submitPending(t.ch.answerId);
+    t.controller.setAnswerConfidence(t.ch.answerId, 'confident');
+    t.controller.showVerdict(t.makeVerdict(t.ch.answerId, 'mt-choice'));
+    expect(t.controller.verdictEntry(t.ch.answerId)?.stale).toBe(false);
+    await finish3();
+
+    const finish4 = t.submitPending(t.ch.answerId);
+    t.controller.setAnswerChoice(t.ch.answerId, 'a');
+    t.controller.setAnswerChoice(t.ch.answerId, 'b');
+    t.controller.showVerdict(t.makeVerdict(t.ch.answerId, 'mt-choice'));
+    expect(t.controller.verdictEntry(t.ch.answerId)?.stale).toBe(false);
+    await finish4();
+  });
+
+  it('freehand: stroke added, moved, resized, partly erased, or erased inside the frame marks verdict stale', async () => {
+    const t = setup();
+    const r = t.fake.byId(t.free.answerId)!;
+    const basePts: readonly (readonly [number, number])[] = [
+      [0, 0],
+      [20, 10],
+      [40, 20],
+    ];
+    t.addStroke('s1', t.free.answerId, r.x + 20, r.y + 20, basePts);
+    t.controller.setAnswerConfidence(t.free.answerId, 'confident');
+
+    // Added inside frame.
+    const finishAdd = t.submitPending(t.free.answerId);
+    t.addStroke('s2', t.free.answerId, r.x + 30, r.y + 50);
+    t.controller.showVerdict(t.makeVerdict(t.free.answerId, 'mt-free'));
+    expect(t.controller.verdictEntry(t.free.answerId)?.stale).toBe(true);
+    await finishAdd();
+
+    // Moved inside frame.
+    const finishMove = t.submitPending(t.free.answerId);
+    t.replaceStroke('s1', { x: r.x + 25, y: r.y + 20, version: 2, versionNonce: 2 });
+    t.controller.showVerdict(t.makeVerdict(t.free.answerId, 'mt-free'));
+    expect(t.controller.verdictEntry(t.free.answerId)?.stale).toBe(true);
+    await finishMove();
+
+    // Partly erased (points/pressures changed even with identical bbox x/y/width/height).
+    const finishPartial = t.submitPending(t.free.answerId);
+    t.replaceStroke('s1', {
+      points: [
+        [0, 0],
+        [40, 20],
+      ],
+      pressures: [0.5, 0.5],
+      version: 3,
+      versionNonce: 3,
+    });
+    t.controller.showVerdict(t.makeVerdict(t.free.answerId, 'mt-free'));
+    expect(t.controller.verdictEntry(t.free.answerId)?.stale).toBe(true);
+    await finishPartial();
+
+    // Resized inside frame.
+    const finishResize = t.submitPending(t.free.answerId);
+    t.replaceStroke('s1', { width: 80, height: 40, version: 4, versionNonce: 4 });
+    t.controller.showVerdict(t.makeVerdict(t.free.answerId, 'mt-free'));
+    expect(t.controller.verdictEntry(t.free.answerId)?.stale).toBe(true);
+    await finishResize();
+
+    // Erased (deleted flag) inside frame.
+    const finishDelete = t.submitPending(t.free.answerId);
+    t.replaceStroke('s2', { isDeleted: true, version: 2, versionNonce: 5 });
+    t.controller.showVerdict(t.makeVerdict(t.free.answerId, 'mt-free'));
+    expect(t.controller.verdictEntry(t.free.answerId)?.stale).toBe(true);
+    await finishDelete();
+
+    // Removed from scene completely.
+    const finishRemove = t.submitPending(t.free.answerId);
+    t.removeStroke('s1');
+    t.controller.showVerdict(t.makeVerdict(t.free.answerId, 'mt-free'));
+    expect(t.controller.verdictEntry(t.free.answerId)?.stale).toBe(true);
+    await finishRemove();
+  });
+
+  it('freehand: outside strokes, add+undo, volatile-only fields, and tutor updates are not stale', async () => {
+    const t = setup();
+    const r = t.fake.byId(t.free.answerId)!;
+    const orig = t.addStroke('s1', t.free.answerId, r.x + 20, r.y + 20);
+    const origSnapshot = structuredClone(orig);
+    t.controller.setAnswerConfidence(t.free.answerId, 'confident');
+
+    // Stroke outside frame + stroke bound to another frame overlapping this frame.
+    const finishOut = t.submitPending(t.free.answerId);
+    t.addStroke('outside-free', null, 9000, 9000);
+    t.addStroke('other-bound-overlap', t.other.answerId, r.x + 15, r.y + 15);
+    t.controller.showVerdict(t.makeVerdict(t.free.answerId, 'mt-free'));
+    expect(t.controller.verdictEntry(t.free.answerId)?.stale).toBe(false);
+    await finishOut();
+
+    // Add a stroke inside the frame, then undo (remove it) before verdict arrives.
+    const finishUndo = t.submitPending(t.free.answerId);
+    t.addStroke('temp', t.free.answerId, r.x + 40, r.y + 40);
+    t.removeStroke('temp');
+    t.controller.showVerdict(t.makeVerdict(t.free.answerId, 'mt-free'));
+    expect(t.controller.verdictEntry(t.free.answerId)?.stale).toBe(false);
+    await finishUndo();
+
+    // Erase and undo erase (restores original content with bumped volatile fields).
+    const finishUndoErase = t.submitPending(t.free.answerId);
+    t.replaceStroke('s1', { isDeleted: true, version: 2, versionNonce: 20, updated: 200 });
+    t.replaceStroke('s1', {
+      ...(origSnapshot as unknown as Record<string, unknown>),
+      isDeleted: false,
+      version: 3,
+      versionNonce: 30,
+      updated: 300,
+    });
+    t.controller.showVerdict(t.makeVerdict(t.free.answerId, 'mt-free'));
+    expect(t.controller.verdictEntry(t.free.answerId)?.stale).toBe(false);
+    await finishUndoErase();
+
+    // Volatile-only field updates + tutor element added to the tutor frame.
+    const finishVolatile = t.submitPending(t.free.answerId);
+    t.replaceStroke('s1', {
+      version: 99,
+      versionNonce: 999,
+      updated: 123456,
+      index: 'z9',
+      seed: 42,
+      groupIds: ['g1'],
+      boundElements: [{ id: 'a', type: 'arrow' }],
+      locked: true,
+      link: 'https://example.invalid',
+      customData: { meta: 'x' },
+      status: 'saved',
+    });
+    t.controller.doc.add({ frameId: t.free.frameId, element: { text: 'Tutor note' } });
+    t.controller.sync();
+    t.controller.showVerdict(t.makeVerdict(t.free.answerId, 'mt-free'));
+    expect(t.controller.verdictEntry(t.free.answerId)?.stale).toBe(false);
+    await finishVolatile();
+  });
+
+  it('replaces fingerprint, keeps it on conflict and showVerdict', async () => {
+    const t = setup();
+    // Fresh verdict on a frame with no submit keeps existing behaviour (stale: false).
+    t.controller.showVerdict(t.makeVerdict(t.dir.answerId, 'mt-dir'));
+    expect(t.controller.verdictEntry(t.dir.answerId)?.stale).toBe(false);
+
+    t.controller.setAnswerRawNumber(t.num.answerId, '10');
+    t.controller.setAnswerConfidence(t.num.answerId, 'unsure');
+
+    // First submit captures '10'.
+    const finish1 = t.submitPending(t.num.answerId);
+    t.controller.setAnswerRawNumber(t.num.answerId, '20');
+    await finish1();
+
+    // Second submit replaces stored fingerprint with '20'.
+    const finish2 = t.submitPending(t.num.answerId);
+
+    // Mismatched taskId is rejected with `conflict` without dropping the stored fingerprint.
+    expectBoardErrorCode(
+      () => t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'wrong-task')),
+      'conflict',
+    );
+
+    // Returning to '10' (old first submit) now differs from the second submit ('20') → stale.
+    t.controller.setAnswerRawNumber(t.num.answerId, '10');
+    t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(true);
+    await finish2();
+
+    // Showing the same verdict again after the answer changed stays stale (fingerprint retained).
+    t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(true);
+
+    // Live stale tracking still marks a shown verdict stale on subsequent edits.
+    t.controller.setAnswerDirection(t.dir.answerId, 'left');
+    expect(t.controller.verdictEntry(t.dir.answerId)?.stale).toBe(true);
+
+    // Clearing a previous verdict while a check is in flight keeps the submitted fingerprint.
+    const finish3 = t.submitPending(t.num.answerId);
+    t.controller.clearVerdict(t.num.answerId);
+    t.controller.setAnswerRawNumber(t.num.answerId, '40');
+    t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(true);
+    await finish3();
+
+    // Synchronous showVerdict inside onCheck sees the stored fingerprint immediately and keeps it.
+    expect(
+      t.controller.submitCheck(t.num.answerId, () => {
+        t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
+      }),
+    ).toBe(true);
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(false);
+    t.controller.setAnswerRawNumber(t.num.answerId, '50');
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(true);
+    t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(true);
+    t.controller.dispose();
+  });
+
+  it('cleans up stored fingerprints on failed check, reset, removal, and dispose', async () => {
+    const t = setup();
+    t.controller.setAnswerRawNumber(t.num.answerId, '5');
+    t.controller.setAnswerConfidence(t.num.answerId, 'confident');
+
+    // Sync throw clears its stored fingerprint (and keeps an already shown verdict untouched).
+    expect(() =>
+      t.controller.submitCheck(t.num.answerId, () => {
+        t.controller.setAnswerRawNumber(t.num.answerId, '6');
+        t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
+        throw new Error('boom');
+      }),
+    ).toThrow('boom');
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(true);
+    t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(false);
+
+    // Matching async rejection clears its fingerprint without altering an already shown verdict.
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let rejectDir: (err?: unknown) => void = () => {};
+    t.controller.setAnswerDirection(t.dir.answerId, 'left');
+    t.controller.setAnswerConfidence(t.dir.answerId, 'unsure');
+    expect(
+      t.controller.submitCheck(
+        t.dir.answerId,
+        () =>
+          new Promise<void>((_, reject) => {
+            rejectDir = reject;
+          }),
+      ),
+    ).toBe(true);
+    t.controller.setAnswerDirection(t.dir.answerId, 'right');
+    t.controller.showVerdict(t.makeVerdict(t.dir.answerId, 'mt-dir'));
+    expect(t.controller.verdictEntry(t.dir.answerId)?.stale).toBe(true);
+    rejectDir(new Error('network'));
+    await flushMicrotasks();
+    expect(t.controller.verdictEntry(t.dir.answerId)?.stale).toBe(true);
+    t.controller.showVerdict(t.makeVerdict(t.dir.answerId, 'mt-dir'));
+    expect(t.controller.verdictEntry(t.dir.answerId)?.stale).toBe(false);
+
+    // Stale async rejection does not clear a newer submit's fingerprint, and question reset
+    // clears the old question's fingerprint.
+    let rejectOld: (err?: unknown) => void = () => {};
+    t.controller.setAnswerRawNumber(t.num.answerId, '5');
+    t.controller.setAnswerConfidence(t.num.answerId, 'confident');
+    expect(
+      t.controller.submitCheck(
+        t.num.answerId,
+        () =>
+          new Promise<void>((_, reject) => {
+            rejectOld = reject;
+          }),
+      ),
+    ).toBe(true);
+    t.controller.doc.update({
+      id: t.num.answerId,
+      element: { answer: 'mt-num-2', check: 'number', unit: 'грн' },
+    });
+    t.controller.sync();
+    // Question replacement cleared the old '5' fingerprint.
+    t.controller.setAnswerRawNumber(t.num.answerId, '9');
+    t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num-2'));
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(false);
+
+    t.controller.setAnswerRawNumber(t.num.answerId, '8');
+    t.controller.setAnswerConfidence(t.num.answerId, 'confident');
+    const finishNew = t.submitPending(t.num.answerId);
+    rejectOld(new Error('late-failure'));
+    await flushMicrotasks();
+    errorSpy.mockRestore();
+    // The newer submit's fingerprint ('8') survived the late rejection.
+    t.controller.setAnswerRawNumber(t.num.answerId, '12');
+    t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num-2'));
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(true);
+    await finishNew();
+
+    // Frame removal clears the removed frame's verdict/target without affecting another frame.
+    t.controller.setAnswerDirection(t.dir.answerId, 'left');
+    t.controller.setAnswerConfidence(t.dir.answerId, 'unsure');
+    const finishDir = t.submitPending(t.dir.answerId);
+    t.controller.doc.revert({ added: t.controller.doc.get(t.num.answerId)! });
+    t.controller.sync();
+    expect(t.controller.verdictEntry(t.num.answerId)).toBeNull();
+    expectBoardErrorCode(
+      () => t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num-2')),
+      'not_found',
+    );
+    t.controller.setAnswerDirection(t.dir.answerId, 'right');
+    t.controller.showVerdict(t.makeVerdict(t.dir.answerId, 'mt-dir'));
+    expect(t.controller.verdictEntry(t.dir.answerId)?.stale).toBe(true);
+    await finishDir();
+
+    // dispose() clears remaining stored fingerprints.
+    t.controller.setAnswerChoice(t.ch.answerId, 'a');
+    t.controller.setAnswerConfidence(t.ch.answerId, 'unsure');
+    const finishCh = t.submitPending(t.ch.answerId);
+    t.controller.dispose();
+    t.controller.setAnswerChoice(t.ch.answerId, 'b');
+    t.controller.showVerdict(t.makeVerdict(t.ch.answerId, 'mt-choice'));
+    expect(t.controller.verdictEntry(t.ch.answerId)?.stale).toBe(false);
+    await finishCh();
+  });
+});

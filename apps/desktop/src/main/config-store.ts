@@ -41,6 +41,7 @@ import {
   buildAntigravityProviderConfig,
   buildClaudeCodeProviderConfig,
   redactConfigSecrets,
+  type ConfigLoadErrorState,
   type ProvidersConfig,
   type RedactedAppConfig,
   type SessionTimeouts,
@@ -48,6 +49,18 @@ import {
 
 export type ConfigLoadErrorCode =
   'config_unreadable' | 'config_invalid_json' | 'config_invalid_schema';
+
+/**
+ * Builds the safe renderer-facing load-error state from the error code alone, so file paths,
+ * parser messages, and config content can never cross the IPC or event-bus boundary (ADR 0013).
+ *
+ * `backupWritten` is omitted on purpose: `ConfigStore.load()` never creates a backup (backups
+ * are written only inside `update()`, which clears `loadError` on success), so we never claim
+ * `true` before a backup for this broken file actually exists.
+ */
+export function toConfigLoadErrorState(code: ConfigLoadErrorCode): ConfigLoadErrorState {
+  return { reason: code };
+}
 
 /** Typed error produced when `config.json` exists on disk but cannot be loaded safely. */
 export type ConfigLoadError = {

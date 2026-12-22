@@ -10,7 +10,7 @@ import { app, BrowserWindow, ipcMain, session } from 'electron';
 import { BoardCommandBroker, DEFAULT_BOARD_COMMAND_TIMEOUT_MS } from './board-command-broker.js';
 import { BoardIpcServer, createBrokerCommandHandler } from './board-ipc-server.js';
 import { ConfigStore } from './config-store.js';
-import { EventBus } from './event-bus.js';
+import { emitConfigLoadFailed, EventBus } from './event-bus.js';
 import { createAppHandlers, serviceHostAgentDeps } from './handlers.js';
 import { registerIpcHandlers, sendPush } from './ipc.js';
 import { errorText, FileLogger } from './logger.js';
@@ -49,10 +49,12 @@ const configStore = new ConfigStore(join(userDataDir, 'config.json'), {
   logError: logAs('config'),
 });
 // A broken config.json is logged here (code + field paths, no values) and replaced with
-// defaults in memory. Showing it in the UI needs the `config_load_failed` event (CONTRACT-07).
+// defaults in memory. Emit `config_load_failed` once after creating the event bus (ADR 0013);
+// the renderer may not exist or be subscribed yet, so `config:get` is the reliable path.
 const config = configStore.load().config;
 
 const eventBus = new EventBus({ logError: logAs('event-bus') });
+emitConfigLoadFailed(eventBus, configStore.getLoadError()?.code ?? null);
 const boardCommands = new BoardCommandBroker({
   defaultTimeoutMs: DEFAULT_BOARD_COMMAND_TIMEOUT_MS,
   logError: logAs('board-command'),

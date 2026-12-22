@@ -3,7 +3,7 @@ import { FrameSnapshot, type AnswerValue } from '@tutor/contracts';
 import { createBoardApi, type BoardEngine } from './api';
 import { BoardApiError, type BoardApiErrorCode } from './errors';
 import { TutorDocument } from './tutor/document';
-import { buildTutorScene } from './tutor/scene';
+import { LATEX_ERROR_PREFIX, buildTutorScene, type TutorSceneSpec } from './tutor/scene';
 
 // 1×1 transparent PNG.
 const PNG =
@@ -12,15 +12,24 @@ const PNG =
 function engine(over: Partial<BoardEngine> = {}) {
   const doc = new TutorDocument();
   const answers = new Map<string, AnswerValue>();
+  let last: TutorSceneSpec | null = null;
+  const sync = vi.fn(() => {
+    last = buildTutorScene(doc.list());
+    return last;
+  });
   const e = {
     doc,
-    sync: vi.fn(() => buildTutorScene(doc.list())),
+    sync,
     snapshotPng: vi.fn(() => Promise.resolve({ data: PNG })),
     answerValue: (id: string) => answers.get(id) ?? null,
     answers,
     ...over,
   };
-  return { e, api: createBoardApi(e) };
+  const lastScene = (): TutorSceneSpec => {
+    if (!last) throw new Error('engine not synced yet');
+    return last;
+  };
+  return { e, sync, lastScene, api: createBoardApi(e) };
 }
 
 async function code(p: Promise<unknown>): Promise<BoardApiErrorCode> {
@@ -111,17 +120,63 @@ describe('BoardApi facade', () => {
     expect(await code(api.update({ id: 'zz', element: { text: 'c' } }))).toBe('not_found');
   });
 
-  it('reverts the document when rendering fails (bad LaTeX)', async () => {
-    const { e, api } = engine();
+  it('renders invalid LaTeX as marked text with a warning without rolling back the document', async () => {
+    const { e, lastScene, api } = engine();
+    const f = await api.add({ element: { frame: 'F' } });
+    const good = await api.add({ frameId: f.id, element: { text: 'Y = C + I + G', latex: true } });
+    const bad = await api.add({ frameId: f.id, element: { text: '\\frac{', latex: true } });
+    expect(bad).toEqual({ id: bad.id });
+    expect(e.doc.list()).toHaveLength(3);
+    expect(e.doc.get(bad.id)!.primitive).toEqual({ text: '\\frac{', latex: true });
+
+    const addedSpec = lastScene();
+    expect(addedSpec.skeletons.find((s) => s.id === good.id)).toMatchObject({
+      type: 'image',
+      customData: { part: 'formula' },
+    });
+    expect(addedSpec.skeletons.find((s) => s.id === bad.id)).toMatchObject({
+      type: 'text',
+      text: `${LATEX_ERROR_PREFIX}\\frac{`,
+      customData: { part: 'text' },
+    });
+    expect(addedSpec.warnings).toHaveLength(1);
+    expect(addedSpec.warnings[0]).toMatchObject({
+      id: bad.id,
+      kind: 'latex_error',
+      source: '\\frac{',
+    });
+
+    const updated = await api.update({ id: good.id, element: { text: '\\left(', latex: true } });
+    expect(updated).toEqual({ id: good.id });
+    expect(e.doc.get(good.id)!.primitive).toEqual({ text: '\\left(', latex: true });
+    const updatedSpec = lastScene();
+    expect(updatedSpec.skeletons.find((s) => s.id === good.id)).toMatchObject({
+      type: 'text',
+      text: `${LATEX_ERROR_PREFIX}\\left(`,
+    });
+    expect(updatedSpec.warnings).toHaveLength(2);
+    expect(updatedSpec.warnings[0]).toMatchObject({
+      id: good.id,
+      kind: 'latex_error',
+      source: '\\left(',
+    });
+    expect(updatedSpec.warnings[1]).toMatchObject({
+      id: bad.id,
+      kind: 'latex_error',
+      source: '\\frac{',
+    });
+  });
+
+  it('reverts the document when sync throws during add or update', async () => {
+    const { e, sync, api } = engine();
     const f = await api.add({ element: { frame: 'F' } });
     const t = await api.add({ frameId: f.id, element: { text: 'x', latex: true } });
-    expect(await code(api.add({ frameId: f.id, element: { text: '\\frac{', latex: true } }))).toBe(
-      'invalid_input',
-    );
+    sync.mockImplementation(() => {
+      throw new Error('sync boom');
+    });
+    expect(await code(api.add({ frameId: f.id, element: { text: 'y' } }))).toBe('render_failed');
     expect(e.doc.list()).toHaveLength(2);
-    expect(await code(api.update({ id: t.id, element: { text: '\\frac{', latex: true } }))).toBe(
-      'invalid_input',
-    );
+    expect(await code(api.update({ id: t.id, element: { text: 'z' } }))).toBe('render_failed');
     expect(e.doc.get(t.id)!.primitive).toEqual({ text: 'x', latex: true });
   });
 

@@ -30,14 +30,50 @@ function randInt(rng: () => number, min: number, max: number): number {
 
 function pickSize(rng: () => number): Size {
   const mode = rng();
-  if (mode < 0.12) return { w: 0, h: 0 };
-  if (mode < 0.2) return { w: randInt(rng, 1, 500), h: 0 };
-  if (mode < 0.28) return { w: 0, h: randInt(rng, 1, 300) };
+  if (mode < 0.08) return { w: 0, h: 0 };
+  if (mode < 0.13) return { w: randInt(rng, 1, 500), h: 0 };
+  if (mode < 0.18) return { w: 0, h: randInt(rng, 1, 300) };
+  if (mode < 0.24) {
+    // Negative dimensions must sanitize cleanly to 0.
+    const kind = randInt(rng, 0, 2);
+    if (kind === 0) return { w: -randInt(rng, 1, 500), h: randInt(rng, 1, 300) };
+    if (kind === 1) return { w: randInt(rng, 1, 500), h: -randInt(rng, 1, 300) };
+    return { w: -randInt(rng, 1, 1000), h: -randInt(rng, 1, 1000) };
+  }
+  if (mode < 0.3) {
+    // NaN dimensions must sanitize cleanly to 0.
+    const kind = randInt(rng, 0, 2);
+    if (kind === 0) return { w: Number.NaN, h: randInt(rng, 1, 300) };
+    if (kind === 1) return { w: randInt(rng, 1, 500), h: Number.NaN };
+    return { w: Number.NaN, h: Number.NaN };
+  }
   if (mode < 0.36) {
-    // Huge elements that must scale down horizontally or expand frame height cleanly.
-    return { w: randInt(rng, 2000, 100_000), h: randInt(rng, 500, 20_000) };
+    // Infinite dimensions must sanitize cleanly to 0.
+    const kind = randInt(rng, 0, 3);
+    if (kind === 0) return { w: Number.POSITIVE_INFINITY, h: randInt(rng, 1, 300) };
+    if (kind === 1) return { w: randInt(rng, 1, 500), h: Number.POSITIVE_INFINITY };
+    if (kind === 2) return { w: Number.NEGATIVE_INFINITY, h: randInt(rng, 1, 300) };
+    return { w: Number.POSITIVE_INFINITY, h: Number.NEGATIVE_INFINITY };
+  }
+  if (mode < 0.44) {
+    // Huge elements that must scale down horizontally or expand frame height cleanly
+    // while remaining well inside IEEE-754 exact integer range.
+    return rng() < 0.5
+      ? { w: randInt(rng, 2000, 100_000), h: randInt(rng, 500, 20_000) }
+      : { w: randInt(rng, 1_000_000, 1_000_000_000), h: randInt(rng, 100_000, 10_000_000) };
   }
   return { w: randInt(rng, 10, 1200), h: randInt(rng, 10, 800) };
+}
+
+/** Item sizes also include extreme `Number.MAX_VALUE` / `1e308` cases scaled by `fitToContentWidth`. */
+function pickItemSize(rng: () => number): Size {
+  if (rng() < 0.05) {
+    const kind = randInt(rng, 0, 2);
+    if (kind === 0) return { w: Number.MAX_VALUE, h: Number.MAX_VALUE };
+    if (kind === 1) return { w: 1e308, h: 1e307 };
+    return { w: 1e308, h: 1 };
+  }
+  return pickSize(rng);
 }
 
 const ITEM_KINDS: readonly PrimitiveKind[] = [
@@ -60,7 +96,7 @@ function generateScenario(rng: () => number, caseIndex: number) {
     for (let ii = 0; ii < itemCount; ii++) {
       const id = `f${fi}_i${ii}`;
       const kind = ITEM_KINDS[randInt(rng, 0, ITEM_KINDS.length - 1)]!;
-      sizes[id] = pickSize(rng);
+      sizes[id] = pickItemSize(rng);
       items.push({ id, kind });
     }
 
@@ -73,7 +109,7 @@ function generateScenario(rng: () => number, caseIndex: number) {
       const ansItems: LayoutElement[] = [];
       for (let bi = 0; bi < ansItemCount; bi++) {
         const itemId = `${ansId}_c${bi}`;
-        sizes[itemId] = pickSize(rng);
+        sizes[itemId] = pickItemSize(rng);
         ansItems.push({ id: itemId, kind: 'text' });
       }
       answers.push({ id: ansId, items: ansItems });
@@ -110,16 +146,31 @@ function generateScenario(rng: () => number, caseIndex: number) {
 function assertInvariants(frames: readonly LayoutFrameInput[], res: ReturnType<typeof layout>) {
   const opts = res.options;
 
-  // 1. No overlaps between any two top-level sibling rects (tutor frames + answer frames).
+  // 1. No overlaps between any two top-level sibling rects (tutor frames + answer frames),
+  // and every generated rect/total stays finite and non-negative.
+  expect(Number.isFinite(res.totalWidth)).toBe(true);
+  expect(Number.isFinite(res.totalHeight)).toBe(true);
   const topRects: [string, Rect][] = Object.entries(res.frames);
   for (let i = 0; i < topRects.length; i++) {
     const [, a] = topRects[i]!;
+    expect(Number.isFinite(a.x)).toBe(true);
+    expect(Number.isFinite(a.y)).toBe(true);
+    expect(Number.isFinite(a.w)).toBe(true);
+    expect(Number.isFinite(a.h)).toBe(true);
     expect(a.w).toBeGreaterThanOrEqual(0);
     expect(a.h).toBeGreaterThanOrEqual(0);
     for (let j = i + 1; j < topRects.length; j++) {
       const [, b] = topRects[j]!;
       expect(overlaps(a, b)).toBe(false);
     }
+  }
+  for (const r of Object.values(res.items)) {
+    expect(Number.isFinite(r.x)).toBe(true);
+    expect(Number.isFinite(r.y)).toBe(true);
+    expect(Number.isFinite(r.w)).toBe(true);
+    expect(Number.isFinite(r.h)).toBe(true);
+    expect(r.w).toBeGreaterThanOrEqual(0);
+    expect(r.h).toBeGreaterThanOrEqual(0);
   }
 
   // 2. Top-to-bottom frame order, horizontal bounds, containment, and child non-overlap.
@@ -226,25 +277,29 @@ describe('layout property tests (seeded PRNG)', () => {
 
       assertInvariants(frames, first);
     }
-  });
+  }, 30_000);
 
   it('keeps relayout(resize) identical to full recomputation across 200 random edits', () => {
     const rng = createRng(0xbeef1234);
     for (let i = 0; i < 200; i++) {
       const { frames, options, sizes } = generateScenario(rng, i + 1);
-      const candidateIds: { id: string; frameIndex: number }[] = [];
+      const candidateIds: { id: string; frameIndex: number; isAnswerFrame: boolean }[] = [];
       for (let fi = 0; fi < frames.length; fi++) {
         const f = frames[fi]!;
-        for (const item of f.items) candidateIds.push({ id: item.id, frameIndex: fi });
+        for (const item of f.items) {
+          candidateIds.push({ id: item.id, frameIndex: fi, isAnswerFrame: false });
+        }
         for (const ans of f.answers ?? []) {
-          candidateIds.push({ id: ans.id, frameIndex: fi });
-          for (const item of ans.items ?? []) candidateIds.push({ id: item.id, frameIndex: fi });
+          candidateIds.push({ id: ans.id, frameIndex: fi, isAnswerFrame: true });
+          for (const item of ans.items ?? []) {
+            candidateIds.push({ id: item.id, frameIndex: fi, isAnswerFrame: false });
+          }
         }
       }
       if (candidateIds.length === 0) continue;
 
       const target = candidateIds[randInt(rng, 0, candidateIds.length - 1)]!;
-      const newSize = pickSize(rng);
+      const newSize = target.isAnswerFrame ? pickSize(rng) : pickItemSize(rng);
       const prev = layout(frames, options);
       const next = relayout(prev, { kind: 'resize', id: target.id, size: newSize });
 
@@ -266,5 +321,5 @@ describe('layout property tests (seeded PRNG)', () => {
       expect(next.totalWidth).toBe(fresh.totalWidth);
       expect(next.scrollTarget).toEqual(fresh.scrollTarget);
     }
-  });
+  }, 30_000);
 });

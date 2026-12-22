@@ -1,23 +1,34 @@
 // Tutor document → Excalidraw element skeletons. Pure (no DOM, no Excalidraw runtime import):
-// measure → layout → skeletons, so it is unit-tested in Node. The controller turns the skeletons
-// into elements with `convertToExcalidrawElements` and writes them with `captureUpdate: NEVER`.
+// `layoutFromBoardElements` with a `measure` callback → skeletons, so it is unit-tested in Node.
+// The controller turns the skeletons into elements with `convertToExcalidrawElements` and writes
+// them with `captureUpdate: NEVER`.
 //
 // Every tutor element: `locked: true`, `customData = { author: "tutor", boardId, part }`;
 // Excalidraw id = contract id (frames, text) so `BoardElementId`s stay addressable on the canvas.
+//
+// Invalid LaTeX does not throw or roll back the document: it renders as a plain text element
+// prefixed with `LATEX_ERROR_PREFIX` ("⚠ ") followed by the original source, and records a
+// `SceneWarning` on `TutorSceneSpec.warnings`.
 import type { ExcalidrawElementSkeleton } from '@excalidraw/excalidraw/data/transform';
 import type { FileId } from '@excalidraw/excalidraw/element/types';
 import type { BinaryFileData, DataURL } from '@excalidraw/excalidraw/types';
-import { primitiveKind, type BoardElement } from '@tutor/contracts';
-import { BoardApiError } from '../errors';
-import { CONTENT_W, layoutBoard, type FrameInput, type Rect } from './layout';
+import type { BoardElement } from '@tutor/contracts';
+import {
+  DEFAULT_LAYOUT_OPTIONS,
+  layoutFromBoardElements,
+  type MeasureFn,
+  type Rect,
+} from '../layout';
 import { mathjaxSvg, svgDataUrl, type MathSvg } from './math';
 import { TEXT_FONT_SIZE, wrapText } from './text';
 
 /** Fixed light palette: on screen Excalidraw's dark theme inverts it; the PNG stays light. */
 export const INK = '#1e1e1e';
-/** Not 0: `convertToExcalidrawElements` treats a frame at x=0/y=0 as "position unset". */
+/** Not 0: `convertToExcalidrawElements` treats a frame at x=0/y=0 as "position unset" (ADR 0005). */
 export const ORIGIN = { x: 40, y: 40 } as const;
 export const ANSWER_TITLE = 'Твоя відповідь';
+/** Prefix shown on plain text fallbacks when a `latex: true` formula fails to render. */
+export const LATEX_ERROR_PREFIX = '⚠ ';
 
 export type TutorPart = 'frame' | 'answer' | 'formula' | 'text';
 
@@ -27,6 +38,18 @@ export interface TutorCustomData {
   part: TutorPart;
 }
 
+export interface SceneWarning {
+  readonly id: string;
+  readonly kind: 'latex_error';
+  readonly message: string;
+  readonly source: string;
+}
+
+export interface BuildTutorSceneOptions {
+  /** Viewport width passed to the layout engine (defaults to `DEFAULT_LAYOUT_OPTIONS.viewportWidth`). */
+  readonly viewportWidth?: number | undefined;
+}
+
 export interface TutorSceneSpec {
   skeletons: ExcalidrawElementSkeleton[];
   files: BinaryFileData[];
@@ -34,6 +57,8 @@ export interface TutorSceneSpec {
   frames: Record<string, Rect>;
   /** Board element id → item rect in scene px. */
   items: Record<string, Rect>;
+  /** Non-fatal render warnings (e.g. invalid LaTeX rendered as marked fallback text). */
+  warnings: SceneWarning[];
 }
 
 const tutorData = (boardId: string, part: TutorPart): TutorCustomData => ({
@@ -52,119 +77,148 @@ function hash(s: string): string {
   return (h >>> 0).toString(36);
 }
 
+type FormulaResult = { ok: true; svg: MathSvg } | { ok: false; message: string };
+
 const mathCache = new Map<string, MathSvg>();
-function formula(tex: string): MathSvg {
-  let m = mathCache.get(tex);
-  if (!m) {
-    try {
-      m = mathjaxSvg(tex, INK);
-    } catch (e) {
-      throw new BoardApiError('invalid_input', `LaTeX does not render: ${String(e)}`, {
-        latex: tex,
-      });
-    }
-    if (m.svg.includes('data-mjx-error') || m.svg.includes('<merror')) {
-      throw new BoardApiError('invalid_input', `LaTeX does not parse: ${tex.slice(0, 120)}`, {
-        latex: tex,
-      });
-    }
-    mathCache.set(tex, m);
+function renderFormula(tex: string): FormulaResult {
+  const cached = mathCache.get(tex);
+  if (cached) return { ok: true, svg: cached };
+  let m: MathSvg;
+  try {
+    m = mathjaxSvg(tex, INK);
+  } catch (e) {
+    return {
+      ok: false,
+      message: `LaTeX does not render: ${e instanceof Error ? e.message : String(e)}`,
+    };
   }
-  return m;
+  if (m.svg.includes('data-mjx-error') || m.svg.includes('<merror')) {
+    const match = /data-mjx-error="([^"]+)"/.exec(m.svg);
+    const reason = match?.[1] ?? tex.slice(0, 120);
+    return { ok: false, message: `LaTeX does not parse: ${reason}` };
+  }
+  if (!Number.isFinite(m.width) || !Number.isFinite(m.height) || (m.width <= 0 && m.height <= 0)) {
+    return { ok: false, message: `LaTeX rendered with empty dimensions: ${tex.slice(0, 120)}` };
+  }
+  mathCache.set(tex, m);
+  return { ok: true, svg: m };
 }
 
 type Measured =
   | { kind: 'formula'; w: number; h: number; svg: MathSvg; fileId: FileId }
   | { kind: 'text'; w: number; h: number; text: string };
 
-function measure(el: BoardElement): Measured | null {
-  const p = el.primitive;
-  if (!('text' in p)) return null;
-  if (p.latex) {
-    const svg = formula(p.text);
-    return {
-      kind: 'formula',
-      w: svg.width,
-      h: svg.height,
-      svg,
-      fileId: `mj-${hash(p.text)}` as FileId,
-    };
-  }
-  const t = wrapText(p.text, CONTENT_W);
-  return { kind: 'text', w: t.w, h: t.h, text: t.text };
-}
-
-/** Build the whole tutor layer. Throws `BoardApiError` for content that cannot be rendered. */
-export function buildTutorScene(elements: readonly BoardElement[]): TutorSceneSpec {
+/**
+ * Build the whole tutor layer using the pure `src/layout` engine with a `measure` callback
+ * backed by MathJax SVG and text wrapping. Invalid LaTeX degrades to a marked plain text
+ * element and records a warning instead of throwing or rolling back the document.
+ */
+export function buildTutorScene(
+  elements: readonly BoardElement[],
+  options?: BuildTutorSceneOptions,
+): TutorSceneSpec {
   const measured = new Map<string, Measured>();
-  for (const el of elements) {
-    const m = measure(el);
-    if (m) measured.set(el.id, m);
-  }
-  const frames: FrameInput[] = elements
-    .filter((e) => primitiveKind(e.primitive) === 'frame')
-    .map((f) => ({
-      id: f.id,
-      items: elements
-        .filter((c) => c.parentId === f.id && measured.has(c.id))
-        .map((c) => ({ id: c.id, w: measured.get(c.id)!.w, h: measured.get(c.id)!.h })),
-      answerId: elements.find((c) => c.parentId === f.id && primitiveKind(c.primitive) === 'answer')
-        ?.id,
-    }));
-  const lay = layoutBoard(frames);
-  const shift = (r: Rect): Rect => ({ ...r, x: r.x + ORIGIN.x, y: r.y + ORIGIN.y });
-  const frameRects = Object.fromEntries(Object.entries(lay.frames).map(([k, r]) => [k, shift(r)]));
-  const itemRects = Object.fromEntries(Object.entries(lay.items).map(([k, r]) => [k, shift(r)]));
+  const warnings: SceneWarning[] = [];
+
+  const measure: MeasureFn = (layoutEl, maxContentWidth) => {
+    const el = layoutEl.element;
+    if (!el) return { w: 0, h: 0 };
+    const p = el.primitive;
+    if (!('text' in p)) return { w: 0, h: 0 };
+    if (p.latex) {
+      const res = renderFormula(p.text);
+      if (res.ok) {
+        measured.set(el.id, {
+          kind: 'formula',
+          w: res.svg.width,
+          h: res.svg.height,
+          svg: res.svg,
+          fileId: `mj-${hash(p.text)}` as FileId,
+        });
+        return { w: res.svg.width, h: res.svg.height };
+      }
+      warnings.push({
+        id: el.id,
+        kind: 'latex_error',
+        message: res.message,
+        source: p.text,
+      });
+      const fallback = wrapText(`${LATEX_ERROR_PREFIX}${p.text}`, maxContentWidth);
+      measured.set(el.id, {
+        kind: 'text',
+        w: fallback.w,
+        h: fallback.h,
+        text: fallback.text,
+      });
+      return { w: fallback.w, h: fallback.h };
+    }
+    const t = wrapText(p.text, maxContentWidth);
+    measured.set(el.id, { kind: 'text', w: t.w, h: t.h, text: t.text });
+    return { w: t.w, h: t.h };
+  };
+
+  const lay = layoutFromBoardElements(elements, {
+    origin: ORIGIN,
+    viewportWidth: options?.viewportWidth ?? DEFAULT_LAYOUT_OPTIONS.viewportWidth,
+    measure,
+  });
 
   const skeletons: ExcalidrawElementSkeleton[] = [];
-  const files = new Map<string, BinaryFileData>();
+  const files = new Map<FileId, BinaryFileData>();
   const common = { locked: true, roughness: 0, strokeColor: INK, opacity: 100 } as const;
 
-  for (const f of frames) {
+  const emitItem = (itemId: string): boolean => {
+    const m = measured.get(itemId);
+    const r = lay.items[itemId];
+    if (!m || !r) return false;
+    if (m.kind === 'formula') {
+      files.set(m.fileId, {
+        id: m.fileId,
+        mimeType: 'image/svg+xml',
+        dataURL: svgDataUrl(m.svg.svg) as DataURL,
+        created: 0,
+      });
+      skeletons.push({
+        ...common,
+        type: 'image',
+        id: itemId,
+        x: r.x,
+        y: r.y,
+        width: r.w,
+        height: r.h,
+        fileId: m.fileId,
+        status: 'saved',
+        customData: tutorData(itemId, 'formula'),
+      });
+    } else {
+      skeletons.push({
+        ...common,
+        type: 'text',
+        id: itemId,
+        x: r.x,
+        y: r.y,
+        text: m.text,
+        fontSize: TEXT_FONT_SIZE,
+        customData: tutorData(itemId, 'text'),
+      });
+    }
+    return true;
+  };
+
+  for (const f of lay.input) {
+    const fr = lay.frames[f.id];
+    if (!fr) continue;
     const children: string[] = [];
     for (const item of f.items) {
-      const m = measured.get(item.id)!;
-      const r = itemRects[item.id]!;
-      if (m.kind === 'formula') {
-        files.set(m.fileId, {
-          id: m.fileId,
-          mimeType: 'image/svg+xml',
-          dataURL: svgDataUrl(m.svg.svg) as DataURL,
-          created: 0,
-        });
-        skeletons.push({
-          ...common,
-          type: 'image',
-          id: item.id,
-          x: r.x,
-          y: r.y,
-          width: r.w,
-          height: r.h,
-          fileId: m.fileId,
-          status: 'saved',
-          customData: tutorData(item.id, 'formula'),
-        });
-      } else {
-        skeletons.push({
-          ...common,
-          type: 'text',
-          id: item.id,
-          x: r.x,
-          y: r.y,
-          text: m.text,
-          fontSize: TEXT_FONT_SIZE,
-          customData: tutorData(item.id, 'text'),
-        });
-      }
-      children.push(item.id);
+      if (emitItem(item.id)) children.push(item.id);
     }
-    const fr = frameRects[f.id]!;
-    const fp = elements.find((e) => e.id === f.id)!.primitive as { frame: string };
+    const frameName =
+      f.element && 'frame' in f.element.primitive ? f.element.primitive.frame : f.id;
     skeletons.push({
       ...common,
       type: 'frame',
       id: f.id,
-      name: fp.frame,
+      name: frameName,
       children,
       x: fr.x,
       y: fr.y,
@@ -172,21 +226,33 @@ export function buildTutorScene(elements: readonly BoardElement[]): TutorSceneSp
       height: fr.h,
       customData: tutorData(f.id, 'frame'),
     });
-    if (f.answerId) {
-      const ar = frameRects[f.answerId]!;
+    for (const ans of f.answers ?? []) {
+      const ar = lay.frames[ans.id];
+      if (!ar) continue;
+      const ansChildren: string[] = [];
+      for (const item of ans.items ?? []) {
+        if (emitItem(item.id)) ansChildren.push(item.id);
+      }
       skeletons.push({
         ...common,
         type: 'frame',
-        id: f.answerId,
+        id: ans.id,
         name: ANSWER_TITLE,
-        children: [],
+        children: ansChildren,
         x: ar.x,
         y: ar.y,
         width: ar.w,
         height: ar.h,
-        customData: tutorData(f.answerId, 'answer'),
+        customData: tutorData(ans.id, 'answer'),
       });
     }
   }
-  return { skeletons, files: [...files.values()], frames: frameRects, items: itemRects };
+
+  return {
+    skeletons,
+    files: [...files.values()],
+    frames: { ...lay.frames },
+    items: { ...lay.items },
+    warnings,
+  };
 }

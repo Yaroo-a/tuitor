@@ -268,11 +268,56 @@ function runLayout(
   );
 }
 
+function claimUniqueId(seen: Set<string>, id: string): void {
+  if (seen.has(id)) {
+    throw new Error(`Duplicate element id "${id}"`);
+  }
+  seen.add(id);
+}
+
+function assertUniqueIds(input: readonly LayoutFrameInput[]): void {
+  const seen = new Set<string>();
+  for (const frame of input) {
+    claimUniqueId(seen, frame.id);
+    for (const item of frame.items) claimUniqueId(seen, item.id);
+    for (const ans of frame.answers ?? []) {
+      claimUniqueId(seen, ans.id);
+      for (const item of ans.items ?? []) claimUniqueId(seen, item.id);
+    }
+  }
+}
+
+function assertNewIdsUnique(
+  existing: Readonly<Record<string, Rect>>,
+  ids: readonly string[],
+): void {
+  const seen = new Set<string>(Object.keys(existing));
+  for (const id of ids) claimUniqueId(seen, id);
+}
+
+function collectFrameIds(frame: LayoutFrameInput): string[] {
+  const ids: string[] = [frame.id];
+  for (const item of frame.items) ids.push(item.id);
+  for (const ans of frame.answers ?? []) {
+    ids.push(ans.id);
+    for (const item of ans.items ?? []) ids.push(item.id);
+  }
+  return ids;
+}
+
+function collectAnswerIds(answer: LayoutAnswerFrameInput): string[] {
+  const ids: string[] = [answer.id];
+  for (const item of answer.items ?? []) ids.push(item.id);
+  return ids;
+}
+
 /**
  * Compute a pure, deterministic top-to-bottom layout with no overlaps.
  * Never mutates `input` or `options`.
+ * Throws when two elements (frames, answer frames, or items) share the same id.
  */
 export function layout(input: readonly LayoutFrameInput[], options?: LayoutOptions): LayoutResult {
+  assertUniqueIds(input);
   const opts = resolveLayoutOptions(options);
   const measure = options?.measure ?? defaultMeasure;
   const overrides: ReadonlyMap<string, Size> = new Map<string, Size>();
@@ -402,9 +447,7 @@ export function relayout(prev: LayoutResult, change: LayoutChange): LayoutResult
     }
 
     case 'add-frame': {
-      if (prev.rects[change.frame.id] !== undefined) {
-        throw new Error(`Duplicate element id "${change.frame.id}"`);
-      }
+      assertNewIdsUnique(prev.rects, collectFrameIds(change.frame));
       const y =
         prev.rows.length === 0
           ? prev.options.origin.y
@@ -442,6 +485,7 @@ export function relayout(prev: LayoutResult, change: LayoutChange): LayoutResult
     case 'add-item': {
       const rowIndex = prev.input.findIndex((f) => f.id === change.frameId);
       if (rowIndex < 0) return prev;
+      assertNewIdsUnique(prev.rects, [change.item.id]);
       const target = prev.input[rowIndex]!;
       const updated: LayoutFrameInput = { ...target, items: [...target.items, change.item] };
       const nextInput = prev.input.map((f, i) => (i === rowIndex ? updated : f));
@@ -451,6 +495,7 @@ export function relayout(prev: LayoutResult, change: LayoutChange): LayoutResult
     case 'add-answer': {
       const rowIndex = prev.input.findIndex((f) => f.id === change.frameId);
       if (rowIndex < 0) return prev;
+      assertNewIdsUnique(prev.rects, collectAnswerIds(change.answer));
       const target = prev.input[rowIndex]!;
       const updated: LayoutFrameInput = {
         ...target,
@@ -484,6 +529,19 @@ export function relayout(prev: LayoutResult, change: LayoutChange): LayoutResult
   }
 }
 
+interface MutableAnswerBucket {
+  readonly id: string;
+  readonly element: BoardElement;
+  readonly items: LayoutElement[];
+}
+
+interface MutableFrameBucket {
+  readonly id: string;
+  readonly element: BoardElement;
+  readonly items: LayoutElement[];
+  readonly answers: MutableAnswerBucket[];
+}
+
 /**
  * Group contract `BoardElement[]` into ordered `LayoutFrameInput[]`.
  *
@@ -491,35 +549,44 @@ export function relayout(prev: LayoutResult, change: LayoutChange): LayoutResult
  *   their insertion order.
  * - Answer frames attach logically to their parent tutor frame via `parentId` (per ADR 0005 /
  *   `packages/contracts/src/board.ts`).
+ * - Elements whose `parentId` references an answer frame are attached to that answer frame's
+ *   `items` instead of being silently dropped (regardless of input array order).
  * - Annotations are skipped because they attach to target elements instead of taking flow space.
  */
 export function groupBoardElements(elements: readonly BoardElement[]): LayoutFrameInput[] {
-  const buckets: {
-    id: string;
-    element: BoardElement;
-    items: LayoutElement[];
-    answers: LayoutAnswerFrameInput[];
-  }[] = [];
-  const byFrame = new Map<string, (typeof buckets)[number]>();
+  const buckets: MutableFrameBucket[] = [];
+  const byFrame = new Map<string, MutableFrameBucket>();
+  const byAnswer = new Map<string, MutableAnswerBucket>();
 
   for (const el of elements) {
     if (el.author === 'tutor' && el.parentId === null && primitiveKind(el.primitive) === 'frame') {
-      const bucket = { id: el.id, element: el, items: [], answers: [] };
+      const bucket: MutableFrameBucket = { id: el.id, element: el, items: [], answers: [] };
       buckets.push(bucket);
       byFrame.set(el.id, bucket);
     }
   }
 
   for (const el of elements) {
-    if (el.parentId === null) continue;
+    if (el.parentId === null || primitiveKind(el.primitive) !== 'answer') continue;
     const bucket = byFrame.get(el.parentId);
     if (!bucket) continue;
+    const answerBucket: MutableAnswerBucket = { id: el.id, element: el, items: [] };
+    bucket.answers.push(answerBucket);
+    byAnswer.set(el.id, answerBucket);
+  }
+
+  for (const el of elements) {
+    if (el.parentId === null) continue;
     const kind = primitiveKind(el.primitive);
-    if (kind === 'annotation') continue;
-    if (kind === 'answer') {
-      bucket.answers.push({ id: el.id, element: el, items: [] });
-    } else {
-      bucket.items.push({ id: el.id, kind, element: el });
+    if (kind === 'annotation' || kind === 'answer') continue;
+    const frameBucket = byFrame.get(el.parentId);
+    if (frameBucket) {
+      frameBucket.items.push({ id: el.id, kind, element: el });
+      continue;
+    }
+    const answerBucket = byAnswer.get(el.parentId);
+    if (answerBucket) {
+      answerBucket.items.push({ id: el.id, kind, element: el });
     }
   }
 

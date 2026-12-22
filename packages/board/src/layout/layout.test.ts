@@ -225,6 +225,104 @@ describe('layout', () => {
     });
     expect(seenWidths).toEqual([360]);
   });
+
+  it('throws an explicit error on duplicate element ids', () => {
+    expect(() =>
+      layout([
+        { id: 'f1', items: [] },
+        { id: 'f1', items: [] },
+      ]),
+    ).toThrow(/Duplicate element id "f1"/);
+
+    expect(() =>
+      layout([
+        {
+          id: 'f1',
+          items: [
+            { id: 't1', kind: 'text' },
+            { id: 't1', kind: 'text' },
+          ],
+        },
+      ]),
+    ).toThrow(/Duplicate element id "t1"/);
+
+    expect(() =>
+      layout([
+        {
+          id: 'f1',
+          items: [{ id: 'f1', kind: 'text' }],
+        },
+      ]),
+    ).toThrow(/Duplicate element id "f1"/);
+
+    expect(() =>
+      layout([
+        {
+          id: 'f1',
+          items: [{ id: 'shared', kind: 'text' }],
+          answers: [{ id: 'a1', items: [{ id: 'shared', kind: 'text' }] }],
+        },
+      ]),
+    ).toThrow(/Duplicate element id "shared"/);
+
+    expect(() =>
+      layout([
+        { id: 'f1', items: [], answers: [{ id: 'a1' }] },
+        { id: 'f2', items: [], answers: [{ id: 'a1' }] },
+      ]),
+    ).toThrow(/Duplicate element id "a1"/);
+  });
+
+  it('handles NaN, Infinity, -Infinity, negative, zero, and huge sizes safely', () => {
+    const res = layout(
+      [
+        {
+          id: 'f1',
+          items: [
+            { id: 'nan', kind: 'text' },
+            { id: 'inf', kind: 'text' },
+            { id: 'ninf', kind: 'text' },
+            { id: 'neg', kind: 'text' },
+            { id: 'zero', kind: 'text' },
+            { id: 'max', kind: 'image' },
+          ],
+        },
+      ],
+      {
+        viewportWidth: 1280,
+        measure: mapMeasure({
+          nan: { w: Number.NaN, h: Number.NaN },
+          inf: { w: Number.POSITIVE_INFINITY, h: 40 },
+          ninf: { w: 120, h: Number.NEGATIVE_INFINITY },
+          neg: { w: -50, h: -20 },
+          zero: { w: 0, h: 0 },
+          max: { w: Number.MAX_VALUE, h: Number.MAX_VALUE },
+        }),
+      },
+    );
+
+    const f1 = res.frames.f1!;
+    expect(Number.isFinite(res.totalWidth)).toBe(true);
+    expect(Number.isFinite(res.totalHeight)).toBe(true);
+    expect(res.items.nan).toMatchObject({ w: 0, h: 0 });
+    expect(res.items.inf).toMatchObject({ w: 0, h: 40 });
+    expect(res.items.ninf).toMatchObject({ w: 120, h: 0 });
+    expect(res.items.neg).toMatchObject({ w: 0, h: 0 });
+    expect(res.items.zero).toMatchObject({ w: 0, h: 0 });
+    const contentW = f1.w - 2 * DEFAULT_LAYOUT_OPTIONS.padding;
+    expect(res.items.max).toMatchObject({ w: contentW, h: contentW });
+    for (const r of Object.values(res.rects)) {
+      expect(Number.isFinite(r.x)).toBe(true);
+      expect(Number.isFinite(r.y)).toBe(true);
+      expect(Number.isFinite(r.w)).toBe(true);
+      expect(Number.isFinite(r.h)).toBe(true);
+      expect(r.w).toBeGreaterThanOrEqual(0);
+      expect(r.h).toBeGreaterThanOrEqual(0);
+    }
+    for (const id of ['nan', 'inf', 'ninf', 'neg', 'zero', 'max']) {
+      expect(contains(f1, res.items[id]!)).toBe(true);
+    }
+  });
 });
 
 describe('relayout', () => {
@@ -277,9 +375,50 @@ describe('relayout', () => {
     expect(next.scrollTarget).toEqual(next.frames.f4);
   });
 
-  it('throws on duplicate id in add-frame and no-ops on unknown targets', () => {
+  it('throws on duplicate ids in add-frame, add-item, add-answer and no-ops on unknown targets', () => {
     const prev = layout(sampleFrames(), { measure: mapMeasure(sampleSizes) });
-    expect(() => relayout(prev, { kind: 'add-frame', frame: { id: 'f1', items: [] } })).toThrow();
+    expect(() => relayout(prev, { kind: 'add-frame', frame: { id: 'f1', items: [] } })).toThrow(
+      /Duplicate element id "f1"/,
+    );
+    expect(() =>
+      relayout(prev, {
+        kind: 'add-frame',
+        frame: { id: 'f4', items: [{ id: 't1', kind: 'text' }] },
+      }),
+    ).toThrow(/Duplicate element id "t1"/);
+    expect(() =>
+      relayout(prev, {
+        kind: 'add-frame',
+        frame: {
+          id: 'f4',
+          items: [
+            { id: 'dup', kind: 'text' },
+            { id: 'dup', kind: 'text' },
+          ],
+        },
+      }),
+    ).toThrow(/Duplicate element id "dup"/);
+    expect(() =>
+      relayout(prev, {
+        kind: 'add-item',
+        frameId: 'f1',
+        item: { id: 't1', kind: 'text' },
+      }),
+    ).toThrow(/Duplicate element id "t1"/);
+    expect(() =>
+      relayout(prev, {
+        kind: 'add-answer',
+        frameId: 'f1',
+        answer: { id: 'a1' },
+      }),
+    ).toThrow(/Duplicate element id "a1"/);
+    expect(() =>
+      relayout(prev, {
+        kind: 'add-answer',
+        frameId: 'f1',
+        answer: { id: 'a2', items: [{ id: 't2', kind: 'text' }] },
+      }),
+    ).toThrow(/Duplicate element id "t2"/);
     expect(relayout(prev, { kind: 'resize', id: 'missing', size: { w: 10, h: 10 } })).toBe(prev);
     expect(relayout(prev, { kind: 'remove-item', id: 'missing' })).toBe(prev);
   });
@@ -346,5 +485,53 @@ describe('groupBoardElements and layoutFromBoardElements', () => {
     expect(res.frames.a1!.y).toBe(res.frames.f1!.y);
     expect(res.rects.ann1).toBeUndefined();
     expect(res.scrollTargetId).toBe('f2');
+  });
+
+  it('attaches elements whose parent is an answer frame instead of dropping them', () => {
+    const elements: BoardElement[] = [
+      { id: 'f1', author: 'tutor', parentId: null, primitive: { frame: 'Step 1' } },
+      // Deliberately placed before its parent answer frame to verify order independence.
+      { id: 'ans-before', author: 'tutor', parentId: 'a1', primitive: { text: 'Hint' } },
+      {
+        id: 'a1',
+        author: 'tutor',
+        parentId: 'f1',
+        primitive: { answer: 'mt-1', check: 'freehand' },
+      },
+      { id: 'ans-after', author: 'tutor', parentId: 'a1', primitive: { text: 'Note' } },
+      {
+        id: 'ans-ann',
+        author: 'tutor',
+        parentId: 'a1',
+        primitive: { annotate: 'a1', kind: 'arrow' },
+      },
+    ];
+
+    const grouped = groupBoardElements(elements);
+    expect(grouped[0]!.answers).toHaveLength(1);
+    expect(grouped[0]!.answers![0]!.items?.map((i) => i.id)).toEqual(['ans-before', 'ans-after']);
+
+    const res = layoutFromBoardElements(elements, {
+      viewportWidth: 1280,
+      measure: mapMeasure({
+        'ans-before': { w: 200, h: 40 },
+        'ans-after': { w: 220, h: 50 },
+      }),
+    });
+    const a1 = res.frames.a1!;
+    expect(res.items['ans-before']).toBeDefined();
+    expect(res.items['ans-after']).toBeDefined();
+    expect(res.rects['ans-ann']).toBeUndefined();
+    expect(contains(a1, res.items['ans-before']!)).toBe(true);
+    expect(contains(a1, res.items['ans-after']!)).toBe(true);
+    expect(overlaps(res.items['ans-before']!, res.items['ans-after']!)).toBe(false);
+  });
+
+  it('throws on duplicate element ids inside layoutFromBoardElements', () => {
+    const elements: BoardElement[] = [
+      { id: 'f1', author: 'tutor', parentId: null, primitive: { frame: 'First' } },
+      { id: 'f1', author: 'tutor', parentId: null, primitive: { frame: 'Second' } },
+    ];
+    expect(() => layoutFromBoardElements(elements)).toThrow(/Duplicate element id "f1"/);
   });
 });

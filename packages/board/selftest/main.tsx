@@ -196,9 +196,18 @@ const rt = {
     );
     const annotate = await errorCode(api.annotate({ annotate: ids.formula!, kind: 'arrow' }));
     const kind = await errorCode(api.update({ id: ids.note!, element: { frame: 'x' } }));
+    let badLatexId = '';
     const badLatex = await errorCode(
-      api.add({ frameId: ids.step!, element: { text: '\\frac{', latex: true } }),
+      api.add({ frameId: ids.step!, element: { text: '\\frac{', latex: true } }).then((r) => {
+        badLatexId = r.id;
+      }),
     );
+    const badLatexEl = H()
+      .excalidraw.getSceneElements()
+      .find((e) => e.id === badLatexId) as { type?: string; text?: string } | undefined;
+    const badLatexWarning = H()
+      .controller.scene()
+      .warnings.some((w) => w.id === badLatexId && w.kind === 'latex_error');
     const missing = await errorCode(api.snapshotFrame({ frameId: 'nope' }));
     const before = H().controller.tutorElements().length;
     const update = await errorCode(
@@ -216,6 +225,9 @@ const rt = {
       annotate,
       kind,
       badLatex,
+      badLatexType: badLatexEl?.type,
+      badLatexText: badLatexEl?.text,
+      badLatexWarning,
       missing,
       update,
       updatedText: note?.text,

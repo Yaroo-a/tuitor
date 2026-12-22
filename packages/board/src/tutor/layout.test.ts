@@ -1,20 +1,34 @@
 import { describe, expect, it } from 'vitest';
-import { CONTENT_W, FRAME_W, MIN_H, contains, layoutBoard, overlaps } from './layout';
+import { DEFAULT_LAYOUT_OPTIONS, contains, layout, overlaps } from '../layout';
 import { wrapText } from './text';
 
-describe('layoutBoard', () => {
-  const lay = layoutBoard([
-    {
-      id: 'f1',
-      items: [
-        { id: 'a', w: 200, h: 40 },
-        { id: 'b', w: 900, h: 90 },
-      ],
-      answerId: 'ans1',
-    },
-    { id: 'f2', items: Array.from({ length: 8 }, (_, i) => ({ id: `c${i}`, w: 300, h: 60 })) },
-    { id: 'f3', items: [] },
-  ]);
+const FRAME_W = DEFAULT_LAYOUT_OPTIONS.maxFrameWidth;
+const CONTENT_W = FRAME_W - 2 * DEFAULT_LAYOUT_OPTIONS.padding;
+const MIN_H = DEFAULT_LAYOUT_OPTIONS.minFrameHeight;
+
+describe('layout (tutor integration)', () => {
+  const lay = layout(
+    [
+      {
+        id: 'f1',
+        items: [
+          { id: 'a', kind: 'text', size: { w: 200, h: 40 } },
+          { id: 'b', kind: 'text', size: { w: 900, h: 90 } },
+        ],
+        answers: [{ id: 'ans1', items: [] }],
+      },
+      {
+        id: 'f2',
+        items: Array.from({ length: 8 }, (_, i) => ({
+          id: `c${i}`,
+          kind: 'text' as const,
+          size: { w: 300, h: 60 },
+        })),
+      },
+      { id: 'f3', items: [] },
+    ],
+    { viewportWidth: DEFAULT_LAYOUT_OPTIONS.viewportWidth },
+  );
   const frames = Object.values(lay.frames);
 
   it('places frames top-down without overlaps, answer frames to the right', () => {

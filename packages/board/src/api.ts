@@ -2,6 +2,10 @@
 // with the contract schema at the boundary, applies the change to the tutor document, re-derives
 // the scene, and validates its output. Errors are `BoardApiError` with a typed `code`.
 // The model never passes coordinates: the contract has no geometry fields (strict objects).
+// Note on invalid LaTeX: `AddElementResult` / `UpdateElementResult` are strict `{ id }` objects
+// with no `warning` field in `@tutor/contracts`, so `add`/`update` return `{ id }` while
+// `buildTutorScene` renders the failed formula as a marked plain text element ("⚠ " + source)
+// and records a `SceneWarning` on `TutorSceneSpec.warnings`.
 import {
   boardApiSchemas,
   type AnswerValue,

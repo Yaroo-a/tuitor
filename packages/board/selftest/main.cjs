@@ -211,8 +211,15 @@ async function runSelfTest(win) {
         probe.annotate === 'unsupported_primitive' &&
         probe.coords === 'invalid_input' &&
         probe.kind === 'kind_mismatch' &&
-        probe.badLatex === 'invalid_input' &&
         probe.missing === 'not_found',
+      probe,
+    );
+    check(
+      'BoardApi renders invalid LaTeX as marked text with a warning without throwing or rolling back',
+      probe.badLatex === 'ok' &&
+        probe.badLatexType === 'text' &&
+        probe.badLatexText === '⚠ \\frac{' &&
+        probe.badLatexWarning === true,
       probe,
     );
     check(

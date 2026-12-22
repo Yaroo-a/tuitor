@@ -3,7 +3,7 @@
 // from ordered frames, intrinsic sizes returned by the injected `measure` callback, and options.
 import type { BoardElement, PrimitiveKind } from '@tutor/contracts';
 
-/** Axis-aligned rectangle in layout/scene px. Compatible with `tutor/layout.ts` `Rect`. */
+/** Axis-aligned rectangle in layout/scene px. */
 export interface Rect {
   readonly x: number;
   readonly y: number;

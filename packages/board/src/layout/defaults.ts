@@ -1,5 +1,4 @@
 // Default numeric parameters and option normalization for the layout engine.
-// Values align with `packages/board/src/tutor/layout.ts` so integration stays seamless.
 import type { LayoutOptions, ResolvedLayoutOptions } from './types';
 
 export const DEFAULT_LAYOUT_OPTIONS: ResolvedLayoutOptions = {

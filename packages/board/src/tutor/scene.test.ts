@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BoardElementId } from '@tutor/contracts';
-import { BoardApiError } from '../errors';
+import { contains, overlaps, type Rect } from '../layout';
 import { TutorDocument } from './document';
-import { contains, overlaps, type Rect } from './layout';
-import { ANSWER_TITLE, ORIGIN, buildTutorScene } from './scene';
+import { ANSWER_TITLE, LATEX_ERROR_PREFIX, ORIGIN, buildTutorScene } from './scene';
 
 function demo() {
   const doc = new TutorDocument();
@@ -39,8 +38,11 @@ describe('buildTutorScene', () => {
   });
 
   it('renders LaTeX as a MathJax SVG file (fully offline, light palette)', () => {
-    const img = byId.get(d.formula) as { fileId: string };
-    const file = s.files.find((f) => f.id === img.fileId)!;
+    const img = byId.get(d.formula);
+    expect(img).toBeDefined();
+    expect(img?.type).toBe('image');
+    const fileId = (img as unknown as { fileId: string }).fileId;
+    const file = s.files.find((f) => f.id === fileId)!;
     expect(file.mimeType).toBe('image/svg+xml');
     const svg = atob(file.dataURL.split(',')[1]!);
     expect(svg).toMatch(/^<svg/);
@@ -66,12 +68,82 @@ describe('buildTutorScene', () => {
 
   it('starts at the origin offset (Excalidraw treats a frame at 0,0 as unset)', () => {
     expect(s.frames[d.step]).toMatchObject({ x: ORIGIN.x, y: ORIGIN.y });
+    expect(s.warnings).toEqual([]);
   });
 
-  it('rejects LaTeX that does not parse with a typed error', () => {
+  it('renders {"text":"Y = C + I + G","latex":true} as a MathJax SVG formula image', () => {
+    const doc = new TutorDocument();
+    const f = doc.add({ element: { frame: 'Macro' } }).id;
+    const eq1 = doc.add({ frameId: f, element: { text: 'Y = C + I + G', latex: true } }).id;
+    const eq2 = doc.add({ frameId: f, element: { text: 'Y = C + I + G', latex: true } }).id;
+    const scene = buildTutorScene(doc.list());
+    const sk1 = scene.skeletons.find((k) => k.id === eq1);
+    const sk2 = scene.skeletons.find((k) => k.id === eq2);
+    expect(sk1).toBeDefined();
+    expect(sk2).toBeDefined();
+    expect(sk1).toMatchObject({ type: 'image', customData: { part: 'formula' } });
+    expect(sk2?.type).toBe('image');
+    const img1 = sk1 as unknown as { fileId: string; width: number; height: number };
+    const img2 = sk2 as unknown as { fileId: string };
+    expect(img1.width).toBeGreaterThan(0);
+    expect(img1.height).toBeGreaterThan(0);
+    // Identical formulas reuse the same embedded SVG file.
+    expect(img2.fileId).toBe(img1.fileId);
+    expect(scene.files).toHaveLength(1);
+    expect(scene.warnings).toEqual([]);
+    const svg = atob(scene.files[0]!.dataURL.split(',')[1]!);
+    expect(svg).toMatch(/^<svg/);
+    expect(svg).not.toContain('currentColor');
+  });
+
+  it('renders invalid LaTeX as marked plain text with a warning instead of throwing', () => {
     const doc = new TutorDocument();
     const f = doc.add({ element: { frame: 'F' } }).id;
-    doc.add({ frameId: f, element: { text: '\\frac{1}{', latex: true } });
-    expect(() => buildTutorScene(doc.list())).toThrow(BoardApiError);
+    const good = doc.add({ frameId: f, element: { text: 'Y = C + I + G', latex: true } }).id;
+    const bad = doc.add({ frameId: f, element: { text: '\\frac{1}{', latex: true } }).id;
+    const unknown = doc.add({ frameId: f, element: { text: '\\notarealcommand', latex: true } }).id;
+    const scene = buildTutorScene(doc.list());
+
+    const goodSk = scene.skeletons.find((k) => k.id === good);
+    const badSk = scene.skeletons.find((k) => k.id === bad);
+    const unknownSk = scene.skeletons.find((k) => k.id === unknown);
+
+    expect(goodSk).toMatchObject({ type: 'image', customData: { part: 'formula' } });
+    expect(badSk).toMatchObject({
+      type: 'text',
+      text: `${LATEX_ERROR_PREFIX}\\frac{1}{`,
+      customData: { author: 'tutor', boardId: bad, part: 'text' },
+    });
+    expect(unknownSk).toMatchObject({
+      type: 'text',
+      text: `${LATEX_ERROR_PREFIX}\\notarealcommand`,
+    });
+    expect(scene.warnings).toHaveLength(2);
+    expect(scene.warnings[0]).toMatchObject({
+      id: bad,
+      kind: 'latex_error',
+      source: '\\frac{1}{',
+    });
+    expect(scene.warnings[1]).toMatchObject({
+      id: unknown,
+      kind: 'latex_error',
+      source: '\\notarealcommand',
+    });
+    // Fallback text is measured and contained inside its frame without overlaps.
+    const fr = scene.frames[f]!;
+    expect(contains(fr, scene.items[good]!)).toBe(true);
+    expect(contains(fr, scene.items[bad]!)).toBe(true);
+    expect(overlaps(scene.items[good]!, scene.items[bad]!)).toBe(false);
+    expect(overlaps(scene.items[bad]!, scene.items[unknown]!)).toBe(false);
+  });
+
+  it('places the answer frame below its tutor frame when viewportWidth is narrow', () => {
+    const doc = new TutorDocument();
+    const f = doc.add({ element: { frame: 'Narrow' } }).id;
+    doc.add({ frameId: f, element: { text: 'Тест' } });
+    const a = doc.add({ frameId: f, element: { answer: 'mt-n', check: 'freehand' } }).id;
+    const scene = buildTutorScene(doc.list(), { viewportWidth: 500 });
+    expect(scene.frames[a]!.x).toBe(scene.frames[f]!.x);
+    expect(scene.frames[a]!.y).toBeGreaterThan(scene.frames[f]!.y + scene.frames[f]!.h);
   });
 });

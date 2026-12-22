@@ -53,4 +53,11 @@ export {
 } from './layout';
 export { SUPPORTED_KINDS, TutorDocument } from './tutor/document';
 export { guardTutor, isTutor, semanticKey } from './tutor/guard';
-export { ANSWER_TITLE, buildTutorScene, type TutorSceneSpec } from './tutor/scene';
+export {
+  ANSWER_TITLE,
+  LATEX_ERROR_PREFIX,
+  buildTutorScene,
+  type BuildTutorSceneOptions,
+  type SceneWarning,
+  type TutorSceneSpec,
+} from './tutor/scene';

@@ -1490,6 +1490,109 @@ async function runSelfTest(win) {
         verdictAfterErase,
       },
     );
+    // 20 long comments must stay compact (≤ 440×220 px, ≤ 10% of the visible 1280×860 board)
+    // and never capture the pen: drawing through and next to the panel must both succeed.
+    const longText =
+      'Дуже довгий коментар до кроку розвʼязку: перевір, чи правильно перенесено доданки, ' +
+      'чи не загублено знак мінус під час розкриття дужок і чи узгоджені одиниці вимірювання у фінальній відповіді.';
+    const longVerdict = {
+      taskId: 'mt-freehand',
+      frameId: verdictDemo.answerId,
+      status: 'wrong',
+      summary: `${longText} ${longText}`,
+      comments: Array.from({ length: 20 }, (_, i) =>
+        i < 19
+          ? {
+              text: `${i + 1}. ${longText}`,
+              region: {
+                x: 0.05 + (i % 4) * 0.22,
+                y: 0.08 + Math.floor(i / 4) * 0.16,
+                width: 0.16,
+                height: 0.1,
+              },
+            }
+          : { text: `20. ${longText}` },
+      ),
+      checkedBy: 'model',
+    };
+    await B(`showVerdict(${JSON.stringify(longVerdict)})`);
+    await frames(wc, 5);
+    const vpVerdict = await B('viewport()');
+    let longUi = await B(`verdictUi(${JSON.stringify(verdictDemo.answerId)})`);
+    // If the panel extends past the bottom edge after focusing the frame, pan up slightly so the
+    // pen test draws across the visible panel interior.
+    if (longUi && longUi.panelRect && longUi.panelRect.y + longUi.panelRect.h > vpVerdict.h - 10) {
+      const shiftY = vpVerdict.h - 20 - (longUi.panelRect.y + longUi.panelRect.h);
+      await B(`panBy(0, ${Math.round(shiftY)})`);
+      await frames(wc, 4);
+      longUi = await B(`verdictUi(${JSON.stringify(verdictDemo.answerId)})`);
+    }
+    const panelAreaShare =
+      longUi && longUi.panelRect
+        ? (longUi.panelRect.w * longUi.panelRect.h) / (vpVerdict.w * vpVerdict.h)
+        : 1;
+    await B("setTool('freedraw')");
+    const pRect = longUi && longUi.panelRect;
+    const panelY = pRect
+      ? Math.max(40, Math.min(vpVerdict.h - 40, Math.round(pRect.y + pRect.h * 0.5)))
+      : 0;
+    const throughPanelPts = pRect
+      ? Array.from({ length: 14 }, (_, i) => ({
+          x: Math.max(
+            20,
+            Math.min(vpVerdict.w - 20, Math.round(pRect.x + pRect.w * (0.1 + (0.8 * i) / 13))),
+          ),
+          y: panelY,
+        }))
+      : [];
+    const sideRight = pRect ? pRect.x + pRect.w + 30 : 0;
+    const sideStartX =
+      pRect && sideRight + 80 < vpVerdict.w - 20
+        ? Math.round(sideRight)
+        : Math.max(280, Math.round((pRect ? pRect.x : 400) - 110));
+    const nextToPanelPts = Array.from({ length: 12 }, (_, i) => ({
+      x: Math.min(vpVerdict.w - 20, sideStartX + i * 7),
+      y: panelY,
+    }));
+    const throughPanelStroke = pRect
+      ? await drawNewStroke(() => penStroke(wc, throughPanelPts, () => 0.65))
+      : null;
+    const nextToPanelStroke = pRect
+      ? await drawNewStroke(() => penStroke(wc, nextToPanelPts, () => 0.65))
+      : null;
+    const longUiAfterDraw = await B(`verdictUi(${JSON.stringify(verdictDemo.answerId)})`);
+    M.board07LongVerdict = {
+      viewport: vpVerdict,
+      panelRect: pRect,
+      panelAreaShare: Math.round(panelAreaShare * 10000) / 10000,
+      commentsCount: longUi && longUi.comments.length,
+      visibleCommentsCount: longUi && longUi.visibleCommentsCount,
+      throughPanelPoints: throughPanelStroke && throughPanelStroke.points,
+      nextToPanelPoints: nextToPanelStroke && nextToPanelStroke.points,
+    };
+    check(
+      'verdict overlay (20 long comments): ≤ 440×220 px (≤ 10% of board), pointer-events none throughout, pen draws through and next to the panel',
+      longUi &&
+        longUi.comments.length === 20 &&
+        longUi.visibleCommentsCount === 3 &&
+        pRect &&
+        pRect.w <= 440 &&
+        pRect.h <= 220 &&
+        panelAreaShare <= 0.1 &&
+        longUi.overlayPointerEvents === 'none' &&
+        longUi.panelPointerEvents === 'none' &&
+        longUi.regions.every((r) => r.pointerEvents === 'none') &&
+        longUi.commentPointerEvents.every((p) => p === 'none') &&
+        throughPanelStroke &&
+        throughPanelStroke.points >= 2 &&
+        nextToPanelStroke &&
+        nextToPanelStroke.points >= 2 &&
+        longUiAfterDraw &&
+        longUiAfterDraw.comments.length === 20 &&
+        longUiAfterDraw.visibleCommentsCount === 3,
+      M.board07LongVerdict,
+    );
+
     await B(`clearVerdict(${JSON.stringify(verdictDemo.answerId)})`);
     await frames(wc, 2);
     const verdictAfterClear = await B(`verdictUi(${JSON.stringify(verdictDemo.answerId)})`);

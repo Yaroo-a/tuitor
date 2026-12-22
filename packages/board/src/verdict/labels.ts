@@ -16,6 +16,8 @@ export interface VerdictLabels {
   readonly wholeFrameLabel: string;
   /** Accessible label for the ordered comments list. */
   readonly commentsAria: string;
+  /** Compact visual notice when more comments exist than fit inside the panel height cap. */
+  readonly moreComments: (hiddenCount: number) => string;
 }
 
 export interface PartialVerdictLabels extends Partial<
@@ -40,6 +42,7 @@ export const DEFAULT_VERDICT_LABELS: VerdictLabels = {
   staleNotice: 'Відповідь змінено після перевірки',
   wholeFrameLabel: 'Увесь фрейм',
   commentsAria: 'Коментарі до відповіді',
+  moreComments: (hiddenCount) => `Ще коментарів: ${hiddenCount}`,
 };
 
 /** Merge optional caller overrides over `DEFAULT_VERDICT_LABELS`. */

@@ -33,8 +33,9 @@ export interface InkUpdate {
    */
   readonly touched: readonly string[];
   /**
-   * Answer frames that lost ink of a non-excluded stroke (erased, undone, or moved out) since the
-   * previous update. Excluded strokes dropped during a question reset are not reported here.
+   * Answer frames that lost ink of a non-excluded stroke because the stroke's own geometry changed
+   * or it was deleted/undone since the previous update. Frame moves/resizes and exclusion updates
+   * never report `erased`.
    */
   readonly erased: readonly string[];
   /** Whether any frame's stroke count differs from the previous update. */
@@ -93,7 +94,7 @@ export class InkIndex {
           prev.frameId === el.frameId;
         if (sameGeometry && !framesChanged) continue;
         const inside = this.framesWithInk(el, excludedStrokeIds);
-        if (!excludedChanged) {
+        if (!sameGeometry) {
           for (const id of prev.inside) {
             if (!inside.includes(id)) erasedSet.add(id);
           }
@@ -121,9 +122,7 @@ export class InkIndex {
     if (this.entries.size !== present) {
       for (const [id, entry] of this.entries) {
         if (entry.seen === generation) continue;
-        if (!excludedChanged) {
-          for (const frameId of entry.inside) erasedSet.add(frameId);
-        }
+        for (const frameId of entry.inside) erasedSet.add(frameId);
         this.move(entry.inside, NONE);
         this.entries.delete(id);
       }

@@ -17,6 +17,15 @@ export const VERDICT_PANEL_GAP_PX = 6;
 export const VERDICT_PANEL_MAX_WIDTH_PX = 440;
 /** Minimum panel width (CSS px) so narrow frames at low zoom stay readable. */
 export const VERDICT_PANEL_MIN_WIDTH_PX = 240;
+/** Maximum rendered panel height (CSS px) so even 20 long comments stay compact. */
+export const VERDICT_PANEL_MAX_HEIGHT_PX = 220;
+/**
+ * Maximum number of comments displayed visually in the compact panel. All comments stay in the
+ * DOM `<ol>` in order so assistive technology can read every comment in full.
+ */
+export const VERDICT_PANEL_VISIBLE_COMMENTS = 3;
+/** Maximum share of a 1280×860 visible board the compact verdict panel may cover (`440×220`). */
+export const VERDICT_PANEL_MAX_BOARD_SHARE = 0.1;
 
 export interface ClampedNormalizedRegion {
   readonly x: number;

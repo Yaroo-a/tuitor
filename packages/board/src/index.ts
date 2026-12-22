@@ -41,7 +41,12 @@ export {
   type BoardProps,
   type BoardTheme,
 } from './Board';
-export { createBoardApi, type BoardEngine, type ExtendedBoardApi } from './api';
+export {
+  createBoardApi,
+  type BoardEngine,
+  type BoardSyncResult,
+  type ExtendedBoardApi,
+} from './api';
 export {
   BoardController,
   SNAPSHOT_SCALE,
@@ -153,8 +158,11 @@ export {
   MIN_VERDICT_REGION_PX,
   VERDICT_BADGE_PX,
   VERDICT_PANEL_GAP_PX,
+  VERDICT_PANEL_MAX_BOARD_SHARE,
+  VERDICT_PANEL_MAX_HEIGHT_PX,
   VERDICT_PANEL_MAX_WIDTH_PX,
   VERDICT_PANEL_MIN_WIDTH_PX,
+  VERDICT_PANEL_VISIBLE_COMMENTS,
   VerdictFrameView,
   VerdictOverlay,
   computeVerdictPanelRect,

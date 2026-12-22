@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FrameSnapshot, type AnswerValue } from '@tutor/contracts';
-import { createBoardApi, type BoardEngine } from './api';
+import { createBoardApi, type BoardEngine, type BoardSyncResult } from './api';
 import { BoardApiError, type BoardApiErrorCode } from './errors';
 import { TutorDocument } from './tutor/document';
 import { LATEX_ERROR_PREFIX, buildTutorScene, type TutorSceneSpec } from './tutor/scene';
@@ -225,6 +225,27 @@ describe('BoardApi facade', () => {
     expect(fixed.warning).toBeUndefined();
     expect(lastScene().warnings).toHaveLength(1);
     expect(lastScene().warnings[0]?.id).toBe(bad.id);
+  });
+
+  it('uses typed BoardSyncResult warnings without leaking raw parser messages', async () => {
+    const sync = vi.fn((): BoardSyncResult => ({
+      warnings: [
+        {
+          id: 't2',
+          kind: 'latex_error',
+          message: 'secret parser detail',
+          source: '\\broken{',
+        },
+      ],
+    }));
+    const { api } = engine({ sync });
+    const f = await api.add({ element: { frame: 'F' } });
+    expect(f.warning).toBeUndefined();
+    const t = await api.add({ frameId: f.id, element: { text: '\\broken{', latex: true } });
+    expect(t.id).toBe('t2');
+    expect(t.warning).toMatchObject({ code: 'latex_invalid' });
+    expect(t.warning?.message).not.toContain('secret parser detail');
+    expect(t.warning?.message).not.toContain('\\broken{');
   });
 
   it('reverts the document when sync throws during add or update', async () => {

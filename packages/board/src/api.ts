@@ -17,6 +17,12 @@ import type { z } from 'zod';
 import type { CurveCatalog } from './curves';
 import { BoardApiError, isBoardApiError } from './errors';
 import { assertSupported, type TutorDocument } from './tutor/document';
+import type { SceneWarning } from './tutor/scene';
+
+/** Return value of `BoardEngine.sync()` carrying non-fatal render warnings. */
+export interface BoardSyncResult {
+  readonly warnings: readonly SceneWarning[];
+}
 
 /** What the facade needs from the board (BoardController in the app, a fake in unit tests). */
 export interface BoardEngine {
@@ -24,7 +30,7 @@ export interface BoardEngine {
   /** Optional curve catalogue for early `unknown_curve` validation before mutating the document. */
   readonly catalog?: CurveCatalog | undefined;
   /** Re-derive and write the tutor layer. Throws on content that cannot be rendered. */
-  sync(): unknown;
+  sync(): BoardSyncResult;
   /** base64 PNG of exactly one frame (tutor or answer frame). */
   snapshotPng(frameId: string): Promise<{ data: string }>;
   answerValue(frameId: string): AnswerValue | null;
@@ -53,17 +59,11 @@ function parse<S extends z.ZodType>(schema: S, input: unknown, method: string): 
 const LATEX_INVALID_WARNING_MESSAGE = 'Invalid LaTeX formula was rendered as marked plain text.';
 
 /** Map a `SceneWarning` for `elementId` only to the contract `BoardElementWarning`. */
-function elementWarning(syncResult: unknown, elementId: string): BoardElementWarning | undefined {
-  if (typeof syncResult !== 'object' || syncResult === null || !('warnings' in syncResult)) {
-    return undefined;
-  }
-  const warnings = (syncResult as { readonly warnings?: unknown }).warnings;
-  if (!Array.isArray(warnings)) return undefined;
-  const found = warnings.some((w: unknown) => {
-    if (typeof w !== 'object' || w === null) return false;
-    const record = w as { readonly id?: unknown; readonly kind?: unknown };
-    return record.id === elementId && record.kind === 'latex_error';
-  });
+function elementWarning(
+  syncResult: BoardSyncResult,
+  elementId: string,
+): BoardElementWarning | undefined {
+  const found = syncResult.warnings.some((w) => w.id === elementId && w.kind === 'latex_error');
   if (!found) return undefined;
   return {
     code: 'latex_invalid',
@@ -72,7 +72,7 @@ function elementWarning(syncResult: unknown, elementId: string): BoardElementWar
 }
 
 /** Run a sync; on failure revert the document change and rethrow as a typed error. */
-function syncOrRevert(engine: BoardEngine, revert: () => void): unknown {
+function syncOrRevert(engine: BoardEngine, revert: () => void): BoardSyncResult {
   try {
     return engine.sync();
   } catch (e) {

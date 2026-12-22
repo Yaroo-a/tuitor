@@ -937,10 +937,12 @@ const rt = {
       .map((e) => ({ id: e.id, x: e.x, y: e.y, w: e.width, h: e.height }))
       .sort((a, b) => a.id.localeCompare(b.id)),
   verdictUi: (frameId: string) => {
+    const overlay = document.querySelector<HTMLElement>('.tutor-verdict-overlay');
     const root = document.querySelector(`[data-verdict-frame-id="${frameId}"]`);
     if (!root) return null;
     const status = root.querySelector('[role="status"]');
     const panel = root.querySelector<HTMLElement>(`[data-verdict-panel-for="${frameId}"]`);
+    const panelRect = panel ? panel.getBoundingClientRect() : null;
     const regions = [...root.querySelectorAll<HTMLElement>('[data-verdict-region-index]')].map(
       (el) => {
         const r = el.getBoundingClientRect();
@@ -954,18 +956,26 @@ const rt = {
         };
       },
     );
-    const comments = [...root.querySelectorAll<HTMLElement>('.tutor-verdict-comment')].map(
-      (el) => ({
-        index: Number(el.dataset.commentIndex),
-        scope: el.dataset.commentScope ?? null,
-        text: el.querySelector('.tutor-verdict-comment-text')?.textContent ?? '',
-      }),
-    );
+    const commentEls = [...root.querySelectorAll<HTMLElement>('.tutor-verdict-comment')];
+    const comments = commentEls.map((el) => ({
+      index: Number(el.dataset.commentIndex),
+      scope: el.dataset.commentScope ?? null,
+      text: el.querySelector('.tutor-verdict-comment-text')?.textContent ?? '',
+    }));
+    const visibleCommentsCount = commentEls.filter(
+      (el) => !el.classList.contains('tutor-verdict-sr-only'),
+    ).length;
     return {
       status: root.getAttribute('data-verdict-status'),
       stale: root.getAttribute('data-verdict-stale') === 'true',
       statusText: status?.textContent ?? '',
+      overlayPointerEvents: overlay ? getComputedStyle(overlay).pointerEvents : null,
       panelPointerEvents: panel ? getComputedStyle(panel).pointerEvents : null,
+      panelRect: panelRect
+        ? { x: panelRect.x, y: panelRect.y, w: panelRect.width, h: panelRect.height }
+        : null,
+      commentPointerEvents: commentEls.map((el) => getComputedStyle(el).pointerEvents),
+      visibleCommentsCount,
       regions,
       comments,
     };

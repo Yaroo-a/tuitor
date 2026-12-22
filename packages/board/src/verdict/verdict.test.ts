@@ -1,16 +1,22 @@
+import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Verdict } from '@tutor/contracts';
+import type { BoardController } from '../controller';
 import { BoardApiError } from '../errors';
 import {
   DEFAULT_VERDICT_LABELS,
   MIN_VERDICT_REGION_PX,
   VERDICT_BADGE_PX,
   VERDICT_PANEL_GAP_PX,
+  VERDICT_PANEL_MAX_BOARD_SHARE,
+  VERDICT_PANEL_MAX_HEIGHT_PX,
   VERDICT_PANEL_MAX_WIDTH_PX,
   VERDICT_PANEL_MIN_WIDTH_PX,
+  VERDICT_PANEL_VISIBLE_COMMENTS,
   VerdictFrameView,
+  VerdictOverlay,
   computeVerdictPanelRect,
   computeVerdictRegionLayout,
   normalizeVerdictRegion,
@@ -239,12 +245,20 @@ describe('resolveVerdictLabels', () => {
     const labels = resolveVerdictLabels({
       status: { wrong: 'Спробуй ще' },
       statusSymbol: { correct: 'OK' },
+      moreComments: (n) => `+${n}`,
     });
     expect(labels.status).toEqual({ ...DEFAULT_VERDICT_LABELS.status, wrong: 'Спробуй ще' });
     expect(labels.statusSymbol).toEqual({
       ...DEFAULT_VERDICT_LABELS.statusSymbol,
       correct: 'OK',
     });
+    expect(labels.moreComments(5)).toBe('+5');
+  });
+
+  it('caps maximum panel footprint within the documented board share at 1280×860', () => {
+    const share = (VERDICT_PANEL_MAX_WIDTH_PX * VERDICT_PANEL_MAX_HEIGHT_PX) / (1280 * 860);
+    expect(share).toBeLessThanOrEqual(VERDICT_PANEL_MAX_BOARD_SHARE);
+    expect(share).toBeCloseTo(0.0879, 3);
   });
 });
 
@@ -292,12 +306,28 @@ describe('VerdictFrameView SSR rendering', () => {
     );
 
     expect(html).toContain('role="status"');
+    expect(html).toContain('aria-live="polite"');
+    expect(html).toContain('aria-atomic="true"');
+    expect(html).toContain('role="group"');
     expect(html).toContain('data-verdict-status="wrong"');
     expect(html).toContain('data-verdict-stale="true"');
+    expect(html).toContain(`max-height:${VERDICT_PANEL_MAX_HEIGHT_PX}px`);
     expect(html).toContain(DEFAULT_VERDICT_LABELS.status.wrong);
     expect(html).toContain(DEFAULT_VERDICT_LABELS.statusSymbol.wrong);
     expect(html).toContain(DEFAULT_VERDICT_LABELS.staleNotice);
     expect(html).toContain(DEFAULT_VERDICT_LABELS.wholeFrameLabel);
+    expect(html).toContain(
+      DEFAULT_VERDICT_LABELS.moreComments(20 - VERDICT_PANEL_VISIBLE_COMMENTS),
+    );
+
+    // Dedicated live region sits outside the pan/zoom-transformed panel so viewport moves do not
+    // re-announce it; decorative symbols are hidden from assistive technology.
+    const panelStart = html.indexOf('data-verdict-panel-for="a1"');
+    const statusPos = html.indexOf('role="status"');
+    expect(statusPos).toBeGreaterThan(-1);
+    expect(statusPos).toBeLessThan(panelStart);
+    expect(html).toMatch(/class="tutor-verdict-symbol"[^>]*aria-hidden="true"/);
+    expect(html).toMatch(/class="tutor-verdict-more"[^>]*aria-hidden="true"/);
 
     // Hostile HTML must be escaped as text, never emitted as live tags/attributes.
     expect(html).not.toContain('<script');
@@ -306,13 +336,97 @@ describe('VerdictFrameView SSR rendering', () => {
     expect(html).toContain('&lt;script&gt;');
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
 
-    // All 20 comments rendered in order inside <ol>; 19 have region overlays, 1 is whole-frame.
+    // All 20 comments rendered in order inside <ol>; only the first 3 are visually shown while
+    // 4..20 remain available to assistive technology via tutor-verdict-sr-only.
     expect(html).toContain('<ol class="tutor-verdict-comments"');
     const indices = [...html.matchAll(/data-comment-index="(\d+)"/g)].map((m) => Number(m[1]));
     expect(indices).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
-    const regionCount = [...html.matchAll(/data-verdict-region-index="/g)].length;
-    expect(regionCount).toBe(19);
+    const values = [...html.matchAll(/<li[^>]*value="(\d+)"/g)].map((m) => Number(m[1]));
+    expect(values).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
+    const overflowCount = [...html.matchAll(/data-comment-overflow="true"/g)].length;
+    expect(overflowCount).toBe(20 - VERDICT_PANEL_VISIBLE_COMMENTS);
+    const regionIndices = [...html.matchAll(/data-verdict-region-index="(\d+)"/g)].map((m) =>
+      Number(m[1]),
+    );
+    expect(regionIndices).toHaveLength(19);
+    for (const rIdx of regionIndices) {
+      expect(html).toContain(`data-comment-scope="region" data-comment-index="${rIdx}"`);
+    }
     expect(html).toContain('data-comment-scope="frame"');
-    expect(html).not.toContain('pointer-events:auto');
+    // Region duplicate numeric markers are aria-hidden; the whole-frame marker stays readable.
+    expect(html).toMatch(/class="tutor-verdict-comment-marker"[^>]*aria-hidden="true">1<\/span>/);
+    expect(html).toContain(
+      `<span class="tutor-verdict-comment-marker">${DEFAULT_VERDICT_LABELS.wholeFrameLabel}</span>`,
+    );
+    expect(html).not.toMatch(/pointer-events\s*:\s*(?!none\b)/i);
+  });
+
+  it('keeps pointer-events disabled on overlay root, regions, panel, and comments in SSR and CSS', () => {
+    const verdict: Verdict = {
+      taskId: 'mt-1',
+      frameId: 'a1',
+      status: 'partial',
+      summary: 'Перевір.',
+      comments: [
+        { text: 'Область', region: { x: 0.1, y: 0.1, width: 0.3, height: 0.2 } },
+        { text: 'Увесь фрейм' },
+      ],
+      checkedBy: 'model',
+    };
+    const fakeController = {
+      tryScene: () => ({ frames: { a1: { x: 40, y: 40, w: 360, h: 280 } } }),
+      verdictEntries: () => new Map<string, VerdictEntry>([['a1', { verdict, stale: false }]]),
+      subscribeVerdicts: () => () => {},
+      subscribeAnswers: () => () => {},
+    } as unknown as BoardController;
+
+    const overlayHtml = renderToStaticMarkup(
+      createElement(VerdictOverlay, {
+        controller: fakeController,
+        viewport: { scrollX: 0, scrollY: 0, zoom: 1 },
+        offset: { x: 0, y: 0 },
+      }),
+    );
+    expect(overlayHtml).toContain('class="tutor-verdict-overlay"');
+    expect(overlayHtml).not.toMatch(/pointer-events\s*:\s*(?!none\b)/i);
+
+    const css = readFileSync(new URL('../board.css', import.meta.url), 'utf8').replace(
+      /\/\*[\s\S]*?\*\//g,
+      '',
+    );
+    const blocks = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+      selector: m[1]!.trim(),
+      body: m[2]!.trim(),
+    }));
+    const verdictBlocks = blocks.filter((b) => b.selector.includes('.tutor-verdict'));
+    expect(verdictBlocks.length).toBeGreaterThan(0);
+
+    for (const block of verdictBlocks) {
+      const matches = [...block.body.matchAll(/pointer-events\s*:\s*([^;]+)/gi)];
+      for (const match of matches) {
+        expect(match[1]!.trim().toLowerCase(), block.selector).toBe('none');
+      }
+    }
+
+    const requiredNone = [
+      '.tutor-verdict-overlay',
+      '.tutor-verdict-frame',
+      '.tutor-verdict-region',
+      '.tutor-verdict-badge',
+      '.tutor-verdict-panel',
+      '.tutor-verdict-comments',
+      '.tutor-verdict-comment',
+      '.tutor-verdict-comment-text',
+      '.tutor-verdict-summary',
+      '.tutor-verdict-more',
+      '.tutor-verdict-sr-only',
+    ];
+    for (const sel of requiredNone) {
+      const block = blocks.find((b) => b.selector === sel);
+      expect(block, `missing CSS rule for ${sel}`).toBeDefined();
+      expect(block!.body, `missing pointer-events: none for ${sel}`).toMatch(
+        /pointer-events\s*:\s*none/i,
+      );
+    }
   });
 });

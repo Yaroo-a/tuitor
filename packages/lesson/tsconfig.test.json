@@ -9,7 +9,8 @@
   "references": [
     { "path": "./tsconfig.src.json" },
     { "path": "../contracts/tsconfig.src.json" },
-    { "path": "../checkers/tsconfig.src.json" }
+    { "path": "../checkers/tsconfig.src.json" },
+    { "path": "../testkit/tsconfig.json" }
   ],
   "include": ["src/**/*.test.ts"]
 }

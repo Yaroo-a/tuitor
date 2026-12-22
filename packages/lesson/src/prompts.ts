@@ -4,6 +4,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MAX_MODEL_RELATIVE_TOLERANCE, MAX_MODEL_ZERO_TOLERANCE } from '@tutor/contracts';
 import type { LessonTemplate, LessonTemplateStage } from '@tutor/contracts';
 
 export interface TutorPromptTexts {
@@ -57,6 +58,8 @@ export function buildSystemPrompt(
     topic: context.topic,
     lessonContext: extra,
     stageList: template.stages.map((s) => `${s.id} («${s.title}»)`).join(' → '),
+    maxRelativeTolerancePercent: String(MAX_MODEL_RELATIVE_TOLERANCE * 100),
+    maxZeroTolerance: String(MAX_MODEL_ZERO_TOLERANCE),
   });
 }
 

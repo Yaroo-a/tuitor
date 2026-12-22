@@ -331,6 +331,10 @@ importers:
       '@tutor/contracts':
         specifier: workspace:*
         version: link:../contracts
+    devDependencies:
+      '@tutor/testkit':
+        specifier: workspace:*
+        version: link:../testkit
 
   packages/mcp-server:
     dependencies:

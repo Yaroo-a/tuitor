@@ -19,6 +19,9 @@ export type {
   LessonPhase,
   LessonRunnerOptions,
   LessonRunnerState,
+  PublicCheckResult,
+  PublicNeedsModelResult,
   StallReason,
-  ToolResultReport,
+  ToolReportOutcome,
+  ToolReportRejectionCode,
 } from './runner.js';

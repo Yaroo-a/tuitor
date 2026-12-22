@@ -1,27 +1,39 @@
-// Minimal lesson runner (LESSON-01): one stage «case → micro-task».
+// Lesson runner (LESSON-01, updated for CONTRACT-08 in LESSON-07).
 //
 // Flow: runStage() sends the stage prompt (system prompt only on the first turn) to the agent
-// session; the agent builds the board through MCP tools; the host (MCP server) reports the tool
-// results to the runner via reportToolResult(); when an answer frame and its micro-task are known
+// session; the agent registers a micro-task via `lesson_set_micro_task` and places the board
+// elements including `board_add_answer_frame`; the app's MCP host reports validated tool results
+// via reportToolResult(). When an answer frame and its micro-task are matched (in either order),
 // the runner waits for the student's answer (phase `awaiting_answer`). submitAnswer() checks
 // number/direction/choice with @tutor/checkers; freehand becomes `needs_model` (the «Перевір»
-// flow itself is AGENT-05, not here).
+// flow itself is AGENT-05).
 //
-// Why reportToolResult(): `AgentSessionEvent.tool_call` carries only the tool identity, not its
-// arguments or result, so the runner cannot read frame ids or micro-tasks from session events.
-// The MCP server sees them and passes them here. See the report for the contract gaps.
+// Trust & leakage boundary (docs/adr/0014-micro-task-registration.md):
+// - reportToolResult() MUST be called only by the app's own MCP host after zod validation of
+//   tool input and output — NEVER from ACP `tool_call` / `tool_call_update` events, display
+//   titles, or agent text.
+// - Full `MicroTask` objects (expectedAnswer, tolerance, hints, rubric) stay private inside the
+//   runner. getState() (meant for IPC/renderer) exposes only `PublicMicroTask` (via
+//   `toPublicMicroTask`) and `PublicCheckResult` (omits `rubric` on `needs_model`).
+// - Error messages and rejection outcomes never echo raw task contents or validation inputs.
 import { checkAnswer } from '@tutor/checkers';
-import type { CheckResult } from '@tutor/checkers';
-import { AddElementResult, BoardAddAnswerFrameInput, MicroTask } from '@tutor/contracts';
+import type { CheckResult, CodeVerdictResult, NeedsModelResult } from '@tutor/checkers';
+import { parseToolResultReport, toPublicMicroTask } from '@tutor/contracts';
 import type {
   AgentSession,
   AnswerValue,
   BoardElementId,
+  CheckType,
   HintLevel,
+  LessonId,
   LessonTemplate,
   LessonTemplateStage,
+  MicroTask,
+  MicroTaskId,
   PromptResult,
+  PublicMicroTask,
   StageId,
+  ToolResultReport,
 } from '@tutor/contracts';
 import { buildStagePrompt, buildSystemPrompt } from './prompts.js';
 import type { LessonPromptContext, TutorPromptTexts } from './prompts.js';
@@ -31,25 +43,47 @@ export type LessonPhase =
 
 export type StallReason = 'no_answer_frame' | 'task_not_registered' | 'task_frame_mismatch';
 
-/** Result of an MCP tool call as seen by the app's MCP server. */
-export interface ToolResultReport {
-  readonly toolName: string;
-  readonly input: unknown;
-  readonly output: unknown;
-}
+/**
+ * Rejection codes returned by `reportToolResult()` so the MCP host can turn rejections into
+ * safe tool errors without exposing task contents.
+ */
+export type ToolReportRejectionCode =
+  | 'invalid_report'
+  | 'no_active_turn'
+  | 'lesson_mismatch'
+  | 'task_already_submitted'
+  | 'task_frame_mismatch';
+
+export type ToolReportOutcome =
+  | { readonly accepted: true }
+  | {
+      readonly accepted: false;
+      readonly code: ToolReportRejectionCode;
+      readonly message: string;
+    };
+
+/** Student-safe `needs_model` projection: omits model-only `rubric`. */
+export type PublicNeedsModelResult = Omit<NeedsModelResult, 'rubric'>;
+
+/** Student-safe check result stored in public runner state (never carries `rubric`). */
+export type PublicCheckResult = CodeVerdictResult | PublicNeedsModelResult;
 
 export interface AnswerFrameRef {
   readonly frameId: BoardElementId;
-  readonly taskId: string;
-  readonly check: MicroTask['check'];
+  readonly taskId: MicroTaskId;
+  readonly check: CheckType;
 }
 
+/**
+ * Public runner state safe for IPC/renderer. Contains only `PublicMicroTask` and
+ * `PublicCheckResult` — never `expectedAnswer`, `tolerance`, `hints`, or `rubric`.
+ */
 export interface LessonRunnerState {
   readonly phase: LessonPhase;
   readonly stageId: StageId | null;
   readonly activeFrameId: BoardElementId | null;
   readonly answerFrame: AnswerFrameRef | null;
-  readonly activeTask: MicroTask | null;
+  readonly activeTask: PublicMicroTask | null;
   readonly hintLevel: HintLevel;
   readonly stallReason: StallReason | null;
   readonly stopReason: PromptResult['stopReason'] | null;
@@ -57,7 +91,7 @@ export interface LessonRunnerState {
   readonly toolsCalled: readonly string[];
   /** Tool calls that were not from our MCP server (should be impossible under permission policy). */
   readonly foreignToolCalls: number;
-  readonly lastCheck: CheckResult | null;
+  readonly lastCheck: PublicCheckResult | null;
 }
 
 export interface LessonRunnerOptions {
@@ -67,14 +101,45 @@ export interface LessonRunnerOptions {
   readonly context: LessonPromptContext;
   /** Name under which our MCP server is registered in the session (from app config). */
   readonly mcpServerName: string;
+  /** Optional lesson id used to reject `lesson_set_micro_task` reports targeting another lesson. */
+  readonly lessonId?: LessonId;
 }
 
 const ADD_ANSWER_FRAME = 'board_add_answer_frame';
 const ADD_FRAME = 'board_add_frame';
+const SET_MICRO_TASK = 'lesson_set_micro_task';
+
+const ACCEPTED: ToolReportOutcome = { accepted: true };
+
+function reject(code: ToolReportRejectionCode, message: string): ToolReportOutcome {
+  return { accepted: false, code, message };
+}
+
+function toPublicTask(task: MicroTask): PublicMicroTask {
+  try {
+    return toPublicMicroTask(task);
+  } catch {
+    throw new Error('Failed to project micro-task to public form.');
+  }
+}
+
+function toPublicCheckResult(result: CheckResult): PublicCheckResult {
+  if (result.kind === 'verdict') return result;
+  return {
+    kind: 'needs_model',
+    taskId: result.taskId,
+    check: result.check,
+    reason: result.reason,
+    ...(result.frameId !== undefined ? { frameId: result.frameId } : {}),
+  };
+}
 
 export class LessonRunner {
   readonly #opts: LessonRunnerOptions;
-  readonly #tasks = new Map<string, MicroTask>();
+  /** Private tasks for the current stage (keeps expectedAnswer, tolerance, hints, rubric private). */
+  readonly #stageTasks = new Map<string, MicroTask>();
+  /** Task ids whose answer has already been submitted in this lesson (cannot be re-registered). */
+  readonly #submittedTaskIds = new Set<string>();
   #systemSent = false;
   #state: LessonRunnerState = {
     phase: 'idle',
@@ -103,53 +168,111 @@ export class LessonRunner {
   }
 
   /**
-   * Registers a micro-task with its (code-side) expected answer. The model never sees the
-   * correct answer; the task definition comes from the app side (source: see report, gap #1).
+   * Records a validated result from our own MCP server and returns a typed outcome.
+   *
+   * TRUST RULE (ADR 0014): This method MUST be called only by the app's own MCP host after zod
+   * validation of both tool input and output. Never construct or forward reports from ACP
+   * `tool_call` / `tool_call_update` events, display titles, or agent text.
+   *
+   * Validation & re-registration rules:
+   * - Untrusted or malformed payloads are rejected with `invalid_report` without throwing raw
+   *   contents.
+   * - Reports targeting a different `lessonId` (when `options.lessonId` is configured) are
+   *   rejected with `lesson_mismatch`.
+   * - Re-registering a task id whose answer was already submitted is rejected with
+   *   `task_already_submitted`.
+   * - Reports outside an active stage turn (`phase !== 'agent_turn'`) are rejected with
+   *   `no_active_turn` so ended turns never corrupt current state. Note: `ToolResultReport` has
+   *   no `turnId`/`stageId`/`callId`, so the host must not deliver delayed in-flight reports
+   *   from a previous stage after a new turn starts.
+   * - Re-registering an unsubmitted task replaces it for the current stage. If an answer frame
+   *   already references that task id, check types are re-validated immediately: a match updates
+   *   `activeTask` (public projection) and clears any previous mismatch; a mismatch sets
+   *   `activeTask: null`, `stallReason: 'task_frame_mismatch'`, and returns
+   *   `task_frame_mismatch`.
    */
-  registerMicroTask(task: unknown): MicroTask {
-    const parsed = MicroTask.parse(task);
-    this.#tasks.set(parsed.id, parsed);
-    this.#resolveTask();
-    return parsed;
-  }
+  reportToolResult(call: ToolResultReport): ToolReportOutcome {
+    const parsed = parseToolResultReport(call);
+    if (!parsed.ok) {
+      return reject('invalid_report', 'Invalid tool result report.');
+    }
 
-  /** Called by the MCP server after a board tool call completed successfully. */
-  reportToolResult(call: ToolResultReport): void {
-    if (call.toolName === ADD_FRAME) {
-      const out = AddElementResult.safeParse(call.output);
-      if (out.success) this.#patch({ activeFrameId: out.data.id });
-    } else if (call.toolName === ADD_ANSWER_FRAME) {
-      const input = BoardAddAnswerFrameInput.safeParse(call.input);
-      const out = AddElementResult.safeParse(call.output);
-      if (input.success && out.success) {
-        this.#patch({
-          answerFrame: {
-            frameId: out.data.id,
-            taskId: input.data.element.answer,
-            check: input.data.element.check,
-          },
-        });
-        this.#resolveTask();
+    const report = parsed.data;
+    if (report.toolName === SET_MICRO_TASK) {
+      if (
+        report.output.taskId !== report.input.task.id ||
+        report.output.check !== report.input.task.check
+      ) {
+        return reject('invalid_report', 'Invalid tool result report.');
+      }
+      if (
+        this.#opts.lessonId !== undefined &&
+        report.input.lessonId !== undefined &&
+        report.input.lessonId !== this.#opts.lessonId
+      ) {
+        return reject('lesson_mismatch', 'Tool result targets a different lesson.');
+      }
+      if (this.#submittedTaskIds.has(report.input.task.id)) {
+        return reject('task_already_submitted', 'Micro-task answer has already been submitted.');
+      }
+      if (this.#state.phase !== 'agent_turn') {
+        return reject('no_active_turn', 'No stage turn is active.');
+      }
+      const task = report.input.task;
+      this.#stageTasks.set(task.id, task);
+      if (this.#state.answerFrame?.taskId === task.id) {
+        return this.#resolveTask()
+          ? ACCEPTED
+          : reject('task_frame_mismatch', 'Micro-task check type does not match the answer frame.');
+      }
+      return ACCEPTED;
+    }
+
+    if (this.#state.phase !== 'agent_turn') {
+      return reject('no_active_turn', 'No stage turn is active.');
+    }
+
+    if (report.toolName === ADD_FRAME) {
+      this.#patch({ activeFrameId: report.output.id });
+    } else if (report.toolName === ADD_ANSWER_FRAME) {
+      this.#patch({
+        answerFrame: {
+          frameId: report.output.id,
+          taskId: report.input.element.answer,
+          check: report.input.element.check,
+        },
+      });
+      if (!this.#resolveTask()) {
+        return reject(
+          'task_frame_mismatch',
+          'Micro-task check type does not match the answer frame.',
+        );
       }
     }
+    return ACCEPTED;
   }
 
-  #resolveTask(): void {
+  #resolveTask(): boolean {
     const frame = this.#state.answerFrame;
-    if (!frame) return;
-    const task = this.#tasks.get(frame.taskId);
-    if (!task) return;
+    if (!frame) return true;
+    const task = this.#stageTasks.get(frame.taskId);
+    if (!task) {
+      this.#patch({ activeTask: null, stallReason: null });
+      return true;
+    }
     if (task.check !== frame.check) {
       this.#patch({ activeTask: null, stallReason: 'task_frame_mismatch' });
-      return;
+      return false;
     }
-    this.#patch({ activeTask: task, stallReason: null });
+    this.#patch({ activeTask: toPublicTask(task), stallReason: null });
+    return true;
   }
 
   /** Sends the stage prompt to the agent and waits for the turn to end. */
   async runStage(stageId: string): Promise<LessonRunnerState> {
     if (this.#state.phase === 'agent_turn') throw new Error('A stage turn is already running.');
     const stage = this.#findStage(stageId);
+    this.#stageTasks.clear();
     this.#patch({
       phase: 'agent_turn',
       stageId: stage.id,
@@ -208,15 +331,20 @@ export class LessonRunner {
   /**
    * Checks the student's answer. number/direction/choice are graded here by code; freehand
    * (`answer` omitted) yields `needs_model` for the «Перевір» flow (AGENT-05).
+   *
+   * Returns the full `CheckResult` (including `rubric` for host/model grading of freehand tasks);
+   * public state (`getState().lastCheck`) stores only the student-safe `PublicCheckResult`.
    */
   submitAnswer(answer?: AnswerValue | null): CheckResult {
     const { phase, activeTask, answerFrame, hintLevel } = this.#state;
-    if (phase !== 'awaiting_answer' || !activeTask || !answerFrame) {
+    const fullTask = activeTask ? this.#stageTasks.get(activeTask.id) : undefined;
+    if (phase !== 'awaiting_answer' || !activeTask || !fullTask || !answerFrame) {
       throw new Error(`Cannot submit an answer in phase "${phase}".`);
     }
-    const result = checkAnswer(activeTask, answer, { frameId: answerFrame.frameId, hintLevel });
+    const result = checkAnswer(fullTask, answer, { frameId: answerFrame.frameId, hintLevel });
+    this.#submittedTaskIds.add(fullTask.id);
     this.#patch({
-      lastCheck: result,
+      lastCheck: toPublicCheckResult(result),
       phase: result.kind === 'needs_model' ? 'needs_model' : 'checked',
     });
     return result;

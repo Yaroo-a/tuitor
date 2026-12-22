@@ -17,15 +17,18 @@ import type {
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import {
   AnswerValue,
+  BoardElementId,
   type BoardElement,
   type Confidence,
   type CurveShift,
   type ShiftDirection,
+  type Verdict,
 } from '@tutor/contracts';
 import {
   EMPTY_ANSWER_STATE,
   InkIndex,
   asAnswerPrimitive,
+  bboxOverlapsRect,
   buildCheckPayload,
   buildNumberAnswerValue,
   canSubmitAnswer,
@@ -33,8 +36,10 @@ import {
   isElementInFrameSnapshot,
   parseAnswerNumber,
   reconcileAnswerStates,
+  strokeInkInRect,
   type AnswerCheckPayload,
   type AnswerFrameState,
+  type FrameBounds,
   type OnCheckCallback,
 } from './answer';
 import {
@@ -53,9 +58,11 @@ import {
   type Point2D,
 } from './curves';
 import { BoardApiError } from './errors';
+import type { Rect } from './layout';
 import { TutorDocument } from './tutor/document';
 import { guardTutor, isTutor } from './tutor/guard';
 import { buildTutorScene, type TutorSceneSpec } from './tutor/scene';
+import { parseVerdictInput, reconcileVerdicts, type VerdictEntry } from './verdict';
 
 export const SNAPSHOT_SCALE = 2;
 
@@ -152,6 +159,16 @@ export class BoardController {
   /** Frame id → token of the submit that is still in flight. */
   private readonly inFlightChecks = new Map<string, symbol>();
   private readonly voidCheckTimers = new Set<ReturnType<typeof setTimeout>>();
+  /** Answer frame id → active verdict overlay entry (HTML only, never in Excalidraw scene). */
+  private readonly verdicts = new Map<string, VerdictEntry>();
+  private readonly verdictListeners = new Set<() => void>();
+  /**
+   * Answer frame id → ids of student elements (strokes, text, shapes, arrows, etc., plus any
+   * unfinished `appState.newElement`) present when the frame's question was reset. Excluded from
+   * ink counting and `snapshotFrame` without deleting the student's work.
+   */
+  private readonly excludedElementIds = new Map<string, Set<string>>();
+  private excludedVersion = 0;
   private readonly ink = new InkIndex();
   private answerIds: ReadonlySet<string> = new Set();
   /** Stroke counts changed and subscribers have not been told yet. */
@@ -233,6 +250,9 @@ export class BoardController {
     // New tutor elements go *below* student ink (start of the list) so ink stays on top.
     // Indices are reassigned by Excalidraw (index: null) to keep the fractional order valid.
     const elements = [...fresh.values(), ...merged].map((e) => ({ ...e, index: null }));
+    // Capture previous frame rects before overwriting `this.last` so reset captures old free-canvas
+    // strokes even if the new question moved or resized the answer frame.
+    const prevFrames = this.last?.frames;
     this.host.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
     this.last = spec;
 
@@ -248,7 +268,7 @@ export class BoardController {
     for (const [id, value] of nextSpecs) this.curveSpecs.set(id, value);
     this.refreshCanonical();
 
-    this.reconcileAnswers(docList);
+    this.reconcileAnswers(docList, prevFrames);
 
     for (const item of toPlay) {
       this.animator.play(item.id, item.shift.from, item.shift.to, this.animationDurationMs);
@@ -256,9 +276,102 @@ export class BoardController {
     return spec;
   }
 
-  private reconcileAnswers(docList: readonly BoardElement[]): void {
+  private recordExcludedElements(
+    resetIds: readonly string[],
+    prevFrames?: Readonly<Record<string, Rect>>,
+  ): void {
+    let changed = false;
+    for (const id of [...this.excludedElementIds.keys()]) {
+      if (!this.answerIds.has(id)) {
+        this.excludedElementIds.delete(id);
+        changed = true;
+      }
+    }
+    if (resetIds.length > 0) {
+      const all = this.host.getSceneElementsIncludingDeleted();
+      const live = this.host.getAppState().newElement;
+      const toFrameBounds = (frameId: string, rect: Rect): FrameBounds => ({
+        id: frameId,
+        x: rect.x,
+        y: rect.y,
+        width: rect.w,
+        height: rect.h,
+      });
+      for (const frameId of resetIds) {
+        // Check both the previous and the new frame rectangle: if the new question moved or
+        // resized the frame onto an old free-canvas element, it must not enter the new answer.
+        const rects: FrameBounds[] = [];
+        const prevRect = prevFrames?.[frameId];
+        if (prevRect) rects.push(toFrameBounds(frameId, prevRect));
+        const nextRect = this.last?.frames[frameId];
+        if (nextRect) {
+          const sameRect =
+            prevRect &&
+            prevRect.x === nextRect.x &&
+            prevRect.y === nextRect.y &&
+            prevRect.w === nextRect.w &&
+            prevRect.h === nextRect.h;
+          if (!sameRect) rects.push(toFrameBounds(frameId, nextRect));
+        } else if (!prevRect) {
+          const fallbackFrame = all.find((e) => e.id === frameId && e.type === 'frame');
+          if (fallbackFrame) {
+            rects.push({
+              id: frameId,
+              x: fallbackFrame.x,
+              y: fallbackFrame.y,
+              width: fallbackFrame.width,
+              height: fallbackFrame.height,
+            });
+          }
+        }
+        let set = this.excludedElementIds.get(frameId);
+        const excludeId = (id: string) => {
+          if (!set) {
+            set = new Set<string>();
+            this.excludedElementIds.set(frameId, set);
+          }
+          if (!set.has(id)) {
+            set.add(id);
+            changed = true;
+          }
+        };
+        for (const el of all) {
+          if (isTutor(el) || el.type === 'frame') continue;
+          // Elements bound to another answer frame never belong to this frame and must stay valid
+          // for their own frame.
+          const belongs =
+            el.frameId === frameId ||
+            (el.frameId === null &&
+              rects.some((rect) =>
+                el.type === 'freedraw' ? strokeInkInRect(el, rect) : bboxOverlapsRect(el, rect),
+              ));
+          if (belongs) excludeId(el.id);
+        }
+        // An unfinished element started before the question reset (`appState.newElement`) keeps
+        // its id when Excalidraw commits it on pointerup, so exclude it from the reset frame.
+        if (
+          live &&
+          !isTutor(live) &&
+          live.type !== 'frame' &&
+          (live.frameId === null || live.frameId === frameId)
+        ) {
+          excludeId(live.id);
+        }
+      }
+    }
+    if (changed) this.excludedVersion++;
+  }
+
+  private reconcileAnswers(
+    docList: readonly BoardElement[],
+    prevFrames?: Readonly<Record<string, Rect>>,
+  ): void {
     const { added, reset } = reconcileAnswerStates(this.answerStates, this.answerKeys, docList);
     this.answerIds = new Set(this.answerKeys.keys());
+    this.recordExcludedElements(reset, prevFrames);
+    if (reconcileVerdicts(this.verdicts, this.answerIds, reset)) {
+      this.notifyVerdicts();
+    }
     for (const id of [...this.inFlightChecks.keys()]) {
       if (!this.answerIds.has(id) || reset.includes(id)) this.inFlightChecks.delete(id);
     }
@@ -270,8 +383,9 @@ export class BoardController {
       active !== null &&
       (!this.answerIds.has(active) ||
         reset.includes(active) ||
-        // A new question appeared: an already sent frame is no longer what the student works on.
-        (added.length > 0 && this.sentAnswerFrames.has(active)))
+        // A new question appeared (added or reset in another existing frame): an already sent frame
+        // is no longer what the student works on.
+        ((added.length > 0 || reset.length > 0) && this.sentAnswerFrames.has(active)))
     ) {
       this.activeAnswerFrameId = null;
     }
@@ -464,6 +578,94 @@ export class BoardController {
     for (const listener of this.answerListeners) listener();
   }
 
+  private notifyVerdicts(): void {
+    for (const listener of this.verdictListeners) listener();
+  }
+
+  private markVerdictStale(frameId: string): void {
+    const entry = this.verdicts.get(frameId);
+    if (!entry || entry.stale) return;
+    this.verdicts.set(frameId, { ...entry, stale: true });
+    this.notifyVerdicts();
+  }
+
+  /** Subscribe to verdict overlay updates (show, replace, clear, stale, frame delete/reset). */
+  subscribeVerdicts(listener: () => void): () => void {
+    this.verdictListeners.add(listener);
+    return () => {
+      this.verdictListeners.delete(listener);
+    };
+  }
+
+  /** Active verdict entries keyed by answer frame id. */
+  verdictEntries(): ReadonlyMap<string, VerdictEntry> {
+    return this.verdicts;
+  }
+
+  /** Active verdict entry for an answer frame, or `null` if none is shown. */
+  verdictEntry(frameId: string): VerdictEntry | null {
+    return this.verdicts.get(frameId) ?? null;
+  }
+
+  /** Active contract `Verdict` for an answer frame, or `null` if none is shown. */
+  verdict(frameId: string): Verdict | null {
+    return this.verdicts.get(frameId)?.verdict ?? null;
+  }
+
+  /**
+   * Display a validated contract `Verdict` on an answer frame (HTML tutor overlay — never writes
+   * to Excalidraw elements, undo history, or `snapshotFrame` PNGs). Replaces any previous verdict
+   * for that frame. Rejects invalid inputs with `invalid_input`, unknown or non-answer frames with
+   * `not_found`, and mismatched `taskId` with `conflict`.
+   */
+  showVerdict(verdict: Verdict, frameId?: string): string {
+    const parsed = parseVerdictInput(verdict, frameId);
+    const primitive = asAnswerPrimitive(this.doc.get(parsed.frameId));
+    if (!primitive) {
+      throw new BoardApiError('not_found', `no answer frame "${parsed.frameId}"`, {
+        frameId: parsed.frameId,
+      });
+    }
+    if (primitive.answer !== parsed.verdict.taskId) {
+      throw new BoardApiError(
+        'conflict',
+        `verdict taskId "${parsed.verdict.taskId}" does not match frame "${parsed.frameId}" task "${primitive.answer}"`,
+        {
+          frameId: parsed.frameId,
+          expectedTaskId: primitive.answer,
+          taskId: parsed.verdict.taskId,
+        },
+      );
+    }
+    this.verdicts.set(parsed.frameId, { verdict: parsed.verdict, stale: false });
+    this.notifyVerdicts();
+    return parsed.frameId;
+  }
+
+  /**
+   * Remove any verdict displayed on an answer frame. Rejects invalid frame ids with
+   * `invalid_input` and unknown or non-answer frames with `not_found`. Returns `true` if a
+   * verdict was removed.
+   */
+  clearVerdict(frameId: string): boolean {
+    const idResult = BoardElementId.safeParse(frameId);
+    if (!idResult.success) {
+      throw new BoardApiError(
+        'invalid_input',
+        `clearVerdict: invalid frameId "${frameId}"`,
+        idResult.error.issues,
+      );
+    }
+    if (!asAnswerPrimitive(this.doc.get(idResult.data))) {
+      throw new BoardApiError('not_found', `no answer frame "${idResult.data}"`, {
+        frameId: idResult.data,
+      });
+    }
+    const deleted = this.verdicts.delete(idResult.data);
+    if (deleted) this.notifyVerdicts();
+    return deleted;
+  }
+
   /** Subscribe to answer-frame state, stroke-count, pending, or scene-frame updates. */
   subscribeAnswers(listener: () => void): () => void {
     this.answerListeners.add(listener);
@@ -519,6 +721,7 @@ export class BoardController {
       numberError,
       value,
     });
+    if (prev.rawNumber !== raw) this.markVerdictStale(frameId);
     this.markInteraction(frameId);
     this.notifyAnswers();
   }
@@ -534,6 +737,7 @@ export class BoardController {
       return;
     }
     const prev = this.answerStates.get(frameId) ?? createEmptyAnswerState();
+    const prevDir = prev.value?.check === 'direction' ? prev.value.value : null;
     this.answerStates.set(frameId, {
       ...prev,
       rawNumber: '',
@@ -541,6 +745,9 @@ export class BoardController {
       numberError: null,
       value: value === null ? null : { check: 'direction', value },
     });
+    if (prevDir !== value || (prev.value !== null && prev.value.check !== 'direction')) {
+      this.markVerdictStale(frameId);
+    }
     this.markInteraction(frameId);
     this.notifyAnswers();
   }
@@ -556,6 +763,7 @@ export class BoardController {
       return;
     }
     const prev = this.answerStates.get(frameId) ?? createEmptyAnswerState();
+    const prevOpt = prev.value?.check === 'choice' ? prev.value.optionId : null;
     this.answerStates.set(frameId, {
       ...prev,
       rawNumber: '',
@@ -563,6 +771,9 @@ export class BoardController {
       numberError: null,
       value: optionId === null ? null : { check: 'choice', optionId },
     });
+    if (prevOpt !== optionId || (prev.value !== null && prev.value.check !== 'choice')) {
+      this.markVerdictStale(frameId);
+    }
     this.markInteraction(frameId);
     this.notifyAnswers();
   }
@@ -578,6 +789,7 @@ export class BoardController {
         numberError: null,
         value: null,
       });
+      if (prev.value !== null || prev.rawNumber !== '') this.markVerdictStale(frameId);
     } else {
       const parsed = AnswerValue.parse(value);
       this.answerStates.set(
@@ -598,6 +810,7 @@ export class BoardController {
               value: parsed,
             },
       );
+      this.markVerdictStale(frameId);
       this.markInteraction(frameId);
     }
     this.notifyAnswers();
@@ -622,12 +835,21 @@ export class BoardController {
    * recomputed) and make the frame the student has just drawn in the active one.
    */
   private refreshInk(): void {
-    const { touched, changed } = this.ink.update(this.host.getSceneElements(), this.answerIds);
+    const { touched, erased, changed } = this.ink.update(
+      this.host.getSceneElements(),
+      this.answerIds,
+      this.excludedElementIds,
+      this.excludedVersion,
+    );
     const last = touched.at(-1);
     if (last !== undefined) {
       // A stroke may cross several frames: keep the current one if it is among them.
       const active = this.activeAnswerFrameId;
       this.markInteraction(active !== null && touched.includes(active) ? active : last);
+    }
+    if (this.verdicts.size > 0) {
+      for (const id of touched) this.markVerdictStale(id);
+      for (const id of erased) this.markVerdictStale(id);
     }
     if (changed) this.strokeCountsDirty = true;
   }
@@ -750,7 +972,12 @@ export class BoardController {
     const frame = all.find((e) => e.id === frameId && e.type === 'frame') as
       NonDeleted<ExcalidrawFrameLikeElement> | undefined;
     if (!frame) throw new BoardApiError('not_found', `no frame "${frameId}" on the board`);
-    const elements = all.filter((e) => isElementInFrameSnapshot(e, frame));
+    const excluded = this.excludedElementIds.get(frameId);
+    const elements = all.filter(
+      (e) =>
+        !(excluded?.has(e.id) && !isTutor(e) && e.type !== 'frame') &&
+        isElementInFrameSnapshot(e, frame),
+    );
     return { frame, elements };
   }
 

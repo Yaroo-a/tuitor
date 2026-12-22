@@ -41,7 +41,12 @@ export {
   type BoardProps,
   type BoardTheme,
 } from './Board';
-export { createBoardApi, type BoardEngine, type ExtendedBoardApi } from './api';
+export {
+  createBoardApi,
+  type BoardEngine,
+  type BoardSyncResult,
+  type ExtendedBoardApi,
+} from './api';
 export {
   BoardController,
   SNAPSHOT_SCALE,
@@ -148,3 +153,34 @@ export {
   type SceneWarning,
   type TutorSceneSpec,
 } from './tutor/scene';
+export {
+  DEFAULT_VERDICT_LABELS,
+  MIN_VERDICT_REGION_PX,
+  VERDICT_BADGE_PX,
+  VERDICT_PANEL_GAP_PX,
+  VERDICT_PANEL_MAX_BOARD_SHARE,
+  VERDICT_PANEL_MAX_HEIGHT_PX,
+  VERDICT_PANEL_MAX_WIDTH_PX,
+  VERDICT_PANEL_MIN_WIDTH_PX,
+  VERDICT_PANEL_VISIBLE_COMMENTS,
+  VerdictFrameView,
+  VerdictOverlay,
+  computeVerdictPanelRect,
+  computeVerdictRegionLayout,
+  normalizeVerdictRegion,
+  parseVerdictInput,
+  reconcileVerdicts,
+  resolveVerdictLabels,
+  verdictRegionToContainerRect,
+  verdictRegionToSceneRect,
+  type ClampedNormalizedRegion,
+  type ParsedVerdictTarget,
+  type PartialVerdictLabels,
+  type VerdictBadgeAnchor,
+  type VerdictEntry,
+  type VerdictFrameViewProps,
+  type VerdictLabels,
+  type VerdictOverlayProps,
+  type VerdictPanelRect,
+  type VerdictRegionLayout,
+} from './verdict';

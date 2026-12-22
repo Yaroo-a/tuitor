@@ -6,6 +6,7 @@ import '@excalidraw/excalidraw/index.css';
 import './board.css';
 import { CaptureUpdateAction, Excalidraw, MainMenu } from '@excalidraw/excalidraw';
 import type { AppState, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
+import type { Verdict } from '@tutor/contracts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AnswerFramesOverlay,
@@ -16,6 +17,7 @@ import {
 import { createBoardApi, type ExtendedBoardApi } from './api';
 import { BoardController } from './controller';
 import { installPenAddon, type PenAddon } from './pen/addon';
+import { VerdictOverlay, type PartialVerdictLabels } from './verdict';
 
 export type BoardTheme = 'light' | 'dark';
 
@@ -31,6 +33,10 @@ export interface BoardHandle {
    * (for host-bound hotkeys such as Ctrl/Cmd+Enter). Returns `true` if submitted.
    */
   submitCheck: (frameId?: string) => boolean;
+  /** Display a validated contract `Verdict` over an answer frame (HTML tutor layer). */
+  showVerdict: (verdict: Verdict, frameId?: string) => string;
+  /** Remove any verdict overlay displayed for an answer frame. */
+  clearVerdict: (frameId: string) => boolean;
 }
 
 export interface BoardProps {
@@ -48,6 +54,8 @@ export interface BoardProps {
   pending?: boolean | undefined;
   /** Replaceable labels for answer-frame widgets (Ukrainian defaults). */
   labels?: PartialAnswerFrameLabels | undefined;
+  /** Replaceable labels and symbols for verdict overlays (neutral Ukrainian defaults). */
+  verdictLabels?: PartialVerdictLabels | undefined;
 }
 
 /** Excalidraw UI that would reach the network or a web page is switched off here. */
@@ -109,6 +117,7 @@ export function Board({
   onCheck,
   pending = false,
   labels,
+  verdictLabels,
 }: BoardProps) {
   const systemThemeValue = useSystemTheme();
   const effectiveTheme = theme ?? systemThemeValue;
@@ -151,7 +160,17 @@ export function Board({
       c.sync();
       excalidraw.setActiveTool({ type: 'freedraw' });
       const submitCheck = (frameId?: string) => c.submitCheck(frameId, onCheckRef.current);
-      handle.current = { api: createBoardApi(c), controller: c, excalidraw, pen, submitCheck };
+      const showVerdict = (verdict: Verdict, frameId?: string) => c.showVerdict(verdict, frameId);
+      const clearVerdict = (frameId: string) => c.clearVerdict(frameId);
+      handle.current = {
+        api: createBoardApi(c),
+        controller: c,
+        excalidraw,
+        pen,
+        submitCheck,
+        showVerdict,
+        clearVerdict,
+      };
       setActiveController(c);
       const st = excalidraw.getAppState();
       setViewport({ scrollX: st.scrollX, scrollY: st.scrollY, zoom: st.zoom.value });
@@ -239,6 +258,14 @@ export function Board({
           offset={offset}
           onCheck={onCheck}
           labels={labels}
+        />
+      )}
+      {activeController && (
+        <VerdictOverlay
+          controller={activeController}
+          viewport={viewport}
+          offset={offset}
+          labels={verdictLabels}
         />
       )}
     </div>

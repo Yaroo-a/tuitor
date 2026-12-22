@@ -12,7 +12,7 @@ import type {
   ExcalidrawLinearElement,
 } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFiles } from '@excalidraw/excalidraw/types';
-import type { AnswerFramePrimitive } from '@tutor/contracts';
+import type { AnswerFramePrimitive, Verdict } from '@tutor/contracts';
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
@@ -436,9 +436,13 @@ const rt = {
     const annotate = await errorCode(api.annotate({ annotate: ids.formula!, kind: 'arrow' }));
     const kind = await errorCode(api.update({ id: ids.note!, element: { frame: 'x' } }));
     let badLatexId = '';
+    let badLatexWarningCode: string | null = null;
+    let badLatexWarningMessage: string | null = null;
     const badLatex = await errorCode(
       api.add({ frameId: ids.step!, element: { text: '\\frac{', latex: true } }).then((r) => {
         badLatexId = r.id;
+        badLatexWarningCode = r.warning?.code ?? null;
+        badLatexWarningMessage = r.warning?.message ?? null;
       }),
     );
     const badLatexEl = H()
@@ -468,6 +472,8 @@ const rt = {
       badLatexType: badLatexEl?.type,
       badLatexText: badLatexEl?.text,
       badLatexWarning,
+      badLatexWarningCode,
+      badLatexWarningMessage,
       missing,
       update,
       updatedText: note?.text,
@@ -920,6 +926,83 @@ const rt = {
       width: bmp.width,
       height: bmp.height,
       ink: Math.round((n / (d.length / 4)) * 10000) / 10000,
+    };
+  },
+  // BOARD-07 verdict overlay hooks.
+  showVerdict: (verdict: Verdict, frameId?: string) => H().showVerdict(verdict, frameId),
+  clearVerdict: (frameId: string) => H().clearVerdict(frameId),
+  elementPositions: () =>
+    H()
+      .excalidraw.getSceneElements()
+      .map((e) => ({ id: e.id, x: e.x, y: e.y, w: e.width, h: e.height }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+  verdictUi: (frameId: string) => {
+    const overlay = document.querySelector<HTMLElement>('.tutor-verdict-overlay');
+    const root = document.querySelector(`[data-verdict-frame-id="${frameId}"]`);
+    if (!root) return null;
+    const status = root.querySelector('[role="status"]');
+    const panel = root.querySelector<HTMLElement>(`[data-verdict-panel-for="${frameId}"]`);
+    const panelRect = panel ? panel.getBoundingClientRect() : null;
+    const regions = [...root.querySelectorAll<HTMLElement>('[data-verdict-region-index]')].map(
+      (el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          index: Number(el.dataset.verdictRegionIndex),
+          x: r.x,
+          y: r.y,
+          w: r.width,
+          h: r.height,
+          pointerEvents: getComputedStyle(el).pointerEvents,
+        };
+      },
+    );
+    const commentEls = [...root.querySelectorAll<HTMLElement>('.tutor-verdict-comment')];
+    const comments = commentEls.map((el) => ({
+      index: Number(el.dataset.commentIndex),
+      scope: el.dataset.commentScope ?? null,
+      text: el.querySelector('.tutor-verdict-comment-text')?.textContent ?? '',
+    }));
+    const visibleCommentsCount = commentEls.filter(
+      (el) => !el.classList.contains('tutor-verdict-sr-only'),
+    ).length;
+    return {
+      status: root.getAttribute('data-verdict-status'),
+      stale: root.getAttribute('data-verdict-stale') === 'true',
+      statusText: status?.textContent ?? '',
+      overlayPointerEvents: overlay ? getComputedStyle(overlay).pointerEvents : null,
+      panelPointerEvents: panel ? getComputedStyle(panel).pointerEvents : null,
+      panelRect: panelRect
+        ? { x: panelRect.x, y: panelRect.y, w: panelRect.width, h: panelRect.height }
+        : null,
+      commentPointerEvents: commentEls.map((el) => getComputedStyle(el).pointerEvents),
+      visibleCommentsCount,
+      regions,
+      comments,
+    };
+  },
+  verdictRegionDelta: (
+    frameId: string,
+    regionIndex: number,
+    expected: { x: number; y: number; width: number; height: number },
+  ) => {
+    const frame = rt.rect(frameId);
+    const el = document.querySelector(
+      `[data-verdict-frame-id="${frameId}"] [data-verdict-region-index="${regionIndex}"]`,
+    );
+    if (!frame || !el) return null;
+    const r = el.getBoundingClientRect();
+    const expX = frame.x + expected.x * frame.w;
+    const expY = frame.y + expected.y * frame.h;
+    const expW = expected.width * frame.w;
+    const expH = expected.height * frame.h;
+    return {
+      dx: Math.round((r.x - expX) * 10) / 10,
+      dy: Math.round((r.y - expY) * 10) / 10,
+      dw: Math.round((r.width - expW) * 10) / 10,
+      dh: Math.round((r.height - expH) * 10) / 10,
+      actual: { x: r.x, y: r.y, w: r.width, h: r.height },
+      expected: { x: expX, y: expY, w: expW, h: expH },
+      frame,
     };
   },
 };

@@ -2,20 +2,27 @@
 // with the contract schema at the boundary, applies the change to the tutor document, re-derives
 // the scene, and validates its output. Errors are `BoardApiError` with a typed `code`.
 // The model never passes coordinates: the contract has no geometry fields (strict objects).
-// Note on invalid LaTeX: `AddElementResult` / `UpdateElementResult` are strict `{ id }` objects
-// with no `warning` field in `@tutor/contracts`, so `add`/`update` return `{ id }` while
-// `buildTutorScene` renders the failed formula as a marked plain text element ("⚠ " + source)
-// and records a `SceneWarning` on `TutorSceneSpec.warnings`.
+// Invalid LaTeX: `buildTutorScene` renders the failed formula as a marked plain text element
+// ("⚠ " + source) and records a `SceneWarning` on `TutorSceneSpec.warnings`. `add`/`update` map
+// only the warning for the element touched by that call to `BoardElementWarning` (`latex_invalid`)
+// with a fixed safe message (no raw LaTeX or parser error text).
 import {
   boardApiSchemas,
   type AnswerValue,
   type BoardApi,
   type BoardElement,
+  type BoardElementWarning,
 } from '@tutor/contracts';
 import type { z } from 'zod';
 import type { CurveCatalog } from './curves';
 import { BoardApiError, isBoardApiError } from './errors';
 import { assertSupported, type TutorDocument } from './tutor/document';
+import type { SceneWarning } from './tutor/scene';
+
+/** Return value of `BoardEngine.sync()` carrying non-fatal render warnings. */
+export interface BoardSyncResult {
+  readonly warnings: readonly SceneWarning[];
+}
 
 /** What the facade needs from the board (BoardController in the app, a fake in unit tests). */
 export interface BoardEngine {
@@ -23,7 +30,7 @@ export interface BoardEngine {
   /** Optional curve catalogue for early `unknown_curve` validation before mutating the document. */
   readonly catalog?: CurveCatalog | undefined;
   /** Re-derive and write the tutor layer. Throws on content that cannot be rendered. */
-  sync(): unknown;
+  sync(): BoardSyncResult;
   /** base64 PNG of exactly one frame (tutor or answer frame). */
   snapshotPng(frameId: string): Promise<{ data: string }>;
   answerValue(frameId: string): AnswerValue | null;
@@ -49,10 +56,25 @@ function parse<S extends z.ZodType>(schema: S, input: unknown, method: string): 
   return r.data;
 }
 
+const LATEX_INVALID_WARNING_MESSAGE = 'Invalid LaTeX formula was rendered as marked plain text.';
+
+/** Map a `SceneWarning` for `elementId` only to the contract `BoardElementWarning`. */
+function elementWarning(
+  syncResult: BoardSyncResult,
+  elementId: string,
+): BoardElementWarning | undefined {
+  const found = syncResult.warnings.some((w) => w.id === elementId && w.kind === 'latex_error');
+  if (!found) return undefined;
+  return {
+    code: 'latex_invalid',
+    message: LATEX_INVALID_WARNING_MESSAGE,
+  };
+}
+
 /** Run a sync; on failure revert the document change and rethrow as a typed error. */
-function syncOrRevert(engine: BoardEngine, revert: () => void): void {
+function syncOrRevert(engine: BoardEngine, revert: () => void): BoardSyncResult {
   try {
-    engine.sync();
+    return engine.sync();
   } catch (e) {
     revert();
     // Keep the scene consistent with the reverted document.
@@ -90,8 +112,11 @@ export function createBoardApi(engine: BoardEngine): ExtendedBoardApi {
         const data = parse(boardApiSchemas.add.input, input, 'add');
         assertKnownCurve(engine, data.element);
         const added: BoardElement = doc.add(data);
-        syncOrRevert(engine, () => doc.revert({ added }));
-        return boardApiSchemas.add.output.parse({ id: added.id });
+        const syncResult = syncOrRevert(engine, () => doc.revert({ added }));
+        const warning = elementWarning(syncResult, added.id);
+        return boardApiSchemas.add.output.parse(
+          warning ? { id: added.id, warning } : { id: added.id },
+        );
       }),
 
     update: (input) =>
@@ -99,8 +124,11 @@ export function createBoardApi(engine: BoardEngine): ExtendedBoardApi {
         const data = parse(boardApiSchemas.update.input, input, 'update');
         assertKnownCurve(engine, data.element);
         const { before } = doc.update(data);
-        syncOrRevert(engine, () => doc.revert({ before }));
-        return boardApiSchemas.update.output.parse({ id: data.id });
+        const syncResult = syncOrRevert(engine, () => doc.revert({ before }));
+        const warning = elementWarning(syncResult, data.id);
+        return boardApiSchemas.update.output.parse(
+          warning ? { id: data.id, warning } : { id: data.id },
+        );
       }),
 
     annotate: (input) =>

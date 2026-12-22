@@ -265,12 +265,14 @@ MCP TS SDK, транспорт з ADR 0002, реєстрація інструм�
 - [ ] (ревʼю AGENT-03) моделі — загальний текст помилки транспорту/output-схеми, деталі лише в stderr; `bin.ts` реально запускається як stdio-процес (збірка/артефакт) і тест на чистоту stdout через справжній транспорт SDK; прибрати дублювання валідації з SDK і однакові гілки `prepareBoardCommand`
 - [ ] (QA-01) тести agent-bridge перейти на `@tutor/testkit` (`createFakeAgent`), прибрати `test/fixtures/fake-agent.ts`
 - [ ] (ревʼю SHELL-02) виклики брокера дошки ловлять `BoardCommandError` (таймаут/закриття вікна) → помилка інструменту моделі, без unhandled rejection
+- [ ] (SHELL-03) `@tutor/mcp-server`: прибрати побічний ефект запуску сервера при імпорті пакета (`bin.ts` окремо від `index.ts`)
 
 **AGENT-05 · Check flow: snapshot → verdict** — agent-bridge · M1 · M · AGENT-01, AGENT-04, BOARD-07, CHECK-01
 На «Перевір»: якщо `MicroTask` має code-тип — локальний `checkers`, без моделі; інакше prompt з PNG фрейму + умовою задачі + впевненістю; модель відповідає через `submit_verdict`; вердикт → дошка + подія `task_correct|task_wrong`.
 - [ ] тест: code-тип не викликає модель
 - [ ] тест: у prompt лише один image — фрейм відповіді
 - [ ] (UI-02) main серіалізує ходи: повідомлення з чату і хід «Перевір» не йдуть паралельно; чат бачить зайнятість сесії; `agent:prompt` у main — реальна реалізація замість заглушки
+- [ ] (SHELL-03) підключити `lesson:start`/`lesson:stop` до `ServiceHost.startSession()`/`stopSession()`, прибрати тестовий хук `__tutorE2E` з e2e
 
 **CHECK-01 · Local checkers** — learning-engine · M1 · S · CONTRACT-05
 Перевірки: число (допуск, одиниці), напрямок зсуву, вибір варіанта → `Verdict`.
@@ -302,6 +304,7 @@ e2e за критерієм M1 + чекліст ручного прогону з
 - [ ] e2e зелений у CI на Linux
 - [ ] `docs/qa/m1-manual.md` заповнений
 - [ ] (QA-01) борг testkit: сценарії `--grandchild` і режим `auto` для Claude
+- [ ] (SHELL-03) перенести e2e хоста `scripts/e2e/` → `e2e/specs/`; e2e на Windows/macOS
 
 ### M2 — повне ядро
 

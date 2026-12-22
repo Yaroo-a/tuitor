@@ -72,6 +72,7 @@
     - **AGENT-04 (`packages/agent-bridge`):** `mapSessionUpdate` відкидає `title`, `detail`, `content`, `rawInput` і `rawOutput` для всіх викликів інструментів ще на джерелі (`leaks.test.ts`).
     - **UI-11 (`packages/ui`):** панель чату показує лише назву інструмента та його статус і не рендерить `title`/`detail` (`chat-panel.test.tsx`).
     - **SHELL-06 (`apps/desktop`):** другий рубіж на межі push (`sanitizeAgentEventPayload` / `createAgentEventPusher` у `service-host.ts` відсікає `title`/`detail` перед `sendPush`), безпечне логування помилок (без перекриття дефолтного `onError` у `main/mcp/host.ts` і через `errorSummary` без дампів `message`) та межовий тест `leak-boundary.test.ts`.
+  - **Де повний текст помилки ще логується:** `main/ipc.ts` (необроблена помилка обробника, зі стеком), `main/board-ipc-server.ts` (збій обробника команди), `main/service-host.ts` (відкриття БД, старт сесії) і `main/storage.ts` (синк бібліотеки). Зараз вхід інструмента туди не доходить; перед підключенням `lesson:*` і звітів інструментів перші два місця треба перевести на `errorSummary` (SHELL-08).
   - **Залишкове обмеження:** власний текст моделі (`text_delta`, `thought_delta`) не фільтрується програмно — заборона розкривати еталонну відповідь на дошці чи в чаті тримається лише на системному промпті.
 - **Захист від тривіального зарахування:** верхня межа `tolerance` не дає моделі задати надто широкий допуск у `lesson_set_micro_task` або `review_items_save`.
 

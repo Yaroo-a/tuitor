@@ -238,7 +238,8 @@ export type IpcChannelDefinition = IpcInvokeChannelDefinition | IpcPushChannelDe
 export const ipcChannels = {
   'config:get': {
     kind: 'invoke',
-    description: 'Read current app configuration with secret-bearing fields stripped.',
+    description:
+      'Read current app configuration with secret-bearing fields stripped, plus optional loadError state when defaults are in use.',
     request: ConfigGetRequest,
     response: RedactedAppConfig,
   },

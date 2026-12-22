@@ -93,6 +93,24 @@ describe('config, app:event, board proxy, and lesson IPC channels', () => {
     expect(
       parseIpcResponse('config:get', {
         ...redacted,
+        loadError: { reason: 'config_invalid_schema', backupWritten: false },
+      }).ok,
+    ).toBe(true);
+    expect(
+      parseIpcResponse('config:get', {
+        ...redacted,
+        loadError: { reason: 'config_invalid_schema', path: '/home/user/config.json' },
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseIpcResponse('config:get', {
+        ...redacted,
+        loadError: { reason: 'config_invalid_json', message: 'Unexpected token' },
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseIpcResponse('config:get', {
+        ...redacted,
         dataSources: { fredApiKey: 'should-not-leak' },
       }).ok,
     ).toBe(false);
@@ -161,6 +179,29 @@ describe('config, app:event, board proxy, and lesson IPC channels', () => {
         stageCount: 5,
       }).ok,
     ).toBe(true);
+    expect(
+      parseIpcRequest('app:event', {
+        type: 'config_load_failed',
+        timestamp: TS,
+        reason: 'config_unreadable',
+      }).ok,
+    ).toBe(true);
+    expect(
+      parseIpcRequest('app:event', {
+        type: 'config_load_failed',
+        timestamp: TS,
+        reason: 'config_unreadable',
+        path: '/home/user/config.json',
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseIpcRequest('app:event', {
+        type: 'config_load_failed',
+        timestamp: TS,
+        reason: 'config_invalid_json',
+        message: 'raw parser error',
+      }).ok,
+    ).toBe(false);
     expect(parseIpcRequest('app:event', { type: 'not_an_event', timestamp: TS }).ok).toBe(false);
   });
 

@@ -4,7 +4,15 @@
 // `node:sqlite`, so repositories in `packages/storage` can parse query results directly.
 // Reuses shared enums/atoms from `material.ts`, `board.ts`, `mcp.ts`, `lesson.ts`, and `learning.ts`.
 import { z } from 'zod';
-import { BoardElementId, CheckType, ChoiceOption, MicroTaskId, ShiftDirection } from '../board.js';
+import {
+  BoardElementId,
+  CheckType,
+  ChoiceOption,
+  MicroTaskId,
+  NumberTolerance,
+  NumberUnit,
+  ShiftDirection,
+} from '../board.js';
 import { EntityId, LocalId } from '../ids.js';
 import {
   ConceptEdgeRelation,
@@ -129,7 +137,9 @@ export type DataSourceKind = z.infer<typeof DataSourceKind>;
 
 export const NumberReviewPayload = z.strictObject({
   check: z.literal('number'),
-  unit: z.string().trim().min(1).max(32).optional(),
+  unit: NumberUnit.optional(),
+  /** Optional absolute tolerance; when absent, `@tutor/checkers` applies its documented default. */
+  tolerance: NumberTolerance.optional(),
   expectedAnswer: z.strictObject({
     check: z.literal('number'),
     value: z.number(),

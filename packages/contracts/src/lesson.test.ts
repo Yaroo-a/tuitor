@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { NumberTolerance } from './board.js';
 import {
   defaultLessonTemplate,
   invalidLessonTemplates,
@@ -7,7 +8,14 @@ import {
   validMicroTasks,
   validVerdicts,
 } from './fixtures/lesson.js';
-import { HINT_LEVELS, HintLevel, LessonTemplate, MicroTask, Verdict } from './lesson.js';
+import {
+  HINT_LEVELS,
+  HintLevel,
+  LessonTemplate,
+  MicroTask,
+  NumberMicroTask,
+  Verdict,
+} from './lesson.js';
 
 describe('LessonTemplate', () => {
   it('validates the default 5-stage template from SPEC', () => {
@@ -43,6 +51,25 @@ describe('MicroTask', () => {
       expect(MicroTask.safeParse(task).success).toBe(false);
     });
   }
+
+  it('keeps NumberMicroTask.tolerance optional and validates bounds with NumberTolerance', () => {
+    const numTask = validMicroTasks.number;
+    expect(numTask?.check).toBe('number');
+    if (!numTask || numTask.check !== 'number') return;
+
+    const { tolerance: _omitted, ...withoutTolerance } = numTask;
+    expect(NumberMicroTask.parse(withoutTolerance).tolerance).toBeUndefined();
+    expect(NumberMicroTask.parse({ ...withoutTolerance, tolerance: 0 }).tolerance).toBe(0);
+    expect(NumberMicroTask.safeParse({ ...withoutTolerance, tolerance: -0.1 }).success).toBe(false);
+    expect(NumberMicroTask.safeParse({ ...withoutTolerance, tolerance: Number.NaN }).success).toBe(
+      false,
+    );
+    expect(
+      NumberMicroTask.safeParse({ ...withoutTolerance, tolerance: Number.POSITIVE_INFINITY })
+        .success,
+    ).toBe(false);
+    expect(NumberMicroTask.shape.tolerance.unwrap()).toBe(NumberTolerance);
+  });
 });
 
 describe('HintLevel', () => {

@@ -18,7 +18,14 @@
 //   `choice`) require local-checking data, while `freehand` forbids it.
 // - All objects are `strictObject` so unknown keys fail validation at boundaries.
 import { z } from 'zod';
-import { ChoiceOption, MaterialRef, MicroTaskId, ShiftDirection } from './board.js';
+import {
+  ChoiceOption,
+  MaterialRef,
+  MicroTaskId,
+  NumberTolerance,
+  NumberUnit,
+  ShiftDirection,
+} from './board.js';
 import { EntityId, LocalId, SlugId } from './ids.js';
 
 // ---------------------------------------------------------------------------
@@ -350,7 +357,9 @@ const reviewItemBase = {
 export const NumberReviewItem = z.strictObject({
   ...reviewItemBase,
   check: z.literal('number'),
-  unit: z.string().trim().min(1).max(32).optional(),
+  unit: NumberUnit.optional(),
+  /** Optional absolute tolerance; when absent, `@tutor/checkers` applies its documented default. */
+  tolerance: NumberTolerance.optional(),
   expectedAnswer: z.strictObject({
     check: z.literal('number'),
     value: z.number(),

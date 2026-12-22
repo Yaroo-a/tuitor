@@ -861,7 +861,13 @@
           "unit": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 32
+            "maxLength": 32,
+            "description": "Unit label (1–32 trimmed chars). Normalization and comparison live in @tutor/checkers."
+          },
+          "tolerance": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Allowed absolute tolerance for numeric check (inclusive, finite, >= 0). When omitted, @tutor/checkers applies its documented default."
           },
           "expectedAnswer": {
             "type": "object",

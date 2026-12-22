@@ -1792,6 +1792,28 @@
         },
         "additionalProperties": false,
         "description": "Mastery model weights and FSRS thresholds (QUESTIONS п.1)."
+      },
+      "loadError": {
+        "description": "Present when the config file on disk could not be read or validated and defaults are in use.",
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "config_unreadable",
+              "config_invalid_json",
+              "config_invalid_schema"
+            ]
+          },
+          "backupWritten": {
+            "description": "Whether a backup of the invalid config file was written.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
       }
     },
     "required": [
@@ -1807,6 +1829,38 @@
     ],
     "additionalProperties": false,
     "description": "Application configuration with secret-bearing fields and provider command/args/env stripped."
+  },
+  "ConfigLoadErrorReason": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": [
+      "config_unreadable",
+      "config_invalid_json",
+      "config_invalid_schema"
+    ]
+  },
+  "ConfigLoadErrorState": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "reason": {
+        "type": "string",
+        "enum": [
+          "config_unreadable",
+          "config_invalid_json",
+          "config_invalid_schema"
+        ]
+      },
+      "backupWritten": {
+        "description": "Whether a backup of the invalid config file was written.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "reason"
+    ],
+    "additionalProperties": false,
+    "description": "Safe summary of a config load failure (defaults are in use). Contains no file paths, parser messages, or config content."
   },
   "CourseConfig": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",

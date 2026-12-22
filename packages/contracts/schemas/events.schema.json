@@ -1106,6 +1106,40 @@
     ],
     "additionalProperties": false
   },
+  "ConfigLoadFailedEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "const": "config_load_failed"
+      },
+      "timestamp": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+        "description": "UTC timestamp when the event was emitted."
+      },
+      "reason": {
+        "type": "string",
+        "enum": [
+          "config_unreadable",
+          "config_invalid_json",
+          "config_invalid_schema"
+        ]
+      },
+      "backupWritten": {
+        "description": "Whether a backup of the invalid config file was written.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "type",
+      "timestamp",
+      "reason"
+    ],
+    "additionalProperties": false
+  },
   "ServiceEvent": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "oneOf": [
@@ -1352,6 +1386,39 @@
         "required": [
           "type",
           "timestamp"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "config_load_failed"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "config_unreadable",
+              "config_invalid_json",
+              "config_invalid_schema"
+            ]
+          },
+          "backupWritten": {
+            "description": "Whether a backup of the invalid config file was written.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "reason"
         ],
         "additionalProperties": false
       }
@@ -2025,6 +2092,39 @@
         "required": [
           "type",
           "timestamp"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "config_load_failed"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+            "description": "UTC timestamp when the event was emitted."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "config_unreadable",
+              "config_invalid_json",
+              "config_invalid_schema"
+            ]
+          },
+          "backupWritten": {
+            "description": "Whether a backup of the invalid config file was written.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "timestamp",
+          "reason"
         ],
         "additionalProperties": false
       }

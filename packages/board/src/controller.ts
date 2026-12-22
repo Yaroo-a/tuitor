@@ -668,16 +668,28 @@ export class BoardController {
     const payload = this.buildCheckPayload(targetId);
     if (!payload) return false;
     this.activeAnswerFrameId = targetId;
-    const result = onCheck(payload);
-    if (result instanceof Promise) {
-      this.inFlightChecks.add(targetId);
+    // Guard before calling out, so a re-entrant submit from `onCheck` is refused too.
+    this.inFlightChecks.add(targetId);
+    const release = () => {
+      this.inFlightChecks.delete(targetId);
       this.notifyAnswers();
-      const clear = () => {
-        this.inFlightChecks.delete(targetId);
-        this.notifyAnswers();
-      };
-      void result.then(clear, clear);
+    };
+    let result: void | Promise<void>;
+    try {
+      result = onCheck(payload);
+    } catch (error) {
+      release();
+      throw error;
     }
+    if (typeof result?.then !== 'function') {
+      release();
+      return true;
+    }
+    this.notifyAnswers();
+    void result.then(release, (error: unknown) => {
+      release();
+      console.error('[board] onCheck rejected', error);
+    });
     return true;
   }
 

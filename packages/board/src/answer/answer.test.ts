@@ -433,6 +433,49 @@ describe('frame isolation and viewport geometry', () => {
     expect(bboxOverlapsRect({ x: 50, y: 50, width: 0, height: 0 }, frame)).toBe(false);
   });
 
+  it('uses stroke points: x/y is the stroke start, not the top-left corner', () => {
+    // Starts right of the frame and runs leftwards into it (width is positive in Excalidraw).
+    const leftwards = {
+      x: frame.x + frame.width + 50,
+      y: frame.y + 20,
+      width: 100,
+      height: 0,
+      points: [
+        [0, 0],
+        [-100, 0],
+      ] as const,
+    };
+    expect(bboxOverlapsRect(leftwards, frame)).toBe(true);
+    // Starts just inside the left edge and runs leftwards, away from the frame interior.
+    const upwardsOutside = {
+      x: frame.x + 10,
+      y: frame.y - 10,
+      width: 0,
+      height: 100,
+      points: [
+        [0, 0],
+        [0, -100],
+      ] as const,
+    };
+    expect(bboxOverlapsRect(upwardsOutside, frame)).toBe(false);
+  });
+
+  it('applies rotation around the bbox center', () => {
+    // A horizontal stroke above the frame, rotated 90 degrees, reaches down into it.
+    const stroke = {
+      x: frame.x + 20,
+      y: frame.y - 30,
+      width: 100,
+      height: 0,
+      points: [
+        [0, 0],
+        [100, 0],
+      ] as const,
+    };
+    expect(bboxOverlapsRect(stroke, frame)).toBe(false);
+    expect(bboxOverlapsRect({ ...stroke, angle: Math.PI / 2 }, frame)).toBe(true);
+  });
+
   it('maps scene rects to container CSS rects across scroll and zoom', () => {
     expect(
       sceneRectToContainerRect(

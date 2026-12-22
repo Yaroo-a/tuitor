@@ -666,6 +666,42 @@ describe('BoardController answer state, submitCheck, and frame isolation', () =>
     expect(controller.canSubmitAnswer(a.id)).toBe(true);
   });
 
+  it('releases the in-flight guard when onCheck throws or rejects, and refuses re-entry', async () => {
+    const fake = createFakeHost();
+    const controller = new BoardController(fake.host);
+    const f = controller.doc.add({ element: { frame: 'Step' } });
+    const a = controller.doc.add({
+      frameId: f.id,
+      element: { answer: 'mt-num', check: 'number' },
+    });
+    controller.sync();
+    controller.setAnswerRawNumber(a.id, '7');
+    controller.setAnswerConfidence(a.id, 'unsure');
+
+    expect(() =>
+      controller.submitCheck(a.id, () => {
+        throw new Error('boom');
+      }),
+    ).toThrow('boom');
+    expect(controller.isCheckInFlight(a.id)).toBe(false);
+    expect(controller.canSubmitAnswer(a.id)).toBe(true);
+
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(controller.submitCheck(a.id, () => Promise.reject(new Error('offline')))).toBe(true);
+    expect(controller.submitCheck(a.id, () => {})).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(controller.canSubmitAnswer(a.id)).toBe(true);
+    expect(error).toHaveBeenCalledTimes(1);
+    error.mockRestore();
+
+    let reentered: boolean | null = null;
+    const onCheck = () => {
+      reentered = controller.submitCheck(a.id, onCheck);
+    };
+    expect(controller.submitCheck(a.id, onCheck)).toBe(true);
+    expect(reentered).toBe(false);
+  });
+
   it('isolates frameContent to target frame and free-canvas overlaps only', () => {
     const fake = createFakeHost();
     const controller = new BoardController(fake.host);
@@ -733,8 +769,11 @@ describe('BoardController answer state, submitCheck, and frame isolation', () =>
 
     const listener = vi.fn();
     controller.subscribeAnswers(listener);
+    // Strokes pushed since `sync()` are a count change: one notification, none when unchanged.
     controller.notifyIfAnswerStrokesChanged();
-    expect(listener).not.toHaveBeenCalled();
+    expect(listener).toHaveBeenCalledTimes(1);
+    controller.notifyIfAnswerStrokesChanged();
+    expect(listener).toHaveBeenCalledTimes(1);
     pushStudentStroke(fake, {
       id: 'stroke-in-2',
       frameId: a.id,
@@ -744,6 +783,6 @@ describe('BoardController answer state, submitCheck, and frame isolation', () =>
       height: 20,
     });
     controller.notifyIfAnswerStrokesChanged();
-    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledTimes(2);
   });
 });

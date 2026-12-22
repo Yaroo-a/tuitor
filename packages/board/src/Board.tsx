@@ -126,11 +126,12 @@ export function Board({
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
 
-  const measureOffset = (api: ExcalidrawImperativeAPI) => {
+  // Measured from the DOM: Excalidraw's own `offsetLeft` lags behind a layout change.
+  const measureOffset = () => {
     const box = containerRef.current?.getBoundingClientRect();
-    const st = api.getAppState();
-    const x = box ? st.offsetLeft - box.left : 0;
-    const y = box ? st.offsetTop - box.top : 0;
+    const canvas = containerRef.current?.querySelector('.excalidraw')?.getBoundingClientRect();
+    const x = box && canvas ? canvas.left - box.left : 0;
+    const y = box && canvas ? canvas.top - box.top : 0;
     setOffset((prev) => (prev.x === x && prev.y === y ? prev : { x, y }));
   };
 
@@ -154,7 +155,7 @@ export function Board({
       setActiveController(c);
       const st = excalidraw.getAppState();
       setViewport({ scrollX: st.scrollX, scrollY: st.scrollY, zoom: st.zoom.value });
-      measureOffset(excalidraw);
+      measureOffset();
       onReadyRef.current?.(handle.current);
     } else {
       handle.current.pen = pen;
@@ -165,9 +166,7 @@ export function Board({
     const onVisibilityChange = () => {
       controller.current?.pauseAnimationsIfHidden();
     };
-    const onResize = () => {
-      measureOffset(excalidraw);
-    };
+    const onResize = () => measureOffset();
     const resizeObserver =
       typeof ResizeObserver === 'function' && containerRef.current
         ? new ResizeObserver(onResize)
@@ -227,7 +226,7 @@ export function Board({
               ? prev
               : { scrollX, scrollY, zoom: zoom.value },
           );
-          if (excalidraw) measureOffset(excalidraw);
+          measureOffset();
         }}
         renderTopRightUI={renderTopRightUI ? () => <>{renderTopRightUI()}</> : undefined}
       >

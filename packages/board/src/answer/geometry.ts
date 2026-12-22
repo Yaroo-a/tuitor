@@ -26,6 +26,13 @@ export interface SceneElementBounds {
   readonly y: number;
   readonly width: number;
   readonly height: number;
+  /** Rotation in radians around the bbox center. */
+  readonly angle?: number | undefined;
+  /**
+   * Freedraw / line / arrow points relative to `(x, y)`. `(x, y)` is where the stroke STARTED,
+   * not the top-left corner: a stroke drawn leftwards or upwards has negative points.
+   */
+  readonly points?: readonly (readonly [number, number])[] | undefined;
   readonly customData?: Record<string, unknown> | undefined;
 }
 
@@ -39,18 +46,56 @@ export function sceneRectToContainerRect(rect: Rect, view: ViewportTransform): R
   };
 }
 
+/** Scene-space axis-aligned bounding box of an element (points and rotation included). */
+export function elementBounds(
+  el: Pick<SceneElementBounds, 'x' | 'y' | 'width' | 'height' | 'angle' | 'points'>,
+): { x1: number; y1: number; x2: number; y2: number } {
+  let x1 = el.x + Math.min(0, el.width);
+  let y1 = el.y + Math.min(0, el.height);
+  let x2 = x1 + Math.abs(el.width);
+  let y2 = y1 + Math.abs(el.height);
+  let corners: readonly (readonly [number, number])[] | null = null;
+  if (el.points && el.points.length > 0) {
+    corners = el.points.map(([px, py]) => [el.x + px, el.y + py] as const);
+    x1 = Math.min(...corners.map((c) => c[0]));
+    y1 = Math.min(...corners.map((c) => c[1]));
+    x2 = Math.max(...corners.map((c) => c[0]));
+    y2 = Math.max(...corners.map((c) => c[1]));
+  }
+  if (!el.angle) return { x1, y1, x2, y2 };
+
+  const cx = (x1 + x2) / 2;
+  const cy = (y1 + y2) / 2;
+  const cos = Math.cos(el.angle);
+  const sin = Math.sin(el.angle);
+  const rotated = (
+    corners ?? [
+      [x1, y1],
+      [x2, y1],
+      [x2, y2],
+      [x1, y2],
+    ]
+  ).map(([px, py]) => [
+    cx + (px - cx) * cos - (py - cy) * sin,
+    cy + (px - cx) * sin + (py - cy) * cos,
+  ]);
+  return {
+    x1: Math.min(...rotated.map((c) => c[0]!)),
+    y1: Math.min(...rotated.map((c) => c[1]!)),
+    x2: Math.max(...rotated.map((c) => c[0]!)),
+    y2: Math.max(...rotated.map((c) => c[1]!)),
+  };
+}
+
 /**
- * True when an element's axis-aligned bounding box (normalizing negative width/height) intersects
- * a frame rectangle. Degenerate horizontal, vertical, or single-point strokes are handled cleanly.
+ * True when an element's axis-aligned bounding box intersects a frame rectangle. Degenerate
+ * horizontal, vertical, or single-point strokes are handled cleanly.
  */
 export function bboxOverlapsRect(
-  el: Pick<SceneElementBounds, 'x' | 'y' | 'width' | 'height'>,
+  el: Pick<SceneElementBounds, 'x' | 'y' | 'width' | 'height' | 'angle' | 'points'>,
   frame: Pick<FrameBounds, 'x' | 'y' | 'width' | 'height'>,
 ): boolean {
-  const x1 = el.x + Math.min(0, el.width);
-  const y1 = el.y + Math.min(0, el.height);
-  const x2 = x1 + Math.abs(el.width);
-  const y2 = y1 + Math.abs(el.height);
+  const { x1, y1, x2, y2 } = elementBounds(el);
   const fx1 = frame.x;
   const fy1 = frame.y;
   const fx2 = frame.x + frame.width;

@@ -65,9 +65,11 @@ export function AnswerFramesOverlay({
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
-    return controller.subscribeAnswers(() => {
-      setTick((t) => t + 1);
-    });
+    const rerender = () => setTick((t) => t + 1);
+    const unsubscribe = controller.subscribeAnswers(rerender);
+    // Changes between the first render and this effect had no listener yet.
+    rerender();
+    return unsubscribe;
   }, [controller]);
 
   // `tick` triggers re-reading live state from the controller whenever answers, strokes,

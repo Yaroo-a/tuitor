@@ -117,6 +117,8 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
   let active: ActiveStroke | null = null;
   let lastStroke: { id: string; kind: StrokeInputKind } | null = null;
   let pendingCapture: PendingCapture | null = null;
+  // Space + drag is Excalidraw's pan with any tool: it is not a stroke, its moves must get through.
+  let spaceHeld = false;
 
   const toScene = (e: PointerEvent, st: AppState): Sample => {
     const { x, y } = viewportCoordsToSceneCoords({ clientX: e.clientX, clientY: e.clientY }, st);
@@ -149,6 +151,7 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
     if (
       host.getAppState().activeTool.type === 'freedraw' &&
       e.button === 0 &&
+      !spaceHeld &&
       isCanvasTarget(e.target)
     ) {
       const kind = detectStrokeInput(e.pointerType, e.pressure);
@@ -270,7 +273,20 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
     );
   };
 
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.code === 'Space') spaceHeld = true;
+  };
+  const onKeyUp = (e: KeyboardEvent) => {
+    if (e.code === 'Space') spaceHeld = false;
+  };
+  const onBlur = () => {
+    spaceHeld = false;
+  };
+
   const opts = { capture: true } as const;
+  target.addEventListener('keydown', onKeyDown, opts);
+  target.addEventListener('keyup', onKeyUp, opts);
+  target.addEventListener('blur', onBlur);
   target.addEventListener('pointerdown', onDown, opts);
   target.addEventListener('pointermove', onMove, opts);
   target.addEventListener('pointerup', onUp, opts);
@@ -295,6 +311,9 @@ export function installPenAddon(host: Host, target: Window = window): PenAddon {
       releaseActiveCapture();
       active = null;
       clearPendingUp();
+      target.removeEventListener('keydown', onKeyDown, opts);
+      target.removeEventListener('keyup', onKeyUp, opts);
+      target.removeEventListener('blur', onBlur);
       target.removeEventListener('pointerdown', onDown, opts);
       target.removeEventListener('pointermove', onMove, opts);
       target.removeEventListener('pointerup', onUp, opts);

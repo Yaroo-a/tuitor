@@ -12,6 +12,7 @@ import type {
   ExcalidrawLinearElement,
 } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFiles } from '@excalidraw/excalidraw/types';
+import type { AnswerFramePrimitive } from '@tutor/contracts';
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
@@ -50,6 +51,15 @@ document.addEventListener('securitypolicyviolation', (e) => {
     sample: e.sample,
   });
 });
+
+// Pointer capture taken / released anywhere on the page.
+const captureLog: { type: 'got' | 'lost'; pointerId: number; tag: string }[] = [];
+for (const type of ['got', 'lost'] as const) {
+  document.addEventListener(`${type}pointercapture`, (e) => {
+    const pe = e;
+    captureLog.push({ type, pointerId: pe.pointerId, tag: (pe.target as Element).tagName });
+  });
+}
 
 let handle: BoardHandle | null = null;
 const ids: Record<string, string> = {};
@@ -373,7 +383,13 @@ const rt = {
     const s = freedraws().at(-1);
     return s ? strokeInfo(s) : null;
   },
-  setTool: (type: 'freedraw' | 'eraser' | 'selection') => H().excalidraw.setActiveTool({ type }),
+  focusAll: (idList: string[]) => {
+    const els = H()
+      .excalidraw.getSceneElements()
+      .filter((e) => idList.includes(e.id));
+    H().excalidraw.scrollToContent(els, { animate: false });
+  },
+  setTool: (type: 'freedraw' | 'eraser' | 'selection' | 'hand') => H().excalidraw.setActiveTool({ type }),
   tool: () => H().excalidraw.getAppState().activeTool.type,
   setPenAddon: (on: boolean) => H().pen.setEnabled(on),
   penStats: () => ({ ...H().pen.stats }),
@@ -730,6 +746,8 @@ const rt = {
     const s = freedraws().find((e) => e.id === strokeId);
     return s ? strokeInfo(s) : null;
   },
+  viewportToSceneX: (clientX: number) =>
+    viewportCoordsToSceneCoords({ clientX, clientY: 0 }, H().excalidraw.getAppState()).x,
   viewportRightSceneX: () => {
     const st = H().excalidraw.getAppState();
     return viewportCoordsToSceneCoords({ clientX: innerWidth, clientY: innerHeight / 2 }, st).x;
@@ -765,11 +783,11 @@ const rt = {
     const { api } = H();
     const frameId = (await api.add({ element: { frame: `Тест ${kind}` } })).id;
     await api.add({ frameId, element: { text: `Умова (${kind})` } });
-    const element =
+    const element: AnswerFramePrimitive =
       kind === 'number'
-        ? ({ answer: `mt-${kind}`, check: 'number', unit: 'грн' } as const)
+        ? ({ answer: `mt-${kind}`, check: 'number', unit: 'грн' })
         : kind === 'direction'
-          ? ({ answer: `mt-${kind}`, check: 'direction', directions: ['left', 'right'] } as const)
+          ? ({ answer: `mt-${kind}`, check: 'direction', directions: ['left', 'right'] })
           : kind === 'choice'
             ? ({
                 answer: `mt-${kind}`,
@@ -778,11 +796,27 @@ const rt = {
                   { id: 'a', label: 'Зросте' },
                   { id: 'b', label: 'Зменшиться' },
                 ],
-              } as const)
-            : ({ answer: `mt-${kind}`, check: 'freehand' } as const);
+              })
+            : ({ answer: `mt-${kind}`, check: 'freehand' });
     const answerId = (await api.add({ frameId, element })).id;
     return { frameId, answerId };
   },
+  captureLog: () => [...captureLog],
+  clearCaptureLog: () => {
+    captureLog.length = 0;
+  },
+  scroll: () => {
+    const st = H().excalidraw.getAppState();
+    return { x: st.scrollX, y: st.scrollY };
+  },
+  /** Narrow the board inside the window (`null` restores), so a drag can leave the board. */
+  setBoardWidth: (px: number | null) => {
+    document.getElementById('root')!.style.width = px === null ? '' : `${px}px`;
+  },
+  boardRight: () => document.querySelector('.tutor-board')!.getBoundingClientRect().right,
+  /** Everything that lives on the canvas: all scene elements and binary files. */
+  sceneJson: () =>
+    JSON.stringify([H().excalidraw.getSceneElementsIncludingDeleted(), H().excalidraw.getFiles()]),
   tutorContainsText: (needle: string) =>
     JSON.stringify(H().controller.tutorElements()).includes(needle),
   /** Normalized share of dark pixels inside a fractional rect `[x0, y0, x1, y1]` of a PNG. */

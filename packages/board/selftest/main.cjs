@@ -1017,6 +1017,55 @@ async function runSelfTest(win) {
       { chUiNoConf, chPayloads },
     );
 
+    // Widgets never draw: clicks and a pen drag starting on a widget, with the pen tool active.
+    await B(`focus(${JSON.stringify(chDemo.answerId)})`);
+    await frames(wc, 5);
+    await B("setTool('freedraw')");
+    const strokeIds = async () => (await B('strokes()')).map((s) => s.id).join();
+    const inkBeforeWidgets = await strokeIds();
+    const penBeforeWidgets = (await B('penStats()')).strokes;
+    const chSel = `[data-answer-frame-id="${chDemo.answerId}"]`;
+    const widgetClicks = [];
+    for (const sel of [
+      `${chSel} .tutor-answer-choice-option input[value="a"]`,
+      `${chSel} .tutor-answer-confidence input[value="unsure"]`,
+      `${chSel} .tutor-answer-widget`,
+      `${chSel} .tutor-answer-footer`,
+    ]) {
+      const pt = await B(`center(${JSON.stringify(sel)})`);
+      widgetClicks.push(Boolean(pt));
+      if (pt) await click(wc, pt);
+    }
+    const widgetPt = await B(`center(${JSON.stringify(`${chSel} .tutor-answer-widget`)})`);
+    await penStroke(
+      wc,
+      Array.from({ length: 12 }, (_, i) => ({ x: widgetPt.x + i * 4, y: widgetPt.y + i * 6 })),
+      () => 0.6,
+    );
+    const widgetInk = {
+      widgetClicks,
+      strokesUnchanged: (await strokeIds()) === inkBeforeWidgets,
+      penStrokesStarted: (await B('penStats()')).strokes - penBeforeWidgets,
+    };
+    check(
+      'answer-frame widgets: clicks and a pen drag starting on a widget draw nothing',
+      widgetClicks.every(Boolean) && widgetInk.strokesUnchanged && widgetInk.penStrokesStarted === 0,
+      widgetInk,
+    );
+
+    // Confidence never reaches the canvas (and so never the PNG).
+    const sceneJson = await B('sceneJson()');
+    const leaked = [
+      'confident',
+      'unsure',
+      'guessing',
+      'Впевненість',
+      'Впевнено',
+      'Не дуже',
+      'Вгадую',
+    ].filter((w) => sceneJson.includes(w));
+    check('confidence is nowhere on the canvas (elements and files)', leaked.length === 0, leaked);
+
     // 11d. Snapshot isolation test: 1 stroke in target frame, 1 in another frame, 1 on free
     //      canvas, 1 crossing the border. Exact PNG pixel size, only target-frame ink present.
     const isoDemo = await B(`addAnswerDemoFrame('freehand')`);
@@ -1029,8 +1078,30 @@ async function runSelfTest(win) {
     const targetStroke = await drawNewStroke(() =>
       penStroke(wc, horizontalLine(isoTargetRect, 20, 0.42), () => 0.7),
     );
+    // The task frame sits to the left of the answer frame and is partly off-screen / under the
+    // properties island (left edge): draw only on its bare-canvas part.
+    const ISLAND_RIGHT_PX = 260;
+    const otherVisible = {
+      ...isoOtherRect,
+      x: ISLAND_RIGHT_PX,
+      w: isoOtherRect.x + isoOtherRect.w - ISLAND_RIGHT_PX,
+    };
+    if (otherVisible.w < 60) throw new Error(`other frame not visible: ${otherVisible.w}px`);
     const otherStroke = await drawNewStroke(() =>
-      penStroke(wc, horizontalLine(isoOtherRect, 16, 0.15), () => 0.7),
+      penStroke(wc, horizontalLine(otherVisible, 16, 0.15), () => 0.7),
+    );
+    // A stroke of the OTHER frame (starts there) that runs on into the target frame.
+    const intruderStartX = Math.round(otherVisible.x + 20);
+    const intruderEndX = Math.round(isoTargetRect.x + isoTargetRect.w * 0.35);
+    const intruderStroke = await drawNewStroke(() =>
+      penStroke(
+        wc,
+        Array.from({ length: 24 }, (_, i) => ({
+          x: Math.round(intruderStartX + ((intruderEndX - intruderStartX) * i) / 23),
+          y: Math.round(isoTargetRect.y + isoTargetRect.h * 0.53),
+        })),
+        () => 0.7,
+      ),
     );
     const freeStartX = Math.min(vp.w - 30, Math.round(isoTargetRect.x + isoTargetRect.w + 90));
     const freeEndX = Math.min(vp.w - 15, freeStartX + 40);
@@ -1069,6 +1140,15 @@ async function runSelfTest(win) {
       wc,
       `window.boardTest.analyseFraction(${JSON.stringify(isoSnap.snapshot.image.data)}, 0.7, 0.59, 0.98, 0.71)`,
     );
+    const isoIntruderBand = await js(
+      wc,
+      `window.boardTest.analyseFraction(${JSON.stringify(isoSnap.snapshot.image.data)}, 0.03, 0.5, 0.3, 0.56)`,
+    );
+    // The border-crossing stroke reaches the very right edge of the PNG: it is cut there.
+    const isoCrossEdge = await js(
+      wc,
+      `window.boardTest.analyseFraction(${JSON.stringify(isoSnap.snapshot.image.data)}, 0.975, 0.63, 0.995, 0.67)`,
+    );
     const isoEmptyTopBand = await js(
       wc,
       `window.boardTest.analyseFraction(${JSON.stringify(isoSnap.snapshot.image.data)}, 0.05, 0.05, 0.95, 0.25)`,
@@ -1084,6 +1164,16 @@ async function runSelfTest(win) {
       otherStrokeId: otherStroke.id,
       freeCanvasStrokeId: freeCanvasStroke.id,
       crossingStrokeId: crossingStroke.id,
+      intruderStrokeId: intruderStroke.id,
+      strokeFrames: {
+        target: targetStroke.frameId,
+        other: otherStroke.frameId,
+        intruder: intruderStroke.frameId,
+        freeCanvas: freeCanvasStroke.frameId,
+        crossing: crossingStroke.frameId,
+      },
+      isoIntruderBand,
+      isoCrossEdge,
       isoContentIds,
       isoTargetBand,
       isoCrossBand,
@@ -1098,8 +1188,17 @@ async function runSelfTest(win) {
         isoContentIds.includes(crossingStroke.id) &&
         !isoContentIds.includes(otherStroke.id) &&
         !isoContentIds.includes(freeCanvasStroke.id) &&
+        !isoContentIds.includes(intruderStroke.id) &&
+        targetStroke.frameId === isoDemo.answerId &&
+        otherStroke.frameId === isoDemo.frameId &&
+        intruderStroke.frameId === isoDemo.frameId &&
+        intruderStroke.bbox.w > 0 &&
+        freeCanvasStroke.frameId === null &&
+        crossingStroke.frameId === null &&
+        isoIntruderBand.ink < 0.002 &&
         isoTargetBand.ink > 0.005 &&
         isoCrossBand.ink > 0.005 &&
+        isoCrossEdge.ink > 0.2 &&
         isoEmptyTopBand.ink < 0.002 &&
         isoFooterBand.ink < 0.002,
       M.board06SnapshotIsolation,
@@ -1131,6 +1230,94 @@ async function runSelfTest(win) {
       ),
       M.board06PenOutside,
     );
+
+    // 11f. Pointer capture is taken for a pen stroke and released; a drag that leaves the board
+    //      element (but not the window) keeps its points.
+    const strokesNow = async () => (await B('strokes()')).length;
+    await B('setBoardWidth(900)');
+    await frames(wc, 8);
+    await B(`focus(${JSON.stringify(isoDemo.answerId)})`);
+    await B("setTool('freedraw')");
+    await frames(wc, 8);
+    const boardRight = await B('boardRight()');
+    await B('clearCaptureLog()');
+    const leaveStroke = await drawNewStroke(() =>
+      penStroke(
+        wc,
+        Array.from({ length: 20 }, (_, i) => ({
+          x: Math.round(boardRight - 300 + (500 * i) / 19),
+          y: 640,
+        })),
+        () => 0.65,
+      ),
+    );
+    const capture = await B('captureLog()');
+    const sceneRight = await B(`viewportToSceneX(${boardRight})`);
+    M.board06Capture = { boardRight, sceneRight, leaveStroke, capture };
+    check(
+      'pen: capture is taken and released; a drag leaving the board element keeps its points',
+      leaveStroke.points >= 18 &&
+        leaveStroke.bbox.x + leaveStroke.bbox.w > sceneRight &&
+        capture.filter((c) => c.type === 'got' && c.tag === 'CANVAS').length === 1 &&
+        capture.filter((c) => c.type === 'lost').length === 1,
+      M.board06Capture,
+    );
+    await B('setBoardWidth(null)');
+    await frames(wc, 8);
+
+    // Other tools still work: panning (hand tool, Space + drag with the pen tool) draws nothing.
+    const panPts = Array.from({ length: 12 }, (_, i) => ({ x: 600 + i * 12, y: 640 + i * 4 }));
+    const pan = {};
+    for (const mode of ['hand', 'space']) {
+      await B(`setTool('${mode === 'hand' ? 'hand' : 'freedraw'}')`);
+      await frames(wc, 4);
+      const scroll0 = await B('scroll()');
+      const count0 = await strokesNow();
+      const spaceKey = { key: ' ', code: 'Space', windowsVirtualKeyCode: 32 };
+      if (mode === 'space')
+        await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
+          type: 'keyDown',
+          text: ' ',
+          ...spaceKey,
+        });
+      await penStroke(wc, panPts, () => 0.6);
+      if (mode === 'space')
+        await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', ...spaceKey });
+      await frames(wc, 4);
+      const scroll1 = await B('scroll()');
+      pan[mode] = {
+        dx: Math.round(scroll1.x - scroll0.x),
+        dy: Math.round(scroll1.y - scroll0.y),
+        newStrokes: (await strokesNow()) - count0,
+      };
+    }
+    await B("setTool('freedraw')");
+    const afterPan = await drawNewStroke(() =>
+      penStroke(wc, wave({ x: 500, y: 560, w: 300, h: 120 }, 20), () => 0.6),
+    );
+    check(
+      'pen: hand tool and Space + drag pan the board without drawing; drawing works afterwards',
+      ['hand', 'space'].every((m) => pan[m].newStrokes === 0 && pan[m].dx !== 0) &&
+        afterPan.points >= 18,
+      { pan, afterPanPoints: afterPan.points },
+    );
+
+    // 11g. Screenshots of the answer frames with every widget type, filled by the checks above.
+    await B("setTool('selection')");
+    for (const [name, theme, demos] of [
+      ['answer-frames-freehand-number-light', 'light', [freeDemo, numDemo]],
+      ['answer-frames-direction-choice-dark', 'dark', [dirDemo, chDemo]],
+    ]) {
+      nativeTheme.themeSource = theme;
+      await B(`focusAll(${JSON.stringify(demos.flatMap((d) => [d.frameId, d.answerId]))})`);
+      await wait(150);
+      await frames(wc, 10);
+      const shot = await wc.capturePage();
+      const file = save(outDir, `${name}.png`, shot.toPNG());
+      if (evidenceDir) save(evidenceDir, `${name}.png`, shot.toPNG());
+      check(`screenshot ${name}`, !shot.isEmpty(), { file });
+    }
+    nativeTheme.themeSource = 'system';
 
     // 12. Offline: zero network, Xiaolai neither shipped nor requested.
     const shipped = existsSync(join(distDir, 'fonts')) ? readdirSync(join(distDir, 'fonts')) : [];

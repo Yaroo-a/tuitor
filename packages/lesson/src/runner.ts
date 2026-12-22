@@ -21,9 +21,10 @@
 //   of freehand tasks). Never send it directly to renderer or logs; project with
 //   `toPublicCheckResult()` or read `getState().lastCheck`.
 // - Error messages and rejection outcomes never echo raw task contents or validation inputs.
-import { checkAnswer } from '@tutor/checkers';
+import { checkAnswer, normalizeUnit } from '@tutor/checkers';
 import type { CheckResult, CodeVerdictResult, NeedsModelResult } from '@tutor/checkers';
 import {
+  AnswerValue,
   SubmitVerdictInput,
   Verdict,
   parseToolInput,
@@ -33,7 +34,6 @@ import {
 import type {
   AgentSession,
   AnswerFramePrimitive,
-  AnswerValue,
   BoardElementId,
   CheckType,
   ChoiceOption,
@@ -66,6 +66,7 @@ export type ToolPreflightRejectionCode =
   | 'no_active_turn'
   | 'lesson_mismatch'
   | 'task_already_submitted'
+  | 'stage_task_already_set'
   | 'task_not_registered'
   | 'task_frame_mismatch';
 
@@ -86,6 +87,7 @@ export type ToolReportRejectionCode =
   | 'no_active_turn'
   | 'lesson_mismatch'
   | 'task_already_submitted'
+  | 'stage_task_already_set'
   | 'task_frame_mismatch';
 
 /**
@@ -93,8 +95,11 @@ export type ToolReportRejectionCode =
  *
  * Note on `task_frame_mismatch`: this rejection is returned **after** the runner has already
  * updated state (recorded the task or answer frame and set `activeTask: null` with
- * `stallReason: 'task_frame_mismatch'`). The board/task side effect did happen; the host should
- * tell the model to fix the mismatched field, not to repeat the same call blindly.
+ * `stallReason: 'task_frame_mismatch'`). It only happens before a complete pair exists; the host
+ * should tell the model to fix the mismatched field, not to repeat the same call blindly.
+ *
+ * Note on `stage_task_already_set`: returned **without** mutating state so the first complete
+ * checkable pair remains intact.
  */
 export type ToolReportOutcome =
   | { readonly accepted: true }
@@ -130,9 +135,10 @@ export type EndCheckOutcome =
       readonly message: string;
     };
 
-export type LessonRunnerErrorCode = 'check_in_progress' | 'task_already_correct' | 'cannot_submit';
+export type LessonRunnerErrorCode =
+  'check_in_progress' | 'task_already_correct' | 'cannot_submit' | 'invalid_answer';
 
-/** Typed error thrown when `submitAnswer()` is refused due to runner lifecycle state. */
+/** Typed error thrown when `submitAnswer()` fails due to runner lifecycle or invalid answer. */
 export class LessonRunnerError extends Error {
   override readonly name = 'LessonRunnerError';
   constructor(
@@ -209,6 +215,9 @@ const HINT_RANK: Readonly<Record<HintLevel, number>> = {
   solved_step: 3,
 };
 
+const STAGE_TASK_ALREADY_SET_MESSAGE =
+  'This stage already has a registered micro-task and answer frame. Stop now and wait for the student to answer; do not register another task or add another answer frame.';
+
 const MISMATCH_MESSAGES: Readonly<Record<TaskFrameMismatchField, string>> = {
   check: 'Answer frame field "check" does not match the registered micro-task.',
   unit: 'Answer frame field "unit" does not match the registered micro-task.',
@@ -255,9 +264,16 @@ function sameOptions(a: readonly ChoiceOption[], b: readonly ChoiceOption[]): bo
   return true;
 }
 
+function sameUnit(a: string | undefined, b: string | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return normalizeUnit(a) === normalizeUnit(b);
+}
+
 /**
  * Compares a registered micro-task against an answer-frame element.
  * Order of `directions` and `options` is not significant; options match by both `id` and `label`.
+ * Numeric units are compared via `normalizeUnit` from `@tutor/checkers` (absent differs from
+ * present, case-sensitive).
  * Returns the first mismatched field name, or `null` when compatible.
  */
 function compareTaskAndAnswerFrame(
@@ -268,7 +284,7 @@ function compareTaskAndAnswerFrame(
   switch (task.check) {
     case 'number':
       if (element.check !== 'number') return 'check';
-      return task.unit === element.unit ? null : 'unit';
+      return sameUnit(task.unit, element.unit) ? null : 'unit';
     case 'direction':
       if (element.check !== 'direction') return 'check';
       return sameStringSet(task.directions, element.directions) ? null : 'directions';
@@ -278,6 +294,53 @@ function compareTaskAndAnswerFrame(
     case 'freehand':
       return null;
   }
+}
+
+/**
+ * Whether an abnormal stage stop reason leaves an already complete task/frame pair answerable.
+ * Code-checked tasks need no model, and `stopReason` stays recorded on the state for the host.
+ */
+function keepsReadyTaskAwaiting(stopReason: PromptResult['stopReason']): boolean {
+  switch (stopReason) {
+    case 'cancelled':
+    case 'timeout':
+    case 'limit_reached':
+    case 'max_tokens':
+    case 'error':
+    case 'killed':
+      return true;
+    case 'end_turn':
+      return false;
+  }
+}
+
+function validateSubmittedAnswer(
+  task: MicroTask,
+  answer: AnswerValue | null | undefined,
+): AnswerValue | undefined {
+  if (task.check === 'freehand') {
+    if (answer !== undefined && answer !== null) {
+      throw new LessonRunnerError(
+        'invalid_answer',
+        'Freehand task does not accept a structured answer.',
+      );
+    }
+    return undefined;
+  }
+  if (answer === undefined || answer === null) {
+    throw new LessonRunnerError('invalid_answer', 'An answer is required for this task.');
+  }
+  const parsedAnswer = AnswerValue.safeParse(answer);
+  if (!parsedAnswer.success) {
+    throw new LessonRunnerError('invalid_answer', 'Invalid answer format for this task.');
+  }
+  if (parsedAnswer.data.check !== task.check) {
+    throw new LessonRunnerError(
+      'invalid_answer',
+      `Answer type "${parsedAnswer.data.check}" does not match task type "${task.check}".`,
+    );
+  }
+  return parsedAnswer.data;
 }
 
 function toPublicTask(task: MicroTask): PublicMicroTask {
@@ -386,6 +449,15 @@ export class LessonRunner {
     return next;
   }
 
+  #hasCompletePair(): boolean {
+    return (
+      this.#state.answerFrame !== null &&
+      this.#state.activeTask !== null &&
+      this.#answerFrameElement !== null &&
+      this.#stageTasks.has(this.#state.activeTask.id)
+    );
+  }
+
   /**
    * Read-only check called by main BEFORE registering a task (`lesson_set_micro_task`) or
    * drawing an answer frame (`board_add_answer_frame`). Never mutates runner state.
@@ -424,6 +496,9 @@ export class LessonRunner {
       if (this.#state.phase !== 'agent_turn') {
         return preflightReject('no_active_turn', 'No stage turn is active.');
       }
+      if (this.#hasCompletePair()) {
+        return preflightReject('stage_task_already_set', STAGE_TASK_ALREADY_SET_MESSAGE);
+      }
       if (this.#answerFrameElement !== null && this.#state.answerFrame?.taskId === task.id) {
         const mismatch = compareTaskAndAnswerFrame(task, this.#answerFrameElement);
         if (mismatch !== null) {
@@ -446,6 +521,9 @@ export class LessonRunner {
     }
     if (this.#state.phase !== 'agent_turn') {
       return preflightReject('no_active_turn', 'No stage turn is active.');
+    }
+    if (this.#hasCompletePair()) {
+      return preflightReject('stage_task_already_set', STAGE_TASK_ALREADY_SET_MESSAGE);
     }
     const task = this.#stageTasks.get(element.answer);
     if (!task) {
@@ -482,9 +560,13 @@ export class LessonRunner {
    *   (`phase !== 'agent_turn'`) are rejected with `no_active_turn` without throwing and leave
    *   state unchanged so late reports never corrupt current state or become tool failures.
    *   `board_add_frame` outside `agent_turn` is accepted as a no-op without changing stage state.
-   * - Re-registering an unsubmitted task replaces it for the current stage. If an answer frame
-   *   already references that task id, all matching fields (`check`, `unit`, `directions`,
-   *   `options`) are re-validated via the same comparison used by `preflightToolCall()`.
+   * - Before the stage has a complete task/frame pair, re-registering an unsubmitted task replaces
+   *   it for the current stage. If an answer frame already references that task id (without a
+   *   matched task yet), all matching fields (`check`, `unit`, `directions`, `options`) are
+   *   re-validated via the same comparison used by `preflightToolCall()`.
+   * - Once the stage has a complete task/frame pair, any further `lesson_set_micro_task` or
+   *   `board_add_answer_frame` report is rejected with `stage_task_already_set` without replacing
+   *   the first complete pair.
    */
   reportToolResult(call: ToolResultReport): ToolReportOutcome {
     const parsed = parseToolResultReport(call);
@@ -513,6 +595,9 @@ export class LessonRunner {
       if (this.#state.phase !== 'agent_turn') {
         return reject('no_active_turn', 'No stage turn is active.');
       }
+      if (this.#hasCompletePair()) {
+        return reject('stage_task_already_set', STAGE_TASK_ALREADY_SET_MESSAGE);
+      }
       const task = report.input.task;
       this.#stageTasks.set(task.id, task);
       if (this.#state.answerFrame?.taskId === task.id) {
@@ -530,6 +615,9 @@ export class LessonRunner {
     if (report.toolName === ADD_ANSWER_FRAME) {
       if (this.#state.phase !== 'agent_turn') {
         return reject('no_active_turn', 'No stage turn is active.');
+      }
+      if (this.#hasCompletePair()) {
+        return reject('stage_task_already_set', STAGE_TASK_ALREADY_SET_MESSAGE);
       }
       this.#answerFrameElement = report.input.element;
       this.#patch({
@@ -614,21 +702,23 @@ export class LessonRunner {
       unsubscribe();
     }
 
-    const taskReady = this.#state.answerFrame !== null && this.#state.activeTask !== null;
+    const taskReady = this.#hasCompletePair();
     this.#patch({ stopReason: result.stopReason });
-    if (result.stopReason === 'cancelled' && taskReady) {
+    if (result.stopReason === 'end_turn') {
+      if (!this.#state.answerFrame) {
+        this.#patch({ phase: 'stalled', stallReason: 'no_answer_frame' });
+      } else if (!this.#state.activeTask) {
+        this.#patch({
+          phase: 'stalled',
+          stallReason: this.#state.stallReason ?? 'task_not_registered',
+        });
+      } else {
+        this.#patch({ phase: 'awaiting_answer', stallReason: null });
+      }
+    } else if (keepsReadyTaskAwaiting(result.stopReason) && taskReady) {
       this.#patch({ phase: 'awaiting_answer', stallReason: null });
-    } else if (result.stopReason !== 'end_turn') {
-      this.#patch({ phase: 'failed' });
-    } else if (!this.#state.answerFrame) {
-      this.#patch({ phase: 'stalled', stallReason: 'no_answer_frame' });
-    } else if (!this.#state.activeTask) {
-      this.#patch({
-        phase: 'stalled',
-        stallReason: this.#state.stallReason ?? 'task_not_registered',
-      });
     } else {
-      this.#patch({ phase: 'awaiting_answer', stallReason: null });
+      this.#patch({ phase: 'failed' });
     }
     return this.#state;
   }
@@ -643,6 +733,7 @@ export class LessonRunner {
    * - `check_in_progress` when a freehand model check is already active
    * - `task_already_correct` when the task already received a `correct` verdict
    * - `cannot_submit` in other phases or when no task/frame is ready
+   * - `invalid_answer` when the answer is missing, malformed, or wrong type (no state change)
    *
    * Returns the internal `CheckResult` (including `rubric` for host/model grading of freehand
    * tasks). Never send it directly over IPC or write it to logs; use `toPublicCheckResult()` or
@@ -667,7 +758,11 @@ export class LessonRunner {
       throw new LessonRunnerError('cannot_submit', `Cannot submit an answer in phase "${phase}".`);
     }
 
-    const result = checkAnswer(fullTask, answer, { frameId: answerFrame.frameId, hintLevel });
+    const validatedAnswer = validateSubmittedAnswer(fullTask, answer);
+    const result = checkAnswer(fullTask, validatedAnswer, {
+      frameId: answerFrame.frameId,
+      hintLevel,
+    });
     this.#submittedTaskIds.add(fullTask.id);
     if (result.kind === 'needs_model') {
       this.#previousLastCheck = lastCheck;

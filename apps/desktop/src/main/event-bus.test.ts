@@ -1,11 +1,12 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ConfigLoadFailedEvent } from '@tutor/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBridge, type IpcRendererLike } from '../preload/bridge.js';
 import { BoardCommandBroker } from './board-command-broker.js';
-import { ConfigStore } from './config-store.js';
-import { EventBus } from './event-bus.js';
+import { ConfigStore, type ConfigLoadErrorCode } from './config-store.js';
+import { emitConfigLoadFailed, EventBus } from './event-bus.js';
 import { createAppHandlers } from './handlers.js';
 import { IpcError, registerIpcHandlers, type IpcMainLike } from './ipc.js';
 
@@ -191,5 +192,41 @@ describe('EventBus', () => {
     await expect(bridge.invoke('app:event' as never, taskCorrect as never)).rejects.toThrow(
       /not_invoke_channel/,
     );
+  });
+});
+
+describe('emitConfigLoadFailed (SHELL-05)', () => {
+  const fixedNow = () => new Date('2026-12-22T12:00:00.000Z');
+
+  it('does nothing when there is no load error code', () => {
+    const bus = new EventBus({ logError: vi.fn() });
+    const listener = vi.fn();
+    bus.on(listener);
+
+    expect(emitConfigLoadFailed(bus, null, fixedNow)).toBeNull();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('emits config_load_failed once with reason only for each error code', () => {
+    const codes: readonly ConfigLoadErrorCode[] = [
+      'config_unreadable',
+      'config_invalid_json',
+      'config_invalid_schema',
+    ];
+    for (const code of codes) {
+      const bus = new EventBus({ logError: vi.fn() });
+      const listener = vi.fn();
+      bus.on(listener);
+
+      const emitted = emitConfigLoadFailed(bus, code, fixedNow);
+      expect(listener).toHaveBeenCalledOnce();
+      expect(emitted).toEqual({
+        type: 'config_load_failed',
+        timestamp: '2026-12-22T12:00:00.000Z',
+        reason: code,
+      });
+      expect(Object.keys(emitted ?? {}).sort()).toEqual(['reason', 'timestamp', 'type']);
+      expect(ConfigLoadFailedEvent.safeParse(emitted).success).toBe(true);
+    }
   });
 });

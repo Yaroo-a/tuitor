@@ -11,12 +11,19 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  ConfigLoadErrorState,
   DEFAULT_APP_CONFIG,
   RedactedAppConfig,
   buildAntigravityProviderConfig,
 } from '@tutor/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ConfigError, ConfigStore, createFsPathVerifier } from './config-store.js';
+import {
+  ConfigError,
+  ConfigStore,
+  createFsPathVerifier,
+  toConfigLoadErrorState,
+  type ConfigLoadErrorCode,
+} from './config-store.js';
 
 let tempDir: string;
 
@@ -359,5 +366,21 @@ describe('ConfigStore libraryPath verification (SHELL-03)', () => {
     expect(store.getConfig().libraryPath).toBe(library);
 
     expect(store.update({ libraryPath: null }).libraryPath).toBeUndefined();
+  });
+});
+
+describe('toConfigLoadErrorState (SHELL-05)', () => {
+  it('builds a strict reason-only state from each error code without backupWritten', () => {
+    const codes: readonly ConfigLoadErrorCode[] = [
+      'config_unreadable',
+      'config_invalid_json',
+      'config_invalid_schema',
+    ];
+    for (const code of codes) {
+      const state = toConfigLoadErrorState(code);
+      expect(state).toEqual({ reason: code });
+      expect(Object.keys(state)).toEqual(['reason']);
+      expect(ConfigLoadErrorState.safeParse(state).success).toBe(true);
+    }
   });
 });

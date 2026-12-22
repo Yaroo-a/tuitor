@@ -7,7 +7,7 @@
 // - `lesson:*` stay explicit `not_implemented` stubs until the lesson flow is wired (LESSON/AGENT-05).
 import { redactConfigSecrets, type IpcRequest, type IpcResponse } from '@tutor/contracts';
 import type { BoardCommandBroker } from './board-command-broker.js';
-import { ConfigError, type ConfigStore } from './config-store.js';
+import { ConfigError, toConfigLoadErrorState, type ConfigStore } from './config-store.js';
 import { IpcError, notImplemented, type InvokeHandlers } from './ipc.js';
 import { ServiceHostError, type ServiceHost } from './service-host.js';
 
@@ -57,7 +57,13 @@ export function createAppHandlers(deps: AppHandlerDeps): InvokeHandlers {
   const checkStub = notImplemented('AGENT-05');
 
   return {
-    'config:get': () => deps.configStore.getRedactedConfig(),
+    'config:get': () => {
+      const redacted = deps.configStore.getRedactedConfig();
+      const loadError = deps.configStore.getLoadError();
+      return loadError === null
+        ? redacted
+        : { ...redacted, loadError: toConfigLoadErrorState(loadError.code) };
+    },
     'config:update': (request) => {
       try {
         const updated = deps.configStore.update(request.patch);

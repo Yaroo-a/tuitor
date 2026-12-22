@@ -73,6 +73,15 @@
 - **`board-engine` (`packages/board`):** без ламаючих змін; за потреби заповнювати `raw` і `unit` у `AnswerValue` для числового поля вводу.
 - **`lesson` (`packages/lesson`), `agent-bridge` (`packages/mcp-server`), `data-ingest` (`packages/storage`):** без ламаючих змін; `ReviewItemRow` автоматично приймає опційне `tolerance` у `payload_json`, а `review_items_save` — через `ReviewItem`.
 
+## Статус підключення main (SHELL-05)
+
+Частину в `apps/desktop/src/main/` підключено:
+
+- `toConfigLoadErrorState(code)` у `config-store.ts` будує `loadError` лише з коду помилки (`ConfigLoadErrorCode`), тому шлях до файлу, сирі повідомлення парсера й вміст конфігу не можуть потрапити ні в подію, ні в `config:get`.
+- Після `configStore.load()` у `index.ts` один раз викликається `emitConfigLoadFailed(eventBus, configStore.getLoadError()?.code ?? null)` без ретраїв і replay (надійний шлях для renderer — читання `loadError` із `config:get`).
+- `config:get` у `handlers.ts` додає `loadError`, поки `configStore.getLoadError() !== null`, і не містить цього поля інакше. Успішний `config:update` очищає помилку, невдалий (помилка валідації, бекапу чи запису) — залишає її.
+- **Щодо `backupWritten`:** із поточною поведінкою `ConfigStore` це поле ніколи не буває `true`. Бекап створюється лише всередині `update()`, який після успішного запису одразу очищає `loadError`, а в разі невдалого запису `lastBackupPath` не оновлюється і стан бекапу для поточного збою невідомий. Тому `toConfigLoadErrorState` завжди опускає `backupWritten`, не змінюючи момент створення бекапів.
+
 ## Примітка щодо неперевірених команд
 
 У середовищі виконання цієї задачі немає дозволу на запуск `pnpm`/`vitest`/`tsc`, тому перевірку типів, лінтера та тестів має виконати оркестратор після регенерації JSON Schema.

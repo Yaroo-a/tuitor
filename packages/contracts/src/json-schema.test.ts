@@ -256,9 +256,20 @@ describe('events JSON Schema', () => {
       'lesson_stage_changed',
       'plan_updated',
       'moodle_relogin_required',
+      'config_load_failed',
     ]) {
       expect(serviceText).toContain(`"${type}"`);
     }
+    const cfgFailProps = (schemas.ConfigLoadFailedEvent.properties ?? {}) as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(cfgFailProps).sort()).toEqual([
+      'backupWritten',
+      'reason',
+      'timestamp',
+      'type',
+    ]);
   });
 });
 
@@ -320,10 +331,17 @@ describe('config JSON Schema', () => {
 
     const redactedText = JSON.stringify(schemas.RedactedAppConfig);
     expect(redactedText).toContain('"hasFredApiKey"');
+    expect(redactedText).toContain('"loadError"');
     expect(redactedText).not.toContain('"fredApiKey"');
     expect(redactedText).not.toContain('"command"');
     expect(redactedText).not.toContain('"args"');
     expect(redactedText).not.toContain('"env"');
+
+    const loadErrorProps = (schemas.ConfigLoadErrorState.properties ?? {}) as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(loadErrorProps).sort()).toEqual(['backupWritten', 'reason']);
 
     const patchText = JSON.stringify(schemas.AppConfigPatch);
     expect(patchText).not.toContain('"command"');

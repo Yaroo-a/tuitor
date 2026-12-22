@@ -270,6 +270,41 @@ describe('migration registry and row schema exports', () => {
       ReviewItemRow.safeParse({
         ...base,
         check_type: 'number',
+        payload_json: JSON.stringify({
+          unit: '%',
+          tolerance: 0.05,
+          expectedAnswer: { check: 'number', value: 4.5 },
+        }),
+      }).success,
+    ).toBe(true);
+    expect(
+      ReviewItemRow.safeParse({
+        ...base,
+        check_type: 'number',
+        payload_json: JSON.stringify({
+          tolerance: -0.1,
+          expectedAnswer: { check: 'number', value: 4.5 },
+        }),
+      }).success,
+    ).toBe(false);
+    expect(
+      ReviewItemPayload.safeParse({
+        check: 'number',
+        tolerance: 0,
+        expectedAnswer: { check: 'number', value: 4.5 },
+      }).success,
+    ).toBe(true);
+    expect(
+      ReviewItemPayload.safeParse({
+        check: 'number',
+        tolerance: -1,
+        expectedAnswer: { check: 'number', value: 4.5 },
+      }).success,
+    ).toBe(false);
+    expect(
+      ReviewItemRow.safeParse({
+        ...base,
+        check_type: 'number',
         payload_json: '{}',
       }).success,
     ).toBe(false);

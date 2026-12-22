@@ -4,6 +4,7 @@ import {
   AppEvent,
   ConceptFadingEvent,
   ConceptMasteredEvent,
+  ConfigLoadFailedEvent,
   HintUsedEvent,
   LessonDoneEvent,
   LessonStageChangedEvent,
@@ -144,10 +145,16 @@ const serviceSamples: readonly ServiceEvent[] = [
     courseId: 'course-1',
     reason: 'session expired',
   },
+  {
+    type: 'config_load_failed',
+    timestamp: TS,
+    reason: 'config_invalid_json',
+    backupWritten: false,
+  },
 ];
 
 describe('event type catalogues', () => {
-  it('defines the 7 SPEC pet events and 5 service events without overlap', () => {
+  it('defines the 7 SPEC pet events and 6 service events without overlap', () => {
     expect([...PET_EVENT_TYPES]).toEqual([
       'task_correct',
       'task_wrong',
@@ -163,9 +170,10 @@ describe('event type catalogues', () => {
       'lesson_stage_changed',
       'plan_updated',
       'moodle_relogin_required',
+      'config_load_failed',
     ]);
-    expect(APP_EVENT_TYPES).toHaveLength(12);
-    expect(new Set(APP_EVENT_TYPES).size).toBe(12);
+    expect(APP_EVENT_TYPES).toHaveLength(13);
+    expect(new Set(APP_EVENT_TYPES).size).toBe(13);
   });
 });
 
@@ -287,5 +295,59 @@ describe('invalid events', () => {
         version: 0,
       }).success,
     ).toBe(false);
+  });
+
+  it('validates config_load_failed reasons and rejects sensitive extra keys', () => {
+    for (const reason of [
+      'config_unreadable',
+      'config_invalid_json',
+      'config_invalid_schema',
+    ] as const) {
+      expect(
+        ConfigLoadFailedEvent.safeParse({
+          type: 'config_load_failed',
+          timestamp: TS,
+          reason,
+        }).success,
+      ).toBe(true);
+      expect(
+        ConfigLoadFailedEvent.safeParse({
+          type: 'config_load_failed',
+          timestamp: TS,
+          reason,
+          backupWritten: true,
+        }).success,
+      ).toBe(true);
+    }
+    expect(
+      ConfigLoadFailedEvent.safeParse({
+        type: 'config_load_failed',
+        timestamp: TS,
+        reason: 'unknown_reason',
+      }).success,
+    ).toBe(false);
+    expect(
+      ConfigLoadFailedEvent.safeParse({
+        type: 'config_load_failed',
+        timestamp: TS,
+        reason: 'config_invalid_json',
+        backupWritten: 'yes',
+      }).success,
+    ).toBe(false);
+    for (const extra of [
+      { path: '/home/user/.config/tutor/config.json' },
+      { paths: ['dataSources.fredApiKey'] },
+      { message: 'Unexpected token at position 0' },
+      { content: '{"fredApiKey":"secret"}' },
+    ]) {
+      expect(
+        ConfigLoadFailedEvent.safeParse({
+          type: 'config_load_failed',
+          timestamp: TS,
+          reason: 'config_invalid_json',
+          ...extra,
+        }).success,
+      ).toBe(false);
+    }
   });
 });

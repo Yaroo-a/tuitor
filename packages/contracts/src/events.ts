@@ -10,6 +10,7 @@
 //   TASKS INGEST-02).
 import { z } from 'zod';
 import { MicroTaskId } from './board.js';
+import { ConfigLoadErrorReason } from './config.js';
 import { IsoTimestamp } from './db/rows.js';
 import { ConceptId, Confidence } from './learning.js';
 import { HintLevel, HintStepLevel, LessonId, LessonMode, StageId } from './lesson.js';
@@ -39,6 +40,7 @@ export const SERVICE_EVENT_TYPES = [
   'lesson_stage_changed',
   'plan_updated',
   'moodle_relogin_required',
+  'config_load_failed',
 ] as const;
 export type ServiceEventType = (typeof SERVICE_EVENT_TYPES)[number];
 
@@ -173,7 +175,7 @@ export const PetEvent = z.discriminatedUnion('type', [
 export type PetEvent = z.infer<typeof PetEvent>;
 
 // ---------------------------------------------------------------------------
-// Service events (5)
+// Service events (6)
 // ---------------------------------------------------------------------------
 
 /** Emitted after an incremental Moodle/materials sync finishes. */
@@ -241,6 +243,22 @@ export const MoodleReloginRequiredEvent = z.strictObject({
 });
 export type MoodleReloginRequiredEvent = z.infer<typeof MoodleReloginRequiredEvent>;
 
+/**
+ * Emitted when the config file on disk could not be read or failed validation, so defaults are in
+ * use. Payload intentionally excludes file paths, raw parser messages, and config content to avoid
+ * leaking secrets or the user's home directory.
+ */
+export const ConfigLoadFailedEvent = z.strictObject({
+  type: z.literal('config_load_failed'),
+  ...eventBase,
+  reason: ConfigLoadErrorReason,
+  backupWritten: z
+    .boolean()
+    .optional()
+    .describe('Whether a backup of the invalid config file was written.'),
+});
+export type ConfigLoadFailedEvent = z.infer<typeof ConfigLoadFailedEvent>;
+
 /** Discriminated union of all service events on the app event bus. */
 export const ServiceEvent = z.discriminatedUnion('type', [
   SyncDoneEvent,
@@ -248,6 +266,7 @@ export const ServiceEvent = z.discriminatedUnion('type', [
   LessonStageChangedEvent,
   PlanUpdatedEvent,
   MoodleReloginRequiredEvent,
+  ConfigLoadFailedEvent,
 ]);
 export type ServiceEvent = z.infer<typeof ServiceEvent>;
 
@@ -269,6 +288,7 @@ export const AppEvent = z.discriminatedUnion('type', [
   LessonStageChangedEvent,
   PlanUpdatedEvent,
   MoodleReloginRequiredEvent,
+  ConfigLoadFailedEvent,
 ]);
 export type AppEvent = z.infer<typeof AppEvent>;
 

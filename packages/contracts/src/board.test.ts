@@ -92,10 +92,45 @@ describe('answer frame (QUESTIONS п.2)', () => {
       check: 'number',
       value: -1.5,
     });
+    expect(
+      AnswerValue.parse({ check: 'number', value: 12.5, raw: '  12,5  ', unit: ' % ' }),
+    ).toEqual({
+      check: 'number',
+      value: 12.5,
+      raw: '12,5',
+      unit: '%',
+    });
+    expect(AnswerValue.safeParse({ check: 'number', value: 1, raw: 'x'.repeat(64) }).success).toBe(
+      true,
+    );
+    expect(AnswerValue.safeParse({ check: 'number', value: 1, unit: 'u'.repeat(32) }).success).toBe(
+      true,
+    );
     expect(AnswerValue.safeParse({ check: 'direction', value: 'right' }).success).toBe(true);
     expect(AnswerValue.safeParse({ check: 'choice', optionId: 'b' }).success).toBe(true);
     expect(AnswerValue.safeParse({ check: 'freehand' }).success).toBe(false);
     expect(AnswerValue.safeParse({ check: 'number', value: Number.NaN }).success).toBe(false);
+    expect(
+      AnswerValue.safeParse({ check: 'number', value: Number.POSITIVE_INFINITY }).success,
+    ).toBe(false);
+  });
+
+  it('validates optional raw and unit on AnswerValue number variant', () => {
+    for (const badRaw of ['', '   ', 'x'.repeat(65), 123]) {
+      expect(AnswerValue.safeParse({ check: 'number', value: 1, raw: badRaw }).success).toBe(false);
+    }
+    for (const badUnit of ['', '   ', 'u'.repeat(33), 42]) {
+      expect(AnswerValue.safeParse({ check: 'number', value: 1, unit: badUnit }).success).toBe(
+        false,
+      );
+    }
+    expect(AnswerValue.safeParse({ check: 'number', value: 1, extra: true }).success).toBe(false);
+    expect(
+      AnswerValue.safeParse({ check: 'direction', value: 'right', raw: 'right' }).success,
+    ).toBe(false);
+    expect(AnswerValue.safeParse({ check: 'choice', optionId: 'b', unit: '%' }).success).toBe(
+      false,
+    );
   });
 });
 

@@ -474,6 +474,35 @@ function redactProvidersConfig(providers: ProvidersConfig): RedactedProvidersCon
   return out;
 }
 
+/**
+ * Machine-readable reasons matching `ConfigLoadErrorCode` in `apps/desktop/src/main/config-store.ts`.
+ * Excludes file paths, raw parser messages, and config content.
+ */
+export const CONFIG_LOAD_ERROR_REASONS = [
+  'config_unreadable',
+  'config_invalid_json',
+  'config_invalid_schema',
+] as const;
+export const ConfigLoadErrorReason = z.enum(CONFIG_LOAD_ERROR_REASONS);
+export type ConfigLoadErrorReason = z.infer<typeof ConfigLoadErrorReason>;
+
+/**
+ * Safe summary of a config load failure returned to renderer (defaults are in use).
+ * Strict object: rejects extra keys such as `path`, `paths`, `message`, or config content.
+ */
+export const ConfigLoadErrorState = z
+  .strictObject({
+    reason: ConfigLoadErrorReason,
+    backupWritten: z
+      .boolean()
+      .optional()
+      .describe('Whether a backup of the invalid config file was written.'),
+  })
+  .describe(
+    'Safe summary of a config load failure (defaults are in use). Contains no file paths, parser messages, or config content.',
+  );
+export type ConfigLoadErrorState = z.infer<typeof ConfigLoadErrorState>;
+
 /** Safe view of `AppConfig` returned to renderer IPC and safe for logging (secrets and commands stripped). */
 export const RedactedAppConfig = z
   .strictObject({
@@ -488,6 +517,9 @@ export const RedactedAppConfig = z
     board: BoardConfig,
     dataSources: RedactedDataSourcesConfig,
     learning: LearningConfig,
+    loadError: ConfigLoadErrorState.optional().describe(
+      'Present when the config file on disk could not be read or validated and defaults are in use.',
+    ),
   })
   .describe(
     'Application configuration with secret-bearing fields and provider command/args/env stripped.',

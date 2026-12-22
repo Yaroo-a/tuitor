@@ -11,7 +11,15 @@
 //   If omitted, the comment applies to the whole frame.
 // - All objects are `strictObject` so unknown keys fail validation at boundaries.
 import { z } from 'zod';
-import { BoardElementId, CheckType, ChoiceOption, MicroTaskId, ShiftDirection } from './board.js';
+import {
+  BoardElementId,
+  CheckType,
+  ChoiceOption,
+  MicroTaskId,
+  NumberTolerance,
+  NumberUnit,
+  ShiftDirection,
+} from './board.js';
 import { EntityId, LocalId, SlugId } from './ids.js';
 
 // ---------------------------------------------------------------------------
@@ -144,8 +152,9 @@ const microTaskBase = {
 export const NumberMicroTask = z.strictObject({
   ...microTaskBase,
   check: z.literal('number'),
-  unit: z.string().trim().min(1).max(32).optional(),
-  tolerance: z.number().min(0).optional().describe('Allowed absolute tolerance for numeric check.'),
+  unit: NumberUnit.optional(),
+  /** Optional absolute tolerance; when absent, `@tutor/checkers` applies its documented default. */
+  tolerance: NumberTolerance.optional(),
   expectedAnswer: z.strictObject({
     check: z.literal('number'),
     value: z.number(),

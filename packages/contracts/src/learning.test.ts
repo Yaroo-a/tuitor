@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { NumberTolerance } from './board.js';
 import {
   invalidConceptsFiles,
   invalidPlanFiles,
@@ -15,10 +16,12 @@ import {
   ConceptsFile,
   Confidence,
   CoursePlanFile,
+  NumberReviewItem,
   PLAN_ITEM_STATUSES,
   PlanItemStatus,
   ReviewItem,
 } from './learning.js';
+import { NumberMicroTask } from './lesson.js';
 
 describe('ConceptsFile (concepts.json)', () => {
   it('accepts a valid concept graph with sources and dependencies', () => {
@@ -89,5 +92,28 @@ describe('ReviewItem', () => {
     for (const item of sampleReviewItems) {
       expect(ReviewItem.safeParse(item).success).toBe(true);
     }
+  });
+
+  it('supports optional tolerance sharing NumberTolerance with NumberMicroTask', () => {
+    const numberItem = sampleReviewItems.find((item) => item.check === 'number');
+    expect(numberItem).toBeDefined();
+    if (!numberItem || numberItem.check !== 'number') return;
+
+    // Legacy payloads without tolerance still parse.
+    expect(NumberReviewItem.parse(numberItem).tolerance).toBeUndefined();
+    expect(NumberReviewItem.parse({ ...numberItem, tolerance: 0 }).tolerance).toBe(0);
+    expect(NumberReviewItem.parse({ ...numberItem, tolerance: 0.05 }).tolerance).toBe(0.05);
+    expect(ReviewItem.safeParse({ ...numberItem, tolerance: 0.1 }).success).toBe(true);
+
+    // Invalid tolerance values are rejected.
+    for (const badTolerance of [-0.01, Number.NaN, Number.POSITIVE_INFINITY, '0.1']) {
+      expect(NumberReviewItem.safeParse({ ...numberItem, tolerance: badTolerance }).success).toBe(
+        false,
+      );
+    }
+
+    // Both schemas reuse the exact same shared NumberTolerance atom.
+    expect(NumberReviewItem.shape.tolerance.unwrap()).toBe(NumberTolerance);
+    expect(NumberMicroTask.shape.tolerance.unwrap()).toBe(NumberTolerance);
   });
 });

@@ -102,6 +102,7 @@ export class ServiceHost {
   #storageState: ServiceHostStatus['storage'] = 'none';
   #boardAddress: string | null = null;
   #started: Promise<void> | null = null;
+  #startSettled = false;
   #shutdown: Promise<void> | null = null;
   #active: ActiveSession | null = null;
   #starting: Promise<string> | null = null;
@@ -145,6 +146,7 @@ export class ServiceHost {
     } catch (error) {
       logger.error(LOG, `board channel failed to listen: ${errorText(error)}`);
     }
+    this.#startSettled = true;
   }
 
   /**
@@ -173,7 +175,11 @@ export class ServiceHost {
     if (this.#started === null) {
       throw new ServiceHostError('not_started', 'services are not started');
     }
-    await this.#started;
+    // Skip awaiting once start() has settled so a synchronous shutdown() races with an
+    // in-flight spawn() rather than aborting before spawn() is called.
+    if (!this.#startSettled) {
+      await this.#started;
+    }
     if (this.#shutdown) {
       throw new ServiceHostError('shutting_down', 'the app is shutting down');
     }

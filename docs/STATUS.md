@@ -21,14 +21,14 @@
 | CONTRACT-06 | Provider contract alignment after SPIKE-03 | architect | M0 | S | CONTRACT-04, SPIKE-03 | done | PR #13 (Antigravity) |
 | CONTRACT-07 | Answer input and review tolerance | architect | M1 | S | CONTRACT-05, CHECK-01 | todo |  |
 | CONTRACT-08 | Micro-task registration and tool results | architect | M1 | S | CONTRACT-05, LESSON-01 | todo |  |
-| SHELL-01 | Electron skeleton | architect | M1 | M | ARCH-01, SPIKE-01 | in-progress | task/SHELL-01-electron-skeleton |
+| SHELL-01 | Electron skeleton | architect | M1 | M | ARCH-01, SPIKE-01 | review | PR #22 |
 | SHELL-02 | Config loader, event bus, typed IPC | architect | M1 | M | SHELL-01, CONTRACT-02 | todo |  |
 | SHELL-03 | Service host | architect | M1 | M | SHELL-02, STORE-01, AGENT-03, AGENT-01 | todo |  |
 | STORE-01 | SQLite layer + library layout | data-ingest | M1 | M | CONTRACT-03, CONTRACT-02 | done | PR #19 |
 | BOARD-01 | Board engine + tutor/student layers | board-engine | M1 | M | SPIKE-05, CONTRACT-01 | done | PR #14 |
 | BOARD-02 | Pen pressure & smoothing | board-engine | M1 | S | BOARD-01 | todo |  |
 | BOARD-03 | Layout engine | board-engine | M1 | M | CONTRACT-01 | done | PR #18 (Antigravity) |
-| BOARD-04 | Frame + Text/KaTeX primitives | board-engine | M1 | S | BOARD-01, BOARD-03 | review | PR #21 (Antigravity) |
+| BOARD-04 | Frame + Text/KaTeX primitives | board-engine | M1 | S | BOARD-01, BOARD-03 | review | PR #21 APPROVE (самотест 34/34) |
 | BOARD-05 | Function curve with parameter animation | board-engine | M1 | M | BOARD-04 | todo |  |
 | BOARD-06 | Answer frame + confidence + frame snapshot | board-engine | M1 | M | BOARD-02, BOARD-04, CONTRACT-05 | todo |  |
 | BOARD-07 | Verdict overlay | board-engine | M1 | S | BOARD-06 | todo |  |

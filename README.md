@@ -6,7 +6,7 @@
 
 ## Команди
 
-Потрібні Node ≥ 22.12 і pnpm (версія з поля `packageManager`; зручно через `corepack` або `mise`).
+Потрібні Node ≥ 22.18 і pnpm (версія з поля `packageManager`; зручно через `corepack` або `mise`).
 
 ```bash
 pnpm install          # залежності всіх пакетів

@@ -278,6 +278,7 @@ MCP TS SDK, транспорт з ADR 0002, реєстрація інструм�
 - [ ] (SHELL-03) `@tutor/mcp-server`: прибрати побічний ефект запуску сервера при імпорті пакета (`bin.ts` окремо від `index.ts`)
 - [ ] (ревʼю SHELL-03) `SessionEventHub` в agent-bridge реплеїть `process_exit` підписникам, що підключились пізніше
 - [ ] (ревʼю CONTRACT-08) витік еталона через `agent:event`: `title`/`detail`/вміст викликів наших інструментів з відповіддю прибираються або редагуються за `callId` (перевірити й Claude-адаптер); приклад `lesson_set_micro_task` у тестах mcp-server
+- [ ] (ревʼю UI-11) `PromptResult.errorMessage` не містить сирого входу інструментів: він іде в повідомлення чату лише через `redactSecrets` (`packages/agent-bridge/src/session.ts`)
 
 **AGENT-05 · Check flow: snapshot → verdict** — agent-bridge · M1 · M · AGENT-01, AGENT-04, BOARD-07, CHECK-01
 На «Перевір»: якщо `MicroTask` має code-тип — локальний `checkers`, без моделі; інакше prompt з PNG фрейму + умовою задачі + впевненістю; модель відповідає через `submit_verdict`; вердикт → дошка + подія `task_correct|task_wrong`.

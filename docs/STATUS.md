@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **29 / 85**
+Готово: **30 / 85**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -19,7 +19,7 @@
 | CONTRACT-04 | MCP tool catalog + AgentProvider | architect | M0 | M | CONTRACT-01, SPIKE-02 | done | PR #5 (Antigravity) |
 | CONTRACT-05 | Lesson, task, verdict, concepts, plan schemas | architect | M0 | M | ARCH-01 | done | PR #10 (Antigravity) |
 | CONTRACT-06 | Provider contract alignment after SPIKE-03 | architect | M0 | S | CONTRACT-04, SPIKE-03 | done | PR #13 (Antigravity) |
-| CONTRACT-07 | Answer input and review tolerance | architect | M1 | S | CONTRACT-05, CHECK-01 | review | tuitor#4 APPROVE; спершу tuitor#5 |
+| CONTRACT-07 | Answer input and review tolerance | architect | M1 | S | CONTRACT-05, CHECK-01 | done | tuitor#4 (Antigravity), tuitor#5 |
 | CONTRACT-08 | Micro-task registration and tool results | architect | M1 | S | CONTRACT-05, LESSON-01 | todo |  |
 | SHELL-01 | Electron skeleton | architect | M1 | M | ARCH-01, SPIKE-01 | done | PR #22 |
 | SHELL-02 | Config loader, event bus, typed IPC | architect | M1 | M | SHELL-01, CONTRACT-02 | done | PR #25 (Antigravity) |

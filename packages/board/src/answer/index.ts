@@ -1,6 +1,8 @@
 export { AnswerFramesOverlay, type AnswerFramesOverlayProps } from './AnswerFramesOverlay';
+export { InkIndex, type InkElement, type InkUpdate } from './ink-index';
 export {
   bboxOverlapsRect,
+  strokeInkInRect,
   isElementInFrameSnapshot,
   isStudentStrokeInFrame,
   sceneRectToContainerRect,
@@ -15,13 +17,15 @@ export {
   type PartialAnswerFrameLabels,
 } from './labels';
 export {
+  NUMBER_RAW_MAX_LENGTH,
   buildNumberAnswerValue,
-  parseNumberInput,
+  parseAnswerNumber,
   type NumberParseErrorReason,
   type NumberParseResult,
 } from './number';
 export {
   EMPTY_ANSWER_STATE,
+  answerPrimitiveKey,
   asAnswerPrimitive,
   buildCheckPayload,
   canSubmitAnswer,

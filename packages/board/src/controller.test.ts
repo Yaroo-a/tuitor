@@ -4,6 +4,7 @@ import type {
   ExcalidrawLinearElement,
 } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFiles } from '@excalidraw/excalidraw/types';
+import type { AnswerFramePrimitive } from '@tutor/contracts';
 import type { AnimationScheduler } from './curves';
 
 interface MockElement {
@@ -146,7 +147,7 @@ vi.mock('@excalidraw/excalidraw', () => ({
   exportToBlob: vi.fn(() => Promise.resolve(new Blob())),
 }));
 
-import { BoardController, type ExcalidrawHost } from './controller';
+import { BoardController, VOID_CHECK_GUARD_MS, type ExcalidrawHost } from './controller';
 import { curveElementIds } from './curves';
 import { BoardApiError } from './errors';
 import { TutorDocument } from './tutor/document';
@@ -598,11 +599,11 @@ describe('BoardController answer state, submitCheck, and frame isolation', () =>
     // Valid input + confidence
     controller.setAnswerRawNumber(a.id, '3,5');
     controller.setAnswerConfidence(a.id, 'confident');
-    expect(controller.answerValue(a.id)).toEqual({ check: 'number', value: 3.5 });
+    expect(controller.answerValue(a.id)).toEqual({ check: 'number', value: 3.5, raw: '3,5' });
 
     // Survives another sync
     controller.sync();
-    expect(controller.answerValue(a.id)).toEqual({ check: 'number', value: 3.5 });
+    expect(controller.answerValue(a.id)).toEqual({ check: 'number', value: 3.5, raw: '3,5' });
     expect(controller.answerState(a.id).confidence).toBe('confident');
 
     // Confidence is never written to any scene element
@@ -785,4 +786,251 @@ describe('BoardController answer state, submitCheck, and frame isolation', () =>
     controller.notifyIfAnswerStrokesChanged();
     expect(listener).toHaveBeenCalledTimes(2);
   });
+});
+
+describe('BoardController active answer frame', () => {
+  type Mutable = { x: number; y: number; points: [number, number][]; version: number };
+
+  /** Three answer frames: mt-1 and mt-2 structured, mt-3 freehand. */
+  function setup() {
+    const fake = createFakeHost();
+    const controller = new BoardController(fake.host);
+    // The board allows one answer frame per tutor frame.
+    const add = (element: AnswerFramePrimitive) => {
+      const frameId = controller.doc.add({ element: { frame: 'Step' } }).id;
+      return controller.doc.add({ frameId, element }).id;
+    };
+    const remove = (id: string) => controller.doc.revert({ added: controller.doc.get(id)! });
+    const a = add({ answer: 'mt-1', check: 'number' });
+    const b = add({ answer: 'mt-2', check: 'number' });
+    const c = add({ answer: 'mt-3', check: 'freehand' });
+    controller.sync();
+    const sent: string[] = [];
+    const submit = () =>
+      controller.submitCheck(undefined, (p) => {
+        sent.push(p.taskId);
+        return Promise.resolve();
+      });
+    const answer = (id: string) => {
+      controller.setAnswerRawNumber(id, '1');
+      controller.setAnswerConfidence(id, 'unsure');
+    };
+    const draw = (frameId: string, strokeId: string) => {
+      const r = fake.byId(frameId)!;
+      const stroke = studentStroke(
+        strokeId,
+        r.x + 5,
+        r.y + 5,
+        [
+          [0, 0],
+          [10, 2],
+        ],
+        frameId,
+      );
+      fake.host.updateScene({ elements: [...fake.elements(), stroke] as never });
+      controller.notifyIfAnswerStrokesChanged();
+      return stroke as unknown as Mutable;
+    };
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    return { fake, controller, add, remove, a, b, c, sent, submit, answer, draw, settle };
+  }
+
+  it('sends the only ready frame, and nothing when two are ready and untouched', () => {
+    const t = setup();
+    const spare = t.add({ answer: 'mt-9', check: 'number' });
+    t.controller.sync();
+    t.answer(t.a);
+    t.answer(t.b);
+    t.answer(spare);
+    // The frame touched last goes away: two ready frames remain and nothing points at one.
+    t.remove(spare);
+    t.controller.sync();
+    expect(t.submit()).toBe(false);
+    t.remove(t.b);
+    t.controller.sync();
+    expect(t.submit()).toBe(true);
+    expect(t.sent).toEqual(['mt-1']);
+  });
+
+  it('a stroke inside a frame makes it the target, even over an earlier widget input', () => {
+    const t = setup();
+    t.controller.setAnswerConfidence(t.c, 'confident');
+    t.answer(t.a);
+    t.draw(t.c, 'k1');
+    expect(t.submit()).toBe(true);
+    expect(t.sent).toEqual(['mt-3']);
+  });
+
+  it('focus on a widget makes its frame the target', () => {
+    const t = setup();
+    t.answer(t.a);
+    t.answer(t.b);
+    t.controller.markInteraction(t.a);
+    expect(t.submit()).toBe(true);
+    expect(t.sent).toEqual(['mt-1']);
+  });
+
+  it('never falls back to another frame while the touched one is not ready', () => {
+    const t = setup();
+    t.answer(t.a);
+    t.controller.setAnswerRawNumber(t.b, '2');
+    expect(t.submit()).toBe(false);
+    expect(t.sent).toEqual([]);
+  });
+
+  it('a new answer frame does not leave the sent one as the target', async () => {
+    const t = setup();
+    t.answer(t.a);
+    expect(t.submit()).toBe(true);
+    await t.settle();
+    t.add({ answer: 'mt-4', check: 'number' });
+    t.controller.sync();
+    expect(t.submit()).toBe(false);
+    expect(t.sent).toEqual(['mt-1']);
+    // Touching it again makes it the target again.
+    t.controller.markInteraction(t.a);
+    expect(t.submit()).toBe(true);
+  });
+
+  it('version bumps of old strokes after a tutor update do not move the target', () => {
+    const t = setup();
+    t.controller.setAnswerConfidence(t.c, 'confident');
+    const stroke = t.draw(t.c, 'k1');
+    t.answer(t.a);
+    stroke.version++;
+    t.controller.notifyIfAnswerStrokesChanged();
+    expect(t.submit()).toBe(true);
+    expect(t.sent).toEqual(['mt-1']);
+  });
+
+  it('a new taskId drops answer and confidence and releases the in-flight guard', async () => {
+    const t = setup();
+    t.answer(t.a);
+    let finishOld: () => void = () => {};
+    t.controller.submitCheck(t.a, () => new Promise<void>((resolve) => (finishOld = resolve)));
+    t.controller.doc.update({ id: t.a, element: { answer: 'mt-1b', check: 'number' } });
+    t.controller.sync();
+    expect(t.controller.answerState(t.a).confidence).toBeNull();
+    expect(t.controller.answerValue(t.a)).toBeNull();
+    expect(t.controller.canSubmitAnswer(t.a)).toBe(false);
+    t.answer(t.a);
+    t.controller.submitCheck(t.a, () => new Promise<void>(() => {}));
+    finishOld();
+    await t.settle();
+    // The settled check of the old question must not release the new one.
+    expect(t.controller.isCheckInFlight(t.a)).toBe(true);
+  });
+
+  it('counts a freehand stroke only when its ink is inside the frame', () => {
+    const t = setup();
+    const r = t.fake.byId(t.c)!;
+    const around = studentStroke('around', r.x - 10, r.y + 10, [
+      [0, 0],
+      [0, -40],
+      [r.width, -40],
+    ]);
+    t.fake.host.updateScene({ elements: [...t.fake.elements(), around] as never });
+    expect(t.controller.countStudentStrokesInFrame(t.c)).toBe(0);
+    const stroke = around as unknown as Mutable;
+    stroke.points = [...stroke.points, [r.width / 2, 20]];
+    stroke.version++;
+    expect(t.controller.countStudentStrokesInFrame(t.c)).toBe(1);
+    t.fake.host.updateScene({ elements: t.fake.elements().filter((e) => e.id !== 'around') });
+    expect(t.controller.countStudentStrokesInFrame(t.c)).toBe(0);
+  });
+
+  it('blocks a double submit when onCheck returns nothing', () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup();
+      t.answer(t.a);
+      const onCheck = vi.fn();
+      expect(t.controller.submitCheck(t.a, onCheck)).toBe(true);
+      expect(t.controller.submitCheck(t.a, onCheck)).toBe(false);
+      vi.advanceTimersByTime(VOID_CHECK_GUARD_MS);
+      expect(t.controller.submitCheck(t.a, onCheck)).toBe(true);
+      expect(onCheck).toHaveBeenCalledTimes(2);
+      t.controller.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+/** A student freedraw element as Excalidraw stores it: `x`/`y` is the start, points relative. */
+function studentStroke(
+  id: string,
+  x: number,
+  y: number,
+  points: readonly (readonly [number, number])[],
+  frameId: string | null = null,
+): ExcalidrawElement {
+  return {
+    id,
+    type: 'freedraw',
+    x,
+    y,
+    ...sizeFromPoints(points),
+    angle: 0,
+    version: 1,
+    versionNonce: 1,
+    isDeleted: false,
+    frameId,
+    points,
+    pressures: points.map(() => 0.5),
+  } as unknown as ExcalidrawElement;
+}
+
+describe('BoardController onChange cost (frame budget)', () => {
+  const FRAMES = 8;
+  const STROKES = 500;
+  const POINTS = 200;
+  const BUDGET_MS = 2;
+
+  it(`stays within ${BUDGET_MS} ms per change while a stroke is drawn (8 frames, 500×200 points)`, () => {
+    const fake = createFakeHost();
+    const controller = new BoardController(fake.host);
+    for (let i = 0; i < FRAMES; i++) {
+      const f = controller.doc.add({ element: { frame: `F${i}` } });
+      controller.doc.add({ frameId: f.id, element: { answer: `mt-${i}`, check: 'freehand' } });
+    }
+    controller.sync();
+
+    // Free-canvas ink far from every frame: the worst case, no early hit while testing it.
+    const wave = (n: number) => Array.from({ length: n }, (_, j) => [j, (j % 7) - 3] as const);
+    const strokes = Array.from({ length: STROKES }, (_, i) =>
+      studentStroke(`s${i}`, 5000 + (i % 20) * 250, (i % 25) * 30, wave(POINTS)),
+    );
+    fake.host.updateScene({ elements: [...fake.elements(), ...strokes] as never });
+    const onChange = () => {
+      controller.guard();
+      controller.deselectTutor({ selectedElementIds: {} });
+      controller.notifyIfAnswerStrokesChanged();
+    };
+    onChange();
+
+    const drawn = studentStroke('live', 5000, 2000, [[0, 0]]) as unknown as {
+      points: readonly (readonly [number, number])[];
+      version: number;
+      width: number;
+      height: number;
+    };
+    fake.host.updateScene({ elements: [...fake.elements(), drawn] as never });
+    const times: number[] = [];
+    for (let i = 1; i <= POINTS; i++) {
+      // Excalidraw mutates the element in place and bumps its version.
+      drawn.points = [...drawn.points, [i, i % 5]];
+      drawn.width = i;
+      drawn.height = 4;
+      drawn.version++;
+      const t0 = performance.now();
+      onChange();
+      times.push(performance.now() - t0);
+    }
+    times.sort((a, b) => a - b);
+    const p50 = times[Math.floor(times.length * 0.5)]!;
+    const p95 = times[Math.floor(times.length * 0.95)]!;
+    console.info(`[board-bench] onChange p50=${p50.toFixed(3)} ms p95=${p95.toFixed(3)} ms`);
+    expect(p50).toBeLessThanOrEqual(BUDGET_MS);
+  }, 60_000);
 });

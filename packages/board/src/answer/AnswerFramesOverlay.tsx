@@ -16,6 +16,7 @@ import {
 import type { BoardController } from '../controller';
 import { sceneRectToContainerRect, type ViewportTransform } from './geometry';
 import { resolveAnswerFrameLabels, type PartialAnswerFrameLabels } from './labels';
+import { NUMBER_RAW_MAX_LENGTH } from './number';
 import type { AnswerFrameState, OnCheckCallback } from './state';
 
 export interface AnswerFramesOverlayProps {
@@ -124,6 +125,7 @@ export function AnswerFramesOverlay({
             data-answer-frame-id={frameId}
             data-check-type={primitive.check}
             aria-label={labels.answerFrameAria}
+            onFocus={() => controller.markInteraction(frameId)}
             style={{
               transform: `translate(${rect.x}px, ${rect.y}px)`,
               width: `${rect.w}px`,
@@ -149,6 +151,7 @@ export function AnswerFramesOverlay({
                         type="text"
                         inputMode="decimal"
                         autoComplete="off"
+                        maxLength={NUMBER_RAW_MAX_LENGTH}
                         className="tutor-answer-input"
                         placeholder={labels.numberInputPlaceholder}
                         value={state.rawNumber}

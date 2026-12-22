@@ -1,9 +1,13 @@
 /* Board container: fills its parent. */
+/*
+ * `clip`, not `hidden`, here and on the overlay: a hidden box is still a scroll container, so
+ * focusing a widget outside the viewport would scroll it and shift every widget off its frame.
+ */
 .tutor-board {
   position: relative;
   width: 100%;
   height: 100%;
-  overflow: hidden;
+  overflow: clip;
 }
 
 /*
@@ -48,7 +52,7 @@
 .tutor-answer-overlay {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  overflow: clip;
   pointer-events: none;
   z-index: var(--tutor-answer-z, 3);
 }
@@ -61,7 +65,8 @@
   flex-direction: column;
   justify-content: space-between;
   box-sizing: border-box;
-  overflow: hidden;
+  /* Widgets do not scale with zoom: on a small frame they spill out instead of being cut off. */
+  overflow: visible;
   pointer-events: none;
   font-family: var(--tutor-answer-font, system-ui, sans-serif);
   font-size: var(--tutor-answer-font-size, 12px);

@@ -16,7 +16,7 @@ export {
   createEmptyAnswerState,
   isElementInFrameSnapshot,
   isStudentStrokeInFrame,
-  parseNumberInput,
+  parseAnswerNumber,
   reconcileAnswerStates,
   resolveAnswerFrameLabels,
   sceneRectToContainerRect,

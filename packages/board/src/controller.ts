@@ -24,14 +24,14 @@ import {
 } from '@tutor/contracts';
 import {
   EMPTY_ANSWER_STATE,
+  InkIndex,
   asAnswerPrimitive,
   buildCheckPayload,
   buildNumberAnswerValue,
   canSubmitAnswer,
   createEmptyAnswerState,
   isElementInFrameSnapshot,
-  isStudentStrokeInFrame,
-  parseNumberInput,
+  parseAnswerNumber,
   reconcileAnswerStates,
   type AnswerCheckPayload,
   type AnswerFrameState,
@@ -58,6 +58,12 @@ import { guardTutor, isTutor } from './tutor/guard';
 import { buildTutorScene, type TutorSceneSpec } from './tutor/scene';
 
 export const SNAPSHOT_SCALE = 2;
+
+/**
+ * How long a frame refuses a second submit when `onCheck` returns nothing: without a promise or
+ * the host's `pending` flag this is all that stops a double click or a repeated hotkey.
+ */
+export const VOID_CHECK_GUARD_MS = 1000;
 
 type SceneElement = ExcalidrawElement;
 
@@ -142,10 +148,19 @@ export class BoardController {
   private canonical = new Map<string, SceneElement>();
   private last: TutorSceneSpec | null = null;
   private readonly answerStates = new Map<string, AnswerFrameState>();
-  private readonly inFlightChecks = new Set<string>();
-  private readonly lastStrokeCounts = new Map<string, number>();
+  private readonly answerKeys = new Map<string, string>();
+  /** Frame id → token of the submit that is still in flight. */
+  private readonly inFlightChecks = new Map<string, symbol>();
+  private readonly voidCheckTimers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly ink = new InkIndex();
+  private answerIds: ReadonlySet<string> = new Set();
+  /** Stroke counts changed and subscribers have not been told yet. */
+  private strokeCountsDirty = false;
   private readonly answerListeners = new Set<() => void>();
+  /** The frame the student interacted with last, see `submitCheck`. */
   private activeAnswerFrameId: string | null = null;
+  /** Frames submitted and not touched since. */
+  private readonly sentAnswerFrames = new Set<string>();
   private checkPending = false;
 
   constructor(
@@ -233,26 +248,35 @@ export class BoardController {
     for (const [id, value] of nextSpecs) this.curveSpecs.set(id, value);
     this.refreshCanonical();
 
-    reconcileAnswerStates(this.answerStates, docList);
-    const activeAnswerIds = new Set(
-      docList.filter((el) => asAnswerPrimitive(el) !== null).map((el) => el.id),
-    );
-    for (const id of [...this.inFlightChecks]) {
-      if (!activeAnswerIds.has(id)) this.inFlightChecks.delete(id);
-    }
-    if (this.activeAnswerFrameId !== null && !activeAnswerIds.has(this.activeAnswerFrameId)) {
-      this.activeAnswerFrameId = null;
-    }
-    this.lastStrokeCounts.clear();
-    for (const id of activeAnswerIds) {
-      this.lastStrokeCounts.set(id, this.countStudentStrokesInFrame(id));
-    }
-    this.notifyAnswers();
+    this.reconcileAnswers(docList);
 
     for (const item of toPlay) {
       this.animator.play(item.id, item.shift.from, item.shift.to, this.animationDurationMs);
     }
     return spec;
+  }
+
+  private reconcileAnswers(docList: readonly BoardElement[]): void {
+    const { added, reset } = reconcileAnswerStates(this.answerStates, this.answerKeys, docList);
+    this.answerIds = new Set(this.answerKeys.keys());
+    for (const id of [...this.inFlightChecks.keys()]) {
+      if (!this.answerIds.has(id) || reset.includes(id)) this.inFlightChecks.delete(id);
+    }
+    for (const id of [...this.sentAnswerFrames]) {
+      if (!this.answerIds.has(id) || reset.includes(id)) this.sentAnswerFrames.delete(id);
+    }
+    const active = this.activeAnswerFrameId;
+    if (
+      active !== null &&
+      (!this.answerIds.has(active) ||
+        reset.includes(active) ||
+        // A new question appeared: an already sent frame is no longer what the student works on.
+        (added.length > 0 && this.sentAnswerFrames.has(active)))
+    ) {
+      this.activeAnswerFrameId = null;
+    }
+    this.refreshInk();
+    this.notifyAnswers();
   }
 
   /**
@@ -375,6 +399,8 @@ export class BoardController {
 
   /** Stop all animations and release resources. */
   dispose(): void {
+    for (const timer of this.voidCheckTimers) clearTimeout(timer);
+    this.voidCheckTimers.clear();
     this.animator.dispose();
   }
 
@@ -474,17 +500,17 @@ export class BoardController {
     const prev = this.answerStates.get(frameId) ?? createEmptyAnswerState();
     if (prev.confidence === confidence) return;
     this.answerStates.set(frameId, { ...prev, confidence });
-    if (asAnswerPrimitive(this.doc.get(frameId))) this.activeAnswerFrameId = frameId;
+    this.markInteraction(frameId);
     this.notifyAnswers();
   }
 
   /** Keep raw numeric text verbatim and convert only unambiguous input to `AnswerValue`. */
   setAnswerRawNumber(frameId: string, raw: string): void {
     const prev = this.answerStates.get(frameId) ?? createEmptyAnswerState();
-    const parsed = parseNumberInput(raw);
     const primitive = asAnswerPrimitive(this.doc.get(frameId));
     const unit = primitive?.check === 'number' ? primitive.unit : undefined;
-    const value = buildNumberAnswerValue(parsed, raw, unit);
+    const parsed = parseAnswerNumber(raw, unit);
+    const value = buildNumberAnswerValue(parsed, raw);
     const numberError = parsed.status === 'invalid' ? parsed.reason : null;
     this.answerStates.set(frameId, {
       ...prev,
@@ -493,7 +519,7 @@ export class BoardController {
       numberError,
       value,
     });
-    if (primitive) this.activeAnswerFrameId = frameId;
+    this.markInteraction(frameId);
     this.notifyAnswers();
   }
 
@@ -515,7 +541,7 @@ export class BoardController {
       numberError: null,
       value: value === null ? null : { check: 'direction', value },
     });
-    if (primitive) this.activeAnswerFrameId = frameId;
+    this.markInteraction(frameId);
     this.notifyAnswers();
   }
 
@@ -537,7 +563,7 @@ export class BoardController {
       numberError: null,
       value: optionId === null ? null : { check: 'choice', optionId },
     });
-    if (primitive) this.activeAnswerFrameId = frameId;
+    this.markInteraction(frameId);
     this.notifyAnswers();
   }
 
@@ -559,7 +585,7 @@ export class BoardController {
         parsed.check === 'number'
           ? {
               ...prev,
-              rawNumber: String(parsed.value),
+              rawNumber: parsed.raw ?? String(parsed.value),
               numberStatus: 'valid',
               numberError: null,
               value: parsed,
@@ -572,7 +598,7 @@ export class BoardController {
               value: parsed,
             },
       );
-      if (asAnswerPrimitive(this.doc.get(frameId))) this.activeAnswerFrameId = frameId;
+      this.markInteraction(frameId);
     }
     this.notifyAnswers();
   }
@@ -581,56 +607,55 @@ export class BoardController {
     return this.answerStates.get(frameId)?.value ?? null;
   }
 
-  /** Count non-deleted student freedraw strokes belonging to (or overlapping) an answer frame. */
-  countStudentStrokesInFrame(frameId: string): number {
-    const all = this.host.getSceneElements();
-    const frame = all.find((e) => e.id === frameId && e.type === 'frame');
-    if (!frame) return 0;
-    let count = 0;
-    for (const el of all) {
-      if (isStudentStrokeInFrame(el, frame)) count++;
-    }
-    return count;
+  /**
+   * The student interacted with an answer frame (widget focus or input, ink in the frame): it
+   * becomes the frame `submitCheck()` sends without an explicit id.
+   */
+  markInteraction(frameId: string): void {
+    if (!asAnswerPrimitive(this.doc.get(frameId))) return;
+    this.activeAnswerFrameId = frameId;
+    this.sentAnswerFrames.delete(frameId);
   }
 
-  /** Notify overlay subscribers only when the student stroke count of an answer frame changed. */
+  /**
+   * Bring the ink index up to date (cheap when nothing changed: only edited strokes are
+   * recomputed) and make the frame the student has just drawn in the active one.
+   */
+  private refreshInk(): void {
+    const { touched, changed } = this.ink.update(this.host.getSceneElements(), this.answerIds);
+    const last = touched.at(-1);
+    if (last !== undefined) {
+      // A stroke may cross several frames: keep the current one if it is among them.
+      const active = this.activeAnswerFrameId;
+      this.markInteraction(active !== null && touched.includes(active) ? active : last);
+    }
+    if (changed) this.strokeCountsDirty = true;
+  }
+
+  /** Number of student strokes with ink inside an answer frame. */
+  countStudentStrokesInFrame(frameId: string): number {
+    this.refreshInk();
+    return this.ink.count(frameId);
+  }
+
+  /** `onChange` hook: notify overlay subscribers when a frame's stroke count changed. */
   notifyIfAnswerStrokesChanged(): void {
-    let changed = false;
-    const seen = new Set<string>();
-    for (const el of this.doc.list()) {
-      if (asAnswerPrimitive(el) === null) continue;
-      seen.add(el.id);
-      const count = this.countStudentStrokesInFrame(el.id);
-      if (this.lastStrokeCounts.get(el.id) !== count) {
-        this.lastStrokeCounts.set(el.id, count);
-        changed = true;
-      }
-    }
-    for (const id of [...this.lastStrokeCounts.keys()]) {
-      if (!seen.has(id)) {
-        this.lastStrokeCounts.delete(id);
-        changed = true;
-      }
-    }
-    if (changed) this.notifyAnswers();
+    this.refreshInk();
+    if (!this.strokeCountsDirty) return;
+    this.strokeCountsDirty = false;
+    this.notifyAnswers();
   }
 
   private resolveTargetAnswerFrameId(explicitFrameId?: string): string | null {
     if (explicitFrameId !== undefined) {
       return asAnswerPrimitive(this.doc.get(explicitFrameId)) ? explicitFrameId : null;
     }
-    if (
-      this.activeAnswerFrameId !== null &&
-      asAnswerPrimitive(this.doc.get(this.activeAnswerFrameId))
-    ) {
-      return this.activeAnswerFrameId;
-    }
-    const docList = this.doc.list();
-    for (let i = docList.length - 1; i >= 0; i--) {
-      const el = docList[i]!;
-      if (asAnswerPrimitive(el) !== null) return el.id;
-    }
-    return null;
+    this.refreshInk();
+    if (this.activeAnswerFrameId !== null) return this.activeAnswerFrameId;
+    const ready = [...this.answerIds].filter(
+      (id) => !this.sentAnswerFrames.has(id) && this.canSubmitAnswer(id),
+    );
+    return ready.length === 1 ? ready[0]! : null;
   }
 
   private submitContext(frameId: string) {
@@ -659,8 +684,18 @@ export class BoardController {
 
   /**
    * Submit an answer frame using the same enabled rule as the «Перевір» button.
-   * Blocks double submission while `pending` or while an async `onCheck` promise is in flight.
-   * Returns `true` if `onCheck` was invoked, `false` otherwise.
+   *
+   * Without `frameId` (host hotkey) the target is, in this order:
+   * 1. the frame the student interacted with last: focus or input in its widgets, or a stroke
+   *    drawn or edited inside it. If it is not ready nothing is sent — never another frame;
+   * 2. if there is no such frame (nothing touched yet, or it was removed, got a new question, or
+   *    was already sent when a new answer frame appeared): the only ready frame that has not
+   *    been sent since its last interaction;
+   * 3. otherwise (none or several ready) nothing is sent.
+   *
+   * Double submission is blocked while the host's `pending` is set, while the promise returned by
+   * `onCheck` is unsettled, or for `VOID_CHECK_GUARD_MS` when `onCheck` returns nothing.
+   * Returns `true` if `onCheck` was invoked.
    */
   submitCheck(frameId?: string, onCheck?: OnCheckCallback): boolean {
     const targetId = this.resolveTargetAnswerFrameId(frameId);
@@ -668,26 +703,38 @@ export class BoardController {
     const payload = this.buildCheckPayload(targetId);
     if (!payload) return false;
     this.activeAnswerFrameId = targetId;
+    this.sentAnswerFrames.add(targetId);
     // Guard before calling out, so a re-entrant submit from `onCheck` is refused too.
-    this.inFlightChecks.add(targetId);
+    const token = Symbol(targetId);
+    this.inFlightChecks.set(targetId, token);
     const release = () => {
+      // The frame may have got a new question (and a new submit) in the meantime.
+      if (this.inFlightChecks.get(targetId) !== token) return;
       this.inFlightChecks.delete(targetId);
       this.notifyAnswers();
+    };
+    const fail = () => {
+      if (this.inFlightChecks.get(targetId) === token) this.sentAnswerFrames.delete(targetId);
+      release();
     };
     let result: void | Promise<void>;
     try {
       result = onCheck(payload);
     } catch (error) {
-      release();
+      fail();
       throw error;
     }
+    this.notifyAnswers();
     if (typeof result?.then !== 'function') {
-      release();
+      const timer = setTimeout(() => {
+        this.voidCheckTimers.delete(timer);
+        release();
+      }, VOID_CHECK_GUARD_MS);
+      this.voidCheckTimers.add(timer);
       return true;
     }
-    this.notifyAnswers();
     void result.then(release, (error: unknown) => {
-      release();
+      fail();
       console.error('[board] onCheck rejected', error);
     });
     return true;

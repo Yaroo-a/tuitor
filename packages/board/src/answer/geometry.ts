@@ -135,12 +135,96 @@ export function isElementInFrameSnapshot(el: SceneElementBounds, frame: FrameBou
 }
 
 /**
+ * True when some ink of a stroke lies inside the frame: a segment (or the single point) of its
+ * polyline crosses the rectangle. A bounding box is not enough: an L-shaped stroke or a loop
+ * around the frame overlaps it without drawing anything into the PNG. Allocation-free: it runs
+ * while the student draws.
+ */
+export function strokeInkInRect(
+  el: Pick<SceneElementBounds, 'x' | 'y' | 'width' | 'height' | 'angle' | 'points'>,
+  frame: Pick<FrameBounds, 'x' | 'y' | 'width' | 'height'>,
+): boolean {
+  const points = el.points;
+  if (!points?.length) return bboxOverlapsRect(el, frame);
+
+  // Rotation is around the center of the unrotated point box, as in `elementBounds`.
+  let cx = 0;
+  let cy = 0;
+  let cos = 1;
+  let sin = 0;
+  if (el.angle) {
+    let x1 = Infinity;
+    let y1 = Infinity;
+    let x2 = -Infinity;
+    let y2 = -Infinity;
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i]!;
+      if (p[0] < x1) x1 = p[0];
+      if (p[0] > x2) x2 = p[0];
+      if (p[1] < y1) y1 = p[1];
+      if (p[1] > y2) y2 = p[1];
+    }
+    cx = el.x + (x1 + x2) / 2;
+    cy = el.y + (y1 + y2) / 2;
+    cos = Math.cos(el.angle);
+    sin = Math.sin(el.angle);
+  }
+
+  const left = frame.x;
+  const top = frame.y;
+  const right = frame.x + frame.width;
+  const bottom = frame.y + frame.height;
+  let ax = 0;
+  let ay = 0;
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]!;
+    let bx = el.x + p[0];
+    let by = el.y + p[1];
+    if (el.angle) {
+      const dx = bx - cx;
+      const dy = by - cy;
+      bx = cx + dx * cos - dy * sin;
+      by = cy + dx * sin + dy * cos;
+    }
+    if (bx >= left && bx <= right && by >= top && by <= bottom) return true;
+    if (i > 0 && segmentCrossesRect(ax, ay, bx, by, left, top, right, bottom)) return true;
+    ax = bx;
+    ay = by;
+  }
+  return false;
+}
+
+/** For a segment whose endpoints are both outside: does it pass through the rectangle? */
+function segmentCrossesRect(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number,
+): boolean {
+  if ((ax < left && bx < left) || (ax > right && bx > right)) return false;
+  if ((ay < top && by < top) || (ay > bottom && by > bottom)) return false;
+  // The boxes overlap: it crosses unless all four corners are strictly on one side of the line.
+  const dx = bx - ax;
+  const dy = by - ay;
+  const a = dx * (top - ay) - dy * (left - ax);
+  const b = dx * (top - ay) - dy * (right - ax);
+  const c = dx * (bottom - ay) - dy * (left - ax);
+  const d = dx * (bottom - ay) - dy * (right - ax);
+  return !((a > 0 && b > 0 && c > 0 && d > 0) || (a < 0 && b < 0 && c < 0 && d < 0));
+}
+
+/**
  * Whether an element counts as a student ink stroke inside `frame` (used for the `freehand`
- * check enabled rule). Matches `isElementInFrameSnapshot` restricted to non-tutor `freedraw`.
+ * check enabled rule). Stricter than `isElementInFrameSnapshot`: the frame needs real ink, not
+ * only an overlapping bounding box.
  */
 export function isStudentStrokeInFrame(el: SceneElementBounds, frame: FrameBounds): boolean {
   if (el.isDeleted || el.type !== 'freedraw' || isTutor(el)) return false;
-  if (el.frameId === frame.id) return true;
-  if (el.frameId !== null) return false;
-  return bboxOverlapsRect(el, frame);
+  // A stroke bound to another frame is excluded from this frame's PNG as well.
+  if (el.frameId !== null && el.frameId !== frame.id) return false;
+  return strokeInkInRect(el, frame);
 }

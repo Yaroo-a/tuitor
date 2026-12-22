@@ -103,83 +103,50 @@ export function asAnswerPrimitive(el: BoardElement | undefined): AnswerFramePrim
   return el.primitive;
 }
 
+/** Everything that defines the question of an answer frame: task, check type, unit, options. */
+export function answerPrimitiveKey(primitive: AnswerFramePrimitive): string {
+  return JSON.stringify([
+    primitive.answer,
+    primitive.check,
+    primitive.check === 'number' ? (primitive.unit ?? null) : null,
+    primitive.check === 'direction' ? primitive.directions : null,
+    primitive.check === 'choice' ? primitive.options.map((o) => [o.id, o.label]) : null,
+  ]);
+}
+
 /**
- * Reconcile stored answer states with the current tutor document:
- * - Deletes state for any answer frame no longer present in the document.
- * - Keeps state unchanged for surviving frames whose check type and selected value remain valid.
- * - Clears incompatible value fields (preserving `confidence`) when `update` changes a frame's
- *   check type or removes a previously selected direction/choice option.
+ * Reconcile stored answers with the current tutor document. `keys` is the caller's record of the
+ * question each answer frame asked last time and is updated in place. A frame that now asks
+ * something else (another `taskId`, check type, unit or options) loses its answer *and*
+ * confidence: the student never gave them for this question. Removed frames lose their state.
  */
 export function reconcileAnswerStates(
   states: Map<string, AnswerFrameState>,
+  keys: Map<string, string>,
   elements: readonly BoardElement[],
-): boolean {
-  const current = new Map<string, AnswerFramePrimitive>();
+): { readonly added: readonly string[]; readonly reset: readonly string[] } {
+  const current = new Map<string, string>();
   for (const el of elements) {
     const p = asAnswerPrimitive(el);
-    if (p) current.set(el.id, p);
+    if (p) current.set(el.id, answerPrimitiveKey(p));
   }
 
-  let changed = false;
-  for (const id of [...states.keys()]) {
-    const primitive = current.get(id);
-    if (!primitive) {
-      states.delete(id);
-      changed = true;
-      continue;
-    }
-    const state = states.get(id)!;
-    if (primitive.check === 'freehand') {
-      if (state.value !== null || state.rawNumber !== '' || state.numberStatus !== 'empty') {
-        states.set(id, {
-          ...createEmptyAnswerState(),
-          confidence: state.confidence,
-        });
-        changed = true;
-      }
-      continue;
-    }
-    if (primitive.check === 'number') {
-      if (state.value !== null && state.value.check !== 'number') {
-        states.set(id, {
-          ...createEmptyAnswerState(),
-          confidence: state.confidence,
-        });
-        changed = true;
-      }
-      continue;
-    }
-    if (primitive.check === 'direction') {
-      const stillValid =
-        state.value === null ||
-        (state.value.check === 'direction' && primitive.directions.includes(state.value.value));
-      if (!stillValid || state.rawNumber !== '' || state.numberStatus !== 'empty') {
-        states.set(id, {
-          ...createEmptyAnswerState(),
-          confidence: state.confidence,
-          value: stillValid ? state.value : null,
-        });
-        changed = true;
-      }
-      continue;
-    }
-    // choice
-    const value = state.value;
-    let stillValid = false;
-    if (value === null) {
-      stillValid = true;
-    } else if (value.check === 'choice') {
-      const optionId = value.optionId;
-      stillValid = primitive.options.some((o) => o.id === optionId);
-    }
-    if (!stillValid || state.rawNumber !== '' || state.numberStatus !== 'empty') {
-      states.set(id, {
-        ...createEmptyAnswerState(),
-        confidence: state.confidence,
-        value: stillValid ? value : null,
-      });
-      changed = true;
-    }
+  const added: string[] = [];
+  const reset: string[] = [];
+  for (const id of [...keys.keys()]) {
+    if (!current.has(id)) keys.delete(id);
   }
-  return changed;
+  for (const id of [...states.keys()]) {
+    if (!current.has(id)) states.delete(id);
+  }
+  for (const [id, key] of current) {
+    const previous = keys.get(id);
+    if (previous === undefined) added.push(id);
+    else if (previous !== key) {
+      states.delete(id);
+      reset.push(id);
+    }
+    keys.set(id, key);
+  }
+  return { added, reset };
 }

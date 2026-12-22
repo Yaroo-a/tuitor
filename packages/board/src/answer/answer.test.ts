@@ -9,73 +9,77 @@ import {
   createEmptyAnswerState,
   isElementInFrameSnapshot,
   isStudentStrokeInFrame,
-  parseNumberInput,
+  parseAnswerNumber,
+  strokeInkInRect,
   reconcileAnswerStates,
   resolveAnswerFrameLabels,
   sceneRectToContainerRect,
   type AnswerFrameState,
 } from './index';
 
-describe('parseNumberInput', () => {
+describe('parseAnswerNumber (adapter over @tutor/checkers)', () => {
+  const valid = (value: number) => ({ status: 'valid', value });
+  const invalid = (reason: string) => ({ status: 'invalid', value: null, reason });
+
   it.each([
     { raw: '', expected: { status: 'empty', value: null } },
     { raw: '   \t\n ', expected: { status: 'empty', value: null } },
-    { raw: '0', expected: { status: 'valid', value: 0 } },
-    { raw: '-0', expected: { status: 'valid', value: 0 } },
-    { raw: '−0', expected: { status: 'valid', value: 0 } },
-    { raw: '42', expected: { status: 'valid', value: 42 } },
-    { raw: '+42', expected: { status: 'valid', value: 42 } },
-    { raw: '-2', expected: { status: 'valid', value: -2 } },
-    { raw: '−2', expected: { status: 'valid', value: -2 } },
-    { raw: '3,5', expected: { status: 'valid', value: 3.5 } },
-    { raw: '3.5', expected: { status: 'valid', value: 3.5 } },
-    { raw: '  −12,75  ', expected: { status: 'valid', value: -12.75 } },
-    { raw: '+0,025', expected: { status: 'valid', value: 0.025 } },
-    { raw: '0.125', expected: { status: 'valid', value: 0.125 } },
-    { raw: '0,000', expected: { status: 'valid', value: 0 } },
-    { raw: '.5', expected: { status: 'valid', value: 0.5 } },
-    { raw: ',5', expected: { status: 'valid', value: 0.5 } },
-    { raw: '1000,5', expected: { status: 'valid', value: 1000.5 } },
-    { raw: '1000.500', expected: { status: 'valid', value: 1000.5 } },
-    { raw: '3,1415', expected: { status: 'valid', value: 3.1415 } },
-    // Ambiguous thousands vs decimal separators — never silently guessed
-    { raw: '1,000', expected: { status: 'invalid', value: null, reason: 'ambiguous' } },
-    { raw: '1.000', expected: { status: 'invalid', value: null, reason: 'ambiguous' } },
-    { raw: '−1,000', expected: { status: 'invalid', value: null, reason: 'ambiguous' } },
-    { raw: '12,345', expected: { status: 'invalid', value: null, reason: 'ambiguous' } },
-    { raw: '999.999', expected: { status: 'invalid', value: null, reason: 'ambiguous' } },
-    { raw: '1,234.56', expected: { status: 'invalid', value: null, reason: 'ambiguous' } },
-    { raw: '1.234,56', expected: { status: 'invalid', value: null, reason: 'ambiguous' } },
-    { raw: '1,234,567', expected: { status: 'invalid', value: null, reason: 'ambiguous' } },
-    { raw: '1.2.3', expected: { status: 'invalid', value: null, reason: 'ambiguous' } },
-    // Invalid formats
-    { raw: 'abc', expected: { status: 'invalid', value: null, reason: 'format' } },
-    { raw: '12abc', expected: { status: 'invalid', value: null, reason: 'format' } },
-    { raw: '1 000', expected: { status: 'invalid', value: null, reason: 'format' } },
-    { raw: '5.', expected: { status: 'invalid', value: null, reason: 'format' } },
-    { raw: '5,', expected: { status: 'invalid', value: null, reason: 'format' } },
-    { raw: '-', expected: { status: 'invalid', value: null, reason: 'format' } },
-    { raw: '−', expected: { status: 'invalid', value: null, reason: 'format' } },
-    { raw: '+', expected: { status: 'invalid', value: null, reason: 'format' } },
-    { raw: '.', expected: { status: 'invalid', value: null, reason: 'format' } },
-    { raw: ',', expected: { status: 'invalid', value: null, reason: 'format' } },
-    { raw: '1e3', expected: { status: 'invalid', value: null, reason: 'format' } },
-    { raw: 'NaN', expected: { status: 'invalid', value: null, reason: 'format' } },
-    { raw: 'Infinity', expected: { status: 'invalid', value: null, reason: 'format' } },
-    // Overflow
-    { raw: '9'.repeat(400), expected: { status: 'invalid', value: null, reason: 'non_finite' } },
+    { raw: '0', expected: valid(0) },
+    { raw: '−0', expected: valid(0) },
+    { raw: '+42', expected: valid(42) },
+    { raw: '−2', expected: valid(-2) },
+    { raw: '- 2', expected: valid(-2) },
+    { raw: '3,5', expected: valid(3.5) },
+    { raw: '  −12,75  ', expected: valid(-12.75) },
+    { raw: '0.125', expected: valid(0.125) },
+    { raw: ',5', expected: valid(0.5) },
+    { raw: '1000.500', expected: valid(1000.5) },
+    { raw: '1 000', expected: valid(1000) },
+    { raw: '1 000,5', expected: valid(1000.5) },
+    { raw: '1e3', expected: valid(1000) },
+    { raw: '1,000', expected: invalid('ambiguous') },
+    { raw: '1.000', expected: invalid('ambiguous') },
+    { raw: '−1,000', expected: invalid('ambiguous') },
+    { raw: '999.999', expected: invalid('ambiguous') },
+    { raw: '1,234.56', expected: invalid('format') },
+    { raw: '1.2.3', expected: invalid('format') },
+    { raw: 'abc', expected: invalid('format') },
+    { raw: '12abc', expected: invalid('format') },
+    { raw: '5.', expected: invalid('format') },
+    { raw: '-', expected: invalid('format') },
+    { raw: ',', expected: invalid('format') },
+    { raw: 'NaN', expected: invalid('non_finite') },
+    { raw: 'Infinity', expected: invalid('non_finite') },
+    { raw: '9'.repeat(400), expected: invalid('non_finite') },
   ])('parses "$raw"', ({ raw, expected }) => {
-    expect(parseNumberInput(raw)).toEqual(expected);
+    expect(parseAnswerNumber(raw)).toMatchObject(expected);
   });
 
-  it('converts only valid parses to AnswerValue', () => {
-    expect(buildNumberAnswerValue(parseNumberInput('3,5'), '3,5', 'грн')).toEqual({
+  it('accepts only the unit of the frame', () => {
+    expect(parseAnswerNumber('5 грн', 'грн')).toEqual({ ...valid(5), unit: 'грн' });
+    expect(parseAnswerNumber('5 %', 'грн')).toMatchObject(invalid('format'));
+    expect(parseAnswerNumber('5 грн')).toMatchObject(invalid('format'));
+  });
+
+  it('keeps the typed text as raw and the typed unit, within the contract bounds', () => {
+    const build = (raw: string, unit?: string) =>
+      buildNumberAnswerValue(parseAnswerNumber(raw, unit), raw);
+    expect(build('  1 000,5 ', 'грн')).toEqual({ check: 'number', value: 1000.5, raw: '1 000,5' });
+    expect(build('3,5 грн', 'грн')).toEqual({
       check: 'number',
       value: 3.5,
+      raw: '3,5 грн',
+      unit: 'грн',
     });
-    expect(buildNumberAnswerValue(parseNumberInput('1,000'), '1,000', 'грн')).toBeNull();
-    expect(buildNumberAnswerValue(parseNumberInput(''), '')).toBeNull();
-    expect(buildNumberAnswerValue(parseNumberInput('abc'), 'abc')).toBeNull();
+    const long = `0,${'1'.repeat(70)}`;
+    expect(build(long)).toEqual({ check: 'number', value: Number(long.replace(',', '.')) });
+    expect(buildNumberAnswerValue(parseAnswerNumber('1'), '   ')).toEqual({
+      check: 'number',
+      value: 1,
+    });
+    expect(build('1,000', 'грн')).toBeNull();
+    expect(build('')).toBeNull();
+    expect(build('abc')).toBeNull();
   });
 });
 
@@ -292,61 +296,127 @@ describe('canSubmitAnswer and buildCheckPayload', () => {
 });
 
 describe('reconcileAnswerStates', () => {
-  it('deletes removed frames, keeps matching frames, and clears incompatible values', () => {
-    const states = new Map<string, AnswerFrameState>([
-      [
-        'a1',
-        {
-          confidence: 'confident',
-          rawNumber: '3,5',
-          numberStatus: 'valid',
-          numberError: null,
-          value: { check: 'number', value: 3.5 },
-        },
-      ],
-      [
-        'a2',
-        {
-          ...createEmptyAnswerState(),
-          confidence: 'unsure',
-          value: { check: 'direction', value: 'up' },
-        },
-      ],
-      [
-        'gone',
-        {
-          ...createEmptyAnswerState(),
-          confidence: 'guessing',
-          value: { check: 'choice', optionId: 'x' },
-        },
-      ],
-    ]);
+  const answered: AnswerFrameState = {
+    ...createEmptyAnswerState(),
+    confidence: 'confident',
+    value: { check: 'direction', value: 'left' },
+  };
+  const doc = (primitive: AnswerFramePrimitive | null): BoardElement[] => [
+    { id: 'f1', author: 'tutor', parentId: null, primitive: { frame: 'Step 1' } },
+    ...(primitive ? [{ id: 'a1', author: 'tutor' as const, parentId: 'f1', primitive }] : []),
+  ];
+  const direction: AnswerFramePrimitive = {
+    answer: 'mt-1',
+    check: 'direction',
+    directions: ['left', 'right'],
+  };
 
-    const elements: BoardElement[] = [
-      { id: 'f1', author: 'tutor', parentId: null, primitive: { frame: 'Step 1' } },
-      {
-        id: 'a1',
-        author: 'tutor',
-        parentId: 'f1',
-        primitive: { answer: 'mt-1', check: 'number' },
-      },
-      {
-        id: 'a2',
-        author: 'tutor',
-        parentId: 'f1',
-        // `up` is no longer offered
-        primitive: { answer: 'mt-2', check: 'direction', directions: ['left', 'right'] },
-      },
-    ];
+  function reconciled(next: AnswerFramePrimitive | null) {
+    const states = new Map<string, AnswerFrameState>();
+    const keys = new Map<string, string>();
+    expect(reconcileAnswerStates(states, keys, doc(direction))).toEqual({
+      added: ['a1'],
+      reset: [],
+    });
+    states.set('a1', answered);
+    const result = reconcileAnswerStates(states, keys, doc(next));
+    return { states, keys, result };
+  }
 
-    expect(reconcileAnswerStates(states, elements)).toBe(true);
-    expect(states.has('gone')).toBe(false);
-    expect(states.get('a1')?.value).toEqual({ check: 'number', value: 3.5 });
-    expect(states.get('a1')?.confidence).toBe('confident');
-    expect(states.get('a2')?.value).toBeNull();
-    expect(states.get('a2')?.confidence).toBe('unsure');
-    // Second run is a no-op
-    expect(reconcileAnswerStates(states, elements)).toBe(false);
+  it('keeps the answer while the question is the same', () => {
+    const { states, result } = reconciled({ ...direction });
+    expect(states.get('a1')).toBe(answered);
+    expect(result).toEqual({ added: [], reset: [] });
+  });
+
+  it.each<{ change: string; next: AnswerFramePrimitive }>([
+    { change: 'taskId', next: { ...direction, answer: 'mt-2' } },
+    { change: 'directions', next: { ...direction, directions: ['left', 'up'] } },
+    { change: 'check type', next: { answer: 'mt-1', check: 'freehand' } },
+    { change: 'unit', next: { answer: 'mt-1', check: 'number', unit: 'грн' } },
+  ])('drops answer and confidence when the $change changes', ({ next }) => {
+    const { states, result } = reconciled(next);
+    expect(states.has('a1')).toBe(false);
+    expect(result).toEqual({ added: [], reset: ['a1'] });
+  });
+
+  it('removes the state of a removed frame', () => {
+    const { states, keys } = reconciled(null);
+    expect(states.size).toBe(0);
+    expect(keys.size).toBe(0);
+  });
+});
+
+describe('strokeInkInRect', () => {
+  const rect = { x: 100, y: 100, width: 200, height: 100 };
+  const stroke = (
+    x: number,
+    y: number,
+    points: readonly (readonly [number, number])[],
+    angle = 0,
+  ) => ({ x, y, width: 0, height: 0, angle, points });
+
+  it.each([
+    { name: 'a point inside', s: stroke(150, 150, [[0, 0]]), ink: true },
+    {
+      name: 'a segment passing through',
+      s: stroke(50, 150, [
+        [0, 0],
+        [300, 0],
+      ]),
+      ink: true,
+    },
+    {
+      name: 'a diagonal cutting a corner',
+      s: stroke(80, 130, [
+        [0, 0],
+        [60, -60],
+      ]),
+      ink: true,
+    },
+    {
+      name: 'a diagonal missing the corner',
+      s: stroke(60, 120, [
+        [0, 0],
+        [50, -50],
+      ]),
+      ink: false,
+    },
+    {
+      name: 'an L shape around the corner',
+      s: stroke(50, 150, [
+        [0, 0],
+        [0, -100],
+        [200, -100],
+      ]),
+      ink: false,
+    },
+    {
+      name: 'a loop around the frame',
+      s: stroke(50, 50, [
+        [0, 0],
+        [300, 0],
+        [300, 200],
+        [0, 200],
+        [0, 0],
+      ]),
+      ink: false,
+    },
+    {
+      name: 'a rotated stroke entering',
+      s: stroke(
+        150,
+        70,
+        [
+          [0, 0],
+          [100, 0],
+        ],
+        Math.PI / 2,
+      ),
+      ink: true,
+    },
+  ])('$name', ({ s, ink }) => {
+    expect(strokeInkInRect(s, rect)).toBe(ink);
   });
 });
 

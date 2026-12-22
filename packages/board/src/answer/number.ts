@@ -1,85 +1,47 @@
-// Strict, unambiguous number parsing for the `number` answer widget (BOARD-06).
-// Pure (no DOM), unit-tested in Node.
-//
-// Never guesses on ambiguous separators:
-// - "1,000" or "1.000" (1–3 leading non-zero digits, separator, exactly 3 trailing digits) could
-//   be either a decimal fraction or a thousands separator → rejected as `'ambiguous'`.
-// - Mixed separators ("1,234.56", "1.234,56") or repeated separators ("1,234,567", "1.2.3") →
-//   rejected as `'ambiguous'`.
-// - Leading zero decimals ("0,025", "0.125") and 4+ integer digits ("1000,500") are unambiguous.
-// - Both decimal comma and decimal dot are accepted, plus optional `+`, `-`, or Unicode minus `−`.
-import type { AnswerValue } from '@tutor/contracts';
+// Adapter between the `number` answer widget and the parser of `@tutor/checkers` (BOARD-06).
+// Parsing rules live there only; this file maps its result to widget state and `AnswerValue`.
+import { parseNumberInput } from '@tutor/checkers';
+import { NumberRawInput, NumberUnit, type AnswerValue } from '@tutor/contracts';
 
 export type NumberParseErrorReason = 'ambiguous' | 'format' | 'non_finite';
 
 export type NumberParseResult =
   | { readonly status: 'empty'; readonly value: null }
-  | { readonly status: 'valid'; readonly value: number }
+  | { readonly status: 'valid'; readonly value: number; readonly unit?: string | undefined }
   | { readonly status: 'invalid'; readonly value: null; readonly reason: NumberParseErrorReason };
 
-const UNICODE_MINUS_RE = /\u2212/g;
-const AMBIGUOUS_THOUSANDS_RE = /^[1-9]\d{0,2}[.,]\d{3}$/;
-const UNAMBIGUOUS_UNSIGNED_RE = /^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/;
+/** Longest text the widget accepts: the contract's bound for `raw`. */
+export const NUMBER_RAW_MAX_LENGTH = 64;
 
-/** Parse raw text from the numeric answer input without silently guessing. */
-export function parseNumberInput(raw: string): NumberParseResult {
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) {
-    return { status: 'empty', value: null };
-  }
-
-  // Normalize Unicode minus sign (U+2212) to ASCII hyphen-minus.
-  const normalizedSign = trimmed.replace(UNICODE_MINUS_RE, '-');
-
-  let sign = '';
-  let unsigned = normalizedSign;
-  if (unsigned.startsWith('+') || unsigned.startsWith('-')) {
-    sign = unsigned.slice(0, 1);
-    unsigned = unsigned.slice(1);
-  }
-  if (unsigned.length === 0) {
-    return { status: 'invalid', value: null, reason: 'format' };
-  }
-
-  const hasComma = unsigned.includes(',');
-  const hasDot = unsigned.includes('.');
-  if (hasComma && hasDot) {
-    return { status: 'invalid', value: null, reason: 'ambiguous' };
-  }
-
-  const separatorCount = (unsigned.match(/[.,]/g) ?? []).length;
-  if (separatorCount > 1) {
-    return { status: 'invalid', value: null, reason: 'ambiguous' };
-  }
-
-  if (AMBIGUOUS_THOUSANDS_RE.test(unsigned)) {
-    return { status: 'invalid', value: null, reason: 'ambiguous' };
-  }
-
-  if (!UNAMBIGUOUS_UNSIGNED_RE.test(unsigned)) {
-    return { status: 'invalid', value: null, reason: 'format' };
-  }
-
-  const canonical = `${sign}${unsigned.replace(',', '.')}`;
-  const value = Number(canonical);
-  if (!Number.isFinite(value)) {
-    return { status: 'invalid', value: null, reason: 'non_finite' };
-  }
-
-  return { status: 'valid', value: Object.is(value, -0) ? 0 : value };
+/** Parse the widget text. `expectedUnit` allows the student to type the frame's unit. */
+export function parseAnswerNumber(raw: string, expectedUnit?: string): NumberParseResult {
+  const parsed = parseNumberInput(raw, expectedUnit);
+  if (parsed.ok) return { status: 'valid', value: parsed.value, unit: parsed.unit };
+  if (parsed.reason === 'empty') return { status: 'empty', value: null };
+  const reason =
+    parsed.reason === 'ambiguous_separator'
+      ? 'ambiguous'
+      : parsed.reason === 'non_finite'
+        ? 'non_finite'
+        : 'format';
+  return { status: 'invalid', value: null, reason };
 }
 
 /**
- * Convert a parsed numeric answer into a contract `AnswerValue`.
- *
- * TODO(CONTRACT-07): attach optional `raw` (and `unit` when provided) to the returned
- * `{ check: 'number', value }` object once `@tutor/contracts` adds them to `AnswerValue`.
+ * Contract `AnswerValue` of a valid parse. `raw` is attached only when it fits the contract
+ * (1–64 chars after trimming); `unit` only when the student typed one.
  */
 export function buildNumberAnswerValue(
   parsed: NumberParseResult,
-  _raw?: string,
-  _unit?: string,
+  raw?: string,
 ): AnswerValue | null {
   if (parsed.status !== 'valid') return null;
-  return { check: 'number', value: parsed.value };
+  const text = NumberRawInput.safeParse(raw);
+  const unit = NumberUnit.safeParse(parsed.unit);
+  return {
+    check: 'number',
+    value: parsed.value,
+    ...(text.success ? { raw: text.data } : {}),
+    ...(unit.success ? { unit: unit.data } : {}),
+  };
 }

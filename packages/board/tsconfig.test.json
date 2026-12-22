@@ -7,6 +7,10 @@
     "outDir": "dist/test",
     "tsBuildInfoFile": "dist/test/tsconfig.test.tsbuildinfo"
   },
-  "references": [{ "path": "./tsconfig.src.json" }, { "path": "../contracts/tsconfig.src.json" }],
+  "references": [
+    { "path": "./tsconfig.src.json" },
+    { "path": "../contracts/tsconfig.src.json" },
+    { "path": "../checkers/tsconfig.src.json" }
+  ],
   "include": ["src/**/*.test.ts"]
 }

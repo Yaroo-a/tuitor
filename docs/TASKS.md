@@ -178,6 +178,7 @@ zod-схеми всіх примітивів і `BoardApi`, експорт JSON 
 - [ ] `reportToolResult` — лише від нашого MCP-сервера (довіра задокументована); промпт пояснює, як модель реєструє мікрозадачу
 - [ ] (STORE-01) SQL-міграції експортуються з `@tutor/contracts` (рядки або `exports`), а не через структуру каталогів; зафіксувати: `materials.rel_path` і `MaterialRef` — відносно каталогу курсу (`slides/lecture5.pdf`) — рішення оркестратора
 - [ ] (ревʼю BOARD-04) `AddElementResult.warning` (напр. помилка LaTeX → модель бачить, що формула показана текстом)
+- [ ] (ревʼю CONTRACT-07) `tolerance` у картках повторення обмежений зверху (модель не може задати допуск, з яким правильна будь-яка відповідь; для очікуваного 0 окреме правило)
 
 ### M1 — вертикальний зріз
 
@@ -200,6 +201,11 @@ main/preload/renderer, contextIsolation, прапорці Wayland з ADR 0001, �
 - [ ] падіння CLI → подія в UI, застосунок живий
 - [ ] (STORE-01) `@electron/rebuild` для `better-sqlite3` під Electron на 3 ОС у збірці/пакуванні; `better-sqlite3` в externals/asarUnpack; файл БД у `userData`; SQL-міграції доступні в бандлі (ресурси або експорт рядками з контракту)
 - [ ] (ревʼю SHELL-01) не-IpcError з handler-ів не протікають message у renderer (обгортка); permission handler перевіряє origin
+
+**SHELL-05 · Config error wiring in main** — architect · M1 · S · CONTRACT-07, SHELL-03
+За ADR 0013: main після `configStore.load()` емітить `config_load_failed` і додає `loadError` у відповідь `config:get`; без шляхів і тексту помилок. Показ у renderer — задача ui-pet за дизайном людини.
+- [ ] битий `config.json` → подія і `loadError`, після успішного `config:update` стан очищено (тести)
+- [ ] `backupWritten` відповідає тому, що реально зробив config-store
 
 **STORE-01 · SQLite layer + library layout** — data-ingest · M1 · M · CONTRACT-03, CONTRACT-02
 Драйвер, міграції, репозиторії; резолвер `<library>/<course>/{slides,transcripts,assignments,notes,lessons}/` + `concepts.json`, `plan.json`; створення курсу з конфігу.

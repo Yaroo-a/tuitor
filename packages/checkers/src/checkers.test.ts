@@ -631,7 +631,7 @@ describe('freehand routing and checkAnswer dispatcher', () => {
 
     expect(parseCheckableTask(micro)).toEqual(micro);
     expect(parseCheckableTask(review)).toEqual(review);
-    expectZodError(() => parseCheckableTask({ ...review, tolerance: 0.1 }));
+    expectZodError(() => parseCheckableTask({ ...review, unexpectedKey: 1 }));
     expectZodError(() => parseCheckableTask({ ...micro, tolerance: -1 }));
   });
 });
@@ -696,7 +696,7 @@ describe('zod boundary validation and mismatched types', () => {
         expectedAnswer: { check: 'direction', value: 'up' },
       },
     ],
-    ['review item with extra tolerance key', { ...numberReviewItem(), tolerance: 0.1 }],
+    ['review item with unknown extra key', { ...numberReviewItem(), unexpectedKey: 1 }],
   ] as const)('rejects invalid task: %s', (_label, badTask) => {
     expectZodError(() => checkAnswer(badTask as unknown as CheckableTask));
   });

@@ -264,6 +264,7 @@ MCP TS SDK, транспорт з ADR 0002, реєстрація інструм�
 - [ ] fake agent ставить 3 примітиви + фрейм відповіді, e2e бачить їх на дошці
 - [ ] (ревʼю AGENT-03) моделі — загальний текст помилки транспорту/output-схеми, деталі лише в stderr; `bin.ts` реально запускається як stdio-процес (збірка/артефакт) і тест на чистоту stdout через справжній транспорт SDK; прибрати дублювання валідації з SDK і однакові гілки `prepareBoardCommand`
 - [ ] (QA-01) тести agent-bridge перейти на `@tutor/testkit` (`createFakeAgent`), прибрати `test/fixtures/fake-agent.ts`
+- [ ] (ревʼю SHELL-02) виклики брокера дошки ловлять `BoardCommandError` (таймаут/закриття вікна) → помилка інструменту моделі, без unhandled rejection
 
 **AGENT-05 · Check flow: snapshot → verdict** — agent-bridge · M1 · M · AGENT-01, AGENT-04, BOARD-07, CHECK-01
 На «Перевір»: якщо `MicroTask` має code-тип — локальний `checkers`, без моделі; інакше prompt з PNG фрейму + умовою задачі + впевненістю; модель відповідає через `submit_verdict`; вердикт → дошка + подія `task_correct|task_wrong`.

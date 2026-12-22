@@ -250,6 +250,8 @@ Pointer Events тиск у ширину штриха, згладжування �
 Відображення `Verdict`: статус правильно/частково/ще ні, коментарі з привʼязкою до областей поверх рукопису (тютор-шар).
 - [ ] коментарі не зсувають рукопис і не стираються гумкою студента
 - [ ] (CONTRACT-08) `SceneWarning` про LaTeX → `AddElementResult.warning` (`latex_invalid`)
+- [ ] (ревʼю BOARD-06) після зміни `taskId` у фреймі старі штрихи не рахуються відповіддю на нове питання і не потрапляють у `snapshotFrame`; рішення записане в ADR 0005
+- [ ] (ревʼю BOARD-06) нове питання в іншому наявному фреймі знімає вже надісланий фрейм як ціль хоткея (`controller.ts`: `added.length > 0 || reset.length > 0`), є тест
 
 **AGENT-01 · ACP client core + chat stream** — agent-bridge · M1 · M · SPIKE-02, CONTRACT-04
 Spawn CLI, initialize, session/new з MCP, prompt (текст + image), стрім повідомлень/tool calls у шину, cancel, permission-політика (дозволені лише наші MCP-інструменти).

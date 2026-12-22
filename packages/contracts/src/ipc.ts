@@ -32,7 +32,7 @@ import { AppEvent } from './events.js';
 import { Confidence } from './learning.js';
 import { LessonId, LessonMode, LessonTemplateId, StageId, Verdict } from './lesson.js';
 import { CourseId } from './mcp.js';
-import { AgentSessionEvent, PromptResult } from './provider.js';
+import { AgentSessionEvent, PromptResult, StopReason } from './provider.js';
 
 // ---------------------------------------------------------------------------
 // Limits and shared atoms
@@ -73,6 +73,56 @@ export const AgentEventPayload = z.strictObject({
   event: AgentSessionEvent,
 });
 export type AgentEventPayload = z.infer<typeof AgentEventPayload>;
+
+export const AGENT_TURN_KINDS = ['stage', 'chat', 'check'] as const;
+export const AgentTurnKind = z.enum(AGENT_TURN_KINDS);
+export type AgentTurnKind = z.infer<typeof AgentTurnKind>;
+
+/** Emitted when a queued session turn starts (main -> renderer). */
+export const AgentTurnStartedPayload = z.strictObject({
+  sessionId: IpcCorrelationId,
+  turnId: IpcCorrelationId,
+  kind: AgentTurnKind,
+  state: z.literal('started'),
+});
+export type AgentTurnStartedPayload = z.infer<typeof AgentTurnStartedPayload>;
+
+/**
+ * Emitted when a queued session turn finishes (main -> renderer).
+ * `taskReady` tells the student whether the model has registered a micro-task and shown its
+ * answer frame; it is allowed only on a finished turn of kind `"stage"`.
+ */
+export const AgentTurnFinishedPayload = z
+  .strictObject({
+    sessionId: IpcCorrelationId,
+    turnId: IpcCorrelationId,
+    kind: AgentTurnKind,
+    state: z.literal('finished'),
+    stopReason: StopReason,
+    taskReady: z
+      .boolean()
+      .optional()
+      .describe(
+        'Whether the model registered a task and showed its answer frame. Allowed only on a finished turn of kind "stage".',
+      ),
+  })
+  .superRefine((payload, ctx) => {
+    if (payload.kind !== 'stage' && payload.taskReady !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'taskReady is allowed only on a finished turn of kind "stage"',
+        path: ['taskReady'],
+      });
+    }
+  });
+export type AgentTurnFinishedPayload = z.infer<typeof AgentTurnFinishedPayload>;
+
+/** Push payload for `agent:turn` (main -> renderer), discriminated by `state`. */
+export const AgentTurnPayload = z.discriminatedUnion('state', [
+  AgentTurnStartedPayload,
+  AgentTurnFinishedPayload,
+]);
+export type AgentTurnPayload = z.infer<typeof AgentTurnPayload>;
 
 export const AgentPromptRequest = z.strictObject({
   sessionId: IpcCorrelationId,
@@ -115,9 +165,23 @@ export const BoardCommand = z.discriminatedUnion('method', [
 ]);
 export type BoardCommand = z.infer<typeof BoardCommand>;
 
+/**
+ * Payload pushed from main to renderer on `board:command`.
+ *
+ * `expiresAt` is an optional positive integer (epoch milliseconds). Main sets it when dispatching
+ * a command, and the renderer must not start a command whose `expiresAt` has passed. It is
+ * optional because the MCP bridge uses the same schema before main stamps the deadline.
+ */
 export const BoardCommandPushPayload = z.strictObject({
   requestId: IpcCorrelationId,
   command: BoardCommand,
+  expiresAt: z
+    .int()
+    .min(1)
+    .optional()
+    .describe(
+      'Optional deadline in epoch milliseconds (positive integer). Main sets it; the renderer must not start a command whose expiresAt has passed. Optional because the MCP bridge uses the same schema.',
+    ),
 });
 export type BoardCommandPushPayload = z.infer<typeof BoardCommandPushPayload>;
 
@@ -129,8 +193,13 @@ export const BoardCommandOutput = z.discriminatedUnion('method', [
 ]);
 export type BoardCommandOutput = z.infer<typeof BoardCommandOutput>;
 
+/**
+ * Structured error returned for a proxied `BoardApi` command.
+ * `'timeout'` means main gave up waiting (or the command expired before start); the state of the
+ * board is unknown.
+ */
 export const BoardCommandError = z.strictObject({
-  code: z.enum(['invalid_input', 'not_found', 'forbidden', 'internal']),
+  code: z.enum(['invalid_input', 'not_found', 'forbidden', 'internal', 'timeout']),
   message: z.string().trim().min(1).max(1000),
 });
 export type BoardCommandError = z.infer<typeof BoardCommandError>;
@@ -261,6 +330,13 @@ export const ipcChannels = {
     kind: 'push',
     description: 'Stream live ACP session events from main to renderer (AGENT-01).',
     request: AgentEventPayload,
+    response: null,
+  },
+  'agent:turn': {
+    kind: 'push',
+    description:
+      'Notify renderer when a queued session turn (stage, chat, or check) starts or finishes; finished stage turns optionally include taskReady.',
+    request: AgentTurnPayload,
     response: null,
   },
   'agent:prompt': {

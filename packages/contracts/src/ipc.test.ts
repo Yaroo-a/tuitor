@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_APP_CONFIG, redactConfigSecrets } from './config.js';
 import {
   AgentPromptRequest,
+  AgentTurnFinishedPayload,
+  AgentTurnPayload,
+  BoardCommandError,
   BoardCommandResult,
   IPC_CHANNEL_NAMES,
   ipcChannels,
@@ -21,6 +24,7 @@ describe('ipcChannels registry', () => {
       'config:update',
       'app:event',
       'agent:event',
+      'agent:turn',
       'agent:prompt',
       'agent:cancel',
       'board:command',
@@ -82,6 +86,181 @@ describe('agent IPC security and validation', () => {
 
     expect(parseIpcRequest('agent:cancel', { sessionId: 'sess-1' }).ok).toBe(true);
     expect(parseIpcResponse('agent:cancel', { cancelled: true }).ok).toBe(true);
+  });
+
+  it('validates agent:turn push payloads and enforces state/kind/taskReady rules', () => {
+    for (const kind of ['stage', 'chat', 'check'] as const) {
+      expect(
+        parseIpcRequest('agent:turn', {
+          sessionId: 'sess-1',
+          turnId: 'turn-1',
+          kind,
+          state: 'started',
+        }).ok,
+      ).toBe(true);
+      expect(
+        parseIpcRequest('agent:turn', {
+          sessionId: 'sess-1',
+          turnId: 'turn-1',
+          kind,
+          state: 'finished',
+          stopReason: 'end_turn',
+        }).ok,
+      ).toBe(true);
+    }
+
+    // taskReady is allowed on a finished stage turn.
+    expect(
+      parseIpcRequest('agent:turn', {
+        sessionId: 'sess-1',
+        turnId: 'turn-1',
+        kind: 'stage',
+        state: 'finished',
+        stopReason: 'end_turn',
+        taskReady: true,
+      }).ok,
+    ).toBe(true);
+    expect(
+      parseIpcRequest('agent:turn', {
+        sessionId: 'sess-1',
+        turnId: 'turn-1',
+        kind: 'stage',
+        state: 'finished',
+        stopReason: 'cancelled',
+        taskReady: false,
+      }).ok,
+    ).toBe(true);
+
+    // finished without stopReason is rejected.
+    expect(
+      parseIpcRequest('agent:turn', {
+        sessionId: 'sess-1',
+        turnId: 'turn-1',
+        kind: 'stage',
+        state: 'finished',
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseIpcRequest('agent:turn', {
+        sessionId: 'sess-1',
+        turnId: 'turn-1',
+        kind: 'chat',
+        state: 'finished',
+      }).ok,
+    ).toBe(false);
+
+    // taskReady is rejected on finished chat/check turns (both true and false).
+    for (const kind of ['chat', 'check'] as const) {
+      for (const taskReady of [true, false]) {
+        const res = parseIpcRequest('agent:turn', {
+          sessionId: 'sess-1',
+          turnId: 'turn-1',
+          kind,
+          state: 'finished',
+          stopReason: 'end_turn',
+          taskReady,
+        });
+        expect(res.ok).toBe(false);
+        if (!res.ok) expect(res.error.code).toBe('invalid_request');
+        expect(
+          AgentTurnFinishedPayload.safeParse({
+            sessionId: 'sess-1',
+            turnId: 'turn-1',
+            kind,
+            state: 'finished',
+            stopReason: 'end_turn',
+            taskReady,
+          }).success,
+        ).toBe(false);
+      }
+    }
+
+    // started rejects taskReady and stopReason.
+    expect(
+      AgentTurnPayload.safeParse({
+        sessionId: 'sess-1',
+        turnId: 'turn-1',
+        kind: 'stage',
+        state: 'started',
+        taskReady: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      AgentTurnPayload.safeParse({
+        sessionId: 'sess-1',
+        turnId: 'turn-1',
+        kind: 'stage',
+        state: 'started',
+        stopReason: 'end_turn',
+      }).success,
+    ).toBe(false);
+
+    // Unknown keys and invalid enum/id values are rejected.
+    expect(
+      parseIpcRequest('agent:turn', {
+        sessionId: 'sess-1',
+        turnId: 'turn-1',
+        kind: 'stage',
+        state: 'started',
+        extra: 'nope',
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseIpcRequest('agent:turn', {
+        sessionId: 'sess-1',
+        turnId: 'turn-1',
+        kind: 'stage',
+        state: 'finished',
+        stopReason: 'end_turn',
+        extra: 'nope',
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseIpcRequest('agent:turn', {
+        sessionId: '',
+        turnId: 'turn-1',
+        kind: 'stage',
+        state: 'started',
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseIpcRequest('agent:turn', {
+        sessionId: 'sess-1',
+        turnId: '',
+        kind: 'stage',
+        state: 'started',
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseIpcRequest('agent:turn', {
+        sessionId: 'sess-1',
+        turnId: 'turn-1',
+        kind: 'other',
+        state: 'started',
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseIpcRequest('agent:turn', {
+        sessionId: 'sess-1',
+        turnId: 'turn-1',
+        kind: 'stage',
+        state: 'finished',
+        stopReason: 'unknown_reason',
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseIpcRequest('agent:turn', {
+        sessionId: 'sess-1',
+        turnId: 'turn-1',
+        kind: 'stage',
+        state: 'running',
+      }).ok,
+    ).toBe(false);
+
+    // Push-only channel has no response schema.
+    const pushResp = parseIpcResponse('agent:turn', {});
+    expect(pushResp.ok).toBe(false);
+    if (!pushResp.ok) expect(pushResp.error.code).toBe('not_invoke_channel');
   });
 });
 
@@ -206,6 +385,7 @@ describe('config, app:event, board proxy, and lesson IPC channels', () => {
   });
 
   it('validates board:command and board:command-result proxy roundtrip', () => {
+    // Payload without expiresAt still parses (shared with the MCP bridge).
     expect(
       parseIpcRequest('board:command', {
         requestId: 'req-1',
@@ -217,6 +397,36 @@ describe('config, app:event, board proxy, and lesson IPC channels', () => {
         },
       }).ok,
     ).toBe(true);
+
+    // Payload with valid positive integer expiresAt (epoch ms) parses.
+    expect(
+      parseIpcRequest('board:command', {
+        requestId: 'req-1b',
+        command: {
+          method: 'add',
+          input: {
+            element: { frame: 'Step 1' },
+          },
+        },
+        expiresAt: 1_766_417_923_000,
+      }).ok,
+    ).toBe(true);
+
+    // Invalid expiresAt values are rejected.
+    for (const expiresAt of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '123']) {
+      expect(
+        parseIpcRequest('board:command', {
+          requestId: 'req-exp',
+          command: {
+            method: 'add',
+            input: {
+              element: { frame: 'Step 1' },
+            },
+          },
+          expiresAt,
+        }).ok,
+      ).toBe(false);
+    }
 
     // Reject coordinates smuggled into board:command.
     expect(
@@ -253,6 +463,18 @@ describe('config, app:event, board proxy, and lesson IPC channels', () => {
         },
       }).ok,
     ).toBe(true);
+    expect(
+      parseIpcRequest('board:command-result', {
+        requestId: 'req-4',
+        result: {
+          ok: false,
+          error: { code: 'timeout', message: 'board command timed out' },
+        },
+      }).ok,
+    ).toBe(true);
+    expect(BoardCommandError.safeParse({ code: 'expired', message: 'unknown code' }).success).toBe(
+      false,
+    );
     expect(parseIpcResponse('board:command-result', { accepted: true }).ok).toBe(true);
   });
 

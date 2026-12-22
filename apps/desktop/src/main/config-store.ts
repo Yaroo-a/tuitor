@@ -33,6 +33,7 @@ import {
   type Stats,
 } from 'node:fs';
 import { dirname } from 'node:path';
+import { errorSummary } from './logger.js';
 import {
   AppConfig,
   AppConfigPatch,
@@ -611,8 +612,7 @@ export class ConfigStore {
       try {
         listener(event);
       } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        this.logError(`[config] change listener error: ${detail}`);
+        this.logError(`[config] change listener error: ${errorSummary(error)}`);
       }
     }
 

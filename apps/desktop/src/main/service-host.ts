@@ -19,13 +19,15 @@ import type {
   AgentEventPayload,
   AgentProvider,
   AgentSession,
+  AgentSessionEvent,
   AppConfig,
   McpServerConfig,
   PromptContentBlock,
   PromptResult,
 } from '@tutor/contracts';
 import { BOARD_IPC_ADDRESS_ENV, BOARD_IPC_TOKEN_ENV } from './board-ipc-protocol.js';
-import { errorText, type Logger } from './logger.js';
+import { sendPush, type PushTarget } from './ipc.js';
+import { errorSummary, errorText, type Logger } from './logger.js';
 
 /** Name of our MCP server in `session/new`; permission policy allows only its tools. */
 export const TUTOR_MCP_SERVER_NAME = 'tutor';
@@ -93,6 +95,41 @@ interface ActiveSession {
   unsubscribe: () => void;
 }
 
+/**
+ * Second line of defence at the desktop push boundary (ADR 0014): keeps only `callId`, `identity`
+ * and `status` on tool events. `title` and `detail` are optional in the contract and unused by the
+ * UI, and agents can place raw tool arguments (e.g. `expectedAnswer`) in them.
+ */
+export function sanitizeAgentSessionEvent(event: AgentSessionEvent): AgentSessionEvent {
+  if (event.type === 'tool_call') {
+    return { type: 'tool_call', callId: event.callId, identity: event.identity };
+  }
+  if (event.type === 'tool_call_update') {
+    return { type: 'tool_call_update', callId: event.callId, status: event.status };
+  }
+  return event;
+}
+
+/** Strips optional tool payloads (`title`, `detail`) from an `agent:event` IPC payload. */
+export function sanitizeAgentEventPayload(payload: AgentEventPayload): AgentEventPayload {
+  return {
+    sessionId: payload.sessionId,
+    event: sanitizeAgentSessionEvent(payload.event),
+  };
+}
+
+/** Creates the main-process `agent:event` pusher used by `index.ts` (and boundary tests). */
+export function createAgentEventPusher(
+  getTarget: () => PushTarget | null,
+): (payload: AgentEventPayload) => void {
+  return (payload) => {
+    const target = getTarget();
+    if (target && !target.isDestroyed()) {
+      sendPush(target, 'agent:event', sanitizeAgentEventPayload(payload));
+    }
+  };
+}
+
 const LOG = 'service-host';
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -144,7 +181,7 @@ export class ServiceHost {
       this.#boardAddress = await this.#deps.boardChannel.listen();
       logger.info(LOG, 'board channel listening');
     } catch (error) {
-      logger.error(LOG, `board channel failed to listen: ${errorText(error)}`);
+      logger.error(LOG, `board channel failed to listen: ${errorSummary(error)}`);
     }
     this.#startSettled = true;
   }
@@ -236,15 +273,15 @@ export class ServiceHost {
     try {
       active.unsubscribe = session.onEvent((event) => {
         try {
-          this.#deps.pushAgentEvent({ sessionId, event });
+          this.#deps.pushAgentEvent(sanitizeAgentEventPayload({ sessionId, event }));
         } catch (error) {
-          logger.error(LOG, `agent event relay failed: ${errorText(error)}`);
+          logger.error(LOG, `agent event relay failed: ${errorSummary(error)}`);
         }
         if (event.type === 'process_exit') this.#onProcessExit(session, event.code, event.signal);
       });
     } catch (error) {
       if (this.#active === active) this.#active = null;
-      logger.error(LOG, `agent event subscription failed: ${errorText(error)}`);
+      logger.error(LOG, `agent event subscription failed: ${errorSummary(error)}`);
       this.#deps.boardChannel.revokeSession();
       await this.#killQuietly(session);
       throw new ServiceHostError('session_failed', 'the agent session could not be started');
@@ -303,7 +340,7 @@ export class ServiceHost {
     try {
       await Promise.race([session.cancel(), wait(wait_)]);
     } catch (error) {
-      this.#deps.logger.warn(LOG, `cancel before stop failed: ${errorText(error)}`);
+      this.#deps.logger.warn(LOG, `cancel before stop failed: ${errorSummary(error)}`);
     }
     await this.#killQuietly(session);
     active.unsubscribe();
@@ -315,7 +352,7 @@ export class ServiceHost {
     try {
       await session.kill();
     } catch (error) {
-      this.#deps.logger.error(LOG, `killing the agent failed: ${errorText(error)}`);
+      this.#deps.logger.error(LOG, `killing the agent failed: ${errorSummary(error)}`);
     }
   }
 
@@ -332,7 +369,7 @@ export class ServiceHost {
     try {
       await this.#deps.boardChannel.close();
     } catch (error) {
-      logger.error(LOG, `board channel close failed: ${errorText(error)}`);
+      logger.error(LOG, `board channel close failed: ${errorSummary(error)}`);
     }
     this.#boardAddress = null;
     if (this.#storage) {
@@ -340,7 +377,7 @@ export class ServiceHost {
         this.#storage.close();
         this.#storageState = 'closed';
       } catch (error) {
-        logger.error(LOG, `database close failed: ${errorText(error)}`);
+        logger.error(LOG, `database close failed: ${errorSummary(error)}`);
       }
       this.#storage = null;
     }

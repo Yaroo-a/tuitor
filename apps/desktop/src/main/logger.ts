@@ -196,8 +196,21 @@ export function createMemoryLogger(): Logger & { readonly lines: string[] } {
   };
 }
 
+const SAFE_ERROR_CODE_RE = /^[A-Z0-9_]{1,40}$/;
+
 /** Message of an unknown thrown value without its stack (stack goes only where asked). */
 export function errorText(error: unknown): string {
   if (error instanceof Error) return `${error.name}: ${error.message}`;
   return String(error);
+}
+
+/**
+ * Error class name and optional uppercase system error code (e.g. `Error (ECONNREFUSED)`).
+ * Drops `message` and `stack` so tool input, zod dumps, or task secrets never reach logs or stderr.
+ */
+export function errorSummary(error: unknown): string {
+  if (!(error instanceof Error)) return typeof error;
+  const code = 'code' in error ? error.code : undefined;
+  const suffix = typeof code === 'string' && SAFE_ERROR_CODE_RE.test(code) ? ` (${code})` : '';
+  return `${error.name}${suffix}`;
 }

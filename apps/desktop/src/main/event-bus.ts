@@ -9,6 +9,7 @@ import { AppEvent, type AppEventType } from '@tutor/contracts';
 import type { z } from 'zod';
 import { toConfigLoadErrorState, type ConfigLoadErrorCode } from './config-store.js';
 import { IpcError, sendPush, type PushTarget } from './ipc.js';
+import { errorSummary } from './logger.js';
 
 export type AppEventInput = z.input<typeof AppEvent>;
 export type AppEventListener = (event: AppEvent) => void;
@@ -87,8 +88,9 @@ export class EventBus {
       try {
         sendPush(target, 'app:event', event);
       } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        this.logError(`[event-bus] failed to relay "${event.type}" to renderer: ${detail}`);
+        this.logError(
+          `[event-bus] failed to relay "${event.type}" to renderer: ${errorSummary(error)}`,
+        );
       }
     });
   }
@@ -97,8 +99,7 @@ export class EventBus {
     try {
       listener(event);
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      this.logError(`[event-bus] listener error for "${event.type}": ${detail}`);
+      this.logError(`[event-bus] listener error for "${event.type}": ${errorSummary(error)}`);
     }
   }
 }

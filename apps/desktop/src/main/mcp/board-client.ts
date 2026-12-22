@@ -9,6 +9,7 @@ import {
   MAX_SERVER_LINE_BYTES,
   ResultMessage,
 } from '../board-ipc-protocol.js';
+import { errorSummary } from '../logger.js';
 
 /** MCP-side wait for a board result: above main's broker timeout, so main answers first. */
 export const MCP_BOARD_TIMEOUT_MS = 20_000;
@@ -37,7 +38,7 @@ export function connectBoardClient(options: ConnectBoardClientOptions): Promise<
     socket.once('error', onConnectError);
     socket.once('connect', () => {
       socket.off('error', onConnectError);
-      socket.on('error', (error) => logError(`board channel error: ${error.message}`));
+      socket.on('error', (error) => logError(`board channel error: ${errorSummary(error)}`));
       socket.write(encodeMessage({ t: 'hello', token: options.token }));
 
       const bridge = createPendingBoardBridge({

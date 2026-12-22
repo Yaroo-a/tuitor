@@ -13,6 +13,7 @@ import {
   type BoardBridge,
 } from '@tutor/mcp-server';
 import { BOARD_IPC_ADDRESS_ENV, BOARD_IPC_TOKEN_ENV, BoardToken } from '../board-ipc-protocol.js';
+import { errorSummary } from '../logger.js';
 import { connectBoardClient } from './board-client.js';
 
 const logError = (line: string): void => {
@@ -24,33 +25,77 @@ function exitSoon(code: number): void {
   setTimeout(() => process.exit(code), 50).unref();
 }
 
-export async function main(): Promise<void> {
-  const address = process.env[BOARD_IPC_ADDRESS_ENV];
-  const token = process.env[BOARD_IPC_TOKEN_ENV];
-  delete process.env[BOARD_IPC_ADDRESS_ENV];
-  delete process.env[BOARD_IPC_TOKEN_ENV];
+export interface HostBoardBridgeHandle {
+  readonly bridge: BoardBridge;
+  close(): void;
+}
 
-  let bridge: BoardBridge;
+export interface ConnectHostBoardBridgeOptions {
+  readonly logError?: (line: string) => void;
+  readonly onClosed?: () => void;
+}
+
+/**
+ * Reads and deletes the board IPC address and token from `env`, connects to main's local socket,
+ * and falls back to an unconfigured bridge if missing or unreachable.
+ */
+export async function connectHostBoardBridge(
+  env: Record<string, string | undefined>,
+  options: ConnectHostBoardBridgeOptions = {},
+): Promise<HostBoardBridgeHandle> {
+  const log = options.logError ?? logError;
+  const address = env[BOARD_IPC_ADDRESS_ENV];
+  const token = env[BOARD_IPC_TOKEN_ENV];
+  delete env[BOARD_IPC_ADDRESS_ENV];
+  delete env[BOARD_IPC_TOKEN_ENV];
+
   if (address && token && BoardToken.safeParse(token).success) {
     try {
-      const client = await connectBoardClient({ address, token, logError });
-      bridge = client.bridge;
+      const client = await connectBoardClient({ address, token, logError: log });
       void client.closed.then(() => {
-        logError('board channel closed by the app; exiting');
-        exitSoon(0);
+        log('board channel closed by the app; exiting');
+        options.onClosed?.();
       });
+      return { bridge: client.bridge, close: () => client.close() };
     } catch (error) {
-      logError(
-        `cannot reach the app board channel: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      bridge = createUnconfiguredBoardBridge('The tutor app board channel is not available.');
+      log(`cannot reach the app board channel: ${errorSummary(error)}`);
+      return {
+        bridge: createUnconfiguredBoardBridge('The tutor app board channel is not available.'),
+        close: () => undefined,
+      };
     }
-  } else {
-    logError('board channel is not configured; board tools will fail');
-    bridge = createUnconfiguredBoardBridge('The tutor app board channel is not configured.');
   }
 
-  process.stdin.once('end', () => exitSoon(0));
-  process.stdin.once('close', () => exitSoon(0));
-  startStdioServer({ bridge, onError: (error) => logError(error.message) });
+  log('board channel is not configured; board tools will fail');
+  return {
+    bridge: createUnconfiguredBoardBridge('The tutor app board channel is not configured.'),
+    close: () => undefined,
+  };
+}
+
+export interface StartMcpHostOptions extends ConnectHostBoardBridgeOptions {
+  readonly beforeStart?: () => void;
+}
+
+/** Connects the board bridge and starts the stdio server with its safe default `onError`. */
+export async function startMcpHost(
+  env: Record<string, string | undefined>,
+  options: StartMcpHostOptions = {},
+): Promise<HostBoardBridgeHandle> {
+  const handle = await connectHostBoardBridge(env, options);
+  options.beforeStart?.();
+  // Keep `startStdioServer`'s safe default `onError`: SDK/zod parse errors can quote raw input.
+  startStdioServer({ bridge: handle.bridge });
+  return handle;
+}
+
+export async function main(): Promise<void> {
+  await startMcpHost(process.env, {
+    logError,
+    onClosed: () => exitSoon(0),
+    beforeStart: () => {
+      process.stdin.once('end', () => exitSoon(0));
+      process.stdin.once('close', () => exitSoon(0));
+    },
+  });
 }

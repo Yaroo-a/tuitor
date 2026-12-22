@@ -4,10 +4,12 @@
 // stdout is reserved exclusively for the MCP JSON-RPC stream; diagnostics go to stderr only.
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import type { BoardBridge } from './bridge.js';
+import type { HostToolBridge } from './host-tools.js';
 import { createMcpServer, type CreateMcpServerOptions } from './server.js';
 
 export interface StartStdioServerOptions {
   bridge: BoardBridge;
+  hostToolBridge?: HostToolBridge;
   tools?: CreateMcpServerOptions['tools'];
   name?: string;
   version?: string;
@@ -26,6 +28,7 @@ export function startStdioServer(options: StartStdioServerOptions): void {
     () =>
       createMcpServer({
         bridge: options.bridge,
+        hostToolBridge: options.hostToolBridge,
         tools: options.tools,
         name: options.name,
         version: options.version,

@@ -5,6 +5,7 @@ export type McpToolErrorCode =
   | ToolParseError['code']
   | BoardCommandError['code']
   | 'not_implemented'
+  | 'not_available'
   | 'bridge_timeout'
   | 'bridge_error'
   | 'bridge_disposed';
@@ -36,15 +37,24 @@ export function formatToolParseError(error: ToolParseError): string {
   return `${header}\n${lines.join('\n')}`;
 }
 
+function buildToolErrorResult(code: string, tool: string, message: string): ToolCallResult {
+  return {
+    isError: true,
+    content: [{ type: 'text', text: `[${code}] Tool "${tool}": ${message}` }],
+  };
+}
+
 export function toolErrorResult(
   code: McpToolErrorCode,
   tool: string,
   message: string,
 ): ToolCallResult {
-  return {
-    isError: true,
-    content: [{ type: 'text', text: `[${code}] Tool "${tool}": ${message}` }],
-  };
+  return buildToolErrorResult(code, tool, message);
+}
+
+/** Formats a validated open-code host tool refusal as an MCP tool error. */
+export function hostToolErrorResult(code: string, tool: string, message: string): ToolCallResult {
+  return buildToolErrorResult(code, tool, message);
 }
 
 export function toolParseErrorResult(error: ToolParseError): ToolCallResult {

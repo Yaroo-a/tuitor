@@ -16,6 +16,7 @@ import {
   type BoardCommandResult,
   type BoardCommandResultResponse,
 } from '@tutor/contracts';
+import { createPendingRequests } from './pending.js';
 
 /** Default timeout waiting for the renderer to answer a `board:command`. */
 export const DEFAULT_BOARD_BRIDGE_TIMEOUT_MS = 10_000;
@@ -69,46 +70,31 @@ export interface PendingBoardBridge extends BoardBridge {
   dispose(): void;
 }
 
-interface PendingEntry {
-  timer: ReturnType<typeof setTimeout>;
-  resolve: (result: BoardCommandResult) => void;
-  reject: (error: BoardBridgeError) => void;
-}
-
 function errorMessage(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
 export function createPendingBoardBridge(options: PendingBoardBridgeOptions): PendingBoardBridge {
   const timeoutMs = options.timeoutMs ?? DEFAULT_BOARD_BRIDGE_TIMEOUT_MS;
-  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-    throw new RangeError(
-      `Board bridge timeoutMs must be a positive finite number, got ${timeoutMs}`,
-    );
-  }
+  const tracker = createPendingRequests<BoardCommandResult, BoardBridgeError>(
+    'Board bridge',
+    timeoutMs,
+  );
   const createRequestId = options.createRequestId ?? randomUUID;
-  const pending = new Map<string, PendingEntry>();
-  let disposed = false;
 
-  const takePending = (requestId: string): PendingEntry | undefined => {
-    const entry = pending.get(requestId);
-    if (!entry) return undefined;
-    clearTimeout(entry.timer);
-    pending.delete(requestId);
-    return entry;
-  };
-
-  const settleError = (requestId: string, error: BoardBridgeError): void => {
-    const entry = takePending(requestId);
-    entry?.reject(error);
-  };
+  const disposedError = (requestId?: string): BoardBridgeError =>
+    new BoardBridgeError(
+      'bridge_disposed',
+      requestId === undefined
+        ? 'Board bridge has been disposed.'
+        : `Board bridge disposed while waiting for command result (requestId: ${requestId}).`,
+      requestId === undefined ? undefined : { requestId },
+    );
 
   return {
     request(command: BoardCommand): Promise<BoardCommandResult> {
-      if (disposed) {
-        return Promise.reject(
-          new BoardBridgeError('bridge_disposed', 'Board bridge has been disposed.'),
-        );
+      if (tracker.isDisposed) {
+        return Promise.reject(disposedError());
       }
 
       const requestId = createRequestId();
@@ -126,54 +112,28 @@ export function createPendingBoardBridge(options: PendingBoardBridgeOptions): Pe
         );
       }
 
-      if (pending.has(requestId)) {
-        return Promise.reject(
+      return tracker.enqueue({
+        requestId,
+        send: () => options.transport.send(outgoing.data),
+        onDisposed: () => disposedError(),
+        onDuplicate: () =>
           new BoardBridgeError(
             'bridge_error',
             `Duplicate pending board command requestId "${requestId}".`,
             { requestId },
           ),
-        );
-      }
-
-      return new Promise<BoardCommandResult>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          settleError(
-            requestId,
-            new BoardBridgeError(
-              'bridge_timeout',
-              `Board command "${command.method}" timed out after ${timeoutMs} ms (requestId: ${requestId}).`,
-              { requestId },
-            ),
-          );
-        }, timeoutMs);
-
-        pending.set(requestId, { timer, resolve, reject });
-
-        try {
-          const sendResult = options.transport.send(outgoing.data);
-          if (sendResult instanceof Promise) {
-            void sendResult.catch((cause: unknown) => {
-              settleError(
-                requestId,
-                new BoardBridgeError(
-                  'bridge_error',
-                  `Failed to send board command "${command.method}" (${requestId}): ${errorMessage(cause)}`,
-                  { requestId, cause },
-                ),
-              );
-            });
-          }
-        } catch (cause: unknown) {
-          settleError(
-            requestId,
-            new BoardBridgeError(
-              'bridge_error',
-              `Failed to send board command "${command.method}" (${requestId}): ${errorMessage(cause)}`,
-              { requestId, cause },
-            ),
-          );
-        }
+        onTimeout: () =>
+          new BoardBridgeError(
+            'bridge_timeout',
+            `Board command "${command.method}" timed out after ${timeoutMs} ms (requestId: ${requestId}).`,
+            { requestId },
+          ),
+        onSendError: (cause) =>
+          new BoardBridgeError(
+            'bridge_error',
+            `Failed to send board command "${command.method}" (${requestId}): ${errorMessage(cause)}`,
+            { requestId, cause },
+          ),
       });
     },
 
@@ -183,31 +143,15 @@ export function createPendingBoardBridge(options: PendingBoardBridgeOptions): Pe
         // Keep any matching pending entry intact until a valid response arrives (ADR 0010).
         return { accepted: false };
       }
-      const entry = takePending(parsed.data.requestId);
-      if (!entry) return { accepted: false };
-      entry.resolve(parsed.data.result);
-      return { accepted: true };
+      return { accepted: tracker.resolve(parsed.data.requestId, parsed.data.result) };
     },
 
     pendingCount(): number {
-      return pending.size;
+      return tracker.pendingCount();
     },
 
     dispose(): void {
-      if (disposed) return;
-      disposed = true;
-      const entries = [...pending.entries()];
-      pending.clear();
-      for (const [requestId, entry] of entries) {
-        clearTimeout(entry.timer);
-        entry.reject(
-          new BoardBridgeError(
-            'bridge_disposed',
-            `Board bridge disposed while waiting for command result (requestId: ${requestId}).`,
-            { requestId },
-          ),
-        );
-      }
+      tracker.dispose((requestId) => disposedError(requestId));
     },
   };
 }

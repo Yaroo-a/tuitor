@@ -13,10 +13,18 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BoardBridgeError,
+  HostToolBridgeError,
+  M1_TOOL_NAMES,
+  MAX_HOST_TOOL_ERROR_MESSAGE_CHARS,
   createMcpServer,
   createPendingBoardBridge,
+  createPendingHostToolBridge,
   createToolDispatcher,
+  isHostToolName,
   type BoardBridge,
+  type HostToolBridge,
+  type HostToolRequest,
+  type HostToolResult,
   type ToolCallResult,
 } from '../src/index.js';
 
@@ -54,6 +62,33 @@ function mockBridge(impl?: (command: BoardCommand) => Promise<BoardCommandResult
       }),
   );
   return { bridge: { request }, request };
+}
+
+function mockHostBridge(impl?: (req: HostToolRequest) => Promise<HostToolResult>): {
+  hostToolBridge: HostToolBridge;
+  request: ReturnType<typeof vi.fn<HostToolBridge['request']>>;
+} {
+  const request = vi.fn<HostToolBridge['request']>(
+    impl ??
+      ((req): Promise<HostToolResult> => {
+        if (req.toolName === 'lesson_set_micro_task') {
+          return Promise.resolve({
+            ok: true,
+            output: { taskId: req.input.task.id, check: req.input.task.check },
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          output: {
+            accepted: true,
+            taskId: req.input.taskId,
+            status: req.input.status,
+            recordedEvidence: true,
+          },
+        });
+      }),
+  );
+  return { hostToolBridge: { request }, request };
 }
 
 const VALID_NON_BOARD_INPUTS = {
@@ -121,7 +156,7 @@ afterEach(() => {
 });
 
 describe('createMcpServer', () => {
-  it('registers every tool from the contract catalog with its exact schemas and description', () => {
+  it('registers only the M1 working tools by default with exact schemas and descriptions', () => {
     const spy = vi.spyOn(McpServer.prototype, 'registerTool');
     const { bridge } = mockBridge();
 
@@ -132,7 +167,15 @@ describe('createMcpServer', () => {
       string,
       { description?: string; inputSchema?: unknown; outputSchema?: unknown },
     ][];
-    expect(calls.map(([name]) => name)).toEqual(MCP_TOOL_NAMES);
+    expect(calls.map(([name]) => name)).toEqual(M1_TOOL_NAMES);
+    expect(M1_TOOL_NAMES).toEqual([
+      'board_add_frame',
+      'board_add_text',
+      'board_add_curve',
+      'board_add_answer_frame',
+      'lesson_set_micro_task',
+      'submit_verdict',
+    ]);
 
     for (const [name, config] of calls) {
       const def = mcpTools[name as McpToolName];
@@ -142,13 +185,20 @@ describe('createMcpServer', () => {
     }
   });
 
-  it('registers only the requested subset of tools and rejects unknown tool names', () => {
+  it('registers a custom subset or extended list of tools and rejects unknown tool names', () => {
     const spy = vi.spyOn(McpServer.prototype, 'registerTool');
     const { bridge } = mockBridge();
 
-    createMcpServer({ bridge, tools: ['board_add_frame', 'board_add_frame', 'board_annotate'] });
+    createMcpServer({
+      bridge,
+      tools: ['board_add_frame', 'board_add_frame', 'board_annotate', 'search_materials'],
+    });
     const calls = spy.mock.calls as unknown as [string][];
-    expect(calls.map(([name]) => name)).toEqual(['board_add_frame', 'board_annotate']);
+    expect(calls.map(([name]) => name)).toEqual([
+      'board_add_frame',
+      'board_annotate',
+      'search_materials',
+    ]);
 
     expect(() => createMcpServer({ bridge, tools: ['does_not_exist' as McpToolName] })).toThrow(
       TypeError,
@@ -244,10 +294,18 @@ describe('createToolDispatcher: validation and board proxying', () => {
 
   it('rejects unknown, prototype-key, and disabled tools without calling bridge', async () => {
     const { bridge, request } = mockBridge();
-    const dispatcher = createToolDispatcher({ bridge, tools: ['board_add_frame'] });
+    const m1Dispatcher = createToolDispatcher({ bridge, tools: M1_TOOL_NAMES });
+
+    for (const name of ['board_annotate', 'search_materials', 'board_add_slide']) {
+      const result = await m1Dispatcher.call(name, {});
+      expect(result.isError, name).toBe(true);
+      expect(firstText(result)).toContain('[unknown_tool]');
+    }
+
+    const customDispatcher = createToolDispatcher({ bridge, tools: ['board_add_frame'] });
 
     for (const name of ['unknown_tool', 'toString', '__proto__', 'board_annotate']) {
-      const result = await dispatcher.call(name, {});
+      const result = await customDispatcher.call(name, {});
       expect(result.isError, name).toBe(true);
       expect(firstText(result)).toContain('[unknown_tool]');
     }
@@ -255,7 +313,7 @@ describe('createToolDispatcher: validation and board proxying', () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it('returns an error when the bridge times out', async () => {
+  it('distinguishes board bridge_timeout and main timeout with unknown-state guidance', async () => {
     vi.useFakeTimers();
     const bridge = createPendingBoardBridge({
       transport: { send() {} },
@@ -267,10 +325,33 @@ describe('createToolDispatcher: validation and board proxying', () => {
       element: { frame: 'Step 1' },
     });
     await vi.advanceTimersByTimeAsync(100);
-    const result = await callPromise;
+    const bridgeRes = await callPromise;
+    const bridgeText = firstText(bridgeRes);
 
-    expect(result.isError).toBe(true);
-    expect(firstText(result)).toContain('[bridge_timeout]');
+    expect(bridgeRes.isError).toBe(true);
+    expect(bridgeText).toContain('[bridge_timeout]');
+    expect(bridgeText).toContain('state is unknown');
+    expect(bridgeText).toContain('already be on the board');
+    expect(bridgeText).toContain('Do not blindly repeat');
+
+    const SECRET = 'SECRET-board-timeout-5521';
+    const mainTimeout = mockBridge(() =>
+      Promise.resolve({ ok: false, error: { code: 'timeout', message: SECRET } }),
+    );
+    const mainRes = await createToolDispatcher({ bridge: mainTimeout.bridge }).call(
+      'board_add_frame',
+      { element: { frame: 'Step 1' } },
+    );
+    const mainText = firstText(mainRes);
+
+    expect(mainRes.isError).toBe(true);
+    expect(mainText).toContain('[timeout]');
+    expect(mainText).not.toContain('[bridge_timeout]');
+    expect(mainText).toContain('state is unknown');
+    expect(mainText).toContain('already be on the board');
+    expect(mainText).toContain('Do not blindly repeat');
+    expect(mainText).not.toContain(SECRET);
+    expect(mainText).not.toBe(bridgeText);
   });
 
   it('returns an error when the bridge rejects with a BoardBridgeError or renderer error', async () => {
@@ -370,16 +451,371 @@ describe('createToolDispatcher: errors never carry internals', () => {
   });
 });
 
-describe('createToolDispatcher: non-board stubs', () => {
-  it('validates input first and returns not_implemented for valid non-board tools', async () => {
-    const { bridge, request } = mockBridge();
+describe('createToolDispatcher: host tools', () => {
+  const SECRET_NUMBER = '918273.6451';
+  const SECRET_OPTION = 'opt-zq7-secret-choice';
+  const SECRET_HINT = 'HINT-kx93-shift-demand';
+  const SECRET_RUBRIC = 'RUBRIC-vx42-must-label-axes';
+  const SECRET_EXC = 'EXC-mp81-internal-stack';
+  const ALL_SECRETS = [SECRET_NUMBER, SECRET_OPTION, SECRET_HINT, SECRET_RUBRIC, SECRET_EXC];
+
+  const VALID_SET_TASK = {
+    task: {
+      id: 'task-num-1',
+      conceptId: 'concept-a',
+      prompt: 'Compute equilibrium price.',
+      check: 'number',
+      tolerance: 0.5,
+      expectedAnswer: { check: 'number', value: Number(SECRET_NUMBER) },
+      hints: [{ level: 'hint', text: SECRET_HINT }],
+    },
+  };
+
+  const VALID_FREEHAND_TASK = {
+    task: {
+      id: 'task-free-1',
+      conceptId: 'concept-a',
+      prompt: 'Sketch the shift.',
+      check: 'freehand',
+      rubric: SECRET_RUBRIC,
+      hints: [{ level: 'hint', text: SECRET_HINT }],
+    },
+  };
+
+  const VALID_VERDICT = {
+    taskId: 'task-free-1',
+    frameId: 'answer-1',
+    status: 'partial',
+    summary: 'Direction is right; explain why.',
+  };
+
+  function expectNoSecrets(value: unknown): void {
+    const text = JSON.stringify(value);
+    for (const secret of ALL_SECRETS) {
+      expect(text).not.toContain(secret);
+    }
+  }
+
+  it('forwards valid lesson_set_micro_task and submit_verdict to hostToolBridge', async () => {
+    const { bridge, request: boardRequest } = mockBridge();
+    const { hostToolBridge, request: hostRequest } = mockHostBridge();
+    const dispatcher = createToolDispatcher({ bridge, hostToolBridge });
+
+    const taskRes = await dispatcher.call('lesson_set_micro_task', VALID_SET_TASK);
+    expect(taskRes).toEqual({
+      content: [{ type: 'text', text: JSON.stringify({ taskId: 'task-num-1', check: 'number' }) }],
+      structuredContent: { taskId: 'task-num-1', check: 'number' },
+    });
+
+    const verdictRes = await dispatcher.call('submit_verdict', VALID_VERDICT);
+    expect(verdictRes).toEqual({
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({
+            accepted: true,
+            taskId: 'task-free-1',
+            status: 'partial',
+            recordedEvidence: true,
+          }),
+        },
+      ],
+      structuredContent: {
+        accepted: true,
+        taskId: 'task-free-1',
+        status: 'partial',
+        recordedEvidence: true,
+      },
+    });
+
+    expect(hostRequest).toHaveBeenCalledTimes(2);
+    expect(hostRequest).toHaveBeenNthCalledWith(1, {
+      toolName: 'lesson_set_micro_task',
+      input: VALID_SET_TASK,
+    });
+    expect(hostRequest).toHaveBeenNthCalledWith(2, {
+      toolName: 'submit_verdict',
+      input: VALID_VERDICT,
+    });
+    expect(boardRequest).not.toHaveBeenCalled();
+  });
+
+  it('returns not_available for both host tools when hostToolBridge is omitted', async () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const { bridge } = mockBridge();
     const dispatcher = createToolDispatcher({ bridge });
+
+    const taskRes = await dispatcher.call('lesson_set_micro_task', VALID_SET_TASK);
+    expect(taskRes.isError).toBe(true);
+    expect(firstText(taskRes)).toContain('[not_available]');
+    expect(firstText(taskRes).toLowerCase()).toContain('not available');
+
+    const verdictRes = await dispatcher.call('submit_verdict', VALID_VERDICT);
+    expect(verdictRes.isError).toBe(true);
+    expect(firstText(verdictRes)).toContain('[not_available]');
+    expect(firstText(verdictRes).toLowerCase()).toContain('not available');
+
+    expectNoSecrets(taskRes);
+    expectNoSecrets(stderr.mock.calls);
+  });
+
+  it('validates input with zod before calling hostToolBridge (including via execute)', async () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const { bridge } = mockBridge();
+    const { hostToolBridge, request } = mockHostBridge();
+    const dispatcher = createToolDispatcher({ bridge, hostToolBridge });
+
+    const badTolerance = await dispatcher.call('lesson_set_micro_task', {
+      task: {
+        id: 'task-bad-tol',
+        conceptId: 'concept-a',
+        prompt: 'Compute equilibrium price.',
+        check: 'number',
+        tolerance: 500_000,
+        expectedAnswer: { check: 'number', value: Number(SECRET_NUMBER) },
+        hints: [{ level: 'hint', text: SECRET_HINT }],
+      },
+    });
+    expect(badTolerance.isError).toBe(true);
+    expect(firstText(badTolerance)).toContain('[invalid_input]');
+    expectNoSecrets(badTolerance);
+
+    const badChoice = await dispatcher.execute('lesson_set_micro_task', {
+      task: {
+        id: 'task-bad-choice',
+        conceptId: 'concept-a',
+        prompt: 'Choose one.',
+        check: 'choice',
+        options: [
+          { id: 'opt-a', label: 'A' },
+          { id: 'opt-b', label: 'B' },
+        ],
+        expectedAnswer: { check: 'choice', optionId: SECRET_OPTION },
+      },
+    });
+    expect(badChoice.isError).toBe(true);
+    expect(firstText(badChoice)).toContain('[invalid_input]');
+    expectNoSecrets(badChoice);
+
+    const badVerdict = await dispatcher.call('submit_verdict', {
+      ...VALID_VERDICT,
+      status: 'maybe',
+    });
+    expect(badVerdict.isError).toBe(true);
+    expect(firstText(badVerdict)).toContain('[invalid_input]');
+
+    expect(request).not.toHaveBeenCalled();
+    expectNoSecrets(stderr.mock.calls);
+  });
+
+  it('passes valid open host refusal codes and safe text to the model', async () => {
+    const refusalCases: [string, Record<string, unknown>, string, string][] = [
+      [
+        'lesson_set_micro_task',
+        VALID_SET_TASK,
+        'no_active_turn',
+        'No active lesson turn accepts this task.',
+      ],
+      [
+        'lesson_set_micro_task',
+        VALID_FREEHAND_TASK,
+        'task_frame_mismatch',
+        'Task id conflicts with an active frame.',
+      ],
+      [
+        'submit_verdict',
+        VALID_VERDICT,
+        'no_active_check',
+        'There is no active freehand check waiting for a verdict.',
+      ],
+      ['submit_verdict', VALID_VERDICT, 'verdict_mismatch', 'Task or frame does not match check.'],
+      [
+        'submit_verdict',
+        VALID_VERDICT,
+        'verdict_already_submitted',
+        'A verdict has already been submitted for this check.',
+      ],
+    ];
+
+    for (const [tool, input, code, message] of refusalCases) {
+      const { bridge } = mockBridge();
+      const { hostToolBridge } = mockHostBridge(() =>
+        Promise.resolve({ ok: false, error: { code, message } }),
+      );
+      const res = await createToolDispatcher({ bridge, hostToolBridge }).call(tool, input);
+      expect(res.isError, `${tool}:${code}`).toBe(true);
+      expect(firstText(res)).toContain(`[${code}]`);
+      expect(firstText(res)).toContain(message);
+    }
+  });
+
+  it('turns invalid host output and invalid refusal shapes into safe errors', async () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const { bridge } = mockBridge();
+
+    const leakyOutput = mockHostBridge(() =>
+      Promise.resolve({
+        ok: true,
+        output: {
+          taskId: 'task-num-1',
+          check: 'number',
+          expectedAnswer: SECRET_NUMBER,
+          rubric: SECRET_RUBRIC,
+        } as unknown as { taskId: string; check: 'number' },
+      }),
+    );
+    const badTaskOut = await createToolDispatcher({
+      bridge,
+      hostToolBridge: leakyOutput.hostToolBridge,
+    }).call('lesson_set_micro_task', VALID_SET_TASK);
+    expect(badTaskOut.isError).toBe(true);
+    expect(firstText(badTaskOut)).toContain('[invalid_output]');
+    expectNoSecrets(badTaskOut);
+
+    const badVerdictOut = mockHostBridge(() =>
+      Promise.resolve({
+        ok: true,
+        output: { accepted: 'yes' } as unknown as {
+          accepted: boolean;
+          taskId: string;
+          status: 'partial';
+          recordedEvidence: boolean;
+        },
+      }),
+    );
+    const verdictOutRes = await createToolDispatcher({
+      bridge,
+      hostToolBridge: badVerdictOut.hostToolBridge,
+    }).call('submit_verdict', VALID_VERDICT);
+    expect(verdictOutRes.isError).toBe(true);
+    expect(firstText(verdictOutRes)).toContain('[invalid_output]');
+
+    const badRefusalCode = mockHostBridge(() =>
+      Promise.resolve({
+        ok: false,
+        error: { code: 'BAD CODE', message: SECRET_EXC },
+      }),
+    );
+    const badCodeRes = await createToolDispatcher({
+      bridge,
+      hostToolBridge: badRefusalCode.hostToolBridge,
+    }).call('submit_verdict', VALID_VERDICT);
+    expect(badCodeRes.isError).toBe(true);
+    expect(firstText(badCodeRes)).toContain('[invalid_output]');
+    expectNoSecrets(badCodeRes);
+
+    const tooLongRefusal = mockHostBridge(() =>
+      Promise.resolve({
+        ok: false,
+        error: {
+          code: 'no_active_check',
+          message: SECRET_EXC.repeat(Math.ceil((MAX_HOST_TOOL_ERROR_MESSAGE_CHARS + 10) / 10)),
+        },
+      }),
+    );
+    const tooLongRes = await createToolDispatcher({
+      bridge,
+      hostToolBridge: tooLongRefusal.hostToolBridge,
+    }).call('submit_verdict', VALID_VERDICT);
+    expect(tooLongRes.isError).toBe(true);
+    expect(firstText(tooLongRes)).toContain('[invalid_output]');
+    expectNoSecrets(tooLongRes);
+
+    expectNoSecrets(stderr.mock.calls);
+  });
+
+  it('masks internal refusals, exceptions, and malformed host results without leaking secrets', async () => {
+    const cases: [string, () => Promise<HostToolResult>][] = [
+      ['thrown Error', () => Promise.reject(new Error(`${SECRET_EXC} ${SECRET_NUMBER}`))],
+      [
+        'HostToolBridgeError bridge_error',
+        () => Promise.reject(new HostToolBridgeError('bridge_error', SECRET_EXC)),
+      ],
+      [
+        'host internal error',
+        () => Promise.resolve({ ok: false, error: { code: 'internal', message: SECRET_EXC } }),
+      ],
+      ['not a result at all', () => Promise.resolve(undefined as unknown as HostToolResult)],
+    ];
+
+    for (const [tool, input] of [
+      ['lesson_set_micro_task', VALID_SET_TASK],
+      ['submit_verdict', VALID_VERDICT],
+    ] as const) {
+      for (const [label, impl] of cases) {
+        const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+        const { bridge } = mockBridge();
+        const { hostToolBridge } = mockHostBridge(impl);
+        const res = await createToolDispatcher({ bridge, hostToolBridge }).call(tool, input);
+
+        expect(res.isError, `${tool}: ${label}`).toBe(true);
+        expectNoSecrets(res);
+        expect(stderr).toHaveBeenCalled();
+        expectNoSecrets(stderr.mock.calls);
+        stderr.mockRestore();
+      }
+    }
+  });
+
+  it('distinguishes host bridge_timeout and timeout with non-drawing unknown-state guidance', async () => {
+    vi.useFakeTimers();
+    const { bridge } = mockBridge();
+
+    for (const [tool, input] of [
+      ['lesson_set_micro_task', VALID_SET_TASK],
+      ['submit_verdict', VALID_VERDICT],
+    ] as const) {
+      const pendingHost = createPendingHostToolBridge({
+        transport: { send() {} },
+        timeoutMs: 100,
+      });
+      const dispatcher = createToolDispatcher({ bridge, hostToolBridge: pendingHost });
+      const callPromise = dispatcher.call(tool, input);
+      await vi.advanceTimersByTimeAsync(100);
+      const bridgeRes = await callPromise;
+      const bridgeText = firstText(bridgeRes);
+
+      expect(bridgeRes.isError, tool).toBe(true);
+      expect(bridgeText).toContain('[bridge_timeout]');
+      expect(bridgeText).toContain('state is unknown');
+      expect(bridgeText).toContain('already have been applied');
+      expect(bridgeText).toContain('Do not blindly repeat');
+      expect(bridgeText).not.toContain('on the board');
+      expectNoSecrets(bridgeRes);
+
+      const { hostToolBridge: timeoutHost } = mockHostBridge(() =>
+        Promise.resolve({ ok: false, error: { code: 'timeout', message: SECRET_EXC } }),
+      );
+      const hostRes = await createToolDispatcher({ bridge, hostToolBridge: timeoutHost }).call(
+        tool,
+        input,
+      );
+      const hostText = firstText(hostRes);
+
+      expect(hostRes.isError, tool).toBe(true);
+      expect(hostText).toContain('[timeout]');
+      expect(hostText).not.toContain('[bridge_timeout]');
+      expect(hostText).toContain('state is unknown');
+      expect(hostText).toContain('already have been applied');
+      expect(hostText).toContain('Do not blindly repeat');
+      expect(hostText).not.toContain('on the board');
+      expectNoSecrets(hostRes);
+      expect(hostText).not.toBe(bridgeText);
+    }
+  });
+});
+
+describe('createToolDispatcher: non-board stubs', () => {
+  it('validates input first and returns not_implemented for remaining catalog stubs', async () => {
+    const { bridge, request } = mockBridge();
+    const dispatcher = createToolDispatcher({ bridge, tools: MCP_TOOL_NAMES });
 
     const invalid = await dispatcher.call('lesson_set_stage', { lessonId: 42 });
     expect(invalid.isError).toBe(true);
     expect(firstText(invalid)).toContain('[invalid_input]');
 
     for (const [name, args] of Object.entries(VALID_NON_BOARD_INPUTS)) {
+      if (isHostToolName(name)) continue;
       const result = await dispatcher.call(name, args);
       expect(result.isError, name).toBe(true);
       expect(firstText(result), name).toContain('[not_implemented]');

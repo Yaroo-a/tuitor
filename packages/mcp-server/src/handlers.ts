@@ -7,10 +7,11 @@
 //    (`path: message`) without calling the bridge. The MCP server itself uses `execute`,
 //    because the SDK validates the same schema before the handler runs.
 // 2. Proxy board tools (`board_add_*`, `board_annotate`) to the injected `BoardBridge`.
-// 3. Validate the returned output with `parseToolOutput` before returning it to the model.
-// 4. Return a typed `not_implemented` error for non-board tools handled by later tasks.
+// 3. Proxy host tools (`lesson_set_micro_task`, `submit_verdict`) to the optional `HostToolBridge`.
+// 4. Validate the returned output with `parseToolOutput` before returning it to the model.
+// 5. Return a typed `not_implemented` error for remaining tools handled by later tasks.
 //
-// Transport, renderer and output-schema failures reach the model as fixed generic texts. The
+// Transport, renderer, host and output-schema failures reach the model as fixed generic texts. The
 // details go to stderr as codes and schema paths only: no messages that may quote task content.
 import {
   MCP_TOOL_NAMES,
@@ -23,11 +24,21 @@ import {
 } from '@tutor/contracts';
 import { BoardBridgeError, type BoardBridge } from './bridge.js';
 import {
+  hostToolErrorResult,
   toolErrorResult,
   toolParseErrorResult,
   toolSuccessResult,
   type ToolCallResult,
 } from './errors.js';
+import {
+  HostToolBridgeError,
+  isHostToolName,
+  parseHostToolError,
+  type HostToolBridge,
+  type HostToolName,
+  type HostToolRequest,
+  type HostToolResult,
+} from './host-tools.js';
 
 export const BOARD_TOOL_NAMES = [
   'board_add_frame',
@@ -49,13 +60,46 @@ export function isBoardToolName(name: string): name is BoardToolName {
   return BOARD_TOOL_SET.has(name);
 }
 
+/** Tools that work in M1. `createMcpServer` shows the model only these by default. */
+export const M1_TOOL_NAMES = [
+  'board_add_frame',
+  'board_add_text',
+  'board_add_curve',
+  'board_add_answer_frame',
+  'lesson_set_micro_task',
+  'submit_verdict',
+] as const satisfies readonly McpToolName[];
+
+export type M1ToolName = (typeof M1_TOOL_NAMES)[number];
+
+const BOARD_BRIDGE_TIMEOUT_TEXT =
+  'The board bridge timed out before answering; the board state is unknown and the element may ' +
+  'already be on the board. Do not blindly repeat this call.';
+const BOARD_TIMEOUT_TEXT =
+  'The board command timed out in the app; the board state is unknown and the element may ' +
+  'already be on the board. Do not blindly repeat this call.';
+const HOST_BRIDGE_TIMEOUT_TEXT =
+  'The host tool bridge timed out before answering; the lesson state is unknown and this call ' +
+  'may already have been applied. Do not blindly repeat this call.';
+const HOST_TIMEOUT_TEXT =
+  'The host tool timed out in the app; the lesson state is unknown and this call may already ' +
+  'have been applied. Do not blindly repeat this call.';
+
 const BRIDGE_ERROR_TEXT: Readonly<Record<BoardBridgeError['code'], string>> = {
-  bridge_timeout: 'The board did not answer in time; the element may not have been placed.',
+  bridge_timeout: BOARD_BRIDGE_TIMEOUT_TEXT,
   bridge_error: 'The board is not available.',
   bridge_disposed: 'The board connection was closed.',
 };
+const HOST_BRIDGE_ERROR_TEXT: Readonly<Record<HostToolBridgeError['code'], string>> = {
+  bridge_timeout: HOST_BRIDGE_TIMEOUT_TEXT,
+  bridge_error: 'The host tool channel is not available.',
+  bridge_disposed: 'The host tool connection was closed.',
+};
 const BOARD_FAILED_TEXT = 'The board command failed.';
 const BAD_OUTPUT_TEXT = 'The board returned an unexpected result.';
+const HOST_NOT_AVAILABLE_TEXT = 'This host tool is not available on this server.';
+const HOST_FAILED_TEXT = 'The host tool call failed.';
+const HOST_BAD_OUTPUT_TEXT = 'The host tool returned an unexpected result.';
 
 function notImplementedMessage(name: McpToolName): string {
   if (name === 'get_slide_image') {
@@ -84,7 +128,9 @@ function resolveToolNames(tools: readonly McpToolName[] | undefined): readonly M
 
 export interface ToolDispatcherOptions {
   bridge: BoardBridge;
-  /** Optional subset of catalog tool names to enable. Defaults to all `MCP_TOOL_NAMES`. */
+  /** Optional bridge executing host tools (`lesson_set_micro_task`, `submit_verdict`). */
+  hostToolBridge?: HostToolBridge;
+  /** Optional subset of catalog tool names to enable. Defaults to the whole catalog. */
   tools?: readonly McpToolName[];
   /** Diagnostics sink. Defaults to stderr (stdout belongs to JSON-RPC). */
   logError?: (line: string) => void;
@@ -124,6 +170,9 @@ export function createToolDispatcher(options: ToolDispatcherOptions): ToolDispat
     if (!result.ok) {
       const { code, message } = result.error;
       logError(`${name}: board answered ${code}`);
+      if (code === 'timeout') {
+        return toolErrorResult('timeout', name, BOARD_TIMEOUT_TEXT);
+      }
       // `internal` may carry exception text; the other codes are feedback about the request.
       return toolErrorResult(code, name, code === 'internal' ? BOARD_FAILED_TEXT : message);
     }
@@ -143,17 +192,88 @@ export function createToolDispatcher(options: ToolDispatcherOptions): ToolDispat
     return toolSuccessResult(parsedOutput.data);
   }
 
-  async function execute(name: McpToolName, input: unknown): Promise<ToolCallResult> {
-    if (!isBoardToolName(name)) {
-      return toolErrorResult('not_implemented', name, notImplementedMessage(name));
+  async function runHostTool(name: HostToolName, input: unknown): Promise<ToolCallResult> {
+    const hostToolBridge = options.hostToolBridge;
+    if (!hostToolBridge) {
+      logError(`${name}: not_available (no hostToolBridge configured)`);
+      return toolErrorResult('not_available', name, HOST_NOT_AVAILABLE_TEXT);
     }
+
+    let request: HostToolRequest;
+    if (name === 'lesson_set_micro_task') {
+      const parsed = parseToolInput('lesson_set_micro_task', input);
+      if (!parsed.ok) return toolParseErrorResult(parsed.error);
+      request = { toolName: 'lesson_set_micro_task', input: parsed.data };
+    } else {
+      const parsed = parseToolInput('submit_verdict', input);
+      if (!parsed.ok) return toolParseErrorResult(parsed.error);
+      request = { toolName: 'submit_verdict', input: parsed.data };
+    }
+
+    let result: HostToolResult;
     try {
-      return await runBoardTool(name, input);
+      result = await hostToolBridge.request(request);
     } catch (error: unknown) {
-      // E.g. a bridge that resolves with something that is not a result at all.
-      logError(`${name}: failed with ${error instanceof Error ? error.name : typeof error}`);
-      return toolErrorResult('bridge_error', name, BOARD_FAILED_TEXT);
+      if (error instanceof HostToolBridgeError) {
+        logError(`${name}: ${error.code} (request ${error.requestId ?? 'n/a'})`);
+        return toolErrorResult(error.code, name, HOST_BRIDGE_ERROR_TEXT[error.code]);
+      }
+      logError(`${name}: host bridge threw ${error instanceof Error ? error.name : typeof error}`);
+      return toolErrorResult('internal', name, HOST_FAILED_TEXT);
     }
+
+    if (typeof result !== 'object' || result === null || typeof result.ok !== 'boolean') {
+      logError(`${name}: invalid_output (malformed host result)`);
+      return toolErrorResult('invalid_output', name, HOST_BAD_OUTPUT_TEXT);
+    }
+
+    if (!result.ok) {
+      const hostError = parseHostToolError(result.error);
+      if (!hostError) {
+        logError(`${name}: invalid_output (invalid host error)`);
+        return toolErrorResult('invalid_output', name, HOST_BAD_OUTPUT_TEXT);
+      }
+      if (hostError.code === 'timeout') {
+        logError(`${name}: host answered timeout`);
+        return toolErrorResult('timeout', name, HOST_TIMEOUT_TEXT);
+      }
+      if (hostError.code === 'internal') {
+        logError(`${name}: host answered internal`);
+        return toolErrorResult('internal', name, HOST_FAILED_TEXT);
+      }
+      logError(`${name}: host answered ${hostError.code}`);
+      return hostToolErrorResult(hostError.code, name, hostError.message);
+    }
+
+    const parsedOutput = parseToolOutput(name, result.output);
+    if (!parsedOutput.ok) {
+      const paths = parsedOutput.error.issues.map((issue) => issue.path || '(root)').join(', ');
+      logError(`${name}: invalid_output at ${paths}`);
+      return toolErrorResult('invalid_output', name, HOST_BAD_OUTPUT_TEXT);
+    }
+
+    return toolSuccessResult(parsedOutput.data);
+  }
+
+  async function execute(name: McpToolName, input: unknown): Promise<ToolCallResult> {
+    if (isBoardToolName(name)) {
+      try {
+        return await runBoardTool(name, input);
+      } catch (error: unknown) {
+        // E.g. a bridge that resolves with something that is not a result at all.
+        logError(`${name}: failed with ${error instanceof Error ? error.name : typeof error}`);
+        return toolErrorResult('bridge_error', name, BOARD_FAILED_TEXT);
+      }
+    }
+    if (isHostToolName(name)) {
+      try {
+        return await runHostTool(name, input);
+      } catch (error: unknown) {
+        logError(`${name}: failed with ${error instanceof Error ? error.name : typeof error}`);
+        return toolErrorResult('internal', name, HOST_FAILED_TEXT);
+      }
+    }
+    return toolErrorResult('not_implemented', name, notImplementedMessage(name));
   }
 
   return {

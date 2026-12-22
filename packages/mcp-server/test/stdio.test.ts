@@ -4,8 +4,8 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { MCP_TOOL_NAMES } from '@tutor/contracts';
 import { describe, expect, it } from 'vitest';
+import { M1_TOOL_NAMES } from '../src/index.js';
 
 const file = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
 const BIN = file('../bin/tutor-mcp.mjs');
@@ -40,8 +40,23 @@ function run(
   });
 }
 
+async function expectToolRejected(
+  client: Client,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<void> {
+  try {
+    const result = await client.callTool({ name, arguments: args });
+    expect(result.isError, `expected ${name} to fail`).toBe(true);
+  } catch (error) {
+    expect(error, `expected ${name} to reject with an Error`).toBeInstanceOf(Error);
+  }
+}
+
 describe('tutor-mcp as a stdio process', () => {
-  it('serves the catalog to the SDK client and answers board calls with a generic error', async () => {
+  it('serves only M1 tools by default and answers host tools with not_available', async () => {
+    const SECRET_NUMBER = '827364.5519';
+    const SECRET_HINT = 'HINT-stdio-secret-42';
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [BIN],
@@ -55,7 +70,7 @@ describe('tutor-mcp as a stdio process', () => {
     await client.connect(transport);
     try {
       const { tools } = await client.listTools();
-      expect(tools.map((t) => t.name)).toEqual(MCP_TOOL_NAMES);
+      expect(tools.map((t) => t.name)).toEqual(M1_TOOL_NAMES);
 
       const result = await client.callTool({
         name: 'board_add_frame',
@@ -75,12 +90,103 @@ describe('tutor-mcp as a stdio process', () => {
       });
       expect(invalid.isError).toBe(true);
       expect(JSON.stringify(invalid.content)).toContain('element');
+
+      const taskRes = await client.callTool({
+        name: 'lesson_set_micro_task',
+        arguments: {
+          task: {
+            id: 'task-1',
+            conceptId: 'concept-a',
+            prompt: 'Compute equilibrium price.',
+            check: 'number',
+            expectedAnswer: { check: 'number', value: Number(SECRET_NUMBER) },
+            hints: [{ level: 'hint', text: SECRET_HINT }],
+          },
+        },
+      });
+      expect(taskRes.isError).toBe(true);
+      expect(JSON.stringify(taskRes.content)).toContain('[not_available]');
+      expect(JSON.stringify(taskRes.content)).not.toContain(SECRET_NUMBER);
+      expect(JSON.stringify(taskRes.content)).not.toContain(SECRET_HINT);
+
+      const verdictRes = await client.callTool({
+        name: 'submit_verdict',
+        arguments: {
+          taskId: 'task-1',
+          frameId: 'answer-1',
+          status: 'partial',
+          summary: 'Direction is right.',
+        },
+      });
+      expect(verdictRes.isError).toBe(true);
+      expect(JSON.stringify(verdictRes.content)).toContain('[not_available]');
+
+      await expectToolRejected(client, 'board_annotate', {
+        annotate: 'el-1',
+        kind: 'highlight',
+      });
+      await expectToolRejected(client, 'search_materials', { query: 'elasticity' });
     } finally {
       await client.close();
     }
     expect(errors).toEqual([]);
     expect(stderr).toContain('board_add_frame: bridge_error');
+    expect(stderr).toContain('lesson_set_micro_task: not_available');
+    expect(stderr).toContain('submit_verdict: not_available');
     expect(stderr).not.toContain('SECRET-frame-title');
+    expect(stderr).not.toContain(SECRET_NUMBER);
+    expect(stderr).not.toContain(SECRET_HINT);
+  }, 30_000);
+
+  it('serves a custom tool list to the SDK client and rejects tools outside it', async () => {
+    const script = [
+      `import { createUnconfiguredBoardBridge, startStdioServer } from ${JSON.stringify(INDEX)};`,
+      'startStdioServer({',
+      '  bridge: createUnconfiguredBoardBridge(),',
+      "  tools: ['board_add_frame', 'board_annotate'],",
+      '});',
+    ].join('\n');
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ['--import', HOOK, '--input-type=module', '-e', script],
+      stderr: 'pipe',
+    });
+    let stderr = '';
+    transport.stderr?.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
+    const client = new Client({ name: 'stdio-custom-test', version: '0.0.0' });
+    const errors: Error[] = [];
+    client.onerror = (error) => errors.push(error);
+    await client.connect(transport);
+    try {
+      const { tools } = await client.listTools();
+      expect(tools.map((t) => t.name)).toEqual(['board_add_frame', 'board_annotate']);
+
+      const allowed = await client.callTool({
+        name: 'board_annotate',
+        arguments: { annotate: 'el-1', kind: 'highlight' },
+      });
+      expect(allowed.isError).toBe(true);
+      expect(allowed.content).toEqual([
+        {
+          type: 'text',
+          text: '[bridge_error] Tool "board_annotate": The board is not available.',
+        },
+      ]);
+
+      await expectToolRejected(client, 'lesson_set_micro_task', {
+        task: {
+          id: 'task-1',
+          conceptId: 'concept-a',
+          prompt: 'Compute equilibrium price.',
+          check: 'number',
+          expectedAnswer: { check: 'number', value: 42 },
+        },
+      });
+    } finally {
+      await client.close();
+    }
+    expect(errors).toEqual([]);
+    expect(stderr).toContain('board_annotate: bridge_error');
   }, 30_000);
 
   it('writes only JSON-RPC to stdout', async () => {

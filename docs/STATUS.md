@@ -32,7 +32,7 @@
 | BOARD-04 | Frame + Text/KaTeX primitives | board-engine | M1 | S | BOARD-01, BOARD-03 | done | PR #21 (Antigravity) |
 | BOARD-05 | Function curve with parameter animation | board-engine | M1 | M | BOARD-04 | done | PR #26 (Antigravity + Claude) |
 | BOARD-06 | Answer frame + confidence + frame snapshot | board-engine | M1 | M | BOARD-02, BOARD-04, CONTRACT-05 | done | tuitor#6 |
-| BOARD-07 | Verdict overlay | board-engine | M1 | S | BOARD-06 | in-progress | Antigravity → task/BOARD-07-verdict-overlay |
+| BOARD-07 | Verdict overlay | board-engine | M1 | S | BOARD-06 | review | tuitor#13 (Antigravity) |
 | AGENT-01 | ACP client core + chat stream | agent-bridge | M1 | M | SPIKE-02, CONTRACT-04 | done | PR #11 |
 | AGENT-02 | Providers: antigravity, claude-code | agent-bridge | M1 | S | AGENT-01, SPIKE-03 | done | PR #17 |
 | AGENT-03 | MCP server skeleton + renderer bridge | agent-bridge | M1 | M | CONTRACT-04, CONTRACT-02 | done | PR #20 (Antigravity) |
@@ -89,7 +89,7 @@
 | UI-08 | Course plan view & edit | ui-pet | M3 | M | PLAN-01, PLAN-03, UI-01 | todo |  |
 | UI-09 | Daily review screen | ui-pet | M3 | S | REVIEW-02, REVIEW-03, UI-04 | todo |  |
 | QA-04 | M3 e2e + learning simulation | qa | M3 | M | PLAN-03, LESSON-06, REVIEW-03, UI-08, UI-09 | todo |  |
-| PET-01 | Pet character & sprites | ui-pet | M4 | M | UI-01 | todo |  |
+| PET-01 | Pet character & sprites | ui-pet | M4 | M | UI-01 | in-progress | ui-pet → task/PET-01-pet-sprites |
 | PET-02 | Pet runtime, growth & mood | ui-pet | M4 | M | PET-01, SHELL-02, LEARN-06 | todo |  |
 | UI-10 | Design polish iterations | ui-pet | M4 | M | UI-03, UI-07, UI-08, PET-02 | todo |  |
 | QA-05 | Cross-OS builds & pen checklist | qa | M4 | M | SHELL-01, UI-10 | todo |  |

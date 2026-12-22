@@ -197,6 +197,7 @@ main/preload/renderer, contextIsolation, прапорці Wayland з ADR 0001, �
 - [ ] закриття вікна не лишає дочірніх процесів CLI
 - [ ] падіння CLI → подія в UI, застосунок живий
 - [ ] (STORE-01) `@electron/rebuild` для `better-sqlite3` під Electron на 3 ОС у збірці/пакуванні; `better-sqlite3` в externals/asarUnpack; файл БД у `userData`; SQL-міграції доступні в бандлі (ресурси або експорт рядками з контракту)
+- [ ] (ревʼю SHELL-01) не-IpcError з handler-ів не протікають message у renderer (обгортка); permission handler перевіряє origin
 
 **STORE-01 · SQLite layer + library layout** — data-ingest · M1 · M · CONTRACT-03, CONTRACT-02
 Драйвер, міграції, репозиторії; резолвер `<library>/<course>/{slides,transcripts,assignments,notes,lessons}/` + `concepts.json`, `plan.json`; створення курсу з конфігу.
@@ -280,6 +281,7 @@ Tailwind + shadcn/Radix, токени, темна/світла теми, роз�
 - [ ] перемикання теми без перезапуску
 - [ ] згортання чату розширює дошку
 - [ ] (SHELL-01) `<meta>` CSP у `index.html` узгодити із заголовком main (`img-src` з `blob:` для Excalidraw)
+- [ ] (ревʼю SHELL-01) React-плагін Vite у dev додає inline preamble — nonce або окремий dev-CSP, без `unsafe-inline` у prod
 
 **UI-02 · Chat panel** — ui-pet · M1 · M · UI-01, AGENT-01
 Стрім повідомлень, markdown + KaTeX, згорнуті tool calls, поле вводу завжди доступне під час уроку.

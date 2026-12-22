@@ -23,6 +23,7 @@ function bridge(session?: FakeAgentSession) {
     for (const l of listeners) l({ sessionId: session.sessionId, event });
   });
   let reject: Error | undefined;
+  let during: IpcRequest<'agent:event'> | undefined;
   const api = {
     on: (_channel: string, listener: Listener) => {
       listeners.add(listener);
@@ -33,6 +34,8 @@ function bridge(session?: FakeAgentSession) {
       if (reject) {
         const error = reject;
         reject = undefined;
+        // An event of somebody else's turn arriving before the refusal.
+        if (during) for (const l of listeners) l(during);
         throw error;
       }
       if (channel === 'agent:cancel') {
@@ -53,7 +56,10 @@ function bridge(session?: FakeAgentSession) {
     prompts,
     push,
     listeners,
-    failNext: (error: Error) => (reject = error),
+    failNext: (error: Error, event?: IpcRequest<'agent:event'>) => {
+      reject = error;
+      during = event;
+    },
   };
 }
 
@@ -224,6 +230,24 @@ describe('ChatPanel', () => {
     await screen.findByText('ok');
     expect(prompts()).toEqual(['питання', 'питання']);
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps a refused message even if another turn streamed meanwhile', async () => {
+    const { api, prompts, failNext } = bridge();
+    render(<ChatPanel api={api} sessionId="s1" />);
+    failNext(new Error('a turn is already in progress'), {
+      sessionId: 's1',
+      event: { type: 'text_delta', text: 'перевіряю відповідь' },
+    });
+    await ask('питання');
+    await screen.findByRole('alert');
+    expect(screen.getByText('перевіряю відповідь')).toBeTruthy();
+    expect(screen.getByRole('log').textContent).not.toContain('питання');
+    expect(screen.getByRole('list', { name: 'Черга повідомлень' }).textContent).toContain(
+      'питання',
+    );
+    expect(screen.getByRole('button', { name: 'Повторити' })).toBeTruthy();
+    expect(prompts()).toEqual(['питання']);
   });
 
   it('Shift+Enter adds a line instead of sending', async () => {

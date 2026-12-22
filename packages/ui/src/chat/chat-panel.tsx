@@ -89,7 +89,6 @@ export function ChatPanel({ sessionId, api = getTutorApi() }: ChatPanelProps) {
         role="log"
         aria-label="Повідомлення чату"
         aria-live="polite"
-        aria-relevant="additions"
         aria-busy={state.busy}
         tabIndex={0}
         className="flex min-h-0 flex-1 flex-col gap-gap overflow-y-auto"

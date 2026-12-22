@@ -58,4 +58,6 @@ human's to design. Temporary behaviour to review together with the design:
 - Without a `sessionId` prop the panel follows the session of the incoming `agent:event`s; a new
   session clears the history and the queue.
 - Thoughts and usage events are not shown; links do not open and images are not loaded.
-- `$...$` is always math, so a literal dollar sign must be written as `\$`.
+- `$...$` is math by the pandoc rule (no space inside, closing `$` not followed by a digit), so
+  prices stay text; `$$...$$` is always math.
+- A message that cannot be rendered (too deeply nested or too long) is shown as plain text.

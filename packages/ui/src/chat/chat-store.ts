@@ -216,22 +216,14 @@ export class ChatStore {
         },
         (error: unknown) => {
           if (generation !== this.#generation) return;
-          // Nothing was answered: put the message back so it is neither lost nor shown as sent.
-          const delivered = this.#state.items.at(-1)?.id !== next.id;
+          // Always back to the queue: events that arrived meanwhile may belong to a turn main
+          // started («Перевір»), so they do not prove that this message was delivered.
           this.#set({
             busy: false,
-            sendError: delivered ? null : errorText(error),
-            ...(delivered
-              ? {}
-              : {
-                  items: this.#state.items.slice(0, -1),
-                  queue: [next, ...this.#state.queue],
-                }),
+            sendError: errorText(error),
+            items: this.#state.items.filter((item) => item.id !== next.id),
+            queue: [next, ...this.#state.queue],
           });
-          if (delivered) {
-            this.#append({ kind: 'notice', text: `Помилка: ${errorText(error)}` });
-            this.#pump();
-          }
         },
       );
   }

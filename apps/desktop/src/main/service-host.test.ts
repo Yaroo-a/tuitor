@@ -6,6 +6,8 @@ import {
   type AgentEventPayload,
   type AgentProvider,
   type AgentSession,
+  type AgentTurnPayload,
+  type PromptResult,
   type SessionEventListener,
   type SpawnSessionOptions,
 } from '@tutor/contracts';
@@ -36,7 +38,7 @@ class FakeSession implements AgentSession {
   readonly calls: string[] = [];
   cancelHangs = false;
   constructor(readonly sessionId: string) {}
-  prompt = vi.fn(() => Promise.resolve({ stopReason: 'end_turn' as const }));
+  prompt = vi.fn((): Promise<PromptResult> => Promise.resolve({ stopReason: 'end_turn' }));
   cancel = vi.fn(async () => {
     this.calls.push('cancel');
     if (this.cancelHangs) await new Promise(() => undefined);
@@ -95,6 +97,7 @@ function makeHost(overrides: Partial<ServiceHostDeps> = {}) {
   const sessions: FakeSession[] = [];
   const spawns: SpawnSessionOptions[] = [];
   const pushed: AgentEventPayload[] = [];
+  const turns: AgentTurnPayload[] = [];
   const provider: AgentProvider = {
     id: 'antigravity',
     capabilities: {} as AgentProvider['capabilities'],
@@ -134,6 +137,7 @@ function makeHost(overrides: Partial<ServiceHostDeps> = {}) {
     createProvider: () => provider,
     createPermissionHandler: () => () => Promise.resolve('deny'),
     pushAgentEvent: (p) => pushed.push(p),
+    pushAgentTurn: (p) => turns.push(p),
     cancelWaitMs: 20,
     ...overrides,
   };
@@ -145,6 +149,7 @@ function makeHost(overrides: Partial<ServiceHostDeps> = {}) {
     sessions,
     spawns,
     pushed,
+    turns,
     storageClose,
   };
 }
@@ -476,5 +481,154 @@ describe('ServiceHost', () => {
     expect(channel.activeToken).toBeNull();
     expect(channel.calls.at(-1)).toBe('revoke');
     expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ServiceHost turns (SHELL-07)', () => {
+  const blocks = (text: string) => [{ type: 'text' as const, text }];
+  const never = () => new Promise<PromptResult>(() => undefined);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function startedHost() {
+    const made = makeHost();
+    await made.host.start();
+    await made.host.startSession();
+    return { ...made, session: made.sessions[0]! };
+  }
+
+  it('chat, check and stage share one queue; currentTurn tells which one runs', async () => {
+    const { host, session, turns } = await startedHost();
+    const finish: Array<(r: PromptResult) => void> = [];
+    session.prompt.mockImplementation(() => new Promise((r) => finish.push(r)));
+    const stage = host.stageSession('s1', { taskReady: () => false }).prompt(blocks('stage'));
+    const chat = host.prompt('s1', blocks('chat'));
+    const check = host.prompt('s1', blocks('check'), 'check');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.prompt).toHaveBeenCalledTimes(1);
+    expect(host.currentTurn()?.kind).toBe('stage');
+    for (const [index, turn] of [stage, chat, check].entries()) {
+      finish[index]!({ stopReason: 'end_turn' });
+      await turn;
+    }
+    expect(session.prompt.mock.calls).toEqual([
+      [blocks('stage')],
+      [blocks('chat')],
+      [blocks('check')],
+    ]);
+    expect(turns.map((t) => `${t.kind}:${t.state}`)).toEqual([
+      'stage:started',
+      'stage:finished',
+      'chat:started',
+      'chat:finished',
+      'check:started',
+      'check:finished',
+    ]);
+    expect(turns[1]).toMatchObject({ taskReady: false });
+    expect(host.currentTurn()).toBeNull();
+    expect(() => host.stageSession('other')).toThrow(ServiceHostError);
+  });
+
+  it('process_exit finishes the running turn and rejects the queue; retry is delivered once', async () => {
+    const { host, session, sessions, turns } = await startedHost();
+    session.prompt.mockImplementation(never);
+    const running = host.prompt('s1', blocks('first'));
+    const waiting = host.prompt('s1', blocks('question'));
+    const rejected = expect(waiting).rejects.toMatchObject({ code: 'session_ended' });
+    await vi.advanceTimersByTimeAsync(0);
+    session.emit({ type: 'process_exit', code: 3, signal: null });
+    await rejected;
+
+    // The new session waits until the old turn is over, then starts with an empty queue.
+    const restart = host.startSession();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sessions).toHaveLength(1);
+    await vi.runAllTimersAsync();
+    await expect(running).resolves.toMatchObject({ stopReason: 'error' });
+    await expect(restart).resolves.toBe('s2');
+    expect(turns.map((t) => `${t.sessionId}:${t.state}`)).toEqual(['s1:started', 's1:finished']);
+    expect(host.currentTurn()).toBeNull();
+
+    await host.prompt('s2', blocks('question'));
+    const delivered = sessions.flatMap((s) => s.prompt.mock.calls as unknown[][]);
+    expect(delivered.filter(([b]) => JSON.stringify(b).includes('question'))).toHaveLength(1);
+    expect(turns.slice(2).every((t) => t.sessionId === 's2')).toBe(true);
+  });
+
+  it('stopSession settles the running turn and rejects the queue before it resolves', async () => {
+    const { host, session, turns } = await startedHost();
+    session.prompt.mockImplementation(never);
+    const running = host.prompt('s1', blocks('first'));
+    const waiting = host.prompt('s1', blocks('second'));
+    const rejected = expect(waiting).rejects.toMatchObject({ code: 'session_ended' });
+    await vi.advanceTimersByTimeAsync(0);
+    const stop = host.stopSession();
+    await rejected;
+    await vi.runAllTimersAsync();
+    await stop;
+    await expect(running).resolves.toMatchObject({ stopReason: 'killed' });
+    expect(session.prompt).toHaveBeenCalledTimes(1);
+    expect(turns.map((t) => t.state)).toEqual(['started', 'finished']);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('stop -> start -> stop without waiting leaves no CLI running', async () => {
+    const { host, sessions, spawns, channel } = await startedHost();
+    const stops = [host.stopSession()];
+    const start = expect(host.startSession()).rejects.toMatchObject({ code: 'start_cancelled' });
+    stops.push(host.stopSession());
+    await vi.runAllTimersAsync();
+    await Promise.all([start, ...stops]);
+    expect(spawns).toHaveLength(1);
+    expect(sessions[0]!.kill).toHaveBeenCalledTimes(1);
+    expect(host.activeSessionId()).toBeNull();
+    expect(channel.activeToken).toBeNull();
+    // The cancelled start does not block a later one.
+    await expect(host.startSession()).resolves.toBe('s2');
+  });
+
+  it('a start requested after the last stop wins over the cancelled one', async () => {
+    const { host, sessions } = await startedHost();
+    const stop = host.stopSession();
+    const cancelled = expect(host.startSession()).rejects.toMatchObject({
+      code: 'start_cancelled',
+    });
+    const stopAgain = host.stopSession();
+    const starts = [host.startSession(), host.startSession()];
+    await vi.runAllTimersAsync();
+    await Promise.all([stop, cancelled, stopAgain]);
+    await expect(Promise.all(starts)).resolves.toEqual(['s2', 's2']);
+    expect(sessions).toHaveLength(2);
+    expect(host.activeSessionId()).toBe('s2');
+    expect(sessions[1]!.kill).not.toHaveBeenCalled();
+  });
+
+  it('start -> stop before the services are up never spawns', async () => {
+    const { host, spawns } = makeHost();
+    void host.start();
+    const start = expect(host.startSession()).rejects.toMatchObject({ code: 'start_cancelled' });
+    const stop = host.stopSession();
+    await vi.runAllTimersAsync();
+    await Promise.all([start, stop]);
+    expect(spawns).toEqual([]);
+  });
+
+  it('start -> stop -> start -> stop during a spawn kills the one CLI that was spawned', async () => {
+    const { host, sessions, spawns } = makeHost();
+    await host.start();
+    const first = host.startSession();
+    const stop1 = host.stopSession();
+    const second = expect(host.startSession()).rejects.toMatchObject({ code: 'start_cancelled' });
+    const stop2 = host.stopSession();
+    await vi.runAllTimersAsync();
+    await Promise.all([first, stop1, second, stop2]);
+    expect(spawns).toHaveLength(1);
+    expect(sessions[0]!.kill).toHaveBeenCalledTimes(1);
+    expect(host.activeSessionId()).toBeNull();
   });
 });

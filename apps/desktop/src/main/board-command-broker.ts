@@ -5,6 +5,8 @@
 // - A `board:command-result` is accepted ONLY for a currently pending `requestId`, and ONLY ONCE.
 // - Unknown, duplicate, or late (timed-out/disposed) results are ignored (`{ accepted: false }`)
 //   and logged to stderr.
+// - Every command carries `expiresAt`, the moment this broker stops waiting (ADR 0015): the
+//   renderer must not start it later.
 import { randomUUID } from 'node:crypto';
 import type { BoardCommand, BoardCommandResult } from '@tutor/contracts';
 import { sendPush, type PushTarget } from './ipc.js';
@@ -90,6 +92,8 @@ export class BoardCommandBroker {
       'timeoutMs',
     );
 
+    const expiresAt = Math.floor(Date.now() + timeoutMs);
+
     return new Promise<BoardCommandResult>((resolve, reject) => {
       const timer = setTimeout(() => {
         const entry = this.pending.get(requestId);
@@ -105,7 +109,7 @@ export class BoardCommandBroker {
 
       let sent: boolean;
       try {
-        sent = sendPush(target, 'board:command', { requestId, command });
+        sent = sendPush(target, 'board:command', { requestId, command, expiresAt });
       } catch (error) {
         this.pending.delete(requestId);
         clearTimeout(timer);

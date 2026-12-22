@@ -10,6 +10,9 @@
 // board channel (the MCP process exits when it closes) -> close the server -> close the DB.
 // Every step is guarded: one failing step never skips the next.
 //
+// All model turns of a session (stage, chat, check) go through one FIFO queue (`SessionTurns`,
+// SHELL-07). The queue is created with the session and closed when it stops or dies.
+//
 // A dying CLI is reported to the renderer as the contract's `agent:event` `process_exit` (the
 // session emits it); the host drops the session and the app keeps running.
 // No `electron` import: unit-tested with a fake provider.
@@ -20,6 +23,7 @@ import type {
   AgentProvider,
   AgentSession,
   AgentSessionEvent,
+  AgentTurnPayload,
   AppConfig,
   McpServerConfig,
   PromptContentBlock,
@@ -28,6 +32,7 @@ import type {
 import { BOARD_IPC_ADDRESS_ENV, BOARD_IPC_TOKEN_ENV } from './board-ipc-protocol.js';
 import { sendPush, type PushTarget } from './ipc.js';
 import { errorSummary, errorText, type Logger } from './logger.js';
+import { SessionTurns } from './session-turns.js';
 
 /** Name of our MCP server in `session/new`; permission policy allows only its tools. */
 export const TUTOR_MCP_SERVER_NAME = 'tutor';
@@ -66,11 +71,12 @@ export interface ServiceHostDeps {
     serverName: string,
   ) => Parameters<AgentProvider['spawn']>[0]['onPermissionRequest'];
   readonly pushAgentEvent: (payload: AgentEventPayload) => void;
+  readonly pushAgentTurn: (payload: AgentTurnPayload) => void;
   readonly cancelWaitMs?: number;
 }
 
 export type ServiceHostErrorCode =
-  'not_started' | 'shutting_down' | 'session_failed' | 'no_session';
+  'not_started' | 'shutting_down' | 'start_cancelled' | 'session_failed' | 'no_session';
 
 /** Safe-to-show error (no paths, no config values). */
 export class ServiceHostError extends Error {
@@ -92,6 +98,7 @@ export interface ServiceHostStatus {
 
 interface ActiveSession {
   readonly session: AgentSession;
+  readonly turns: SessionTurns;
   unsubscribe: () => void;
 }
 
@@ -130,6 +137,16 @@ export function createAgentEventPusher(
   };
 }
 
+/** Creates the main-process `agent:turn` pusher used by `index.ts` (and boundary tests). */
+export function createAgentTurnPusher(
+  getTarget: () => PushTarget | null,
+): (payload: AgentTurnPayload) => void {
+  return (payload) => {
+    const target = getTarget();
+    if (target && !target.isDestroyed()) sendPush(target, 'agent:turn', payload);
+  };
+}
+
 const LOG = 'service-host';
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -144,6 +161,10 @@ export class ServiceHost {
   #active: ActiveSession | null = null;
   #starting: Promise<string> | null = null;
   #stopping: Promise<void> | null = null;
+  /** Grows with every stop request; a start requested before the latest stop must not spawn. */
+  #stopRequests = 0;
+  /** Last turn of a crashed session that is still finishing. */
+  #draining: Promise<void> | null = null;
 
   constructor(deps: ServiceHostDeps) {
     this.#deps = deps;
@@ -190,24 +211,31 @@ export class ServiceHost {
    * Starts (or returns) the one ACP session. Only on an explicit student action.
    * Serialized with any in-flight start or stop: callers wait for `#stopping` to finish before
    * starting a new session so the old stop cannot revoke the new session's board token.
+   * A stop requested while the start still waits wins: the start rejects with `start_cancelled`
+   * and no CLI is spawned.
    */
   startSession(): Promise<string> {
+    return this.#requestStart(this.#stopRequests);
+  }
+
+  #requestStart(intent: number): Promise<string> {
     if (this.#shutdown) {
       return Promise.reject(new ServiceHostError('shutting_down', 'the app is shutting down'));
     }
+    if (intent !== this.#stopRequests) return Promise.reject(startCancelled());
     if (this.#active && !this.#stopping) {
       return Promise.resolve(this.#active.session.sessionId);
     }
     if (this.#stopping) {
-      return this.#stopping.catch(() => undefined).then(() => this.startSession());
+      return this.#stopping.catch(() => undefined).then(() => this.#requestStart(intent));
     }
-    this.#starting ??= this.#startSession().finally(() => {
+    this.#starting ??= this.#startSession(intent).finally(() => {
       this.#starting = null;
     });
     return this.#starting;
   }
 
-  async #startSession(): Promise<string> {
+  async #startSession(intent: number): Promise<string> {
     const { logger } = this.#deps;
     if (this.#started === null) {
       throw new ServiceHostError('not_started', 'services are not started');
@@ -217,9 +245,12 @@ export class ServiceHost {
     if (!this.#startSettled) {
       await this.#started;
     }
+    // Turn events of a crashed session end before the next session begins.
+    if (this.#draining) await this.#draining;
     if (this.#shutdown) {
       throw new ServiceHostError('shutting_down', 'the app is shutting down');
     }
+    if (intent !== this.#stopRequests) throw startCancelled();
     if (this.#boardAddress === null) {
       throw new ServiceHostError('session_failed', 'the board channel is not available');
     }
@@ -267,7 +298,8 @@ export class ServiceHost {
     const sessionId = session.sessionId;
     // Register #active before subscribing so a synchronous `process_exit` replay during
     // `onEvent()` still drops the session, revokes its token and unsubscribes.
-    const active: ActiveSession = { session, unsubscribe: () => undefined };
+    const turns = new SessionTurns({ session, pushTurn: this.#deps.pushAgentTurn, logger });
+    const active: ActiveSession = { session, turns, unsubscribe: () => undefined };
     this.#active = active;
     logger.info(LOG, `agent session ${sessionId} started (provider ${session.providerId})`);
     try {
@@ -281,6 +313,7 @@ export class ServiceHost {
       });
     } catch (error) {
       if (this.#active === active) this.#active = null;
+      turns.close();
       logger.error(LOG, `agent event subscription failed: ${errorSummary(error)}`);
       this.#deps.boardChannel.revokeSession();
       await this.#killQuietly(session);
@@ -293,6 +326,18 @@ export class ServiceHost {
     const active = this.#active;
     if (!active || active.session !== session) return;
     this.#active = null;
+    active.turns.close();
+    if (active.turns.current) {
+      const draining = active.turns
+        .finishCurrent({
+          stopReason: 'error',
+          errorMessage: 'agent process exited during the turn',
+        })
+        .finally(() => {
+          if (this.#draining === draining) this.#draining = null;
+        });
+      this.#draining = draining;
+    }
     this.#deps.boardChannel.revokeSession();
     // The session terminates the rest of the CLI tree itself after an exit.
     const level = this.#shutdown ? 'info' : 'warn';
@@ -304,25 +349,54 @@ export class ServiceHost {
     queueMicrotask(() => active.unsubscribe());
   }
 
-  #sessionFor(sessionId: string): AgentSession {
+  #activeFor(sessionId: string): ActiveSession {
     const active = this.#active;
     if (!active || active.session.sessionId !== sessionId) {
       throw new ServiceHostError('no_session', 'no such agent session');
     }
-    return active.session;
+    return active;
   }
 
-  async prompt(sessionId: string, blocks: readonly PromptContentBlock[]): Promise<PromptResult> {
-    return this.#sessionFor(sessionId).prompt(blocks);
+  /**
+   * Queues a chat or check turn. Rejects only if the agent did not receive it (`ServiceHostError`
+   * or `TurnNotStartedError`); any later failure is a `PromptResult` with its `stopReason`.
+   */
+  async prompt(
+    sessionId: string,
+    blocks: readonly PromptContentBlock[],
+    kind: 'chat' | 'check' = 'chat',
+  ): Promise<PromptResult> {
+    return this.#activeFor(sessionId).turns.run({ kind, blocks });
   }
 
+  /**
+   * Session for `LessonRunner`: its `prompt` is a queued `stage` turn. `taskReady` is read when
+   * the turn finishes and goes to the renderer in `agent:turn`.
+   */
+  stageSession(
+    sessionId: string,
+    options: { readonly taskReady?: () => boolean } = {},
+  ): AgentSession {
+    return this.#activeFor(sessionId).turns.stageSession(options);
+  }
+
+  /** The running turn of the active session, `null` when the agent is idle. */
+  currentTurn(): SessionTurns['current'] {
+    return this.#active?.turns.current ?? null;
+  }
+
+  /** Cancels the running turn of any kind; the queue goes on with the next one. */
   async cancel(sessionId: string): Promise<{ cancelled: boolean }> {
-    await this.#sessionFor(sessionId).cancel();
+    await this.#activeFor(sessionId).session.cancel();
     return { cancelled: true };
   }
 
-  /** Cancel -> kill the CLI tree -> revoke the board channel. Safe to call any time. */
+  /**
+   * Reject the waiting turns -> cancel -> kill the CLI tree -> finish the running turn -> revoke
+   * the board channel. Safe to call any time; cancels a start that has not spawned the CLI yet.
+   */
   stopSession(): Promise<void> {
+    this.#stopRequests += 1;
     // Window close and quit may both ask: the second caller waits for the same stop.
     this.#stopping ??= this.#stopSession().finally(() => {
       this.#stopping = null;
@@ -333,9 +407,13 @@ export class ServiceHost {
   async #stopSession(): Promise<void> {
     if (this.#starting) await this.#starting.catch(() => undefined);
     const active = this.#active;
-    if (!active) return;
+    if (!active) {
+      await this.#draining;
+      return;
+    }
     this.#active = null;
-    const { session } = active;
+    const { session, turns } = active;
+    turns.close();
     const wait_ = this.#deps.cancelWaitMs ?? DEFAULT_CANCEL_WAIT_MS;
     try {
       await Promise.race([session.cancel(), wait(wait_)]);
@@ -343,6 +421,7 @@ export class ServiceHost {
       this.#deps.logger.warn(LOG, `cancel before stop failed: ${errorSummary(error)}`);
     }
     await this.#killQuietly(session);
+    await turns.finishCurrent({ stopReason: 'killed', errorMessage: 'agent killed' });
     active.unsubscribe();
     this.#deps.boardChannel.revokeSession();
     this.#deps.logger.info(LOG, `agent session ${session.sessionId} stopped`);
@@ -383,4 +462,8 @@ export class ServiceHost {
     }
     logger.info(LOG, 'shutdown complete');
   }
+}
+
+function startCancelled(): ServiceHostError {
+  return new ServiceHostError('start_cancelled', 'the session was stopped before it started');
 }

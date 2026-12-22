@@ -1,8 +1,9 @@
 // Desktop leak boundary test (SHELL-06, ADR 0014).
 //
 // Proves that micro-task secrets (expected numeric answer, 25% of it, choice option id, hint
-// sentence, rubric sentence) never reach pushed IPC payloads (`agent:event`, `app:event`,
-// `lesson:verdict`, `board:command`), the file logger, stderr, or generic MCP tool error text.
+// sentence, rubric sentence) never reach pushed IPC payloads (`agent:event`, `agent:turn`,
+// `app:event`, `lesson:verdict`, `board:command`), the file logger, stderr, or generic MCP tool
+// error text.
 //
 // Cross-platform: uses `BoardIpcServer`'s native local socket (Unix domain socket on POSIX, named
 // pipe on Windows), `node:path`/`node:os` temp paths, and CRLF-safe assertions. No Electron window,
@@ -18,6 +19,7 @@ import {
   type AgentProvider,
   type AgentSession,
   type AgentSessionEvent,
+  type AgentTurnPayload,
   type AppEvent,
   type BoardCommandPushPayload,
   type BoardCommandResult,
@@ -43,7 +45,12 @@ import {
 } from './ipc.js';
 import { FileLogger } from './logger.js';
 import { connectHostBoardBridge, startMcpHost, type HostBoardBridgeHandle } from './mcp/host.js';
-import { createAgentEventPusher, sanitizeAgentEventPayload, ServiceHost } from './service-host.js';
+import {
+  createAgentEventPusher,
+  createAgentTurnPusher,
+  sanitizeAgentEventPayload,
+  ServiceHost,
+} from './service-host.js';
 
 const { capturedStdioOptions } = vi.hoisted(() => ({
   capturedStdioOptions: [] as StartStdioServerOptions[],
@@ -309,6 +316,7 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
       createProvider: () => provider,
       createPermissionHandler: () => () => Promise.resolve('allow'),
       pushAgentEvent: createAgentEventPusher(() => target),
+      pushAgentTurn: createAgentTurnPusher(() => target),
     });
     await host.start();
     await host.startSession();
@@ -437,6 +445,37 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
       extra: LEAKY_TEXT,
     } as unknown as AgentSessionEvent;
     session.emit(invalidEvent);
+
+    // `agent:turn`: ids, kind and stop reason only, whatever the prompt, its result or its error
+    // carry; an extra field is refused by the contract.
+    const secretBlocks = [{ type: 'text' as const, text: LEAKY_TEXT }];
+    session.prompt.mockRejectedValueOnce(new Error(`turn failed: ${LEAKY_TEXT}`));
+    const thrown = await host.prompt(session.sessionId, secretBlocks, 'check');
+    expect(thrown.stopReason).toBe('error');
+    expectNoLeak('PromptResult of a thrown turn', thrown);
+    await host
+      .stageSession(session.sessionId, {
+        taskReady: () => {
+          throw new Error(LEAKY_TEXT);
+        },
+      })
+      .prompt(secretBlocks);
+    const turnPushes = pushed.filter((p) => p.channel === 'agent:turn');
+    expect(turnPushes.map((p) => (p.payload as AgentTurnPayload).state)).toEqual([
+      'started',
+      'finished',
+      'started',
+      'finished',
+    ]);
+    expect(() =>
+      createAgentTurnPusher(() => target)({
+        sessionId: session.sessionId,
+        turnId: 't1',
+        kind: 'stage',
+        state: 'started',
+        blocks: secretBlocks,
+      } as unknown as AgentTurnPayload),
+    ).toThrow(IpcError);
 
     const exitEvent: AgentSessionEvent = { type: 'process_exit', code: 0, signal: null };
     session.emit(exitEvent);

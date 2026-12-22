@@ -4,12 +4,14 @@
 // - `board:command-result` delegates to `BoardCommandBroker` (pending requestId, single-use).
 // - `agent:prompt` / `agent:cancel` enforce active `sessionId` before running.
 // - `agent:prompt` / `agent:cancel` run on the service host's active session (SHELL-03).
+//   `agent:prompt` is a queued chat turn and rejects only if the agent did not get it (SHELL-07).
 // - `lesson:*` stay explicit `not_implemented` stubs until the lesson flow is wired (LESSON/AGENT-05).
 import { redactConfigSecrets, type IpcRequest, type IpcResponse } from '@tutor/contracts';
 import type { BoardCommandBroker } from './board-command-broker.js';
 import { ConfigError, toConfigLoadErrorState, type ConfigStore } from './config-store.js';
 import { IpcError, notImplemented, type InvokeHandlers } from './ipc.js';
 import { ServiceHostError, type ServiceHost } from './service-host.js';
+import { TurnNotStartedError } from './session-turns.js';
 
 export type AppHandlerDeps = {
   readonly configStore: ConfigStore;
@@ -96,9 +98,10 @@ function toIpcHostError(error: unknown): unknown {
       ? new IpcError('invalid_session', error.message)
       : new IpcError('internal', error.message);
   }
-  // `AgentSession.prompt` throws a plain Error while a turn is running.
-  if (error instanceof Error && /turn is already in progress/.test(error.message)) {
-    return new IpcError('invalid_request', 'a turn is already in progress');
+  if (error instanceof TurnNotStartedError) {
+    return error.code === 'session_ended'
+      ? new IpcError('invalid_session', error.message)
+      : new IpcError('invalid_request', error.message);
   }
   return error;
 }

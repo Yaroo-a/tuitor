@@ -3,11 +3,13 @@
 // - `config:update` validates/verifies paths, persists atomically, and emits main change events.
 // - `board:command-result` delegates to `BoardCommandBroker` (pending requestId, single-use).
 // - `agent:prompt` / `agent:cancel` enforce active `sessionId` before running.
-// - Remaining M1 channels stay explicit `not_implemented` stubs until SHELL-03 / AGENT-05.
+// - `agent:prompt` / `agent:cancel` run on the service host's active session (SHELL-03).
+// - `lesson:*` stay explicit `not_implemented` stubs until the lesson flow is wired (LESSON/AGENT-05).
 import { redactConfigSecrets, type IpcRequest, type IpcResponse } from '@tutor/contracts';
 import type { BoardCommandBroker } from './board-command-broker.js';
 import { ConfigError, type ConfigStore } from './config-store.js';
 import { IpcError, notImplemented, type InvokeHandlers } from './ipc.js';
+import { ServiceHostError, type ServiceHost } from './service-host.js';
 
 export type AppHandlerDeps = {
   readonly configStore: ConfigStore;
@@ -50,8 +52,8 @@ function toIpcConfigError(error: ConfigError): IpcError {
 export function createAppHandlers(deps: AppHandlerDeps): InvokeHandlers {
   const promptStub = notImplemented('SHELL-03');
   const cancelStub = notImplemented('SHELL-03');
-  const startStub = notImplemented('SHELL-03');
-  const stopStub = notImplemented('SHELL-03');
+  const startStub = notImplemented('LESSON-01 wiring');
+  const stopStub = notImplemented('LESSON-01 wiring');
   const checkStub = notImplemented('AGENT-05');
 
   return {
@@ -78,5 +80,42 @@ export function createAppHandlers(deps: AppHandlerDeps): InvokeHandlers {
     'lesson:start': (request) => (deps.lessonStart ? deps.lessonStart(request) : startStub()),
     'lesson:stop': (request) => (deps.lessonStop ? deps.lessonStop(request) : stopStub()),
     'lesson:check': (request) => (deps.lessonCheck ? deps.lessonCheck(request) : checkStub()),
+  };
+}
+
+/** Maps service-host failures to IPC errors with safe messages (no paths, no values). */
+function toIpcHostError(error: unknown): unknown {
+  if (error instanceof ServiceHostError) {
+    return error.code === 'no_session'
+      ? new IpcError('invalid_session', error.message)
+      : new IpcError('internal', error.message);
+  }
+  // `AgentSession.prompt` throws a plain Error while a turn is running.
+  if (error instanceof Error && /turn is already in progress/.test(error.message)) {
+    return new IpcError('invalid_request', 'a turn is already in progress');
+  }
+  return error;
+}
+
+/** `agent:*` handler deps backed by the service host. */
+export function serviceHostAgentDeps(
+  host: Pick<ServiceHost, 'activeSessionId' | 'prompt' | 'cancel'>,
+): Pick<AppHandlerDeps, 'getActiveSessionId' | 'agentPrompt' | 'agentCancel'> {
+  return {
+    getActiveSessionId: () => host.activeSessionId(),
+    agentPrompt: async (request) => {
+      try {
+        return await host.prompt(request.sessionId, request.blocks);
+      } catch (error) {
+        throw toIpcHostError(error);
+      }
+    },
+    agentCancel: async (request) => {
+      try {
+        return await host.cancel(request.sessionId);
+      } catch (error) {
+        throw toIpcHostError(error);
+      }
+    },
   };
 }

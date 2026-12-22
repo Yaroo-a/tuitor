@@ -203,3 +203,28 @@ export function isInsideDir(file: string, dir: string): boolean {
 export function isPermissionAllowed(permission: string): boolean {
   return permission === 'clipboard-sanitized-write';
 }
+
+/** What Electron tells the permission request/check handlers about the requester. */
+export type PermissionRequester = {
+  /** URL of the requesting frame (`details.requestingUrl`), or the page URL as a fallback. */
+  readonly requestingUrl: string | undefined;
+  /** False for sub-frames; undefined when Electron does not say. */
+  readonly isMainFrame: boolean | undefined;
+};
+
+/**
+ * Permission decision with an origin check: the permission must be on the allowlist AND be asked
+ * for by the app's own top-level page (built `index.html` or the dev server in dev). Anything
+ * else (a sub-frame, `data:`/`blob:` documents, a foreign page) is denied.
+ */
+export function isPermissionRequestAllowed(
+  permission: string,
+  requester: PermissionRequester,
+  rendererDir: string,
+  policy: RequestPolicy,
+): boolean {
+  if (!isPermissionAllowed(permission)) return false;
+  if (requester.isMainFrame === false) return false;
+  if (requester.requestingUrl === undefined || requester.requestingUrl === '') return false;
+  return isAppUrl(requester.requestingUrl, rendererDir, policy);
+}

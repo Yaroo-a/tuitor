@@ -9,7 +9,7 @@ import {
   isAppUrl,
   isDevServerUrl,
   isInsideDir,
-  isPermissionAllowed,
+  isPermissionRequestAllowed,
   isRequestAllowed,
   type DevCspNonceSource,
   type RequestPolicy,
@@ -27,7 +27,7 @@ export type ShellPaths = {
  * - `file:` is served by our handler: only files inside `rendererDir`, each with the CSP header;
  * - dev server responses get the dev-only CSP header with a per-load nonce (no `unsafe-inline`
  *   in `script-src`);
- * - permission requests are denied except clipboard writes.
+ * - permission requests are denied except clipboard writes from the app's own top-level page.
  */
 export function applySessionSecurity(
   session: Session,
@@ -71,10 +71,31 @@ export function applySessionSecurity(
     return new Response(response.body, { status: response.status, headers });
   });
 
-  session.setPermissionRequestHandler((_wc, permission, callback) => {
-    callback(isPermissionAllowed(permission));
+  // Allowlisted permission AND requested by the app's own top-level page (origin check).
+  session.setPermissionRequestHandler((wc, permission, callback, details) => {
+    callback(
+      isPermissionRequestAllowed(
+        permission,
+        {
+          requestingUrl: details.requestingUrl || wc.getURL(),
+          isMainFrame: details.isMainFrame,
+        },
+        paths.rendererDir,
+        policy,
+      ),
+    );
   });
-  session.setPermissionCheckHandler((_wc, permission) => isPermissionAllowed(permission));
+  session.setPermissionCheckHandler((wc, permission, _origin, details) =>
+    isPermissionRequestAllowed(
+      permission,
+      {
+        requestingUrl: details.requestingUrl || wc?.getURL(),
+        isMainFrame: details.isMainFrame,
+      },
+      paths.rendererDir,
+      policy,
+    ),
+  );
 }
 
 /**

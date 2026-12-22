@@ -5,6 +5,7 @@
 // prints one `TUTOR_SMOKE_RESULT <json>` line and exits 0 (all checks pass) or 1.
 import { BrowserWindow, app, type WebContents } from 'electron';
 import { RedactedAppConfig } from '@tutor/contracts';
+import type { ServiceHostStatus } from './service-host.js';
 
 export const SMOKE_RESULT_PREFIX = 'TUTOR_SMOKE_RESULT ';
 
@@ -67,6 +68,7 @@ export async function runSmoke(
   watched: { errors: string[] },
   readyToShowMs: number,
   startedAt: number,
+  serviceStatus?: () => ServiceHostStatus,
 ): Promise<never> {
   const wc = win.webContents;
   const js = <T>(code: string) => wc.executeJavaScript(code, true) as Promise<T>;
@@ -166,6 +168,14 @@ export async function runSmoke(
     }),
   );
   checks.push(await check('remote load cancelled by webRequest', remoteLoadIsBlocked));
+  if (serviceStatus) {
+    // SHELL-03: SQLite (Node-API addon) loads under Electron and migrates in userData; the board
+    // channel for the MCP process listens; no agent session was started on its own.
+    const status = serviceStatus();
+    checks.push({ name: 'storage open in userData', ok: status.storage === 'open' });
+    checks.push({ name: 'board channel listening', ok: status.boardChannel });
+    checks.push({ name: 'no agent session at start', ok: status.sessionId === null });
+  }
 
   await wait(holdMs);
   checks.push({

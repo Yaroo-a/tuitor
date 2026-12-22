@@ -1,19 +1,24 @@
-// Electron main process (SHELL-01/SHELL-02): one window, sandboxed renderer without Node, offline
-// security policy (strict prod CSP, dev-only CSP for Vite React Refresh), Chromium switches from
-// config (ADR 0001), full config store, typed event bus, and typed IPC over the contract registry
-// (ADR 0010). Service host — SHELL-03.
+// Electron main process: one window, sandboxed renderer without Node, offline security policy,
+// Chromium switches from config (ADR 0001), config store, typed event bus and IPC (ADR 0010/0011),
+// and the service host (SHELL-03, ADR 0012): file log, storage, board channel for the MCP server
+// process, the ACP session, graceful shutdown.
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createAgentProvider, createToolAllowlistHandler } from '@tutor/agent-bridge';
 import { app, BrowserWindow, ipcMain, session } from 'electron';
 import { BoardCommandBroker, DEFAULT_BOARD_COMMAND_TIMEOUT_MS } from './board-command-broker.js';
+import { BoardIpcServer, createBrokerCommandHandler } from './board-ipc-server.js';
 import { ConfigStore } from './config-store.js';
 import { EventBus } from './event-bus.js';
-import { createAppHandlers } from './handlers.js';
-import { registerIpcHandlers } from './ipc.js';
+import { createAppHandlers, serviceHostAgentDeps } from './handlers.js';
+import { registerIpcHandlers, sendPush } from './ipc.js';
+import { errorText, FileLogger } from './logger.js';
 import { chromiumSwitches } from './platform-switches.js';
 import { createDevCspNonceSource, devServerOrigin } from './security.js';
+import { ServiceHost } from './service-host.js';
 import { isSmokeMode, runSmoke, watchContents } from './smoke.js';
+import { openStorage } from './storage.js';
 import {
   applySessionSecurity,
   createMainWindow,
@@ -21,6 +26,9 @@ import {
   isTrustedIpcSender,
   type ShellPaths,
 } from './window.js';
+
+/** Upper bound for graceful shutdown on quit; the process exits afterwards regardless. */
+const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 const smoke = isSmokeMode();
 // The smoke test never touches the person's real profile or config: the runner passes a
@@ -32,17 +40,68 @@ if (smoke) {
   );
 }
 
-const configStore = new ConfigStore(join(app.getPath('userData'), 'config.json'));
-const loaded = configStore.load();
-const config = loaded.config;
-// `configStore.load()` logs any `ConfigLoadError` to stderr once (paths only, no secrets).
-// Delivery of `loadError` to the renderer comes with CONTRACT-07 + SHELL-03 (ADR 0011).
+const userDataDir = app.getPath('userData');
+const logger = new FileLogger({ dir: join(userDataDir, 'logs') });
+const logAs = (scope: string) => (line: string) => logger.error(scope, line);
+logger.info('main', `start: electron ${process.versions.electron}, ${process.platform}`);
 
-const eventBus = new EventBus();
+const configStore = new ConfigStore(join(userDataDir, 'config.json'), {
+  logError: logAs('config'),
+});
+// A broken config.json is logged here (code + field paths, no values) and replaced with
+// defaults in memory. Showing it in the UI needs the `config_load_failed` event (CONTRACT-07).
+const config = configStore.load().config;
+
+const eventBus = new EventBus({ logError: logAs('event-bus') });
 const boardCommands = new BoardCommandBroker({
   defaultTimeoutMs: DEFAULT_BOARD_COMMAND_TIMEOUT_MS,
+  logError: logAs('board-command'),
 });
 const devCspNonces = createDevCspNonceSource();
+let mainWindow: BrowserWindow | null = null;
+
+const boardChannel = new BoardIpcServer({
+  logger,
+  handleCommand: createBrokerCommandHandler(
+    boardCommands,
+    () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null),
+    logger,
+  ),
+});
+
+// Built next to this file by electron.vite.config.ts: `mcp-server.js` (run by the agent CLI
+// through this same Electron binary in Node mode) and `db/migrations/*.sql`.
+const host = new ServiceHost({
+  userDataDir,
+  getConfig: () => configStore.getConfig(),
+  logger,
+  openStorage: () =>
+    openStorage({
+      userDataDir,
+      migrationsDir: join(__dirname, 'db', 'migrations'),
+      config: configStore.getConfig(),
+      logger,
+    }),
+  boardChannel,
+  mcpLaunch: {
+    command: process.execPath,
+    args: [join(__dirname, 'mcp-server.js')],
+    env: { ELECTRON_RUN_AS_NODE: '1' },
+  },
+  createProvider: (cfg, cwd) =>
+    createAgentProvider({
+      selected: cfg.provider,
+      providers: cfg.providers,
+      cwd,
+      onDiagnostic: (message) => logger.warn('agent', message),
+    }),
+  createPermissionHandler: (serverName) => createToolAllowlistHandler(serverName),
+  pushAgentEvent: (payload) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      sendPush(mainWindow.webContents, 'agent:event', payload);
+    }
+  },
+});
 
 // Switches must be set before `ready` (ADR 0001).
 for (const [name, value] of chromiumSwitches(
@@ -65,11 +124,20 @@ const policy = { devOrigin: devServerOrigin(devUrl ?? undefined) };
 
 app.on('web-contents-created', (_event, contents) => hardenWebContents(contents));
 
+// Test seam for e2e only (never in a packaged app): the lesson flow that starts a session from
+// the UI is not wired yet, so e2e starts it from the main process via Playwright.
+if (!app.isPackaged && process.env['TUTOR_E2E_HOOKS'] === '1') {
+  (globalThis as { __tutorE2E?: unknown }).__tutorE2E = {
+    startSession: () => host.startSession(),
+    stopSession: () => host.stopSession(),
+    status: () => host.status(),
+    logFile: logger.file,
+  };
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  let mainWindow: BrowserWindow | null = null;
-
   app.on('second-instance', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -86,39 +154,73 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow = win;
     const webContentsId = win.webContents.id;
     const detachBus = eventBus.attachPushTarget(win.webContents);
+    win.webContents.on('render-process-gone', (_e, details) =>
+      logger.error('window', `renderer gone: ${details.reason}`),
+    );
     win.on('closed', () => {
       detachBus();
       devCspNonces.delete(webContentsId);
       boardCommands.dispose();
       if (mainWindow === win) mainWindow = null;
+      // The session belongs to this window's lesson: no CLI keeps running without it.
+      void host.stopSession();
     });
     if (smoke) {
       const watched = watchContents(win.webContents);
-      win.once('ready-to-show', () => void runSmoke(win, watched, Date.now(), startedAt));
+      win.once(
+        'ready-to-show',
+        () => void runSmoke(win, watched, Date.now(), startedAt, () => host.status()),
+      );
     }
   };
 
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
     applySessionSecurity(session.defaultSession, paths, policy, devCspNonces);
     registerIpcHandlers(
       ipcMain,
-      createAppHandlers({
-        configStore,
-        boardCommands,
-        // Active ACP session ownership moves to the service host in SHELL-03.
-        getActiveSessionId: () => null,
-      }),
+      createAppHandlers({ configStore, boardCommands, ...serviceHostAgentDeps(host) }),
       (event) => isTrustedIpcSender(event, paths, policy),
+      { logError: logAs('ipc') },
     );
+    await host.start();
     open();
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) open();
     });
   });
 
-  app.on('before-quit', () => {
+  // Graceful shutdown: hold the quit until the CLI tree is gone and the DB is closed
+  // (bounded by SHUTDOWN_TIMEOUT_MS), then quit for real.
+  let quitState: 'running' | 'stopping' | 'done' = 'running';
+  app.on('before-quit', (event) => {
+    if (quitState === 'done') return;
+    event.preventDefault();
+    if (quitState === 'stopping') return;
+    quitState = 'stopping';
     boardCommands.dispose();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        logger.error('main', `shutdown did not finish in ${SHUTDOWN_TIMEOUT_MS} ms`);
+        resolve();
+      }, SHUTDOWN_TIMEOUT_MS);
+    });
+    void Promise.race([
+      host.shutdown().catch((error: unknown) => {
+        logger.error('main', `shutdown failed: ${errorText(error)}`);
+      }),
+      timeout,
+    ]).finally(() => {
+      clearTimeout(timer);
+      quitState = 'done';
+      logger.info('main', 'exit');
+      app.quit();
+    });
   });
+
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    process.once(signal, () => app.quit());
+  }
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();

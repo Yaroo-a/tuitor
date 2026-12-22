@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **24 / 84**
+Готово: **25 / 84**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -29,7 +29,7 @@
 | BOARD-02 | Pen pressure & smoothing | board-engine | M1 | S | BOARD-01 | todo |  |
 | BOARD-03 | Layout engine | board-engine | M1 | M | CONTRACT-01 | done | PR #18 (Antigravity) |
 | BOARD-04 | Frame + Text/KaTeX primitives | board-engine | M1 | S | BOARD-01, BOARD-03 | done | PR #21 (Antigravity) |
-| BOARD-05 | Function curve with parameter animation | board-engine | M1 | M | BOARD-04 | review | PR #26 (Antigravity) |
+| BOARD-05 | Function curve with parameter animation | board-engine | M1 | M | BOARD-04 | done | PR #26 (Antigravity + Claude) |
 | BOARD-06 | Answer frame + confidence + frame snapshot | board-engine | M1 | M | BOARD-02, BOARD-04, CONTRACT-05 | todo |  |
 | BOARD-07 | Verdict overlay | board-engine | M1 | S | BOARD-06 | todo |  |
 | AGENT-01 | ACP client core + chat stream | agent-bridge | M1 | M | SPIKE-02, CONTRACT-04 | done | PR #11 |

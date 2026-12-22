@@ -1,0 +1,32 @@
+/*
+ * THEMES: colour tokens per theme. To add a theme, add a block
+ *   :root[data-theme='<name>'] { ...same variables... }
+ * and make theme/theme.ts resolve a mode to that name (new modes also need ThemeMode in
+ * packages/contracts, an architect change). Light is the default; dark applies for
+ * [data-theme='dark']. Values follow Excalidraw's palette (white / #121212, violet accent).
+ */
+:root {
+  color-scheme: light;
+  --tt-bg: #ffffff;
+  --tt-surface: #ffffff;
+  --tt-surface-2: #f1f0ff;
+  --tt-fg: #1b1b1f;
+  --tt-fg-muted: #6b6b76;
+  --tt-accent: #6965db;
+  --tt-accent-fg: #ffffff;
+  --tt-ring: #6965db;
+  --tt-shadow-color: rgb(0 0 0 / 0.08);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --tt-bg: #121212;
+  --tt-surface: #1e1e1e;
+  --tt-surface-2: #2e2d39;
+  --tt-fg: #e3e3e8;
+  --tt-fg-muted: #9a9aa6;
+  --tt-accent: #a8a5ff;
+  --tt-accent-fg: #121212;
+  --tt-ring: #a8a5ff;
+  --tt-shadow-color: rgb(0 0 0 / 0.5);
+}

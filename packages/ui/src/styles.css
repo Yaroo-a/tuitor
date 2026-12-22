@@ -1,0 +1,58 @@
+@import 'tailwindcss';
+@import './tokens.css';
+@import './themes.css';
+
+/* Scan this package only: the PostCSS process runs from the desktop app directory. */
+@source './';
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* Tailwind utilities are mapped to tokens here; components use only these names. */
+@theme inline {
+  --color-bg: var(--tt-bg);
+  --color-surface: var(--tt-surface);
+  --color-surface-2: var(--tt-surface-2);
+  --color-fg: var(--tt-fg);
+  --color-fg-muted: var(--tt-fg-muted);
+  --color-accent: var(--tt-accent);
+  --color-accent-fg: var(--tt-accent-fg);
+  --color-ring: var(--tt-ring);
+
+  --radius-tt: var(--tt-radius);
+  --radius-tt-sm: var(--tt-radius-sm);
+  --shadow-tt: 0 0 0 1px var(--tt-shadow-color), 0 2px 6px var(--tt-shadow-color);
+
+  --spacing-gap: var(--tt-gap);
+  --spacing-pad: var(--tt-pad);
+  --spacing-pad-xs: var(--tt-pad-xs);
+  --spacing-pad-x: var(--tt-pad-x);
+  --spacing-pad-x-lg: var(--tt-pad-x-lg);
+  --spacing-control: var(--tt-control-h);
+  --spacing-control-sm: var(--tt-control-h-sm);
+  --spacing-control-icon: var(--tt-control-h-icon);
+  --spacing-strip: var(--tt-strip-h);
+
+  --font-sans: var(--tt-font-sans);
+  --font-mono: var(--tt-font-mono);
+  --text-body: var(--tt-text-sm);
+  --text-small: var(--tt-text-xs);
+  --font-weight-control: var(--tt-font-weight-medium);
+
+  --default-transition-duration: var(--tt-duration);
+}
+
+@layer base {
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    background: var(--tt-bg);
+    color: var(--tt-fg);
+    font-family: var(--tt-font-sans);
+    font-size: var(--tt-text-sm);
+    -webkit-font-smoothing: antialiased;
+  }
+}

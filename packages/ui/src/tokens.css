@@ -1,0 +1,34 @@
+/*
+ * DESIGN TOKENS: the single place that defines how the app looks (radii, spacing, type,
+ * shadows, motion, layout sizes). Components never hardcode these; a redesign edits this
+ * file (and themes.css for colours), not the components.
+ * Neutral on purpose: close to Excalidraw's own look so the board and the chrome match.
+ */
+:root {
+  /* spacing / size */
+  --tt-gap: 0.5rem;
+  --tt-pad: 0.5rem;
+  --tt-pad-xs: 0.25rem;
+  --tt-pad-x: 0.75rem;
+  --tt-pad-x-lg: 1rem;
+  --tt-control-h: 2.25rem;
+  --tt-control-h-sm: 1.75rem;
+  --tt-control-h-icon: 2rem;
+  --tt-strip-h: 2.25rem;
+  --tt-chat-width: 30%;
+
+  /* shape */
+  --tt-radius: 0.5rem;
+  --tt-radius-sm: 0.375rem;
+  /* shadow: --shadow-tt in styles.css, coloured by --tt-shadow-color of the theme */
+
+  /* type */
+  --tt-font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Arial, sans-serif;
+  --tt-font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'DejaVu Sans Mono', monospace;
+  --tt-text-sm: 0.875rem;
+  --tt-text-xs: 0.75rem;
+  --tt-font-weight-medium: 500;
+
+  /* motion */
+  --tt-duration: 150ms;
+}

@@ -2,10 +2,12 @@
 <html lang="uk">
   <head>
     <meta charset="UTF-8" />
+    <!-- Mirrors the header from main (src/main/security.ts); packages/ui/src/csp.test.ts keeps them equal. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' data: blob:; worker-src 'self' blob:; media-src 'self' data: blob:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
     />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>ШІ-тютор</title>
   </head>
   <body>

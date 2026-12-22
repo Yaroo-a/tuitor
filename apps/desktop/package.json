@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@tutor/contracts": "workspace:*",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "@tutor/ui": "workspace:*"
   }
 }

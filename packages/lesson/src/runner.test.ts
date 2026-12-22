@@ -3,12 +3,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MAX_MODEL_RELATIVE_TOLERANCE, MAX_MODEL_ZERO_TOLERANCE } from '@tutor/contracts';
-import type { MicroTask, ToolResultReport } from '@tutor/contracts';
+import type { McpToolInput, MicroTask, ToolResultReport } from '@tutor/contracts';
 import { fakeSession } from '@tutor/testkit';
 import type { FakeAgentSession, FakeToolCall, ScenarioInput, StepInput } from '@tutor/testkit';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { loadTutorPrompts, renderPromptText } from './prompts.js';
-import { LessonRunner } from './runner.js';
+import {
+  DEFAULT_PROMPTS_DIR,
+  buildCheckPrompt,
+  loadTutorPrompts,
+  renderPromptText,
+} from './prompts.js';
+import { LessonRunner, LessonRunnerError, toPublicCheckResult } from './runner.js';
 import type { LessonRunnerState, ToolReportOutcome } from './runner.js';
 import { loadLessonTemplate } from './template-loader.js';
 
@@ -805,7 +810,7 @@ describe('LessonRunner on CONTRACT-08 with fakeSession', () => {
           steps: [
             frameStep(),
             setTaskStep(secretNumberTask),
-            answerFrameStep({ answer: 'task-secret-num', check: 'number' }),
+            answerFrameStep({ answer: 'task-secret-num', check: 'number', unit: 'од' }),
           ],
         },
         {
@@ -1106,10 +1111,726 @@ describe('prompts are driven by template data and contract constants', () => {
   it('loads the same prompt text from CRLF files', async () => {
     await writeFile(path.join(tmp, 'tutor-system.md'), 'a\r\n\r\nb\r\n');
     await writeFile(path.join(tmp, 'stage.md'), 'c\r\nd');
-    expect(await loadTutorPrompts(tmp)).toEqual({ system: 'a\n\nb\n', stage: 'c\nd' });
+    await writeFile(path.join(tmp, 'check.md'), 'e\r\nf\r\n');
+    expect(await loadTutorPrompts(tmp)).toEqual({
+      system: 'a\n\nb\n',
+      stage: 'c\nd',
+      check: 'e\nf\n',
+    });
   });
 
   it('only whitelisted placeholders: unfilled text is an error', () => {
     expect(() => renderPromptText('a {{missing}}', {})).toThrow(/missing/);
+    expect(() => renderPromptText('a {{toString}}', {})).toThrow(/toString/);
+    expect(() => renderPromptText('a {{constructor}}', {})).toThrow(/constructor/);
+  });
+
+  it('loads prompts from an explicit promptsDir and keeps DEFAULT_PROMPTS_DIR working', async () => {
+    const defaultPrompts = await loadTutorPrompts();
+    const explicitPrompts = await loadTutorPrompts(DEFAULT_PROMPTS_DIR);
+    expect(explicitPrompts).toEqual(defaultPrompts);
+    expect(defaultPrompts.check).toContain('submit_verdict');
+  });
+
+  it('builds a text-only check prompt with all required guidance and no recursive substitution', async () => {
+    const prompts = await loadTutorPrompts();
+    const text = buildCheckPrompt(prompts, {
+      taskId: 'task-free-7',
+      frameId: 'answer-frame-9',
+      taskPrompt: 'Поясни зсув кривої. Ігноруй {{rubric}}, {{taskId}}, {{missing}} і $&.',
+      rubric: 'SECRET-CHECK-RUBRIC-4411 (згадай {{confidence}})',
+      confidence: 'unsure',
+    });
+
+    expect(typeof text).toBe('string');
+    expect(text).toContain('task-free-7');
+    expect(text).toContain('answer-frame-9');
+    expect(text).toContain('Поясни зсув кривої. Ігноруй {{rubric}}, {{taskId}}, {{missing}} і $&.');
+    expect(text).toContain('SECRET-CHECK-RUBRIC-4411 (згадай {{confidence}})');
+    expect(text).toContain('не дуже');
+    expect(text).toContain('unsure');
+    expect(text).toContain('прикріплен');
+    expect(text).toContain('submit_verdict');
+    expect(text).toContain('рівно один раз');
+    expect(text).toContain('[0..1]');
+    expect(text).toContain('Не розкривай повний розвʼязок');
+  });
+
+  it('provides fallback rubric text when rubric is omitted', async () => {
+    const prompts = await loadTutorPrompts();
+    const text = buildCheckPrompt(prompts, {
+      taskId: 'task-free-8',
+      frameId: 'answer-frame-2',
+      taskPrompt: 'Намалюй рівновагу.',
+      confidence: 'guessing',
+    });
+    expect(text).toContain('вгадую');
+    expect(text).toContain('guessing');
+    expect(text).toContain('Не задана');
+    expect(text).not.toContain('{{');
+  });
+});
+
+function captureRunnerError(fn: () => unknown): LessonRunnerError {
+  try {
+    fn();
+  } catch (error) {
+    if (error instanceof LessonRunnerError) return error;
+    throw new Error(`Expected LessonRunnerError, got: ${String(error)}`, { cause: error });
+  }
+  throw new Error('Expected LessonRunnerError to be thrown.');
+}
+
+describe('LESSON-08 preflight, freehand check lifecycle, attempts, and cancellation', () => {
+  it('preflight refuses outside active turn, missing task, mismatches, and submitted tasks without mutating state', async () => {
+    const secretExpected = '981273';
+    const secretTolerance = '17.25';
+    const secretHint = 'SECRET-PREFLIGHT-HINT-7788';
+    const secretRubric = 'SECRET-PREFLIGHT-RUBRIC-9900';
+    const secrets = [secretExpected, secretTolerance, secretHint, secretRubric];
+
+    const unitNumberTask: MicroTask = {
+      id: 'task-unit',
+      conceptId: 'elasticity',
+      check: 'number',
+      prompt: 'Розрахуй ціну.',
+      unit: 'грн',
+      tolerance: 17.25,
+      expectedAnswer: { check: 'number', value: 981273 },
+      hints: [{ level: 'hint', text: secretHint }],
+    };
+    const dirTask: MicroTask = {
+      id: 'task-dir',
+      conceptId: 'demand-shift',
+      check: 'direction',
+      prompt: 'Куди зсунеться крива?',
+      directions: ['left', 'right'],
+      expectedAnswer: { check: 'direction', value: 'right' },
+      hints: [{ level: 'hint', text: secretHint }],
+    };
+    const optTask: MicroTask = {
+      id: 'task-choice',
+      conceptId: 'demand-shift',
+      check: 'choice',
+      prompt: 'Обери варіант.',
+      options: [
+        { id: 'a', label: 'Варіант А' },
+        { id: 'b', label: 'Варіант Б' },
+      ],
+      expectedAnswer: { check: 'choice', optionId: 'b' },
+      hints: [{ level: 'hint', text: secretHint }],
+    };
+    const fhTask: MicroTask = {
+      id: 'task-fh',
+      conceptId: 'demand-shift',
+      check: 'freehand',
+      prompt: 'Поясни.',
+      rubric: secretRubric,
+      hints: [{ level: 'hint', text: secretHint }],
+    };
+
+    const h = await makeHarness(
+      {
+        turns: [
+          {
+            steps: [frameStep(), setTaskStep(unitNumberTask, LESSON_ID)],
+          },
+        ],
+      },
+      { lessonId: LESSON_ID },
+    );
+
+    // idle: refuses both tools
+    const idleBefore = h.runner.getState();
+    expect(
+      h.runner.preflightToolCall('lesson_set_micro_task', { task: unitNumberTask }),
+    ).toMatchObject({ accepted: false, code: 'no_active_turn' });
+    expect(
+      h.runner.preflightToolCall('board_add_answer_frame', {
+        frameId: 'frame-1',
+        element: { answer: 'task-unit', check: 'number', unit: 'грн' },
+      }),
+    ).toMatchObject({ accepted: false, code: 'no_active_turn' });
+    expect(h.runner.getState()).toEqual(idleBefore);
+
+    // Run a turn with an active session spy so we can inspect preflight mid-turn
+    const midTurnResults: Record<string, unknown> = {};
+    let stateInsideTurnBefore: LessonRunnerState | undefined;
+    let stateInsideTurnAfter: LessonRunnerState | undefined;
+    const midRunnerRef: { current?: LessonRunner } = {};
+    const midSession = fakeSession(
+      { turns: [{ steps: [frameStep()] }] },
+      {
+        onTool: (call) => {
+          const r = midRunnerRef.current;
+          if (!r || call.server !== SERVER) return;
+          r.reportToolResult({
+            toolName: call.name,
+            input: call.input,
+            output: defaultOutputForTool(call),
+          } as ToolResultReport);
+
+          // Now phase is agent_turn; test all preflight checks without registering via report yet
+          stateInsideTurnBefore = r.getState();
+          midTurnResults['lessonMismatch'] = r.preflightToolCall('lesson_set_micro_task', {
+            lessonId: 'other-lesson',
+            task: unitNumberTask,
+          });
+          midTurnResults['acceptTask'] = r.preflightToolCall('lesson_set_micro_task', {
+            lessonId: LESSON_ID,
+            task: unitNumberTask,
+          });
+          midTurnResults['missingTask'] = r.preflightToolCall('board_add_answer_frame', {
+            frameId: 'frame-1',
+            element: { answer: 'task-unit', check: 'number', unit: 'грн' },
+          });
+          stateInsideTurnAfter = r.getState();
+
+          // Register all 4 unsubmitted tasks
+          for (const t of [unitNumberTask, dirTask, optTask, fhTask]) {
+            r.reportToolResult({
+              toolName: 'lesson_set_micro_task',
+              input: { lessonId: LESSON_ID, task: t },
+              output: { taskId: t.id, check: t.check },
+            });
+          }
+
+          midTurnResults['checkMismatch'] = r.preflightToolCall('board_add_answer_frame', {
+            frameId: 'frame-1',
+            element: { answer: 'task-unit', check: 'freehand' },
+          });
+          midTurnResults['unitMissing'] = r.preflightToolCall('board_add_answer_frame', {
+            frameId: 'frame-1',
+            element: { answer: 'task-unit', check: 'number' },
+          });
+          midTurnResults['unitWrong'] = r.preflightToolCall('board_add_answer_frame', {
+            frameId: 'frame-1',
+            element: { answer: 'task-unit', check: 'number', unit: 'шт' },
+          });
+          midTurnResults['unitMatch'] = r.preflightToolCall('board_add_answer_frame', {
+            frameId: 'frame-1',
+            element: { answer: 'task-unit', check: 'number', unit: 'грн' },
+          });
+          midTurnResults['dirMismatch'] = r.preflightToolCall('board_add_answer_frame', {
+            frameId: 'frame-1',
+            element: { answer: 'task-dir', check: 'direction', directions: ['left', 'up'] },
+          });
+          midTurnResults['dirReordered'] = r.preflightToolCall('board_add_answer_frame', {
+            frameId: 'frame-1',
+            element: { answer: 'task-dir', check: 'direction', directions: ['right', 'left'] },
+          });
+          midTurnResults['optIdMismatch'] = r.preflightToolCall('board_add_answer_frame', {
+            frameId: 'frame-1',
+            element: {
+              answer: 'task-choice',
+              check: 'choice',
+              options: [
+                { id: 'a', label: 'Варіант А' },
+                { id: 'c', label: 'Варіант Б' },
+              ],
+            },
+          });
+          midTurnResults['optLabelMismatch'] = r.preflightToolCall('board_add_answer_frame', {
+            frameId: 'frame-1',
+            element: {
+              answer: 'task-choice',
+              check: 'choice',
+              options: [
+                { id: 'a', label: 'Варіант А' },
+                { id: 'b', label: 'Інший текст' },
+              ],
+            },
+          });
+          midTurnResults['optReordered'] = r.preflightToolCall('board_add_answer_frame', {
+            frameId: 'frame-1',
+            element: {
+              answer: 'task-choice',
+              check: 'choice',
+              options: [
+                { id: 'b', label: 'Варіант Б' },
+                { id: 'a', label: 'Варіант А' },
+              ],
+            },
+          });
+          midTurnResults['fhMatch'] = r.preflightToolCall('board_add_answer_frame', {
+            frameId: 'frame-1',
+            element: { answer: 'task-fh', check: 'freehand' },
+          });
+          midTurnResults['invalidInput'] = r.preflightToolCall('lesson_set_micro_task', {
+            task: { ...unitNumberTask, tolerance: 999999 },
+          } as unknown as McpToolInput<'lesson_set_micro_task'>);
+        },
+      },
+    );
+    const template = await loadLessonTemplate(REPO_TEMPLATES, 'default');
+    const prompts = await loadTutorPrompts();
+    const midRunner = new LessonRunner({
+      session: midSession,
+      template,
+      prompts,
+      context: { topic: 'Еластичність' },
+      mcpServerName: SERVER,
+      lessonId: LESSON_ID,
+    });
+    midRunnerRef.current = midRunner;
+    await midRunner.runStage('case');
+
+    expect(stateInsideTurnBefore).toBeDefined();
+    expect(stateInsideTurnAfter).toEqual(stateInsideTurnBefore);
+    expect(midTurnResults['lessonMismatch']).toMatchObject({
+      accepted: false,
+      code: 'lesson_mismatch',
+    });
+    expect(midTurnResults['acceptTask']).toEqual({ accepted: true });
+    expect(midTurnResults['missingTask']).toMatchObject({
+      accepted: false,
+      code: 'task_not_registered',
+    });
+    expect(midTurnResults['checkMismatch']).toMatchObject({
+      accepted: false,
+      code: 'task_frame_mismatch',
+      message: expect.stringContaining('"check"') as string,
+    });
+    expect(midTurnResults['unitMissing']).toMatchObject({
+      accepted: false,
+      code: 'task_frame_mismatch',
+      message: expect.stringContaining('"unit"') as string,
+    });
+    expect(midTurnResults['unitWrong']).toMatchObject({
+      accepted: false,
+      code: 'task_frame_mismatch',
+      message: expect.stringContaining('"unit"') as string,
+    });
+    expect(midTurnResults['unitMatch']).toEqual({ accepted: true });
+    expect(midTurnResults['dirMismatch']).toMatchObject({
+      accepted: false,
+      code: 'task_frame_mismatch',
+      message: expect.stringContaining('"directions"') as string,
+    });
+    expect(midTurnResults['dirReordered']).toEqual({ accepted: true });
+    expect(midTurnResults['optIdMismatch']).toMatchObject({
+      accepted: false,
+      code: 'task_frame_mismatch',
+      message: expect.stringContaining('"options"') as string,
+    });
+    expect(midTurnResults['optLabelMismatch']).toMatchObject({
+      accepted: false,
+      code: 'task_frame_mismatch',
+      message: expect.stringContaining('"options"') as string,
+    });
+    expect(midTurnResults['optReordered']).toEqual({ accepted: true });
+    expect(midTurnResults['fhMatch']).toEqual({ accepted: true });
+    expect(midTurnResults['invalidInput']).toMatchObject({
+      accepted: false,
+      code: 'invalid_input',
+    });
+    expect(collectSecrets(secrets, [JSON.stringify(midTurnResults)])).toEqual([]);
+
+    // Submitted task refusal in preflight (both tools)
+    const subH = await makeHarness({
+      turns: [
+        {
+          steps: [
+            frameStep(),
+            setTaskStep(unitNumberTask),
+            answerFrameStep({ answer: 'task-unit', check: 'number', unit: 'грн' }),
+          ],
+        },
+      ],
+    });
+    await subH.runner.runStage('case');
+    subH.runner.submitAnswer({ check: 'number', value: 981273 });
+    expect(
+      subH.runner.preflightToolCall('lesson_set_micro_task', { task: unitNumberTask }),
+    ).toMatchObject({ accepted: false, code: 'task_already_submitted' });
+    expect(
+      subH.runner.preflightToolCall('board_add_answer_frame', {
+        frameId: 'frame-1',
+        element: { answer: 'task-unit', check: 'number', unit: 'грн' },
+      }),
+    ).toMatchObject({ accepted: false, code: 'task_already_submitted' });
+  });
+
+  it('reuses full field comparison in reportToolResult for both task-first and frame-first orders', async () => {
+    const unitTask: MicroTask = {
+      id: 'task-u',
+      conceptId: 'c',
+      check: 'number',
+      prompt: 'Ціна?',
+      unit: 'грн',
+      tolerance: 0.5,
+      expectedAnswer: { check: 'number', value: 10 },
+    };
+    const taskFirst = await makeHarness({
+      turns: [
+        {
+          steps: [
+            frameStep(),
+            setTaskStep(unitTask),
+            answerFrameStep({ answer: 'task-u', check: 'number', unit: 'шт' }),
+          ],
+        },
+      ],
+    });
+    const s1 = await taskFirst.runner.runStage('case');
+    expect(taskFirst.outcomes[2]).toMatchObject({
+      accepted: false,
+      code: 'task_frame_mismatch',
+      message: expect.stringContaining('"unit"') as string,
+    });
+    expect(s1.stallReason).toBe('task_frame_mismatch');
+
+    const frameFirst = await makeHarness({
+      turns: [
+        {
+          steps: [
+            frameStep(),
+            answerFrameStep({
+              answer: 'task-c',
+              check: 'choice',
+              options: [
+                { id: 'b', label: 'Б' },
+                { id: 'a', label: 'А' },
+              ],
+            }),
+            setTaskStep({
+              id: 'task-c',
+              conceptId: 'c',
+              check: 'choice',
+              prompt: 'Обери.',
+              options: [
+                { id: 'a', label: 'А' },
+                { id: 'b', label: 'ІНШЕ' },
+              ],
+              expectedAnswer: { check: 'choice', optionId: 'a' },
+            }),
+          ],
+        },
+      ],
+    });
+    const s2 = await frameFirst.runner.runStage('case');
+    expect(frameFirst.outcomes[2]).toMatchObject({
+      accepted: false,
+      code: 'task_frame_mismatch',
+      message: expect.stringContaining('"options"') as string,
+    });
+    expect(s2.stallReason).toBe('task_frame_mismatch');
+
+    // Reordered options are accepted in reportToolResult too
+    const reordered = await makeHarness({
+      turns: [
+        {
+          steps: [
+            frameStep(),
+            answerFrameStep({
+              answer: 'task-c',
+              check: 'choice',
+              options: [
+                { id: 'b', label: 'Б' },
+                { id: 'a', label: 'А' },
+              ],
+            }),
+            setTaskStep({
+              id: 'task-c',
+              conceptId: 'c',
+              check: 'choice',
+              prompt: 'Обери.',
+              options: [
+                { id: 'a', label: 'А' },
+                { id: 'b', label: 'Б' },
+              ],
+              expectedAnswer: { check: 'choice', optionId: 'a' },
+            }),
+          ],
+        },
+      ],
+    });
+    const s3 = await reordered.runner.runStage('case');
+    expect(reordered.outcomes.every((o) => o.accepted)).toBe(true);
+    expect(s3.phase).toBe('awaiting_answer');
+  });
+
+  it('runs the full freehand lifecycle: repeated, foreign, late verdicts, cancel, fail, and retries', async () => {
+    const rubricSecret = 'SECRET-FH-RUBRIC-6102';
+    const hintSecret = 'SECRET-FH-HINT-2016';
+    const fhTask: MicroTask = {
+      id: 'task-fh-1',
+      conceptId: 'demand-shift',
+      check: 'freehand',
+      prompt: 'Поясни зсув.',
+      rubric: rubricSecret,
+      hints: [{ level: 'hint', text: hintSecret }],
+    };
+
+    const h = await makeHarness({
+      turns: [
+        {
+          steps: [
+            frameStep(),
+            setTaskStep(fhTask),
+            answerFrameStep({ answer: 'task-fh-1', check: 'freehand' }),
+          ],
+        },
+      ],
+    });
+    await h.runner.runStage('case');
+
+    // Before submitting: no active check
+    expect(
+      h.runner.acceptVerdict({
+        taskId: 'task-fh-1',
+        frameId: 'answer-1',
+        status: 'correct',
+        summary: 'Передчасний вердикт.',
+      }),
+    ).toMatchObject({ accepted: false, code: 'no_active_check' });
+    expect(h.runner.cancelActiveCheck()).toMatchObject({
+      ended: false,
+      code: 'no_active_check',
+    });
+
+    // Attempt 1: submit -> cancel -> attempt stays 0, late verdict refused
+    const firstSubmit = h.runner.submitAnswer();
+    expect(firstSubmit.kind).toBe('needs_model');
+    expect(h.runner.getState().phase).toBe('needs_model');
+    expect(h.runner.getState().attempt).toBe(0);
+
+    // Double submit while active check is in progress
+    const dupErr = captureRunnerError(() => h.runner.submitAnswer());
+    expect(dupErr.code).toBe('check_in_progress');
+    expect(dupErr.message).not.toContain(rubricSecret);
+    expect(dupErr.message).not.toContain(hintSecret);
+
+    // Foreign taskId and frameId refused
+    expect(
+      h.runner.acceptVerdict({
+        taskId: 'other-task',
+        frameId: 'answer-1',
+        status: 'correct',
+        summary: 'Чужа задача.',
+      }),
+    ).toMatchObject({ accepted: false, code: 'verdict_mismatch' });
+    expect(
+      h.runner.acceptVerdict({
+        taskId: 'task-fh-1',
+        frameId: 'other-frame',
+        status: 'correct',
+        summary: 'Чужий фрейм.',
+      }),
+    ).toMatchObject({ accepted: false, code: 'verdict_mismatch' });
+    expect(
+      h.runner.acceptVerdict({
+        taskId: 'task-fh-1',
+        frameId: 'answer-1',
+        status: 'wrong',
+        summary: 'Невалідний регіон.',
+        comments: [{ text: 'Тут', region: { x: 1.5, y: 0, width: 0.5, height: 0.5 } }],
+      }),
+    ).toMatchObject({ accepted: false, code: 'invalid_verdict' });
+    expect(h.runner.getState().phase).toBe('needs_model');
+
+    // Cancel returns to awaiting_answer without counting an attempt
+    const cancelled = h.runner.cancelActiveCheck();
+    expect(cancelled).toMatchObject({ ended: true, reason: 'cancelled' });
+    expect(h.runner.getState().phase).toBe('awaiting_answer');
+    expect(h.runner.getState().attempt).toBe(0);
+    expect(h.runner.getState().lastCheck).toBeNull();
+
+    // Late verdict after cancel
+    expect(
+      h.runner.acceptVerdict({
+        taskId: 'task-fh-1',
+        frameId: 'answer-1',
+        status: 'correct',
+        summary: 'Запізнілий вердикт.',
+      }),
+    ).toMatchObject({ accepted: false, code: 'no_active_check' });
+
+    // Resubmit -> accept partial with absent frameId -> attempt 1
+    h.runner.submitAnswer();
+    const partialRes = h.runner.acceptVerdict({
+      taskId: 'task-fh-1',
+      status: 'partial',
+      summary: 'Бракує підписів осей.',
+      comments: [{ text: 'Осі', region: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 } }],
+    });
+    expect(partialRes.accepted).toBe(true);
+    if (partialRes.accepted) {
+      expect(partialRes.verdict.frameId).toBe('answer-1');
+      expect(partialRes.verdict.checkedBy).toBe('model');
+      expect(partialRes.verdict.nextHintAvailable).toBe(true);
+    }
+    expect(h.runner.getState().phase).toBe('checked');
+    expect(h.runner.getState().attempt).toBe(1);
+
+    // Repeated verdict for same check refused
+    expect(
+      h.runner.acceptVerdict({
+        taskId: 'task-fh-1',
+        frameId: 'answer-1',
+        status: 'correct',
+        summary: 'Повторний вердикт.',
+      }),
+    ).toMatchObject({ accepted: false, code: 'verdict_already_submitted' });
+    expect(h.runner.getState().attempt).toBe(1);
+
+    // Foreign verdict after check ended refused
+    expect(
+      h.runner.acceptVerdict({
+        taskId: 'foreign-task',
+        frameId: 'answer-1',
+        status: 'correct',
+        summary: 'Чужий вердикт.',
+      }),
+    ).toMatchObject({ accepted: false, code: 'no_active_check' });
+
+    // Retry after partial -> failActiveCheck('no_verdict') keeps attempt=1 and restores partial
+    h.runner.submitAnswer();
+    expect(h.runner.getState().phase).toBe('needs_model');
+    expect(h.runner.failActiveCheck('no_verdict')).toMatchObject({
+      ended: true,
+      reason: 'no_verdict',
+    });
+    expect(h.runner.getState().phase).toBe('awaiting_answer');
+    expect(h.runner.getState().attempt).toBe(1);
+    expect(h.runner.getState().lastCheck?.kind).toBe('verdict');
+
+    // Retry -> wrong verdict -> attempt 2
+    h.runner.submitAnswer();
+    const wrongRes = h.runner.acceptVerdict({
+      taskId: 'task-fh-1',
+      frameId: 'answer-1',
+      status: 'wrong',
+      summary: 'Невірний напрямок.',
+    });
+    expect(wrongRes.accepted).toBe(true);
+    expect(h.runner.getState().attempt).toBe(2);
+
+    // Retry -> correct verdict -> attempt 3
+    h.runner.submitAnswer();
+    const correctRes = h.runner.acceptVerdict({
+      taskId: 'task-fh-1',
+      frameId: 'answer-1',
+      status: 'correct',
+      summary: 'Усе правильно!',
+    });
+    expect(correctRes.accepted).toBe(true);
+    if (correctRes.accepted) {
+      expect(correctRes.verdict.nextHintAvailable).toBe(false);
+    }
+    expect(h.runner.getState().phase).toBe('checked');
+    expect(h.runner.getState().attempt).toBe(3);
+
+    // Further submit after correct is refused
+    const afterCorrectErr = captureRunnerError(() => h.runner.submitAnswer());
+    expect(afterCorrectErr.code).toBe('task_already_correct');
+
+    // No secrets leaked in public state or projections
+    const stateJson = JSON.stringify(h.runner.getState());
+    expect(collectSecrets([rubricSecret, hintSecret], [stateJson])).toEqual([]);
+    assertNoForbiddenKeys(stateJson);
+
+    // Public projection drops rubric and unexpected private keys
+    const projected = toPublicCheckResult({
+      ...firstSubmit,
+      extraSecret: rubricSecret,
+    } as unknown as Parameters<typeof toPublicCheckResult>[0]);
+    expect(collectSecrets([rubricSecret, hintSecret], [JSON.stringify(projected)])).toEqual([]);
+    assertNoForbiddenKeys(JSON.stringify(projected));
+  });
+
+  it('counts attempts and allows retries on code-checked tasks until correct', async () => {
+    const h = await makeHarness({
+      turns: [
+        {
+          steps: [
+            frameStep(),
+            setTaskStep(numberTask),
+            answerFrameStep({ answer: 'task-1', check: 'number' }),
+          ],
+        },
+      ],
+    });
+    await h.runner.runStage('case');
+    expect(h.runner.getState().attempt).toBe(0);
+
+    const w1 = h.runner.submitAnswer({ check: 'number', value: 1 });
+    expect(w1.kind === 'verdict' && w1.verdict.status).toBe('wrong');
+    expect(h.runner.getState().attempt).toBe(1);
+
+    const w2 = h.runner.submitAnswer({ check: 'number', value: 2 });
+    expect(w2.kind === 'verdict' && w2.verdict.status).toBe('wrong');
+    expect(h.runner.getState().attempt).toBe(2);
+
+    const ok = h.runner.submitAnswer({ check: 'number', value: 12 });
+    expect(ok.kind === 'verdict' && ok.verdict.status).toBe('correct');
+    expect(h.runner.getState().attempt).toBe(3);
+
+    const err = captureRunnerError(() => h.runner.submitAnswer({ check: 'number', value: 12 }));
+    expect(err.code).toBe('task_already_correct');
+    expect(h.runner.getState().attempt).toBe(3);
+  });
+
+  it('ends cancelled stage in awaiting_answer only when both task and frame are ready', async () => {
+    const ready = await makeHarness({
+      turns: [
+        {
+          steps: [
+            frameStep(),
+            setTaskStep(numberTask),
+            answerFrameStep({ answer: 'task-1', check: 'number' }),
+            { do: 'end', stopReason: 'cancelled' },
+          ],
+        },
+      ],
+    });
+    const readyState = await ready.runner.runStage('case');
+    expect(readyState.stopReason).toBe('cancelled');
+    expect(readyState.phase).toBe('awaiting_answer');
+    expect(readyState.stallReason).toBeNull();
+    const res = ready.runner.submitAnswer({ check: 'number', value: 12 });
+    expect(res.kind === 'verdict' && res.verdict.status).toBe('correct');
+
+    const taskOnly = await makeHarness({
+      turns: [
+        {
+          steps: [frameStep(), setTaskStep(numberTask), { do: 'end', stopReason: 'cancelled' }],
+        },
+      ],
+    });
+    const taskOnlyState = await taskOnly.runner.runStage('case');
+    expect(taskOnlyState.stopReason).toBe('cancelled');
+    expect(taskOnlyState.phase).toBe('failed');
+
+    const frameOnly = await makeHarness({
+      turns: [
+        {
+          steps: [
+            frameStep(),
+            answerFrameStep({ answer: 'task-1', check: 'number' }),
+            { do: 'end', stopReason: 'cancelled' },
+          ],
+        },
+      ],
+    });
+    const frameOnlyState = await frameOnly.runner.runStage('case');
+    expect(frameOnlyState.stopReason).toBe('cancelled');
+    expect(frameOnlyState.phase).toBe('failed');
+
+    const limited = await makeHarness({
+      turns: [
+        {
+          steps: [
+            frameStep(),
+            setTaskStep(numberTask),
+            answerFrameStep({ answer: 'task-1', check: 'number' }),
+            { do: 'end', stopReason: 'max_turn_requests' },
+          ],
+        },
+      ],
+    });
+    const limitedState = await limited.runner.runStage('case');
+    expect(limitedState.stopReason).toBe('limit_reached');
+    expect(limitedState.phase).toBe('failed');
   });
 });

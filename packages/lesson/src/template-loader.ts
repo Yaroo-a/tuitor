@@ -3,10 +3,23 @@
 // hardcoded path, so replacing a file changes the lesson without touching code.
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { LessonTemplate, LessonTemplateId } from '@tutor/contracts';
+import type { LessonTemplateStage } from '@tutor/contracts';
+
+/** Default directory containing shipped lesson template JSON files. */
+export const DEFAULT_TEMPLATES_DIR = fileURLToPath(
+  new URL('../../../templates/lessons/', import.meta.url),
+);
 
 export type LessonTemplateErrorCode =
-  'invalid_id' | 'not_found' | 'read_failed' | 'invalid_json' | 'invalid_template' | 'id_mismatch';
+  | 'invalid_id'
+  | 'not_found'
+  | 'read_failed'
+  | 'invalid_json'
+  | 'invalid_template'
+  | 'id_mismatch'
+  | 'no_practical_stage';
 
 /** Human-readable template loading error that always names the offending file. */
 export class LessonTemplateError extends Error {
@@ -100,4 +113,24 @@ export async function listLessonTemplateIds(templatesDir: string): Promise<strin
     .filter((n) => n.endsWith('.json'))
     .map((n) => n.slice(0, -'.json'.length))
     .sort();
+}
+
+/**
+ * Picks the M1 practical stage strictly from template data (never by hardcoded stage id):
+ * the first stage that has a `present_theory` action and a question moment with `checkTypes`.
+ */
+export function selectPracticalStage(template: LessonTemplate): LessonTemplateStage {
+  const stage = template.stages.find(
+    (s) =>
+      s.actions.some((a) => a.kind === 'present_theory') &&
+      s.questionMoments.some((m) => m.checkTypes !== undefined && m.checkTypes.length > 0),
+  );
+  if (!stage) {
+    throw new LessonTemplateError(
+      'no_practical_stage',
+      template.id,
+      'template has no stage that presents theory and has a question moment with checkTypes.',
+    );
+  }
+  return stage;
 }

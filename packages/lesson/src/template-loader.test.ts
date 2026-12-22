@@ -4,10 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  DEFAULT_TEMPLATES_DIR,
   LessonTemplateError,
   listLessonTemplateIds,
   loadLessonTemplate,
   parseLessonTemplate,
+  selectPracticalStage,
 } from './template-loader.js';
 
 // Test-only: where the repo keeps the shipped templates. The loader itself takes the dir as a parameter.
@@ -106,5 +108,101 @@ describe('loadLessonTemplate', () => {
     await writeFile(path.join(tmp, 'other.json'), t);
     const error = await loadLessonTemplate(tmp, 'other').catch((e: unknown) => e);
     expect((error as LessonTemplateError).code).toBe('id_mismatch');
+  });
+
+  it('keeps DEFAULT_TEMPLATES_DIR pointing at shipped templates', async () => {
+    const loaded = await loadLessonTemplate(DEFAULT_TEMPLATES_DIR, 'default');
+    expect(loaded.id).toBe('default');
+  });
+});
+
+describe('selectPracticalStage', () => {
+  it('picks the practical stage on the shipped default template', async () => {
+    const template = await loadLessonTemplate(REPO_TEMPLATES, 'default');
+    const stage = selectPracticalStage(template);
+    expect(stage.id).toBe('case');
+    expect(stage.actions.some((a) => a.kind === 'present_theory')).toBe(true);
+    expect(stage.questionMoments.some((m) => (m.checkTypes?.length ?? 0) > 0)).toBe(true);
+  });
+
+  it('selects by template data rather than hardcoded stage id', () => {
+    const template = parseLessonTemplate(
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'renamed',
+        name: 'Custom',
+        description: 'Different stage ids.',
+        mode: 'standard',
+        allowQuestionsAnytime: true,
+        stages: [
+          {
+            id: 'warmup',
+            title: 'Warmup',
+            goal: 'Checks without theory.',
+            actions: [{ id: 'w1', kind: 'recap_tasks', instruction: 'Recap.' }],
+            questionMoments: [
+              { id: 'wm1', trigger: 'after_action', afterActionId: 'w1', checkTypes: ['number'] },
+            ],
+          },
+          {
+            id: 'lecture-only',
+            title: 'Lecture',
+            goal: 'Theory without checkTypes.',
+            actions: [{ id: 'l1', kind: 'present_theory', instruction: 'Explain.' }],
+            questionMoments: [{ id: 'lm1', trigger: 'anytime' }],
+          },
+          {
+            id: 'alpha-practice',
+            title: 'Practice A',
+            goal: 'First stage with theory and checkTypes.',
+            actions: [{ id: 'p1', kind: 'present_theory', instruction: 'Theory.' }],
+            questionMoments: [
+              { id: 'pm1', trigger: 'after_theory', checkTypes: ['freehand', 'choice'] },
+            ],
+          },
+          {
+            id: 'beta-practice',
+            title: 'Practice B',
+            goal: 'Second matching stage should not be picked.',
+            actions: [{ id: 'b1', kind: 'present_theory', instruction: 'More theory.' }],
+            questionMoments: [{ id: 'bm1', trigger: 'after_theory', checkTypes: ['number'] }],
+          },
+        ],
+      }),
+      'renamed.json',
+    );
+    expect(selectPracticalStage(template).id).toBe('alpha-practice');
+  });
+
+  it('throws a typed LessonTemplateError when no stage matches', () => {
+    const template = parseLessonTemplate(
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'theory-only',
+        name: 'Theory only',
+        description: 'No practical stage.',
+        mode: 'standard',
+        allowQuestionsAnytime: true,
+        stages: [
+          {
+            id: 'intro',
+            title: 'Intro',
+            goal: 'Just theory.',
+            actions: [{ id: 'i1', kind: 'present_theory', instruction: 'Explain.' }],
+            questionMoments: [{ id: 'im1', trigger: 'anytime' }],
+          },
+        ],
+      }),
+      'theory-only.json',
+    );
+    let caught: unknown;
+    try {
+      selectPracticalStage(template);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(LessonTemplateError);
+    expect((caught as LessonTemplateError).code).toBe('no_practical_stage');
+    expect((caught as LessonTemplateError).source).toBe('theory-only');
   });
 });

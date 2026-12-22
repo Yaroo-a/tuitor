@@ -4,7 +4,8 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { mcpTools, type McpToolName } from '@tutor/contracts';
 import type { BoardBridge } from './bridge.js';
-import { createToolDispatcher } from './handlers.js';
+import { createToolDispatcher, M1_TOOL_NAMES } from './handlers.js';
+import type { HostToolBridge } from './host-tools.js';
 
 export const MCP_SERVER_NAME = 'tutor';
 export const MCP_SERVER_VERSION = '0.0.0';
@@ -12,7 +13,9 @@ export const MCP_SERVER_VERSION = '0.0.0';
 export interface CreateMcpServerOptions {
   /** Transport-agnostic bridge proxying board commands to the renderer `<Board/>`. */
   bridge: BoardBridge;
-  /** Optional subset of catalog tool names to register. Defaults to all `MCP_TOOL_NAMES`. */
+  /** Optional bridge executing host tools (`lesson_set_micro_task`, `submit_verdict`). */
+  hostToolBridge?: HostToolBridge;
+  /** Optional subset of catalog tool names to register. Defaults to `M1_TOOL_NAMES`. */
   tools?: readonly McpToolName[];
   /** MCP server name announced during `initialize`. Defaults to `'tutor'`. */
   name?: string;
@@ -30,7 +33,8 @@ export interface CreateMcpServerOptions {
 export function createMcpServer(options: CreateMcpServerOptions): McpServer {
   const dispatcher = createToolDispatcher({
     bridge: options.bridge,
-    tools: options.tools,
+    hostToolBridge: options.hostToolBridge,
+    tools: options.tools ?? M1_TOOL_NAMES,
     logError: options.logError,
   });
 

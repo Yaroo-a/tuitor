@@ -183,6 +183,50 @@ describe('decidePermission', () => {
     );
     expect(outside.decision).toBe('deny');
   });
+
+  it('never passes title in the PermissionRequest handed to the permission handler', async () => {
+    const SECRET_TITLE = 'SECRET-title-arg-9917';
+    const seen: Parameters<PermissionHandler>[0][] = [];
+    const capture: PermissionHandler = (request) => {
+      seen.push(request);
+      return Promise.resolve('allow');
+    };
+
+    const agyOutcome = await decidePermission(
+      permissionParams({ toolCallId: 'c-agy', title: 'mcp(tutor/board_add_text)' }),
+      { ...ctx, handler: capture },
+    );
+    expect(agyOutcome.decision).toBe('allow');
+
+    const claudeOutcome = await decidePermission(
+      permissionParams({
+        toolCallId: 'c-claude',
+        title: `tutor - lesson_set_micro_task (MCP)(${SECRET_TITLE})`,
+        _meta: { claudeCode: { toolName: 'mcp__tutor__lesson_set_micro_task' } },
+      }),
+      { ...ctx, extractIdentity: claudeCodeIdentity, handler: capture },
+    );
+    expect(claudeOutcome.decision).toBe('allow');
+
+    expect(seen).toHaveLength(2);
+    for (const request of seen) {
+      expect('title' in request).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(request, 'title')).toBe(false);
+      expect(JSON.stringify(request)).not.toContain(SECRET_TITLE);
+    }
+    expect(seen).toEqual([
+      {
+        requestId: '7',
+        identity: { serverName: 'tutor', toolName: 'board_add_text' },
+        options: ['allow', 'deny'],
+      },
+      {
+        requestId: '7',
+        identity: { serverName: 'tutor', toolName: 'lesson_set_micro_task' },
+        options: ['allow', 'deny'],
+      },
+    ]);
+  });
 });
 
 describe('agentEnv (contract buildAgentEnv)', () => {

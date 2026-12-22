@@ -267,6 +267,7 @@ MCP TS SDK, транспорт з ADR 0002, реєстрація інструм�
 - [ ] (QA-01) тести agent-bridge перейти на `@tutor/testkit` (`createFakeAgent`), прибрати `test/fixtures/fake-agent.ts`
 - [ ] (ревʼю SHELL-02) виклики брокера дошки ловлять `BoardCommandError` (таймаут/закриття вікна) → помилка інструменту моделі, без unhandled rejection
 - [ ] (SHELL-03) `@tutor/mcp-server`: прибрати побічний ефект запуску сервера при імпорті пакета (`bin.ts` окремо від `index.ts`)
+- [ ] (ревʼю SHELL-03) `SessionEventHub` в agent-bridge реплеїть `process_exit` підписникам, що підключились пізніше
 
 **AGENT-05 · Check flow: snapshot → verdict** — agent-bridge · M1 · M · AGENT-01, AGENT-04, BOARD-07, CHECK-01
 На «Перевір»: якщо `MicroTask` має code-тип — локальний `checkers`, без моделі; інакше prompt з PNG фрейму + умовою задачі + впевненістю; модель відповідає через `submit_verdict`; вердикт → дошка + подія `task_correct|task_wrong`.
@@ -275,6 +276,7 @@ MCP TS SDK, транспорт з ADR 0002, реєстрація інструм�
 - [ ] (UI-02) main серіалізує ходи: повідомлення з чату і хід «Перевір» не йдуть паралельно; чат бачить зайнятість сесії; `agent:prompt` у main — реальна реалізація замість заглушки
 - [ ] (SHELL-03) підключити `lesson:start`/`lesson:stop` до `ServiceHost.startSession()`/`stopSession()`, прибрати тестовий хук `__tutorE2E` з e2e
 - [ ] (ревʼю UI-02) «Повторити» після відхиленого `agent:prompt` з частковим стрімом не дублює питання (ідемпотентність ходу)
+- [ ] (ревʼю SHELL-03) stop → start → stop без очікування не лишає сесію запущеною (виправити при підключенні `lesson:start`), тест
 
 **CHECK-01 · Local checkers** — learning-engine · M1 · S · CONTRACT-05
 Перевірки: число (допуск, одиниці), напрямок зсуву, вибір варіанта → `Verdict`.

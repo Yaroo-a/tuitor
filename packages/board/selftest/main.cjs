@@ -747,9 +747,13 @@ async function runSelfTest(win) {
     // end of the scene, so `lastStroke()` may return an older one: pick the stroke by new id.
     const drawNewStroke = async (draw) => {
       const known = new Set((await B('strokes()')).map((s) => s.id));
+      await B('clearPointerLog()');
       await draw();
       const added = (await B('strokes()')).filter((s) => !known.has(s.id));
-      if (added.length !== 1) throw new Error(`expected 1 new stroke, got ${added.length}`);
+      if (added.length !== 1) {
+        const why = await B('inputDiagnostics()');
+        throw new Error(`expected 1 new stroke, got ${added.length}: ${JSON.stringify(why)}`);
+      }
       return added[0];
     };
 
@@ -1017,6 +1021,48 @@ async function runSelfTest(win) {
       { chUiNoConf, chPayloads },
     );
 
+    // Keyboard focus on a widget outside the viewport must not scroll the overlay or the board.
+    await B(`focus(${JSON.stringify(numDemo.answerId)})`);
+    await frames(wc, 5);
+    const align0 = await B(`overlayAlignment(${JSON.stringify(numDemo.answerId)})`);
+    // Right and down: only there a hidden box has something to scroll to.
+    await B('panBy(3000, 2000)');
+    await frames(wc, 5);
+    const numSel = `[data-answer-frame-id="${numDemo.answerId}"]`;
+    await B(`focusElement(${JSON.stringify(`${numSel} .tutor-answer-input`)})`);
+    await frames(wc, 3);
+    const alignFocus = await B(`overlayAlignment(${JSON.stringify(numDemo.answerId)})`);
+    await key(wc, 'Tab', 'Tab', 9);
+    await frames(wc, 3);
+    const alignTab = await B(`overlayAlignment(${JSON.stringify(numDemo.answerId)})`);
+    await B('panBy(-3000, -2000)');
+    await frames(wc, 5);
+    const alignBack = await B(`overlayAlignment(${JSON.stringify(numDemo.answerId)})`);
+    const aligned = (a) => a.dx === align0.dx && a.dy === align0.dy && a.scrolled.length === 0;
+    check(
+      'answer-frame overlay: focusing an off-screen widget (focus, Tab) scrolls nothing and keeps widgets on their frame',
+      alignFocus.offscreen &&
+        alignFocus.focusInside &&
+        alignTab.focusInside &&
+        aligned(alignFocus) &&
+        aligned(alignTab) &&
+        aligned(alignBack),
+      { align0, alignFocus, alignTab, alignBack },
+    );
+
+    // Small zoom: widgets do not scale, the button must still be reachable.
+    await B('setZoom(0.3)');
+    await frames(wc, 3);
+    await B(`focus(${JSON.stringify(chDemo.answerId)})`);
+    await frames(wc, 5);
+    const smallZoom = {
+      frame: await B(`rect(${JSON.stringify(chDemo.answerId)})`),
+      submit: await B(`hittable('[data-submit-frame-id="${chDemo.answerId}"]')`),
+    };
+    check('answer-frame at zoom 0.3: «Перевір» is not cut off', smallZoom.submit, smallZoom);
+    await B('setZoom(1)');
+    await frames(wc, 3);
+
     // Widgets never draw: clicks and a pen drag starting on a widget, with the pen tool active.
     await B(`focus(${JSON.stringify(chDemo.answerId)})`);
     await frames(wc, 5);
@@ -1049,7 +1095,9 @@ async function runSelfTest(win) {
     };
     check(
       'answer-frame widgets: clicks and a pen drag starting on a widget draw nothing',
-      widgetClicks.every(Boolean) && widgetInk.strokesUnchanged && widgetInk.penStrokesStarted === 0,
+      widgetClicks.every(Boolean) &&
+        widgetInk.strokesUnchanged &&
+        widgetInk.penStrokesStarted === 0,
       widgetInk,
     );
 
@@ -1266,11 +1314,22 @@ async function runSelfTest(win) {
     await frames(wc, 8);
 
     // Other tools still work: panning (hand tool, Space + drag with the pen tool) draws nothing.
-    const panPts = Array.from({ length: 12 }, (_, i) => ({ x: 600 + i * 12, y: 640 + i * 4 }));
+    // Start points are picked on the bare canvas: the scroll after a pan depends on timing, so a
+    // fixed point can land on an answer widget, where drawing and panning are off by design.
+    const bareCanvas = async (w, h) => {
+      const area = await B(`bareCanvas(${w}, ${h})`);
+      if (!area) throw new Error(`no bare canvas area of ${w}x${h}`);
+      return area;
+    };
     const pan = {};
     for (const mode of ['hand', 'space']) {
       await B(`setTool('${mode === 'hand' ? 'hand' : 'freedraw'}')`);
       await frames(wc, 4);
+      const from = await bareCanvas(140, 60);
+      const panPts = Array.from({ length: 12 }, (_, i) => ({
+        x: from.x + i * 12,
+        y: from.y + i * 4,
+      }));
       const scroll0 = await B('scroll()');
       const count0 = await strokesNow();
       const spaceKey = { key: ' ', code: 'Space', windowsVirtualKeyCode: 32 };
@@ -1292,9 +1351,8 @@ async function runSelfTest(win) {
       };
     }
     await B("setTool('freedraw')");
-    const afterPan = await drawNewStroke(() =>
-      penStroke(wc, wave({ x: 500, y: 560, w: 300, h: 120 }, 20), () => 0.6),
-    );
+    const afterPanArea = await bareCanvas(300, 120);
+    const afterPan = await drawNewStroke(() => penStroke(wc, wave(afterPanArea, 20), () => 0.6));
     check(
       'pen: hand tool and Space + drag pan the board without drawing; drawing works afterwards',
       ['hand', 'space'].every((m) => pan[m].newStrokes === 0 && pan[m].dx !== 0) &&

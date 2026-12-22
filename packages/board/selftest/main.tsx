@@ -61,6 +61,22 @@ for (const type of ['got', 'lost'] as const) {
   });
 }
 
+// Where the last pen-downs landed: printed when a stroke does not appear.
+const pointerLog: { x: number; y: number; type: string; target: string }[] = [];
+document.addEventListener(
+  'pointerdown',
+  (e) => {
+    const t = e.target as Element;
+    pointerLog.push({
+      x: e.clientX,
+      y: e.clientY,
+      type: e.pointerType,
+      target: `${t.tagName}.${String(t.getAttribute('class') ?? '')}`,
+    });
+  },
+  true,
+);
+
 let handle: BoardHandle | null = null;
 const ids: Record<string, string> = {};
 const checkPayloads: AnswerCheckPayload[] = [];
@@ -389,7 +405,8 @@ const rt = {
       .filter((e) => idList.includes(e.id));
     H().excalidraw.scrollToContent(els, { animate: false });
   },
-  setTool: (type: 'freedraw' | 'eraser' | 'selection' | 'hand') => H().excalidraw.setActiveTool({ type }),
+  setTool: (type: 'freedraw' | 'eraser' | 'selection' | 'hand') =>
+    H().excalidraw.setActiveTool({ type }),
   tool: () => H().excalidraw.getAppState().activeTool.type,
   setPenAddon: (on: boolean) => H().pen.setEnabled(on),
   penStats: () => ({ ...H().pen.stats }),
@@ -785,21 +802,88 @@ const rt = {
     await api.add({ frameId, element: { text: `Умова (${kind})` } });
     const element: AnswerFramePrimitive =
       kind === 'number'
-        ? ({ answer: `mt-${kind}`, check: 'number', unit: 'грн' })
+        ? { answer: `mt-${kind}`, check: 'number', unit: 'грн' }
         : kind === 'direction'
-          ? ({ answer: `mt-${kind}`, check: 'direction', directions: ['left', 'right'] })
+          ? { answer: `mt-${kind}`, check: 'direction', directions: ['left', 'right'] }
           : kind === 'choice'
-            ? ({
+            ? {
                 answer: `mt-${kind}`,
                 check: 'choice',
                 options: [
                   { id: 'a', label: 'Зросте' },
                   { id: 'b', label: 'Зменшиться' },
                 ],
-              })
-            : ({ answer: `mt-${kind}`, check: 'freehand' });
+              }
+            : { answer: `mt-${kind}`, check: 'freehand' };
     const answerId = (await api.add({ frameId, element })).id;
     return { frameId, answerId };
+  },
+  clearPointerLog: () => {
+    pointerLog.length = 0;
+  },
+  inputDiagnostics: () => {
+    const st = H().excalidraw.getAppState();
+    return {
+      pointerDowns: [...pointerLog],
+      tool: st.activeTool.type,
+      penMode: st.penMode,
+      cursorButton: st.cursorButton,
+      newElement: st.newElement?.type ?? null,
+      scroll: [Math.round(st.scrollX), Math.round(st.scrollY)],
+      focused: document.activeElement?.tagName ?? null,
+      pen: { ...H().pen.stats },
+    };
+  },
+  /** Top-left of a viewport rect where every probed point is the bare canvas (no widget, no UI). */
+  bareCanvas: (w: number, h: number) => {
+    const bare = (x: number, y: number) =>
+      document.elementFromPoint(x, y)?.classList.contains('interactive') === true;
+    for (let y = innerHeight - h - 80; y >= 80; y -= 20) {
+      for (let x = Math.round(innerWidth * 0.3); x + w < innerWidth - 20; x += 20) {
+        let free = true;
+        for (let dy = 0; free && dy <= h; dy += 10)
+          for (let dx = 0; free && dx <= w; dx += 10) free = bare(x + dx, y + dy);
+        if (free) return { x, y, w, h };
+      }
+    }
+    return null;
+  },
+  panBy: (dx: number, dy: number) => {
+    const st = H().excalidraw.getAppState();
+    H().excalidraw.updateScene({
+      appState: { scrollX: st.scrollX + dx, scrollY: st.scrollY + dy },
+    });
+  },
+  setZoom: (value: number) =>
+    H().excalidraw.updateScene({
+      appState: { zoom: { value: value as AppState['zoom']['value'] } },
+    }),
+  focusElement: (selector: string) => document.querySelector<HTMLElement>(selector)?.focus(),
+  /** Widget overlay vs its scene frame, and every scroll offset that could shift it. */
+  overlayAlignment: (frameId: string) => {
+    const section = document.querySelector(`[data-answer-frame-id="${frameId}"]`)!;
+    const box = section.getBoundingClientRect();
+    const frame = rt.rect(frameId)!;
+    const scrolled: string[] = [];
+    for (let el: Element | null = section; el; el = el.parentElement) {
+      if (el.scrollLeft || el.scrollTop)
+        scrolled.push(`${el.tagName}.${el.className}: ${el.scrollLeft},${el.scrollTop}`);
+    }
+    return {
+      dx: Math.round(box.x - frame.x),
+      dy: Math.round(box.y - frame.y),
+      offscreen: box.x > innerWidth || box.y > innerHeight || box.right < 0 || box.bottom < 0,
+      focusInside: section.contains(document.activeElement),
+      scrolled,
+    };
+  },
+  /** Whether the centre of an element is really clickable (not clipped or covered). */
+  hittable: (selector: string) => {
+    const el = document.querySelector(selector);
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return hit !== null && el.contains(hit);
   },
   captureLog: () => [...captureLog],
   clearCaptureLog: () => {

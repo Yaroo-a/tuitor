@@ -13,8 +13,6 @@ import {
 } from '@tutor/contracts';
 import type * as acp from '@agentclientprotocol/sdk/unstable';
 
-const MAX_TITLE_CHARS = 500;
-
 /**
  * Host-side handler that allows exactly the tools in `tools` of MCP server `serverName`
  * (by default the whole catalog from `packages/contracts/src/mcp.ts`) and denies the rest.
@@ -73,11 +71,10 @@ export async function decidePermission(
   if (options.length === 0) return cancelled(identity);
   if (!identity || !ctx.mcpServerNames.has(identity.serverName) || !allowOnce) return deny();
 
-  const title = params.toolCall.title ?? undefined;
+  // The agent's title is not passed on: it can carry raw tool arguments (ADR 0014).
   const parsed = PermissionRequest.safeParse({
     requestId: ctx.requestId.slice(0, 128),
     identity,
-    ...(title === undefined ? {} : { title: title.slice(0, MAX_TITLE_CHARS) }),
     options,
   });
   if (!parsed.success) return deny();

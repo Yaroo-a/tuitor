@@ -92,23 +92,12 @@ describe('mapSessionUpdate', () => {
     ).toEqual([]);
   });
 
-  it('truncates long titles and details to contract limits', () => {
-    const [call] = mapSessionUpdate(
-      { sessionUpdate: 'tool_call', toolCallId: 'c1', title: 'x'.repeat(900) },
+  it('truncates a long session title to the contract limit', () => {
+    const [info] = mapSessionUpdate(
+      { sessionUpdate: 'session_info_update', title: 'x'.repeat(900) },
       antigravityIdentity,
     );
-    expect(call).toMatchObject({ type: 'tool_call', identity: null });
-    expect((call as { title: string }).title).toHaveLength(500);
-    const [upd] = mapSessionUpdate(
-      {
-        sessionUpdate: 'tool_call_update',
-        toolCallId: 'c1',
-        status: 'failed',
-        content: [{ type: 'content', content: { type: 'text', text: 'e'.repeat(5000) } }],
-      },
-      antigravityIdentity,
-    );
-    expect((upd as { detail: string }).detail).toHaveLength(2000);
+    expect((info as { title: string }).title).toHaveLength(500);
   });
 
   it('drops tool_call_update without status, invalid usage and unrelated updates', () => {
@@ -127,6 +116,21 @@ describe('mapSessionUpdate', () => {
         antigravityIdentity,
       ),
     ).toEqual([]);
+  });
+});
+
+describe('SessionEventHub process_exit replay', () => {
+  it('replays process_exit (after the quota) to a late listener and ends its stream', async () => {
+    const hub = new SessionEventHub();
+    hub.emit({ type: 'quota_update', quota: { five_hour: { usedPercent: 1 } } });
+    hub.emit({ type: 'process_exit', code: 3, signal: null });
+    const seen: AgentSessionEvent[] = [];
+    hub.on((e) => seen.push(e));
+    expect(seen.map((e) => e.type)).toEqual(['quota_update', 'process_exit']);
+
+    const streamed: string[] = [];
+    for await (const e of sessionEventStream({ onEvent: (l) => hub.on(l) })) streamed.push(e.type);
+    expect(streamed).toEqual(['quota_update', 'process_exit']);
   });
 });
 

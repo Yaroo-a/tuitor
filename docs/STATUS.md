@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **39 / 97**
+Готово: **40 / 97**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -26,7 +26,7 @@
 | SHELL-02 | Config loader, event bus, typed IPC | architect | M1 | M | SHELL-01, CONTRACT-02 | done | PR #25 (Antigravity) |
 | SHELL-03 | Service host | architect | M1 | M | SHELL-02, STORE-01, AGENT-03, AGENT-01 | done | tuitor#3 |
 | SHELL-05 | Config error wiring in main | architect | M1 | S | CONTRACT-07, SHELL-03 | done | tuitor#9 (Antigravity) |
-| SHELL-06 | Desktop leak boundary | architect | M1 | S | AGENT-04, LESSON-07 | review | tuitor#16 APPROVE |
+| SHELL-06 | Desktop leak boundary | architect | M1 | S | AGENT-04, LESSON-07 | done | tuitor#16 (Antigravity) |
 | SHELL-07 | Turn queue, session intent, board timeout | architect | M1 | M | CONTRACT-09, SHELL-06 | todo |  |
 | SHELL-08 | Lesson host: start, stop, tool reports | architect | M1 | M | SHELL-07, AGENT-05, LESSON-08 | todo |  |
 | SHELL-09 | Check flow in main | architect | M1 | S | SHELL-08 | todo |  |

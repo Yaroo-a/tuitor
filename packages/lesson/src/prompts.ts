@@ -4,6 +4,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MAX_MODEL_RELATIVE_TOLERANCE, MAX_MODEL_ZERO_TOLERANCE } from '@tutor/contracts';
 import type { LessonTemplate, LessonTemplateStage } from '@tutor/contracts';
 
 export interface TutorPromptTexts {
@@ -28,7 +29,12 @@ export async function loadTutorPrompts(
     readFile(path.join(promptsDir, 'tutor-system.md'), 'utf8'),
     readFile(path.join(promptsDir, 'stage.md'), 'utf8'),
   ]);
-  return { system, stage };
+  return { system: toLf(system), stage: toLf(stage) };
+}
+
+/** A Windows checkout may have CRLF files; the model must get the same prompt on every OS. */
+function toLf(text: string): string {
+  return text.replace(/\r\n/g, '\n');
 }
 
 /** Replaces `{{name}}` placeholders. Unknown placeholders are an error, not silent blanks. */
@@ -57,6 +63,8 @@ export function buildSystemPrompt(
     topic: context.topic,
     lessonContext: extra,
     stageList: template.stages.map((s) => `${s.id} («${s.title}»)`).join(' → '),
+    maxRelativeTolerancePercent: String(MAX_MODEL_RELATIVE_TOLERANCE * 100),
+    maxZeroTolerance: String(MAX_MODEL_ZERO_TOLERANCE),
   });
 }
 

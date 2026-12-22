@@ -20,11 +20,11 @@
 | CONTRACT-05 | Lesson, task, verdict, concepts, plan schemas | architect | M0 | M | ARCH-01 | done | PR #10 (Antigravity) |
 | CONTRACT-06 | Provider contract alignment after SPIKE-03 | architect | M0 | S | CONTRACT-04, SPIKE-03 | done | PR #13 (Antigravity) |
 | CONTRACT-07 | Answer input and review tolerance | architect | M1 | S | CONTRACT-05, CHECK-01 | done | tuitor#4 (Antigravity), tuitor#5 |
-| CONTRACT-08 | Micro-task registration and tool results | architect | M1 | S | CONTRACT-05, LESSON-01 | todo |  |
+| CONTRACT-08 | Micro-task registration and tool results | architect | M1 | S | CONTRACT-05, LESSON-01 | in-progress | Antigravity → task/CONTRACT-08-micro-task |
 | SHELL-01 | Electron skeleton | architect | M1 | M | ARCH-01, SPIKE-01 | done | PR #22 |
 | SHELL-02 | Config loader, event bus, typed IPC | architect | M1 | M | SHELL-01, CONTRACT-02 | done | PR #25 (Antigravity) |
 | SHELL-03 | Service host | architect | M1 | M | SHELL-02, STORE-01, AGENT-03, AGENT-01 | done | tuitor#3 |
-| SHELL-05 | Config error wiring in main | architect | M1 | S | CONTRACT-07, SHELL-03 | todo |  |
+| SHELL-05 | Config error wiring in main | architect | M1 | S | CONTRACT-07, SHELL-03 | in-progress | Antigravity (черга) → task/SHELL-05-config-error |
 | STORE-01 | SQLite layer + library layout | data-ingest | M1 | M | CONTRACT-03, CONTRACT-02 | done | PR #19 |
 | BOARD-01 | Board engine + tutor/student layers | board-engine | M1 | M | SPIKE-05, CONTRACT-01 | done | PR #14 |
 | BOARD-02 | Pen pressure & smoothing | board-engine | M1 | S | BOARD-01 | done | tuitor#2 |

@@ -4,11 +4,21 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./electron": "./src/electron.ts"
   },
   "scripts": {
-    "typecheck": "tsc -b",
-    "lint": "eslint .",
-    "test": "vitest run --passWithNoTests"
+    "typecheck": "tsc -b && tsc -p ../../e2e/tsconfig.json",
+    "lint": "eslint . ../../e2e",
+    "test": "vitest run --passWithNoTests",
+    "e2e": "vitest run --config ../../e2e/vitest.config.ts"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.15.0",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/server": "2.6.0",
+    "@tutor/contracts": "workspace:*",
+    "playwright-core": "1.66.1",
+    "zod": "4.6.7"
   }
 }

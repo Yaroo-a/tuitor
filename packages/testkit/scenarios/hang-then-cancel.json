@@ -1,0 +1,4 @@
+{
+  "description": "The first turn never answers; session/cancel ends it with stopReason cancelled.",
+  "turns": [{ "steps": [{ "do": "say", "text": "Думаю…" }, { "do": "hang" }] }]
+}

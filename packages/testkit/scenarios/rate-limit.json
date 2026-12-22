@@ -1,0 +1,11 @@
+{
+  "description": "The provider hits its quota on the first prompt (-32603), then recovers on the second.",
+  "turns": [
+    {
+      "steps": [
+        { "do": "fail", "code": -32603, "message": "Quota exceeded for model: resource exhausted" }
+      ]
+    },
+    { "steps": [{ "do": "say", "text": "Знову працює." }] }
+  ]
+}

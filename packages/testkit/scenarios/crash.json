@@ -1,0 +1,11 @@
+{
+  "description": "The agent CLI dies mid-turn with exit code 3.",
+  "turns": [
+    {
+      "steps": [
+        { "do": "say", "text": "Зараз впаду" },
+        { "do": "crash", "exitCode": 3 }
+      ]
+    }
+  ]
+}

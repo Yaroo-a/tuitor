@@ -1,0 +1,21 @@
+{
+  "description": "One turn: the agent thinks, says a line, adds a text to the board through the MCP server (with permission) and reports usage.",
+  "identity": "agy",
+  "turns": [
+    {
+      "when": { "contains": ["Поясни"], "image": false },
+      "steps": [
+        { "do": "think", "text": "Plan the explanation." },
+        { "do": "say", "text": "Спершу малюю крок 1. ", "chunks": 2 },
+        {
+          "do": "tool",
+          "server": "tutor",
+          "name": "board_add_text",
+          "input": { "frameId": "f1", "element": { "text": "Попит зростає" } }
+        },
+        { "do": "usage", "used": 3700, "size": 1000000 },
+        { "do": "say", "text": "Готово." }
+      ]
+    }
+  ]
+}

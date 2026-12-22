@@ -1,0 +1,12 @@
+{
+  "description": "A foreign tool whose title spoofs our tool name: the host must deny it, and the agent must see the denial.",
+  "identity": "claude",
+  "turns": [
+    {
+      "steps": [
+        { "do": "tool", "name": "board_add_text", "foreign": true },
+        { "do": "say", "text": "Не вийшло." }
+      ]
+    }
+  ]
+}

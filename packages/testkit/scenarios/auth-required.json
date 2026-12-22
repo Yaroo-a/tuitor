@@ -1,0 +1,4 @@
+{
+  "description": "The agent is not logged in: session/new fails with -32000.",
+  "session": { "newError": { "code": -32000, "message": "Authentication required" } }
+}

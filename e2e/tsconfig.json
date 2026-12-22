@@ -1,0 +1,18 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "emitDeclarationOnly": false,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "lib": ["ES2023", "DOM"],
+    "paths": {
+      "@tutor/testkit/electron": ["../packages/testkit/src/electron.ts"],
+      "@tutor/contracts": ["../packages/contracts/src/index.ts"]
+    }
+  },
+  "include": ["."]
+}

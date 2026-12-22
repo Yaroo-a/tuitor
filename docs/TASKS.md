@@ -174,8 +174,8 @@ zod-схеми всіх примітивів і `BoardApi`, експорт JSON 
 
 **CONTRACT-08 · Micro-task registration and tool results** — architect · M1 · S · CONTRACT-05, LESSON-01
 `contract-change` за звітом LESSON-01: (1) як `MicroTask` з еталонною відповіддю потрапляє в застосунок — MCP-інструмент на кшталт `lesson_set_micro_task` (еталон зберігає застосунок, ніколи не повертається в renderer/студенту) або генерація з картки кодом; (2) домовленість, що MCP-сервер передає раннеру `{toolName,input,output}` наших інструментів (`reportToolResult`), бо `AgentSessionEvent.tool_call` не містить аргументів; (3) експорт фікстур контракту для тестів споживачів.
-- [ ] раннер LESSON-01 переходить з тимчасових `registerMicroTask`/`reportToolResult` на контракт; тести
-- [ ] `reportToolResult` — лише від нашого MCP-сервера (довіра задокументована); промпт пояснює, як модель реєструє мікрозадачу
+- [ ] контракт покриває те, що раннер LESSON-01 робив через `registerMicroTask`/`reportToolResult`; сам перехід раннера і промптів — LESSON-07
+- [ ] `reportToolResult` — лише від нашого MCP-сервера (довіра задокументована в ADR 0014)
 - [ ] (STORE-01) SQL-міграції експортуються з `@tutor/contracts` (рядки або `exports`), а не через структуру каталогів; зафіксувати: `materials.rel_path` і `MaterialRef` — відносно каталогу курсу (`slides/lecture5.pdf`) — рішення оркестратора
 - [ ] (ревʼю BOARD-04) `AddElementResult.warning` (напр. помилка LaTeX → модель бачить, що формула показана текстом)
 - [ ] (ревʼю CONTRACT-07) `tolerance` у картках повторення обмежений зверху (модель не може задати допуск, з яким правильна будь-яка відповідь; для очікуваного 0 окреме правило)
@@ -249,6 +249,7 @@ Pointer Events тиск у ширину штриха, згладжування �
 **BOARD-07 · Verdict overlay** — board-engine · M1 · S · BOARD-06
 Відображення `Verdict`: статус правильно/частково/ще ні, коментарі з привʼязкою до областей поверх рукопису (тютор-шар).
 - [ ] коментарі не зсувають рукопис і не стираються гумкою студента
+- [ ] (CONTRACT-08) `SceneWarning` про LaTeX → `AddElementResult.warning` (`latex_invalid`)
 
 **AGENT-01 · ACP client core + chat stream** — agent-bridge · M1 · M · SPIKE-02, CONTRACT-04
 Spawn CLI, initialize, session/new з MCP, prompt (текст + image), стрім повідомлень/tool calls у шину, cancel, permission-політика (дозволені лише наші MCP-інструменти).
@@ -274,6 +275,7 @@ MCP TS SDK, транспорт з ADR 0002, реєстрація інструм�
 - [ ] (ревʼю SHELL-02) виклики брокера дошки ловлять `BoardCommandError` (таймаут/закриття вікна) → помилка інструменту моделі, без unhandled rejection
 - [ ] (SHELL-03) `@tutor/mcp-server`: прибрати побічний ефект запуску сервера при імпорті пакета (`bin.ts` окремо від `index.ts`)
 - [ ] (ревʼю SHELL-03) `SessionEventHub` в agent-bridge реплеїть `process_exit` підписникам, що підключились пізніше
+- [ ] (ревʼю CONTRACT-08) витік еталона через `agent:event`: `title`/`detail`/вміст викликів наших інструментів з відповіддю прибираються або редагуються за `callId` (перевірити й Claude-адаптер); приклад `lesson_set_micro_task` у тестах mcp-server
 
 **AGENT-05 · Check flow: snapshot → verdict** — agent-bridge · M1 · M · AGENT-01, AGENT-04, BOARD-07, CHECK-01
 На «Перевір»: якщо `MicroTask` має code-тип — локальний `checkers`, без моделі; інакше prompt з PNG фрейму + умовою задачі + впевненістю; модель відповідає через `submit_verdict`; вердикт → дошка + подія `task_correct|task_wrong`.
@@ -283,6 +285,7 @@ MCP TS SDK, транспорт з ADR 0002, реєстрація інструм�
 - [ ] (SHELL-03) підключити `lesson:start`/`lesson:stop` до `ServiceHost.startSession()`/`stopSession()`, прибрати тестовий хук `__tutorE2E` з e2e
 - [ ] (ревʼю UI-02) «Повторити» після відхиленого `agent:prompt` з частковим стрімом не дублює питання (ідемпотентність ходу)
 - [ ] (ревʼю SHELL-03) stop → start → stop без очікування не лишає сесію запущеною (виправити при підключенні `lesson:start`), тест
+- [ ] (ревʼю CONTRACT-08) тест межі в desktop: жоден `agent:event`, `lesson:*` чи запис у лог не містить зареєстрованого еталона
 
 **CHECK-01 · Local checkers** — learning-engine · M1 · S · CONTRACT-05
 Перевірки: число (допуск, одиниці), напрямок зсуву, вибір варіанта → `Verdict`.
@@ -292,6 +295,11 @@ MCP TS SDK, транспорт з ADR 0002, реєстрація інструм�
 Завантаження шаблону з `templates/lessons/`, мінімальний раннер (один етап «кейс → мікрозадача»), системний промпт тютора з правилами інструментів і економії (`packages/lesson/prompts/`).
 - [ ] шаблон замінюється файлом без зміни коду
 - [ ] раннер з fake agent доходить до мікрозадачі
+
+**LESSON-07 · Runner and prompts on CONTRACT-08** — learning-engine · M1 · S · CONTRACT-08, LESSON-01
+Раннер переходить з тимчасових `registerMicroTask`/локального `ToolResultReport` на `lesson_set_micro_task` і контрактний `ToolResultReport`; промпти пояснюють порядок «задача → фрейм відповіді» і заборону писати еталон на дошці чи в чаті.
+- [ ] раннер отримує мікрозадачу з виклику `lesson_set_micro_task`, тести з `fakeSession` testkit
+- [ ] стан для IPC містить лише `PublicMicroTask`; тест, що еталон і підказки не потрапляють у стан, події й логи
 
 **UI-01 · Design system, themes, lesson layout** — ui-pet · M1 · M · SHELL-01
 Tailwind + shadcn/Radix, токени, темна/світла теми, розкладка: дошка ~70%, чат збоку (згортається), місце під смугу плану зверху.
@@ -364,6 +372,7 @@ Usage-індикатор, якщо провайдер віддає; детекц
 - [ ] змінений файл переіндексується, незмінений — ні
 - [ ] результат містить шлях і сторінку
 - [ ] (ревʼю STORE-01) нормалізація `rel_path` (`a/./b`, `a//b`, кінцевий `/`) до одного канонічного; `..foo` не плутати з `..`; мігратор — `.immediate()` транзакція з читанням `user_version` всередині
+- [ ] (CONTRACT-08) міграції резолвляться через `@tutor/contracts/migrations/*.sql`, а не через структуру каталогів
 
 **INGEST-01 · PDF & pptx processing** — data-ingest · M2 · M · STORE-01
 pdf.js витяг тексту по сторінках; .pptx → PDF через LibreOffice, якщо є, інакше лише текст + підказка встановити LibreOffice.

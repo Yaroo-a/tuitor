@@ -1,10 +1,10 @@
 {
   "_comment": "Власність над файлами за ролями. Шлях належить ролі, якщо починається з одного з префіксів. Перевіряє scripts/check-ownership.mjs.",
-  "shared": ["pnpm-lock.yaml"],
+  "shared": [
+    "pnpm-lock.yaml"
+  ],
   "taskScopes": {
-    "_comment": "Разові винятки для конкретних задач (погоджено людиною). Додають префікси лише для цієї задачі; orchestratorOnly лишаються забороненими.",
-    "ARCH-01": ["packages/", "apps/desktop/", "templates/lessons/", "e2e/", "docs/qa/", "spikes/"],
-    "UI-01": ["apps/desktop/package.json"]
+    "_comment": "Разові винятки для конкретних задач (погоджено людиною). Додають префікси лише для цієї задачі; orchestratorOnly лишаються забороненими."
   },
   "roles": {
     "architect": [
@@ -41,15 +41,32 @@
       "spikes/acp/",
       "docs/adr/0002-"
     ],
-    "data-ingest": ["packages/storage/", "packages/ingest/", "packages/data-sources/"],
+    "data-ingest": [
+      "packages/storage/",
+      "packages/ingest/",
+      "packages/data-sources/"
+    ],
     "learning-engine": [
       "packages/lesson/",
       "packages/learning/",
       "packages/checkers/",
       "templates/lessons/"
     ],
-    "ui-pet": ["apps/desktop/src/renderer/", "packages/ui/", "packages/pet/"],
-    "qa": ["packages/testkit/", "e2e/", "docs/qa/"]
+    "ui-pet": [
+      "apps/desktop/src/renderer/",
+      "packages/ui/",
+      "packages/pet/"
+    ],
+    "qa": [
+      "packages/testkit/",
+      "e2e/",
+      "docs/qa/"
+    ]
   },
-  "orchestratorOnly": ["docs/STATUS.md", "docs/TASKS.md", "docs/QUESTIONS.md", "docs/SPEC.md"]
+  "orchestratorOnly": [
+    "docs/STATUS.md",
+    "docs/TASKS.md",
+    "docs/QUESTIONS.md",
+    "docs/SPEC.md"
+  ]
 }

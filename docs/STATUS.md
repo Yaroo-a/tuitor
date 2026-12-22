@@ -32,11 +32,11 @@
 | BOARD-04 | Frame + Text/KaTeX primitives | board-engine | M1 | S | BOARD-01, BOARD-03 | done | PR #21 (Antigravity) |
 | BOARD-05 | Function curve with parameter animation | board-engine | M1 | M | BOARD-04 | done | PR #26 (Antigravity + Claude) |
 | BOARD-06 | Answer frame + confidence + frame snapshot | board-engine | M1 | M | BOARD-02, BOARD-04, CONTRACT-05 | done | tuitor#6 |
-| BOARD-07 | Verdict overlay | board-engine | M1 | S | BOARD-06 | todo |  |
+| BOARD-07 | Verdict overlay | board-engine | M1 | S | BOARD-06 | in-progress | Antigravity → task/BOARD-07-verdict-overlay |
 | AGENT-01 | ACP client core + chat stream | agent-bridge | M1 | M | SPIKE-02, CONTRACT-04 | done | PR #11 |
 | AGENT-02 | Providers: antigravity, claude-code | agent-bridge | M1 | S | AGENT-01, SPIKE-03 | done | PR #17 |
 | AGENT-03 | MCP server skeleton + renderer bridge | agent-bridge | M1 | M | CONTRACT-04, CONTRACT-02 | done | PR #20 (Antigravity) |
-| AGENT-04 | MCP board tools (M1) | agent-bridge | M1 | S | AGENT-03, BOARD-04, BOARD-05, BOARD-06 | todo |  |
+| AGENT-04 | MCP board tools (M1) | agent-bridge | M1 | S | AGENT-03, BOARD-04, BOARD-05, BOARD-06 | in-progress | agent-bridge → task/AGENT-04-board-tools |
 | AGENT-05 | Check flow: snapshot → verdict | agent-bridge | M1 | M | AGENT-01, AGENT-04, BOARD-07, CHECK-01 | todo |  |
 | CHECK-01 | Local checkers | learning-engine | M1 | S | CONTRACT-05 | done | PR #12 (Antigravity) |
 | LESSON-01 | Template loader + minimal runner | learning-engine | M1 | M | CONTRACT-05, CONTRACT-04 | done | PR #15 |

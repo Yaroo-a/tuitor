@@ -24,16 +24,9 @@ import {
   resolveSessionPolicy,
   type DetectFs,
 } from '../src/index.js';
+import { FAKE_AGENT_PATH } from '@tutor/testkit';
 import { spawnAgentProcess } from '../src/process.js';
-import {
-  FAKE_AGENT,
-  fakeConfig,
-  harness,
-  parentEnv,
-  TUTOR_MCP,
-  waitFor,
-  type Harness,
-} from './helpers.js';
+import { fakeConfig, harness, parentEnv, TUTOR_MCP, waitFor, type Harness } from './helpers.js';
 
 let h: Harness;
 const sessions: AgentSession[] = [];
@@ -234,7 +227,7 @@ describe('CLI detection', () => {
     expect(detection).toMatchObject({ status: 'missing', what: 'adapter', target: entry });
     const ok = await detectCli(
       'claude-code',
-      { command: 'node', args: [FAKE_AGENT] },
+      { command: 'node', args: [FAKE_AGENT_PATH] },
       { env: { PATH: process.env.PATH } },
     );
     expect(ok.status).toBe('found');
@@ -421,7 +414,7 @@ describe('CLI detection', () => {
       killGraceMs: 300,
     });
     sessions.push(await provider.spawn({ mcpServers: [], onPermissionRequest: deny }));
-    expect(byEvent('initialize')[0]?.argv0).toBe(expected);
+    expect(byEvent('probe')[0]?.argv0).toBe(expected);
 
     expect(
       bridgeError(() =>

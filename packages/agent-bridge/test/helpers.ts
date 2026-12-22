@@ -1,20 +1,19 @@
-// Shared setup for integration tests against the fake ACP agent.
-import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs';
+// Shared setup for integration tests against the testkit fake ACP agent.
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 import type {
   AgentSessionEvent,
   McpServerConfig,
   PermissionRequest,
   ProviderId,
 } from '@tutor/contracts';
+import { createFakeAgent, type FakeAgent, type ScenarioInput } from '@tutor/testkit';
 import { AcpAgentProvider, type AcpProviderOptions } from '../src/index.js';
+import { SCENARIOS, type ScenarioName } from './scenarios.js';
 
-export const FAKE_AGENT = fileURLToPath(new URL('./fixtures/fake-agent.ts', import.meta.url));
-
-/** `node` binary for the fake agent. The contract forbids whitespace in `command`. */
-const NODE = /\s/.test(process.execPath) ? 'node' : process.execPath;
+const PROBE = pathToFileURL(fileURLToPath(new URL('./fixtures/probe.mjs', import.meta.url))).href;
 
 export const TUTOR_MCP: McpServerConfig = {
   name: 'tutor',
@@ -24,32 +23,38 @@ export const TUTOR_MCP: McpServerConfig = {
 
 export interface Harness {
   readonly dir: string;
-  readonly recordPath: string;
+  readonly probePath: string;
+  /** Fake agents created by this test, in creation order. */
+  readonly agents: FakeAgent[];
+  /** What the agents saw, plus what the probe preload reported. */
   records(): Record<string, unknown>[];
   cleanup(): void;
 }
 
 export function harness(): Harness {
   const dir = mkdtempSync(join(tmpdir(), 'agent-bridge-test-'));
-  const recordPath = join(dir, 'record.jsonl');
+  const probePath = join(dir, 'probe.jsonl');
+  const agents: FakeAgent[] = [];
   return {
     dir,
-    recordPath,
-    records: () =>
-      existsSync(recordPath)
-        ? readFileSync(recordPath, 'utf8')
-            .trim()
+    probePath,
+    agents,
+    records: () => [
+      ...agents.flatMap((agent) => agent.log() as unknown as Record<string, unknown>[]),
+      ...(existsSync(probePath)
+        ? readFileSync(probePath, 'utf8')
             .split('\n')
-            .filter((l) => l.length > 0)
-            .map((l) => JSON.parse(l) as Record<string, unknown>)
-        : [],
+            .filter((line) => line.length > 0)
+            .map((line) => JSON.parse(line) as Record<string, unknown>)
+        : []),
+    ],
     // Windows releases a dead process's handle on its cwd with a delay (EBUSY): retry.
     cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
   };
 }
 
 export interface FakeProviderOptions {
-  readonly scenario: string;
+  readonly scenario: ScenarioName | ScenarioInput;
   readonly id?: ProviderId;
   readonly identity?: 'agy' | 'claude';
   readonly timeouts?: Partial<{
@@ -60,7 +65,8 @@ export interface FakeProviderOptions {
   }>;
   readonly extra?: Partial<AcpProviderOptions>;
   readonly command?: string;
-  readonly extraArgs?: readonly string[];
+  /** The agent starts a helper process that ignores SIGTERM. */
+  readonly grandchild?: boolean;
   /** Extra `ProviderConfig` fields (requiredMode, sessionMeta, ...). */
   readonly config?: Partial<ProviderConfigInput>;
 }
@@ -70,21 +76,25 @@ export type ProviderConfigInput = AcpProviderOptions['config'];
 /** Provider config that runs the fake agent (as it would come from app config). */
 export function fakeConfig(h: Harness, options: FakeProviderOptions): ProviderConfigInput {
   const id = options.id ?? 'antigravity';
+  const scenario: ScenarioInput =
+    typeof options.scenario === 'string' ? SCENARIOS[options.scenario] : options.scenario;
+  const agent = createFakeAgent(
+    { identity: options.identity ?? (id === 'claude-code' ? 'claude' : 'agy'), ...scenario },
+    { dir: mkdtempSync(join(h.dir, 'agent-')) },
+  );
+  h.agents.push(agent);
   return {
     id,
     command: {
-      command: options.command ?? NODE,
-      args: [
-        FAKE_AGENT,
-        '--scenario',
-        options.scenario,
-        '--identity',
-        options.identity ?? (id === 'claude-code' ? 'claude' : 'agy'),
-        '--record',
-        h.recordPath,
-        ...(options.extraArgs ?? []),
-      ],
-      env: { FAKE_PROVIDER_VAR: '1' },
+      command: options.command ?? agent.command.command,
+      args: agent.command.args,
+      env: {
+        FAKE_PROVIDER_VAR: '1',
+        NODE_OPTIONS: `--import ${PROBE}`,
+        TUTOR_PROBE_FILE: h.probePath,
+        ...(options.grandchild ? { TUTOR_PROBE_GRANDCHILD: '1' } : {}),
+        ...(options.scenario === 'no-default-mode' ? { TUTOR_PROBE_NO_DEFAULT_MODE: '1' } : {}),
+      },
     },
     timeouts: {
       initializeMs: 10_000,

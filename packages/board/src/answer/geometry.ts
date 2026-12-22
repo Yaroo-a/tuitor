@@ -50,41 +50,43 @@ export function sceneRectToContainerRect(rect: Rect, view: ViewportTransform): R
 export function elementBounds(
   el: Pick<SceneElementBounds, 'x' | 'y' | 'width' | 'height' | 'angle' | 'points'>,
 ): { x1: number; y1: number; x2: number; y2: number } {
-  let x1 = el.x + Math.min(0, el.width);
-  let y1 = el.y + Math.min(0, el.height);
-  let x2 = x1 + Math.abs(el.width);
-  let y2 = y1 + Math.abs(el.height);
-  let corners: readonly (readonly [number, number])[] | null = null;
-  if (el.points && el.points.length > 0) {
-    corners = el.points.map(([px, py]) => [el.x + px, el.y + py] as const);
-    x1 = Math.min(...corners.map((c) => c[0]));
-    y1 = Math.min(...corners.map((c) => c[1]));
-    x2 = Math.max(...corners.map((c) => c[0]));
-    y2 = Math.max(...corners.map((c) => c[1]));
-  }
-  if (!el.angle) return { x1, y1, x2, y2 };
+  const corners: readonly (readonly [number, number])[] = el.points?.length
+    ? el.points.map(([px, py]) => [el.x + px, el.y + py] as const)
+    : [
+        [el.x, el.y],
+        [el.x + el.width, el.y],
+        [el.x + el.width, el.y + el.height],
+        [el.x, el.y + el.height],
+      ];
+  const box = boundsOf(corners);
+  if (!el.angle) return box;
 
+  const { x1, y1, x2, y2 } = box;
   const cx = (x1 + x2) / 2;
   const cy = (y1 + y2) / 2;
   const cos = Math.cos(el.angle);
   const sin = Math.sin(el.angle);
-  const rotated = (
-    corners ?? [
-      [x1, y1],
-      [x2, y1],
-      [x2, y2],
-      [x1, y2],
-    ]
-  ).map(([px, py]) => [
-    cx + (px - cx) * cos - (py - cy) * sin,
-    cy + (px - cx) * sin + (py - cy) * cos,
-  ]);
-  return {
-    x1: Math.min(...rotated.map((c) => c[0]!)),
-    y1: Math.min(...rotated.map((c) => c[1]!)),
-    x2: Math.max(...rotated.map((c) => c[0]!)),
-    y2: Math.max(...rotated.map((c) => c[1]!)),
-  };
+  return boundsOf(
+    corners.map(([px, py]) => [
+      cx + (px - cx) * cos - (py - cy) * sin,
+      cy + (px - cx) * sin + (py - cy) * cos,
+    ]),
+  );
+}
+
+// A loop, not `Math.min(...xs)`: a long stroke has too many points to spread.
+function boundsOf(points: readonly (readonly [number, number])[]) {
+  let x1 = Infinity;
+  let y1 = Infinity;
+  let x2 = -Infinity;
+  let y2 = -Infinity;
+  for (const [x, y] of points) {
+    x1 = Math.min(x1, x);
+    y1 = Math.min(y1, y);
+    x2 = Math.max(x2, x);
+    y2 = Math.max(y2, y);
+  }
+  return { x1, y1, x2, y2 };
 }
 
 /**

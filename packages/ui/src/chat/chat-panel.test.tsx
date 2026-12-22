@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { IpcRequest, PromptResult } from '@tutor/contracts';
 import type { TutorApi } from '../theme/bridge';
 import { ChatPanel } from './chat-panel';
+import { ChatStore } from './chat-store';
 
 afterEach(cleanup);
 
@@ -132,7 +133,7 @@ describe('ChatPanel', () => {
     expect(prompts()).toEqual(['перше']);
   });
 
-  it('shows tool calls collapsed, with details and without secrets', () => {
+  it('shows tool calls collapsed, without payloads and without secrets', async () => {
     const { api, push } = bridge();
     render(<ChatPanel api={api} sessionId="s1" />);
     push({
@@ -155,9 +156,121 @@ describe('ChatPanel', () => {
     const tool = screen.getByTestId<HTMLDetailsElement>('tool-call');
     expect(tool.open).toBe(false);
     expect(tool.querySelector('summary')?.textContent).toBe('tutor/add_element · помилка');
-    expect(tool.textContent).toContain('boom');
+    expect(tool.textContent).not.toContain('boom');
     expect(tool.textContent).not.toContain('abc123');
     expect(tool.textContent).not.toContain('abcdefgh12345678');
+    const summary = tool.querySelector('summary');
+    expect(summary).not.toBeNull();
+    if (summary) await userEvent.click(summary);
+    expect(tool.open).toBe(true);
+    expect(tool.textContent).toContain('Без подробиць.');
+    expect(tool.textContent).not.toContain('boom');
+    expect(tool.textContent).not.toContain('abc123');
+    expect(tool.textContent).not.toContain('abcdefgh12345678');
+  });
+
+  it('drops tool title and detail payloads from state and DOM for all tools', async () => {
+    const secrets = ['73.1945', 'secret-opt-7f3', 'Підказка: звір еластичність попиту'] as const;
+    const payload = secrets.join(' | ');
+    const events: IpcRequest<'agent:event'>[] = [
+      {
+        sessionId: 's1',
+        event: {
+          type: 'tool_call',
+          callId: 'with-id',
+          identity: { serverName: 'tutor', toolName: 'lesson_set_micro_task' },
+          title: payload,
+        },
+      },
+      {
+        sessionId: 's1',
+        event: {
+          type: 'tool_call_update',
+          callId: 'with-id',
+          status: 'completed',
+          detail: payload,
+        },
+      },
+      {
+        sessionId: 's1',
+        event: {
+          type: 'tool_call',
+          callId: 'no-id',
+          identity: null,
+          title: payload,
+        },
+      },
+      {
+        sessionId: 's1',
+        event: {
+          type: 'tool_call_update',
+          callId: 'no-id',
+          status: 'failed',
+          detail: payload,
+        },
+      },
+      {
+        sessionId: 's1',
+        event: {
+          type: 'tool_call_update',
+          callId: 'unknown-completed',
+          status: 'completed',
+          detail: payload,
+        },
+      },
+      {
+        sessionId: 's1',
+        event: {
+          type: 'tool_call_update',
+          callId: 'unknown-failed',
+          status: 'failed',
+          detail: payload,
+        },
+      },
+    ];
+
+    const { api, push } = bridge();
+    const store = new ChatStore(api);
+    const disconnect = store.connect();
+    store.setSessionId('s1');
+    const { container } = render(<ChatPanel api={api} sessionId="s1" />);
+
+    for (const event of events) push(event);
+
+    const serializedState = JSON.stringify(store.getState());
+    const toolItems = store.getState().items.filter((item) => item.kind === 'tool');
+    expect(toolItems).toHaveLength(4);
+    for (const item of toolItems) {
+      expect(Object.keys(item).sort()).toEqual(['callId', 'id', 'kind', 'name', 'status']);
+    }
+    for (const secret of secrets) {
+      expect(serializedState).not.toContain(secret);
+      expect(container.innerHTML).not.toContain(secret);
+    }
+
+    const tools = screen.getAllByTestId<HTMLDetailsElement>('tool-call');
+    expect(tools.map((tool) => tool.querySelector('summary')?.textContent)).toEqual([
+      'tutor/lesson_set_micro_task · готово',
+      'інструмент · помилка',
+      'інструмент · готово',
+      'інструмент · помилка',
+    ]);
+    for (const tool of tools) {
+      expect(tool.open).toBe(false);
+    }
+
+    for (const tool of tools) {
+      const summary = tool.querySelector('summary');
+      expect(summary).not.toBeNull();
+      if (summary) await userEvent.click(summary);
+      expect(tool.open).toBe(true);
+      expect(tool.textContent).toContain('Без подробиць.');
+    }
+    for (const secret of secrets) {
+      expect(container.innerHTML).not.toContain(secret);
+    }
+
+    disconnect();
   });
 
   it('does not execute or load anything from the model markdown', () => {

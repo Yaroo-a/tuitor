@@ -18,9 +18,7 @@ export type ChatItem =
       id: number;
       callId: string;
       name: string;
-      title?: string;
       status: ToolStatus;
-      detail?: string;
     }
   | { kind: 'notice'; id: number; text: string };
 
@@ -38,6 +36,8 @@ export interface ChatState {
   /** Why the head of the queue could not be sent. */
   sendError: string | null;
 }
+
+const UNKNOWN_TOOL_NAME = 'інструмент';
 
 const STOP_NOTICES: Partial<Record<PromptResult['stopReason'], string>> = {
   cancelled: 'Відповідь зупинено.',
@@ -168,22 +168,24 @@ export class ChatStore {
           callId: event.callId,
           name: event.identity
             ? `${event.identity.serverName}/${event.identity.toolName}`
-            : redactSecrets(event.title ?? 'невідомий інструмент'),
-          ...(event.title === undefined ? {} : { title: redactSecrets(event.title) }),
+            : UNKNOWN_TOOL_NAME,
           status: 'pending',
         });
         break;
       case 'tool_call_update': {
-        const patch = {
-          status: event.status,
-          ...(event.detail === undefined ? {} : { detail: redactSecrets(event.detail) }),
-        };
         const index = items.findLastIndex((i) => i.kind === 'tool' && i.callId === event.callId);
         if (index < 0) {
-          this.#append({ kind: 'tool', callId: event.callId, name: 'інструмент', ...patch });
+          this.#append({
+            kind: 'tool',
+            callId: event.callId,
+            name: UNKNOWN_TOOL_NAME,
+            status: event.status,
+          });
         } else {
           this.#set({
-            items: items.map((item, i) => (i === index ? { ...item, ...patch } : item)),
+            items: items.map((item, i) =>
+              i === index && item.kind === 'tool' ? { ...item, status: event.status } : item,
+            ),
           });
         }
         break;

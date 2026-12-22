@@ -43,8 +43,7 @@ function Item({ item }: { item: ChatItem }) {
             {item.name} · {TOOL_STATUS[item.status]}
           </summary>
           <div className="p-pad whitespace-pre-wrap break-words">
-            {item.title && <p>{item.title}</p>}
-            {item.detail ? <p>{item.detail}</p> : <p>Без подробиць.</p>}
+            <p>Без подробиць.</p>
           </div>
         </details>
       );

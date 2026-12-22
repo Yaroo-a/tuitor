@@ -207,6 +207,12 @@ main/preload/renderer, contextIsolation, прапорці Wayland з ADR 0001, �
 - [ ] битий `config.json` → подія і `loadError`, після успішного `config:update` стан очищено (тести)
 - [ ] `backupWritten` відповідає тому, що реально зробив config-store
 
+**SHELL-06 · Desktop leak boundary** — architect · M1 · S · AGENT-04, LESSON-07
+Борги ADR 0014 у `apps/desktop` після AGENT-04.
+- [ ] (ревʼю AGENT-04) `main/mcp/host.ts` не перекриває безпечний `onError` і не пише дамп zod із входом інструмента в stderr
+- [ ] (ревʼю CONTRACT-08) тест межі: жоден `agent:event`, `lesson:*` чи запис у лог не містить зареєстрованого еталона
+- [ ] застарілий коментар `main/mcp/entry.ts` і статус відкритого шляху в ADR 0014 оновлені
+
 **STORE-01 · SQLite layer + library layout** — data-ingest · M1 · M · CONTRACT-03, CONTRACT-02
 Драйвер, міграції, репозиторії; резолвер `<library>/<course>/{slides,transcripts,assignments,notes,lessons}/` + `concepts.json`, `plan.json`; створення курсу з конфігу.
 - [ ] міграції ідемпотентні
@@ -288,10 +294,10 @@ MCP TS SDK, транспорт з ADR 0002, реєстрація інструм�
 - [ ] (SHELL-03) підключити `lesson:start`/`lesson:stop` до `ServiceHost.startSession()`/`stopSession()`, прибрати тестовий хук `__tutorE2E` з e2e
 - [ ] (ревʼю UI-02) «Повторити» після відхиленого `agent:prompt` з частковим стрімом не дублює питання (ідемпотентність ходу)
 - [ ] (ревʼю SHELL-03) stop → start → stop без очікування не лишає сесію запущеною (виправити при підключенні `lesson:start`), тест
-- [ ] (ревʼю CONTRACT-08) тест межі в desktop: жоден `agent:event`, `lesson:*` чи запис у лог не містить зареєстрованого еталона
 - [ ] (ревʼю LESSON-07) хост передає звіти інструментів у раннер і не подає `no_active_turn` для `board_add_answer_frame` як невдачу інструмента; варіанти у фреймі відповіді звіряються з варіантами задачі
 - [ ] (ревʼю BOARD-07) якщо студент змінив відповідь, поки йшла перевірка, вердикт показується одразу з позначкою «відповідь змінено» (порівняти відповідь у момент надсилання й отримання)
 - [ ] (AGENT-04) підключення `onCheck` дошки і показу вердикту в renderer: зона ui-pet, узгодити окремим PR
+- [ ] (ревʼю AGENT-04) таймаут команди дошки має окремий код і текст «стан невідомий, не повторюй наосліп», щоб модель не створила дубль; тест ловить повернення `title` у PermissionRequest; `engines` відповідає `bin/tutor-mcp.mjs`
 
 **CHECK-01 · Local checkers** — learning-engine · M1 · S · CONTRACT-05
 Перевірки: число (допуск, одиниці), напрямок зсуву, вибір варіанта → `Verdict`.
@@ -332,7 +338,7 @@ Renderer виконує `board:command` від main через board API і по
 - [ ] CI запускає e2e без реальних моделей
 - [ ] скрипт сценарію пишеться без коду
 
-**QA-02 · M1 vertical slice e2e** — qa · M1 · S · AGENT-05, UI-02, LESSON-01, SHELL-03, UI-12
+**QA-02 · M1 vertical slice e2e** — qa · M1 · S · AGENT-05, UI-02, LESSON-01, SHELL-03, UI-12, SHELL-06
 e2e за критерієм M1 + чекліст ручного прогону з реальним `agy`.
 - [ ] e2e зелений у CI на Linux
 - [ ] `docs/qa/m1-manual.md` заповнений

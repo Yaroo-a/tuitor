@@ -1,0 +1,39 @@
+{
+  "seedling-to-calf": {
+    "from": "seedling",
+    "to": "calf",
+    "loop": false,
+    "frameWidth": 104,
+    "frameHeight": 100,
+    "sheet": "seedling-to-calf.png",
+    "durationsMs": [
+      500, 200, 80, 80, 80, 80, 450, 80, 80, 80, 80, 350, 70, 70, 70, 70, 70, 70, 90, 90, 90, 90,
+      90, 90, 90, 90, 500, 200, 400
+    ]
+  },
+  "calf-to-teen": {
+    "from": "calf",
+    "to": "teen",
+    "loop": false,
+    "frameWidth": 131,
+    "frameHeight": 127,
+    "sheet": "calf-to-teen.png",
+    "durationsMs": [
+      500, 200, 300, 100, 100, 100, 100, 100, 100, 110, 110, 110, 90, 90, 90, 90, 90, 90, 100, 100,
+      100, 350, 100, 100, 100, 100, 100, 100, 100, 100, 600, 200, 400
+    ]
+  },
+  "teen-to-guardian": {
+    "from": "teen",
+    "to": "guardian",
+    "loop": false,
+    "frameWidth": 169,
+    "frameHeight": 178,
+    "sheet": "teen-to-guardian.png",
+    "durationsMs": [
+      500, 200, 300, 100, 100, 100, 100, 100, 100, 110, 110, 110, 90, 90, 90, 90, 90, 90, 100, 100,
+      100, 350, 130, 130, 130, 130, 130, 130, 130, 130, 130, 130, 130, 130, 600, 100, 100, 100, 100,
+      100, 100, 100, 100, 100, 100, 100, 100, 200, 400
+    ]
+  }
+}

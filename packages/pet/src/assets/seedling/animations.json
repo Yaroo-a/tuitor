@@ -1,0 +1,76 @@
+{
+  "frameWidth": 81,
+  "frameHeight": 82,
+  "animations": {
+    "idle": {
+      "event": null,
+      "loop": true,
+      "loopFrom": 0,
+      "sheet": "sheets/idle.png",
+      "durationsMs": [300, 180, 180, 140, 300, 180, 300, 180, 180, 140, 300, 180, 400, 120]
+    },
+    "happy": {
+      "event": "task_correct",
+      "loop": false,
+      "loopFrom": 0,
+      "sheet": "sheets/happy.png",
+      "durationsMs": [120, 100, 130, 100, 120, 500, 300]
+    },
+    "support": {
+      "event": "task_wrong",
+      "loop": false,
+      "loopFrom": 0,
+      "sheet": "sheets/support.png",
+      "durationsMs": [250, 160, 160, 160, 220, 160, 220, 160, 600]
+    },
+    "thinking": {
+      "event": "stuck",
+      "loop": true,
+      "loopFrom": 0,
+      "sheet": "sheets/thinking.png",
+      "durationsMs": [260, 200, 260, 200, 260, 200, 260, 200]
+    },
+    "hint": {
+      "event": "hint_used",
+      "loop": false,
+      "loopFrom": 0,
+      "sheet": "sheets/hint.png",
+      "durationsMs": [250, 150, 120, 200, 200, 200, 500]
+    },
+    "mastered": {
+      "event": "concept_mastered",
+      "loop": false,
+      "loopFrom": 0,
+      "sheet": "sheets/mastered.png",
+      "durationsMs": [160, 180, 80, 90, 90, 90, 80, 110, 100, 100, 70, 70, 70, 70, 70, 70, 70, 700]
+    },
+    "lesson_done": {
+      "event": "lesson_done",
+      "loop": true,
+      "loopFrom": 0,
+      "sheet": "sheets/lesson_done.png",
+      "durationsMs": [140, 140, 140, 140, 140, 140, 140, 140]
+    },
+    "sad": {
+      "event": "concept_fading",
+      "loop": true,
+      "loopFrom": 0,
+      "sheet": "sheets/sad.png",
+      "durationsMs": [400, 300, 160, 160, 450, 250]
+    },
+    "recover": {
+      "event": null,
+      "loop": false,
+      "loopFrom": 0,
+      "sheet": "sheets/recover.png",
+      "durationsMs": [300, 200, 200, 200, 200, 200, 200, 700]
+    },
+    "sleep": {
+      "event": null,
+      "loop": true,
+      "loopFrom": 9,
+      "sheet": "sheets/sleep.png",
+      "durationsMs": [400, 250, 300, 150, 130, 160, 500, 350, 300, 450, 350, 550, 350]
+    }
+  }
+}

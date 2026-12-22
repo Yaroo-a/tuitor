@@ -21,7 +21,7 @@
 | CONTRACT-06 | Provider contract alignment after SPIKE-03 | architect | M0 | S | CONTRACT-04, SPIKE-03 | done | PR #13 (Antigravity) |
 | CONTRACT-07 | Answer input and review tolerance | architect | M1 | S | CONTRACT-05, CHECK-01 | done | tuitor#4 (Antigravity), tuitor#5 |
 | CONTRACT-08 | Micro-task registration and tool results | architect | M1 | S | CONTRACT-05, LESSON-01 | done | tuitor#7 (Antigravity) |
-| CONTRACT-09 | Turn channel, board timeout and expiry | architect | M1 | S | CONTRACT-08 | in-progress | Antigravity → task/CONTRACT-09-turn-channel |
+| CONTRACT-09 | Turn channel, board timeout and expiry | architect | M1 | S | CONTRACT-08 | review | tuitor#17 (Antigravity) |
 | SHELL-01 | Electron skeleton | architect | M1 | M | ARCH-01, SPIKE-01 | done | PR #22 |
 | SHELL-02 | Config loader, event bus, typed IPC | architect | M1 | M | SHELL-01, CONTRACT-02 | done | PR #25 (Antigravity) |
 | SHELL-03 | Service host | architect | M1 | M | SHELL-02, STORE-01, AGENT-03, AGENT-01 | done | tuitor#3 |
@@ -47,7 +47,7 @@
 | CHECK-01 | Local checkers | learning-engine | M1 | S | CONTRACT-05 | done | PR #12 (Antigravity) |
 | LESSON-01 | Template loader + minimal runner | learning-engine | M1 | M | CONTRACT-05, CONTRACT-04 | done | PR #15 |
 | LESSON-07 | Runner and prompts on CONTRACT-08 | learning-engine | M1 | S | CONTRACT-08, LESSON-01 | done | tuitor#10 (Antigravity) |
-| LESSON-08 | Runner check lifecycle and check prompt | learning-engine | M1 | M | LESSON-07 | todo |  |
+| LESSON-08 | Runner check lifecycle and check prompt | learning-engine | M1 | M | LESSON-07 | in-progress | Antigravity → task/LESSON-08-check-lifecycle |
 | UI-01 | Design system, themes, lesson layout | ui-pet | M1 | M | SHELL-01 | done | PR #24 |
 | UI-02 | Chat panel | ui-pet | M1 | M | UI-01, AGENT-01 | done | tuitor#1 |
 | UI-11 | Chat hides tool payloads | ui-pet | M1 | S | UI-02, CONTRACT-08 | done | tuitor#11 (Antigravity) |

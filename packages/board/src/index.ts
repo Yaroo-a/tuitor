@@ -72,6 +72,17 @@ export {
 } from './errors';
 export { installPenAddon, type PenAddon, type PenStats } from './pen/addon';
 export {
+  ADR_0001_SMOOTHING_PARAMS,
+  EXCALIDRAW_FREEDRAW_PARAMS,
+  FAKE_PRESSURES,
+  MIN_SAMPLE_DISTANCE_PX,
+  clampPressure,
+  detectStrokeInput,
+  isFakePressure,
+  minDistanceInScene,
+  type StrokeInputKind,
+} from './pen/config';
+export {
   DEFAULT_LAYOUT_OPTIONS,
   contains,
   fitToContentWidth,

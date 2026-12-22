@@ -656,4 +656,120 @@ describe('computeAnswerFingerprint', () => {
       computeAnswerFingerprint(freePrim, stateOf(), [makeEl({ ...s, strokeColor: '#ff0000' })]),
     ).not.toBe(base);
   });
+
+  it('detects roundness changes for line, arrow, and image, and elbowed for arrow', () => {
+    const freePrim: AnswerFramePrimitive = { answer: 'mt-f', check: 'freehand' };
+
+    const line = makeEl({
+      id: 'l1',
+      type: 'line',
+      points: [
+        [0, 0],
+        [40, 20],
+      ],
+      startArrowhead: null,
+      endArrowhead: null,
+      roundness: null,
+    });
+    const roundedLine = makeEl({ ...line, roundness: { type: 2 } });
+    expect(computeAnswerFingerprint(freePrim, stateOf(), [roundedLine])).not.toBe(
+      computeAnswerFingerprint(freePrim, stateOf(), [line]),
+    );
+
+    const arrow = makeEl({
+      id: 'a1',
+      type: 'arrow',
+      points: [
+        [0, 0],
+        [40, 20],
+      ],
+      startArrowhead: null,
+      endArrowhead: 'arrow',
+      roundness: null,
+      elbowed: false,
+    });
+    const arrowBase = computeAnswerFingerprint(freePrim, stateOf(), [arrow]);
+    const roundedArrow = makeEl({ ...arrow, roundness: { type: 2 } });
+    expect(computeAnswerFingerprint(freePrim, stateOf(), [roundedArrow])).not.toBe(arrowBase);
+    const elbowedArrow = makeEl({ ...arrow, elbowed: true });
+    expect(computeAnswerFingerprint(freePrim, stateOf(), [elbowedArrow])).not.toBe(arrowBase);
+
+    const image = makeEl({
+      id: 'i1',
+      type: 'image',
+      fileId: 'f1',
+      scale: [1, 1],
+      crop: null,
+      roundness: null,
+    });
+    const roundedImage = makeEl({ ...image, roundness: { type: 3 } });
+    expect(computeAnswerFingerprint(freePrim, stateOf(), [roundedImage])).not.toBe(
+      computeAnswerFingerprint(freePrim, stateOf(), [image]),
+    );
+  });
+
+  it('rounds scene geometry to 1e-3 without rounding numeric widget values', () => {
+    const freePrim: AnswerFramePrimitive = { answer: 'mt-f', check: 'freehand' };
+    const x = 12.345;
+    const y = 20.6;
+    const base = makeEl({
+      id: 's1',
+      x,
+      y,
+      points: [
+        [0, 0],
+        [20, 10],
+      ],
+    });
+    const baseFp = computeAnswerFingerprint(freePrim, stateOf(), [base]);
+
+    // Floating-point drift (~1e-13) from move-and-move-back produces no false mismatch.
+    expect(x + 1e-13).not.toBe(x);
+    expect(
+      computeAnswerFingerprint(freePrim, stateOf(), [
+        makeEl({
+          ...base,
+          x: x + 1e-13,
+          y: y - 1e-13,
+          points: [
+            [0, 0],
+            [20 + 1e-13, 10 - 1e-13],
+          ],
+        }),
+      ]),
+    ).toBe(baseFp);
+
+    // Visible move of 0.01 changes the fingerprint.
+    const movedVisible = makeEl({ ...base, x: x + 0.01 });
+    expect(computeAnswerFingerprint(freePrim, stateOf(), [movedVisible])).not.toBe(baseFp);
+
+    // -0 and tiny negative values rounding to -0 normalize to 0.
+    const zeroFp = computeAnswerFingerprint(freePrim, stateOf(), [makeEl({ ...base, x: 0 })]);
+    expect(computeAnswerFingerprint(freePrim, stateOf(), [makeEl({ ...base, x: -0 })])).toBe(
+      zeroFp,
+    );
+    expect(computeAnswerFingerprint(freePrim, stateOf(), [makeEl({ ...base, x: -0.0001 })])).toBe(
+      zeroFp,
+    );
+
+    // Widget numbers are NOT rounded: 0.0001 and 0.0002 differ even with identical raw text.
+    const numPrim: AnswerFramePrimitive = { answer: 'mt-n', check: 'number' };
+    const w1 = computeAnswerFingerprint(
+      numPrim,
+      stateOf({
+        rawNumber: '0.0001',
+        numberStatus: 'valid',
+        value: { check: 'number', value: 0.0001 },
+      }),
+    );
+    const w2 = computeAnswerFingerprint(
+      numPrim,
+      stateOf({
+        rawNumber: '0.0001',
+        numberStatus: 'valid',
+        value: { check: 'number', value: 0.0002 },
+      }),
+    );
+    expect(w1).not.toBe(w2);
+  });
 });

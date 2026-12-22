@@ -1788,7 +1788,6 @@ describe('BoardController verdict knows the answer changed (BOARD-13)', () => {
     const finish1 = t.submitPending(t.num.answerId);
     t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
     expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(false);
-    expect(t.controller.hasSubmittedAnswer(t.num.answerId)).toBe(false);
     await finish1();
 
     // Changed between submit and show → stale.
@@ -2011,8 +2010,12 @@ describe('BoardController verdict knows the answer changed (BOARD-13)', () => {
     await finishVolatile();
   });
 
-  it('replaces fingerprint on repeated submit, refuses conflicting taskId, and keeps live stale behaviour', async () => {
+  it('replaces fingerprint, keeps it on conflict and showVerdict', async () => {
     const t = setup();
+    // Fresh verdict on a frame with no submit keeps existing behaviour (stale: false).
+    t.controller.showVerdict(t.makeVerdict(t.dir.answerId, 'mt-dir'));
+    expect(t.controller.verdictEntry(t.dir.answerId)?.stale).toBe(false);
+
     t.controller.setAnswerRawNumber(t.num.answerId, '10');
     t.controller.setAnswerConfidence(t.num.answerId, 'unsure');
 
@@ -2024,12 +2027,11 @@ describe('BoardController verdict knows the answer changed (BOARD-13)', () => {
     // Second submit replaces stored fingerprint with '20'.
     const finish2 = t.submitPending(t.num.answerId);
 
-    // Mismatched taskId is rejected with `conflict` without consuming the stored fingerprint.
+    // Mismatched taskId is rejected with `conflict` without dropping the stored fingerprint.
     expectBoardErrorCode(
       () => t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'wrong-task')),
       'conflict',
     );
-    expect(t.controller.hasSubmittedAnswer(t.num.answerId)).toBe(true);
 
     // Returning to '10' (old first submit) now differs from the second submit ('20') → stale.
     t.controller.setAnswerRawNumber(t.num.answerId, '10');
@@ -2037,93 +2039,136 @@ describe('BoardController verdict knows the answer changed (BOARD-13)', () => {
     expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(true);
     await finish2();
 
-    // Fresh verdict without a submit keeps existing behaviour (stale: false).
+    // Showing the same verdict again after the answer changed stays stale (fingerprint retained).
     t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
-    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(false);
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(true);
 
     // Live stale tracking still marks a shown verdict stale on subsequent edits.
-    t.controller.setAnswerRawNumber(t.num.answerId, '30');
-    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(true);
+    t.controller.setAnswerDirection(t.dir.answerId, 'left');
+    expect(t.controller.verdictEntry(t.dir.answerId)?.stale).toBe(true);
 
     // Clearing a previous verdict while a check is in flight keeps the submitted fingerprint.
     const finish3 = t.submitPending(t.num.answerId);
     t.controller.clearVerdict(t.num.answerId);
-    expect(t.controller.hasSubmittedAnswer(t.num.answerId)).toBe(true);
     t.controller.setAnswerRawNumber(t.num.answerId, '40');
     t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
     expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(true);
     await finish3();
 
-    // Synchronous showVerdict inside onCheck sees the stored fingerprint immediately.
+    // Synchronous showVerdict inside onCheck sees the stored fingerprint immediately and keeps it.
     expect(
       t.controller.submitCheck(t.num.answerId, () => {
         t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
       }),
     ).toBe(true);
     expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(false);
-    expect(t.controller.hasSubmittedAnswer(t.num.answerId)).toBe(false);
+    t.controller.setAnswerRawNumber(t.num.answerId, '50');
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(true);
+    t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(true);
     t.controller.dispose();
   });
 
-  it('cleans up stored fingerprints on frame removal, question replacement, failed submit, and unmount/dispose', async () => {
+  it('cleans up stored fingerprints on failed check, reset, removal, and dispose', async () => {
     const t = setup();
     t.controller.setAnswerRawNumber(t.num.answerId, '5');
     t.controller.setAnswerConfidence(t.num.answerId, 'confident');
 
-    // Sync throw clears its stored fingerprint.
+    // Sync throw clears its stored fingerprint (and keeps an already shown verdict untouched).
     expect(() =>
       t.controller.submitCheck(t.num.answerId, () => {
+        t.controller.setAnswerRawNumber(t.num.answerId, '6');
+        t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
         throw new Error('boom');
       }),
     ).toThrow('boom');
-    expect(t.controller.hasSubmittedAnswer(t.num.answerId)).toBe(false);
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(true);
+    t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num'));
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(false);
 
-    // Stale async rejection does not clear a newer submit's fingerprint.
-    let rejectOld: (err?: unknown) => void = () => {};
+    // Matching async rejection clears its fingerprint without altering an already shown verdict.
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    t.controller.submitCheck(
-      t.num.answerId,
-      () =>
-        new Promise<void>((_, reject) => {
-          rejectOld = reject;
-        }),
-    );
+    let rejectDir: (err?: unknown) => void = () => {};
+    t.controller.setAnswerDirection(t.dir.answerId, 'left');
+    t.controller.setAnswerConfidence(t.dir.answerId, 'unsure');
+    expect(
+      t.controller.submitCheck(
+        t.dir.answerId,
+        () =>
+          new Promise<void>((_, reject) => {
+            rejectDir = reject;
+          }),
+      ),
+    ).toBe(true);
+    t.controller.setAnswerDirection(t.dir.answerId, 'right');
+    t.controller.showVerdict(t.makeVerdict(t.dir.answerId, 'mt-dir'));
+    expect(t.controller.verdictEntry(t.dir.answerId)?.stale).toBe(true);
+    rejectDir(new Error('network'));
+    await flushMicrotasks();
+    expect(t.controller.verdictEntry(t.dir.answerId)?.stale).toBe(true);
+    t.controller.showVerdict(t.makeVerdict(t.dir.answerId, 'mt-dir'));
+    expect(t.controller.verdictEntry(t.dir.answerId)?.stale).toBe(false);
+
+    // Stale async rejection does not clear a newer submit's fingerprint, and question reset
+    // clears the old question's fingerprint.
+    let rejectOld: (err?: unknown) => void = () => {};
+    t.controller.setAnswerRawNumber(t.num.answerId, '5');
+    t.controller.setAnswerConfidence(t.num.answerId, 'confident');
+    expect(
+      t.controller.submitCheck(
+        t.num.answerId,
+        () =>
+          new Promise<void>((_, reject) => {
+            rejectOld = reject;
+          }),
+      ),
+    ).toBe(true);
     t.controller.doc.update({
       id: t.num.answerId,
       element: { answer: 'mt-num-2', check: 'number', unit: 'грн' },
     });
     t.controller.sync();
-    // Question replacement cleared the old fingerprint.
-    expect(t.controller.hasSubmittedAnswer(t.num.answerId)).toBe(false);
+    // Question replacement cleared the old '5' fingerprint.
+    t.controller.setAnswerRawNumber(t.num.answerId, '9');
+    t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num-2'));
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(false);
 
     t.controller.setAnswerRawNumber(t.num.answerId, '8');
     t.controller.setAnswerConfidence(t.num.answerId, 'confident');
     const finishNew = t.submitPending(t.num.answerId);
     rejectOld(new Error('late-failure'));
     await flushMicrotasks();
-    expect(t.controller.hasSubmittedAnswer(t.num.answerId)).toBe(true);
-    await finishNew();
     errorSpy.mockRestore();
+    // The newer submit's fingerprint ('8') survived the late rejection.
+    t.controller.setAnswerRawNumber(t.num.answerId, '12');
+    t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num-2'));
+    expect(t.controller.verdictEntry(t.num.answerId)?.stale).toBe(true);
+    await finishNew();
 
-    // Frame removal clears stored fingerprint.
-    t.controller.doc.revert({ added: t.controller.doc.get(t.num.answerId)! });
-    t.controller.sync();
-    expect(t.controller.hasSubmittedAnswer(t.num.answerId)).toBe(false);
-
-    // clearSubmittedAnswers (unmount) clears remaining stored fingerprints.
+    // Frame removal clears the removed frame's verdict/target without affecting another frame.
     t.controller.setAnswerDirection(t.dir.answerId, 'left');
     t.controller.setAnswerConfidence(t.dir.answerId, 'unsure');
     const finishDir = t.submitPending(t.dir.answerId);
-    expect(t.controller.hasSubmittedAnswer(t.dir.answerId)).toBe(true);
-    t.controller.clearSubmittedAnswers();
-    expect(t.controller.hasSubmittedAnswer(t.dir.answerId)).toBe(false);
+    t.controller.doc.revert({ added: t.controller.doc.get(t.num.answerId)! });
+    t.controller.sync();
+    expect(t.controller.verdictEntry(t.num.answerId)).toBeNull();
+    expectBoardErrorCode(
+      () => t.controller.showVerdict(t.makeVerdict(t.num.answerId, 'mt-num-2')),
+      'not_found',
+    );
+    t.controller.setAnswerDirection(t.dir.answerId, 'right');
+    t.controller.showVerdict(t.makeVerdict(t.dir.answerId, 'mt-dir'));
+    expect(t.controller.verdictEntry(t.dir.answerId)?.stale).toBe(true);
     await finishDir();
 
-    // dispose clears stored fingerprints too.
-    const finishDir2 = t.submitPending(t.dir.answerId);
-    expect(t.controller.hasSubmittedAnswer(t.dir.answerId)).toBe(true);
+    // dispose() clears remaining stored fingerprints.
+    t.controller.setAnswerChoice(t.ch.answerId, 'a');
+    t.controller.setAnswerConfidence(t.ch.answerId, 'unsure');
+    const finishCh = t.submitPending(t.ch.answerId);
     t.controller.dispose();
-    expect(t.controller.hasSubmittedAnswer(t.dir.answerId)).toBe(false);
-    await finishDir2();
+    t.controller.setAnswerChoice(t.ch.answerId, 'b');
+    t.controller.showVerdict(t.makeVerdict(t.ch.answerId, 'mt-choice'));
+    expect(t.controller.verdictEntry(t.ch.answerId)?.stale).toBe(false);
+    await finishCh();
   });
 });

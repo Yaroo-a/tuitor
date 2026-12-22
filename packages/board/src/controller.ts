@@ -164,8 +164,9 @@ export class BoardController {
   /** Frame id → token of the submit that is still in flight. */
   private readonly inFlightChecks = new Map<string, symbol>();
   /**
-   * Frame id → fingerprint captured at `submitCheck`, consumed by `showVerdict` to detect edits
-   * made while a check was running (BOARD-13).
+   * Frame id → fingerprint captured at `submitCheck`, retained until the next submit, a failed
+   * submit with the same token, frame removal, question reset, or `dispose()`, so `showVerdict`
+   * can detect edits made while a check was running (BOARD-13).
    */
   private readonly submittedFingerprints = new Map<
     string,
@@ -645,16 +646,6 @@ export class BoardController {
     }
   }
 
-  /** Whether a submitted answer fingerprint is currently stored for `frameId`. */
-  hasSubmittedAnswer(frameId: string): boolean {
-    return this.submittedFingerprints.has(frameId);
-  }
-
-  /** Drop stored submit fingerprints (called on unmount without disposing the curve animator). */
-  clearSubmittedAnswers(): void {
-    this.submittedFingerprints.clear();
-  }
-
   /**
    * Display a validated contract `Verdict` on an answer frame (HTML tutor overlay — never writes
    * to Excalidraw elements, undo history, or `snapshotFrame` PNGs). Replaces any previous verdict
@@ -662,7 +653,10 @@ export class BoardController {
    * `not_found`, and mismatched `taskId` with `conflict`.
    *
    * When a fingerprint was recorded at `submitCheck`, compares it with the current answer and
-   * shows the verdict as `stale` immediately if the answer changed in the meantime.
+   * shows the verdict as `stale` immediately if the answer changed in the meantime. The
+   * fingerprint is kept until the next submit, a failed submit with the same token, frame
+   * removal, question reset, or `dispose()`, so showing the verdict again still reflects the
+   * comparison against the submitted answer.
    */
   showVerdict(verdict: Verdict, frameId?: string): string {
     const parsed = parseVerdictInput(verdict, frameId);
@@ -686,7 +680,6 @@ export class BoardController {
     const submitted = this.submittedFingerprints.get(parsed.frameId);
     let stale = false;
     if (submitted !== undefined) {
-      this.submittedFingerprints.delete(parsed.frameId);
       const current = this.captureAnswerFingerprint(parsed.frameId);
       stale = current === null || current !== submitted.fingerprint;
     }

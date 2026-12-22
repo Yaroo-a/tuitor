@@ -36,28 +36,45 @@ const STUDENT_SIZED_FIELDS = ['width', 'height'] as const;
 
 const STUDENT_TYPE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   freedraw: [...STUDENT_SIZED_FIELDS, 'points', 'pressures', 'simulatePressure'],
-  line: [...STUDENT_SIZED_FIELDS, 'points', 'startArrowhead', 'endArrowhead'],
-  arrow: [...STUDENT_SIZED_FIELDS, 'points', 'startArrowhead', 'endArrowhead'],
+  line: [...STUDENT_SIZED_FIELDS, 'points', 'startArrowhead', 'endArrowhead', 'roundness'],
+  arrow: [
+    ...STUDENT_SIZED_FIELDS,
+    'points',
+    'startArrowhead',
+    'endArrowhead',
+    'roundness',
+    'elbowed',
+  ],
   text: ['text', 'fontSize', 'fontFamily', 'textAlign', 'verticalAlign'],
-  image: [...STUDENT_SIZED_FIELDS, 'fileId', 'scale', 'crop'],
+  image: [...STUDENT_SIZED_FIELDS, 'fileId', 'scale', 'crop', 'roundness'],
   rectangle: [...STUDENT_SIZED_FIELDS, 'roundness'],
   ellipse: [...STUDENT_SIZED_FIELDS, 'roundness'],
   diamond: [...STUDENT_SIZED_FIELDS, 'roundness'],
 };
 
-function normalizeValue(value: unknown): unknown {
+const GEOMETRY_PRECISION = 1000;
+
+function normalizeNumber(value: number, roundGeometry: boolean): number {
+  if (!Number.isFinite(value)) return value;
+  const normalized = roundGeometry
+    ? Math.round(value * GEOMETRY_PRECISION) / GEOMETRY_PRECISION
+    : value;
+  return Object.is(normalized, -0) ? 0 : normalized;
+}
+
+function normalizeValue(value: unknown, roundGeometry = false): unknown {
   if (value === undefined || value === null) return null;
-  if (typeof value === 'number') return Object.is(value, -0) ? 0 : value;
+  if (typeof value === 'number') return normalizeNumber(value, roundGeometry);
   if (typeof value !== 'object') return value;
   if (Array.isArray(value)) {
     const list = value as readonly unknown[];
-    return list.map((item) => normalizeValue(item));
+    return list.map((item) => normalizeValue(item, roundGeometry));
   }
   const record = value as Record<string, unknown>;
   const sorted: Record<string, unknown> = {};
   for (const key of Object.keys(record).sort()) {
     const item = record[key];
-    if (item !== undefined) sorted[key] = normalizeValue(item);
+    if (item !== undefined) sorted[key] = normalizeValue(item, roundGeometry);
   }
   return sorted;
 }
@@ -85,10 +102,10 @@ function serializeStudentElement(el: FingerprintElement): [string, Record<string
   const typeFields = STUDENT_TYPE_FIELDS[el.type] ?? STUDENT_SIZED_FIELDS;
   const fields: Record<string, unknown> = {};
   for (const key of STUDENT_COMMON_FIELDS) {
-    fields[key] = normalizeValue(record[key]);
+    fields[key] = normalizeValue(record[key], true);
   }
   for (const key of typeFields) {
-    fields[key] = normalizeValue(record[key]);
+    fields[key] = normalizeValue(record[key], true);
   }
   return [el.id, fields];
 }

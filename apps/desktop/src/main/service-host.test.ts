@@ -254,6 +254,30 @@ describe('ServiceHost', () => {
     expect(s.kill).toHaveBeenCalledTimes(1);
   });
 
+  it('shutdown waits for a stop already in flight (window close, then quit)', async () => {
+    let releaseKill!: () => void;
+    const { host, sessions, order } = makeHost();
+    await host.start();
+    await host.startSession();
+    const s = sessions[0]!;
+    s.kill.mockImplementationOnce(
+      () =>
+        new Promise<void>((r) => {
+          releaseKill = () => {
+            order.push('killed');
+            r();
+          };
+        }),
+    );
+    const stop = host.stopSession(); // window closed
+    const down = host.shutdown(); // quit right after
+    await new Promise((r) => setTimeout(r, 50));
+    expect(order).not.toContain('db-close');
+    releaseKill();
+    await Promise.all([stop, down]);
+    expect(order).toEqual(['db-open', 'board-listen', 'killed', 'board-close', 'db-close']);
+  });
+
   it('shutdown: kill the CLI, close the board channel, then the DB; idempotent; no new sessions', async () => {
     const { host, sessions, order, storageClose } = makeHost();
     await host.start();

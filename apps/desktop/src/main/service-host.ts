@@ -105,6 +105,7 @@ export class ServiceHost {
   #shutdown: Promise<void> | null = null;
   #active: ActiveSession | null = null;
   #starting: Promise<string> | null = null;
+  #stopping: Promise<void> | null = null;
 
   constructor(deps: ServiceHostDeps) {
     this.#deps = deps;
@@ -254,7 +255,15 @@ export class ServiceHost {
   }
 
   /** Cancel -> kill the CLI tree -> revoke the board channel. Safe to call any time. */
-  async stopSession(): Promise<void> {
+  stopSession(): Promise<void> {
+    // Window close and quit may both ask: the second caller waits for the same stop.
+    this.#stopping ??= this.#stopSession().finally(() => {
+      this.#stopping = null;
+    });
+    return this.#stopping;
+  }
+
+  async #stopSession(): Promise<void> {
     if (this.#starting) await this.#starting.catch(() => undefined);
     const active = this.#active;
     if (!active) return;

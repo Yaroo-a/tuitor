@@ -26,5 +26,10 @@
     "@tutor/ui": "workspace:*",
     "better-sqlite3": "13.2.0",
     "zod": "4.6.7"
+  },
+  "build": {
+    "asarUnpack": [
+      "**/node_modules/better-sqlite3/**"
+    ]
   }
 }

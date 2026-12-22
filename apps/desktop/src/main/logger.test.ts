@@ -95,4 +95,19 @@ describe('sanitizeLogText / createMemoryLogger', () => {
     expect(errorSummary(new TypeError('dump with secret'))).toBe('TypeError');
     expect(errorSummary('raw secret string')).toBe('string');
   });
+
+  it('errorSummary with frames adds where it was thrown, never the message or directories', () => {
+    const secret = 'secret 73.1945\n    at expectedAnswer (secret-opt-7f3:1:1)';
+    const line = errorSummary(new TypeError(secret), { frames: true });
+    expect(line).toMatch(/^TypeError < .*logger\.test\.ts:\d+:\d+/);
+    expect(line).not.toMatch(/73\.1945|secret-opt/);
+    expect(line).not.toMatch(/[\\/]main[\\/]/);
+
+    // The stack keeps the first message: when it cannot be found, no frames at all.
+    const changed = new Error('secret one');
+    void changed.stack;
+    changed.message = 'other text';
+    expect(errorSummary(changed, { frames: true })).toBe('Error');
+    expect(errorSummary('secret', { frames: true })).toBe('string');
+  });
 });

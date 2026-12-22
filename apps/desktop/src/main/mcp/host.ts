@@ -11,6 +11,7 @@ import {
   createUnconfiguredBoardBridge,
   startStdioServer,
   type BoardBridge,
+  type HostToolBridge,
 } from '@tutor/mcp-server';
 import { BOARD_IPC_ADDRESS_ENV, BOARD_IPC_TOKEN_ENV, BoardToken } from '../board-ipc-protocol.js';
 import { errorSummary } from '../logger.js';
@@ -27,6 +28,8 @@ function exitSoon(code: number): void {
 
 export interface HostBoardBridgeHandle {
   readonly bridge: BoardBridge;
+  /** Absent without a channel to main: host tools then answer `not_available`. */
+  readonly hostToolBridge?: HostToolBridge;
   close(): void;
 }
 
@@ -56,7 +59,11 @@ export async function connectHostBoardBridge(
         log('board channel closed by the app; exiting');
         options.onClosed?.();
       });
-      return { bridge: client.bridge, close: () => client.close() };
+      return {
+        bridge: client.bridge,
+        hostToolBridge: client.hostToolBridge,
+        close: () => client.close(),
+      };
     } catch (error) {
       log(`cannot reach the app board channel: ${errorSummary(error)}`);
       return {
@@ -85,7 +92,7 @@ export async function startMcpHost(
   const handle = await connectHostBoardBridge(env, options);
   options.beforeStart?.();
   // Keep `startStdioServer`'s safe default `onError`: SDK/zod parse errors can quote raw input.
-  startStdioServer({ bridge: handle.bridge });
+  startStdioServer({ bridge: handle.bridge, hostToolBridge: handle.hostToolBridge });
   return handle;
 }
 

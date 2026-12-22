@@ -1,18 +1,20 @@
 // Electron main process: one window, sandboxed renderer without Node, offline security policy,
 // Chromium switches from config (ADR 0001), config store, typed event bus and IPC (ADR 0010/0011),
-// and the service host (SHELL-03, ADR 0012): file log, storage, board channel for the MCP server
-// process, the ACP session, graceful shutdown.
+// the service host (SHELL-03, ADR 0012): file log, storage, board channel for the MCP server
+// process, the ACP session, graceful shutdown; and the lesson host on top of it (ADR 0015).
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAgentProvider, createToolAllowlistHandler } from '@tutor/agent-bridge';
+import { M1_TOOL_NAMES } from '@tutor/mcp-server';
 import { app, BrowserWindow, ipcMain, session } from 'electron';
 import { BoardCommandBroker, DEFAULT_BOARD_COMMAND_TIMEOUT_MS } from './board-command-broker.js';
 import { BoardIpcServer, createBrokerCommandHandler } from './board-ipc-server.js';
 import { ConfigStore } from './config-store.js';
 import { emitConfigLoadFailed, EventBus } from './event-bus.js';
-import { createAppHandlers, serviceHostAgentDeps } from './handlers.js';
+import { createAppHandlers, lessonHostDeps, serviceHostAgentDeps } from './handlers.js';
 import { registerIpcHandlers } from './ipc.js';
+import { LessonHost } from './lesson-host.js';
 import { errorSummary, FileLogger } from './logger.js';
 import { chromiumSwitches } from './platform-switches.js';
 import { createDevCspNonceSource, devServerOrigin } from './security.js';
@@ -64,14 +66,16 @@ let mainWindow: BrowserWindow | null = null;
 const rendererTarget = () =>
   mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null;
 
-const boardChannel = new BoardIpcServer({
+const boardChannel: BoardIpcServer = new BoardIpcServer({
   logger,
-  handleCommand: createBrokerCommandHandler(boardCommands, rendererTarget, logger),
+  handleCommand: (command) => lessons.handleBoardCommand(command),
+  handleTool: (toolName, input) => lessons.handleTool(toolName, input),
 });
 
 // Built next to this file by electron.vite.config.ts: `mcp-server.js` (run by the agent CLI
-// through this same Electron binary in Node mode) and `db/migrations/*.sql`.
-const host = new ServiceHost({
+// through this same Electron binary in Node mode), `db/migrations/*.sql`, `lesson/templates/*.json`
+// and `lesson/prompts/*.md`.
+const host: ServiceHost = new ServiceHost({
   userDataDir,
   getConfig: () => configStore.getConfig(),
   logger,
@@ -95,9 +99,18 @@ const host = new ServiceHost({
       cwd,
       onDiagnostic: (message) => logger.warn('agent', message),
     }),
-  createPermissionHandler: (serverName) => createToolAllowlistHandler(serverName),
+  createPermissionHandler: (serverName) => createToolAllowlistHandler(serverName, M1_TOOL_NAMES),
   pushAgentEvent: createAgentEventPusher(rendererTarget),
   pushAgentTurn: createAgentTurnPusher(rendererTarget),
+});
+
+const lessons = new LessonHost({
+  host,
+  getConfig: () => configStore.getConfig(),
+  templatesDir: join(__dirname, 'lesson', 'templates'),
+  promptsDir: join(__dirname, 'lesson', 'prompts'),
+  drawOnBoard: createBrokerCommandHandler(boardCommands, rendererTarget, logger),
+  logger,
 });
 
 // Switches must be set before `ready` (ADR 0001).
@@ -121,17 +134,6 @@ const policy = { devOrigin: devServerOrigin(devUrl ?? undefined) };
 
 app.on('web-contents-created', (_event, contents) => hardenWebContents(contents));
 
-// Test seam for e2e only (never in a packaged app): the lesson flow that starts a session from
-// the UI is not wired yet, so e2e starts it from the main process via Playwright.
-if (!app.isPackaged && process.env['TUTOR_E2E_HOOKS'] === '1') {
-  (globalThis as { __tutorE2E?: unknown }).__tutorE2E = {
-    startSession: () => host.startSession(),
-    stopSession: () => host.stopSession(),
-    status: () => host.status(),
-    logFile: logger.file,
-  };
-}
-
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -151,16 +153,23 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow = win;
     const webContentsId = win.webContents.id;
     const detachBus = eventBus.attachPushTarget(win.webContents);
-    win.webContents.on('render-process-gone', (_e, details) =>
-      logger.error('window', `renderer gone: ${details.reason}`),
-    );
+    // The board lives in the page, so a lesson ends with it: no CLI keeps running without it.
+    const endLesson = (): void => {
+      void lessons.stop();
+      boardCommands.dispose();
+    };
+    // A committed page load: Ctrl+R here (navigation elsewhere is blocked before the commit). The
+    // first load of the window finds no lesson.
+    win.webContents.on('did-navigate', endLesson);
+    win.webContents.on('render-process-gone', (_e, details) => {
+      logger.error('window', `renderer gone: ${details.reason}`);
+      endLesson();
+    });
     win.on('closed', () => {
       detachBus();
       devCspNonces.delete(webContentsId);
-      boardCommands.dispose();
       if (mainWindow === win) mainWindow = null;
-      // The session belongs to this window's lesson: no CLI keeps running without it.
-      void host.stopSession();
+      endLesson();
     });
     if (smoke) {
       const watched = watchContents(win.webContents);
@@ -175,7 +184,12 @@ if (!app.requestSingleInstanceLock()) {
     applySessionSecurity(session.defaultSession, paths, policy, devCspNonces);
     registerIpcHandlers(
       ipcMain,
-      createAppHandlers({ configStore, boardCommands, ...serviceHostAgentDeps(host) }),
+      createAppHandlers({
+        configStore,
+        boardCommands,
+        ...serviceHostAgentDeps(host),
+        ...lessonHostDeps(lessons),
+      }),
       (event) => isTrustedIpcSender(event, paths, policy),
       { logError: logAs('ipc') },
     );

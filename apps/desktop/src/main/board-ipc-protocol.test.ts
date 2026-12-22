@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ClientMessage, encodeMessage, LineDecoder, ResultMessage } from './board-ipc-protocol.js';
+import {
+  ClientMessage,
+  encodeMessage,
+  LineDecoder,
+  ResultMessage,
+  ServerMessage,
+} from './board-ipc-protocol.js';
 
 describe('LineDecoder', () => {
   it('splits JSON lines across chunk boundaries and skips blank lines', () => {
@@ -128,5 +134,21 @@ describe('messages', () => {
     };
     expect(ResultMessage.parse(JSON.parse(encodeMessage(result)))).toEqual(result);
     expect(encodeMessage(result).endsWith('\n')).toBe(true);
+  });
+});
+
+describe('host tool messages', () => {
+  it('accepts only the two host tools and a closed result envelope', () => {
+    const tool = { t: 'tool', requestId: 'r1', toolName: 'lesson_set_micro_task', input: {} };
+    expect(ClientMessage.safeParse(tool).success).toBe(true);
+    expect(ClientMessage.safeParse({ ...tool, toolName: 'submit_verdict' }).success).toBe(true);
+    expect(ClientMessage.safeParse({ ...tool, toolName: 'board_add_frame' }).success).toBe(false);
+    expect(ClientMessage.safeParse({ ...tool, extra: 1 }).success).toBe(false);
+
+    const result = (value: unknown) =>
+      ServerMessage.safeParse({ t: 'tool-result', requestId: 'r1', result: value }).success;
+    expect(result({ ok: true, output: {} })).toBe(true);
+    expect(result({ ok: false, error: { code: 'c', message: 'm' } })).toBe(true);
+    expect(result({ ok: false, error: { code: 'c', message: 'm', input: {} } })).toBe(false);
   });
 });

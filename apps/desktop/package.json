@@ -21,6 +21,7 @@
   "dependencies": {
     "@tutor/agent-bridge": "workspace:*",
     "@tutor/contracts": "workspace:*",
+    "@tutor/lesson": "workspace:*",
     "@tutor/mcp-server": "workspace:*",
     "@tutor/storage": "workspace:*",
     "@tutor/ui": "workspace:*",

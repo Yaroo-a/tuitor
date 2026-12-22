@@ -221,6 +221,9 @@ importers:
       '@tutor/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@tutor/lesson':
+        specifier: workspace:*
+        version: link:../../packages/lesson
       '@tutor/mcp-server':
         specifier: workspace:*
         version: link:../../packages/mcp-server

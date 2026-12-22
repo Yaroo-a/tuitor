@@ -10,8 +10,13 @@
 //   client -> main: {"t":"hello","token":"…"}            first line, within AUTH_TIMEOUT_MS
 //   client -> main: {"t":"command","requestId":"…","command":{…}}
 //   main -> client: {"t":"result","requestId":"…","result":{…}}
+//   client -> main: {"t":"tool","requestId":"…","toolName":"…","input":{…}}     (ADR 0015)
+//   main -> client: {"t":"tool-result","requestId":"…","result":{…}}
+// `tool` carries the host tools of `@tutor/mcp-server` (`lesson_set_micro_task`,
+// `submit_verdict`). Its input holds the reference answer: it is never logged on either side.
 // This is an internal protocol of `apps/desktop` (both ends live here), not a package contract.
 import { BoardCommand, BoardCommandResult, IpcCorrelationId } from '@tutor/contracts';
+import { HOST_TOOL_NAMES } from '@tutor/mcp-server';
 import { z } from 'zod';
 
 /** Environment variables the MCP process reads (and deletes) at start. */
@@ -33,7 +38,14 @@ export const CommandMessage = z.strictObject({
   requestId: IpcCorrelationId,
   command: BoardCommand,
 });
-export const ClientMessage = z.discriminatedUnion('t', [HelloMessage, CommandMessage]);
+/** `input` is validated by main against the tool's contract; a bad one is refused, not dropped. */
+export const ToolMessage = z.strictObject({
+  t: z.literal('tool'),
+  requestId: IpcCorrelationId,
+  toolName: z.enum(HOST_TOOL_NAMES),
+  input: z.unknown(),
+});
+export const ClientMessage = z.discriminatedUnion('t', [HelloMessage, CommandMessage, ToolMessage]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
 export const ResultMessage = z.strictObject({
@@ -42,6 +54,23 @@ export const ResultMessage = z.strictObject({
   result: BoardCommandResult,
 });
 export type ResultMessage = z.infer<typeof ResultMessage>;
+
+/** Envelope only: the MCP side validates `output` and `error` before the model sees them. */
+export const ToolResultMessage = z.strictObject({
+  t: z.literal('tool-result'),
+  requestId: IpcCorrelationId,
+  result: z.discriminatedUnion('ok', [
+    z.strictObject({ ok: z.literal(true), output: z.unknown() }),
+    z.strictObject({
+      ok: z.literal(false),
+      error: z.strictObject({ code: z.string(), message: z.string() }),
+    }),
+  ]),
+});
+export type ToolResultMessage = z.infer<typeof ToolResultMessage>;
+
+export const ServerMessage = z.discriminatedUnion('t', [ResultMessage, ToolResultMessage]);
+export type ServerMessage = z.infer<typeof ServerMessage>;
 
 export type LineResult =
   | { readonly ok: true; readonly value: unknown }
@@ -112,6 +141,6 @@ function parseLine(line: string): LineResult {
   }
 }
 
-export function encodeMessage(message: ClientMessage | ResultMessage): string {
+export function encodeMessage(message: ClientMessage | ServerMessage): string {
   return `${JSON.stringify(message)}\n`;
 }

@@ -1103,6 +1103,12 @@ describe('prompts are driven by template data and contract constants', () => {
     expect(second).toContain('Підсумок');
   });
 
+  it('loads the same prompt text from CRLF files', async () => {
+    await writeFile(path.join(tmp, 'tutor-system.md'), 'a\r\n\r\nb\r\n');
+    await writeFile(path.join(tmp, 'stage.md'), 'c\r\nd');
+    expect(await loadTutorPrompts(tmp)).toEqual({ system: 'a\n\nb\n', stage: 'c\nd' });
+  });
+
   it('only whitelisted placeholders: unfilled text is an error', () => {
     expect(() => renderPromptText('a {{missing}}', {})).toThrow(/missing/);
   });

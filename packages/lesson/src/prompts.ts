@@ -29,7 +29,12 @@ export async function loadTutorPrompts(
     readFile(path.join(promptsDir, 'tutor-system.md'), 'utf8'),
     readFile(path.join(promptsDir, 'stage.md'), 'utf8'),
   ]);
-  return { system, stage };
+  return { system: toLf(system), stage: toLf(stage) };
+}
+
+/** A Windows checkout may have CRLF files; the model must get the same prompt on every OS. */
+function toLf(text: string): string {
+  return text.replace(/\r\n/g, '\n');
 }
 
 /** Replaces `{{name}}` placeholders. Unknown placeholders are an error, not silent blanks. */

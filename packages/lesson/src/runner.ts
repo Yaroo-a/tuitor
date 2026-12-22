@@ -54,6 +54,14 @@ export type ToolReportRejectionCode =
   | 'task_already_submitted'
   | 'task_frame_mismatch';
 
+/**
+ * Outcome returned by `reportToolResult()`.
+ *
+ * Note on `task_frame_mismatch`: this rejection is returned **after** the runner has already
+ * updated state (recorded the task or answer frame and set `activeTask: null` with
+ * `stallReason: 'task_frame_mismatch'`). The board/task side effect did happen; the host should
+ * tell the model to fix the check type, not to repeat the same call blindly.
+ */
 export type ToolReportOutcome =
   | { readonly accepted: true }
   | {
@@ -181,15 +189,22 @@ export class LessonRunner {
    *   rejected with `lesson_mismatch`.
    * - Re-registering a task id whose answer was already submitted is rejected with
    *   `task_already_submitted`.
-   * - Reports outside an active stage turn (`phase !== 'agent_turn'`) are rejected with
-   *   `no_active_turn` so ended turns never corrupt current state. Note: `ToolResultReport` has
-   *   no `turnId`/`stageId`/`callId`, so the host must not deliver delayed in-flight reports
-   *   from a previous stage after a new turn starts.
+   * - Only `lesson_set_micro_task`, `board_add_frame`, and `board_add_answer_frame` are tracked.
+   *   Reports for all other valid catalog tools (e.g. `submit_verdict`, chat, other board tools)
+   *   are accepted as a no-op in every phase.
+   * - `lesson_set_micro_task` and `board_add_answer_frame` outside an active stage turn
+   *   (`phase !== 'agent_turn'`) are rejected with `no_active_turn` so ended turns never corrupt
+   *   current state. `board_add_frame` outside `agent_turn` (e.g. the model draws while the
+   *   student is answering or during a check) is a legitimate board action, so it is accepted as
+   *   a no-op without changing stage state. Note: `ToolResultReport` has no
+   *   `turnId`/`stageId`/`callId`, so the host must not deliver delayed in-flight reports from a
+   *   previous stage after a new turn starts.
    * - Re-registering an unsubmitted task replaces it for the current stage. If an answer frame
    *   already references that task id, check types are re-validated immediately: a match updates
    *   `activeTask` (public projection) and clears any previous mismatch; a mismatch sets
    *   `activeTask: null`, `stallReason: 'task_frame_mismatch'`, and returns
-   *   `task_frame_mismatch`.
+   *   `task_frame_mismatch` (the side effect already happened — tell the model to fix the check
+   *   type, not to repeat the call blindly).
    */
   reportToolResult(call: ToolResultReport): ToolReportOutcome {
     const parsed = parseToolResultReport(call);
@@ -228,13 +243,16 @@ export class LessonRunner {
       return ACCEPTED;
     }
 
-    if (this.#state.phase !== 'agent_turn') {
-      return reject('no_active_turn', 'No stage turn is active.');
+    if (report.toolName === ADD_FRAME) {
+      if (this.#state.phase !== 'agent_turn') return ACCEPTED;
+      this.#patch({ activeFrameId: report.output.id });
+      return ACCEPTED;
     }
 
-    if (report.toolName === ADD_FRAME) {
-      this.#patch({ activeFrameId: report.output.id });
-    } else if (report.toolName === ADD_ANSWER_FRAME) {
+    if (report.toolName === ADD_ANSWER_FRAME) {
+      if (this.#state.phase !== 'agent_turn') {
+        return reject('no_active_turn', 'No stage turn is active.');
+      }
       this.#patch({
         answerFrame: {
           frameId: report.output.id,
@@ -248,7 +266,11 @@ export class LessonRunner {
           'Micro-task check type does not match the answer frame.',
         );
       }
+      return ACCEPTED;
     }
+
+    // Untracked catalog tools (e.g. submit_verdict, other board/materials/learner tools) are
+    // accepted as a no-op in every phase.
     return ACCEPTED;
   }
 
@@ -332,8 +354,9 @@ export class LessonRunner {
    * Checks the student's answer. number/direction/choice are graded here by code; freehand
    * (`answer` omitted) yields `needs_model` for the «Перевір» flow (AGENT-05).
    *
-   * Returns the full `CheckResult` (including `rubric` for host/model grading of freehand tasks);
-   * public state (`getState().lastCheck`) stores only the student-safe `PublicCheckResult`.
+   * Returns the full `CheckResult` (including `rubric` for host/model grading of freehand tasks).
+   * Never send the returned value over IPC or write it to logs; use `getState().lastCheck`
+   * (student-safe `PublicCheckResult`) instead.
    */
   submitAnswer(answer?: AnswerValue | null): CheckResult {
     const { phase, activeTask, answerFrame, hintLevel } = this.#state;

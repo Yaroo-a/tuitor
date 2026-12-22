@@ -166,6 +166,22 @@ function collectSecrets(strings: readonly string[], targets: readonly string[]):
   return found;
 }
 
+function assertNoForbiddenKeys(serialized: string): void {
+  expect(serialized).not.toContain('"expectedAnswer"');
+  expect(serialized).not.toContain('"tolerance"');
+  expect(serialized).not.toContain('"hints"');
+  expect(serialized).not.toContain('"rubric"');
+}
+
+function captureSubmitError(runner: LessonRunner): string {
+  try {
+    runner.submitAnswer();
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  throw new Error('Expected submitAnswer() without an answer to throw.');
+}
+
 describe('LessonRunner on CONTRACT-08 with fakeSession', () => {
   it('reaches awaiting_answer via lesson_set_micro_task and stores only PublicMicroTask', async () => {
     const h = await makeHarness({
@@ -554,15 +570,16 @@ describe('LessonRunner on CONTRACT-08 with fakeSession', () => {
       { lessonId: LESSON_ID },
     );
 
-    // Before any turn starts (idle)
+    // Before any turn starts (idle), board_add_frame is accepted as a no-op without mutating state.
     expect(
       h.runner.reportToolResult({
         toolName: 'board_add_frame',
         input: { element: { frame: 'stale' } },
         output: { id: 'frame-stale' },
       }),
-    ).toMatchObject({ accepted: false, code: 'no_active_turn' });
+    ).toEqual({ accepted: true });
     expect(h.runner.getState().phase).toBe('idle');
+    expect(h.runner.getState().activeFrameId).toBeNull();
 
     // Stage 1 registers task-1 without an answer frame and stalls.
     const s1 = await h.runner.runStage('case');
@@ -579,10 +596,29 @@ describe('LessonRunner on CONTRACT-08 with fakeSession', () => {
     ).toMatchObject({ accepted: false, code: 'no_active_turn' });
     expect(h.runner.getState().answerFrame).toBeNull();
 
+    // Unsubmitted task registration after ended turn must also be rejected and ignored.
+    expect(
+      h.runner.reportToolResult({
+        toolName: 'lesson_set_micro_task',
+        input: { lessonId: LESSON_ID, task: { ...numberTask, id: 'task-late' } },
+        output: { taskId: 'task-late', check: 'number' },
+      }),
+    ).toMatchObject({ accepted: false, code: 'no_active_turn' });
+
     // Unsubmitted task from stage 1 does not satisfy an answer frame in stage 2.
     const s2 = await h.runner.runStage('case');
     expect(s2.phase).toBe('stalled');
     expect(s2.stallReason).toBe('task_not_registered');
+
+    // Late registration of the missing task while stalled must be rejected without mutating state.
+    expect(
+      h.runner.reportToolResult({
+        toolName: 'lesson_set_micro_task',
+        input: { lessonId: LESSON_ID, task: numberTask },
+        output: { taskId: 'task-1', check: 'number' },
+      }),
+    ).toMatchObject({ accepted: false, code: 'no_active_turn' });
+    expect(h.runner.getState().activeTask).toBeNull();
 
     // Lesson id mismatch is rejected even during an active turn.
     const wrongLesson = await makeHarness(
@@ -593,6 +629,140 @@ describe('LessonRunner on CONTRACT-08 with fakeSession', () => {
     );
     await wrongLesson.runner.runStage('case');
     expect(wrongLesson.outcomes[1]).toMatchObject({ accepted: false, code: 'lesson_mismatch' });
+  });
+
+  it('handles tools outside agent_turn in idle, awaiting_answer, and needs_model', async () => {
+    const submitVerdictReport: ToolResultReport = {
+      toolName: 'submit_verdict',
+      input: {
+        taskId: 'task-1',
+        frameId: 'answer-1',
+        status: 'correct',
+        summary: 'Добре пояснено.',
+      },
+      output: {
+        accepted: true,
+        taskId: 'task-1',
+        status: 'correct',
+        recordedEvidence: true,
+      },
+    };
+    const addTextReport: ToolResultReport = {
+      toolName: 'board_add_text',
+      input: { frameId: 'frame-1', element: { text: 'Коментар' } },
+      output: { id: 'text-extra' },
+    };
+    const addFrameReport: ToolResultReport = {
+      toolName: 'board_add_frame',
+      input: { element: { frame: 'Додатковий фрейм' } },
+      output: { id: 'frame-extra' },
+    };
+    const addAnswerFrameReport: ToolResultReport = {
+      toolName: 'board_add_answer_frame',
+      input: { frameId: 'frame-1', element: { answer: 'task-2', check: 'number' } },
+      output: { id: 'answer-extra' },
+    };
+    const unsubmittedTask2: MicroTask = { ...numberTask, id: 'task-2' };
+    const setTask2Report: ToolResultReport = {
+      toolName: 'lesson_set_micro_task',
+      input: { task: unsubmittedTask2 },
+      output: { taskId: 'task-2', check: 'number' },
+    };
+
+    const assertOutsideTurnRules = (runner: LessonRunner): void => {
+      const before = runner.getState();
+      expect(runner.reportToolResult(submitVerdictReport)).toEqual({ accepted: true });
+      expect(runner.reportToolResult(addTextReport)).toEqual({ accepted: true });
+      expect(runner.reportToolResult(addFrameReport)).toEqual({ accepted: true });
+      expect(runner.reportToolResult(setTask2Report)).toMatchObject({
+        accepted: false,
+        code: 'no_active_turn',
+      });
+      expect(runner.reportToolResult(addAnswerFrameReport)).toMatchObject({
+        accepted: false,
+        code: 'no_active_turn',
+      });
+      expect(runner.getState()).toEqual(before);
+    };
+
+    // idle
+    const idleH = await makeHarness({ turns: [] });
+    expect(idleH.runner.getState().phase).toBe('idle');
+    assertOutsideTurnRules(idleH.runner);
+
+    // awaiting_answer (also verifies replacing the active task is rejected)
+    const awaitingH = await makeHarness({
+      turns: [
+        {
+          steps: [
+            frameStep(),
+            setTaskStep(numberTask),
+            answerFrameStep({ answer: 'task-1', check: 'number' }),
+          ],
+        },
+      ],
+    });
+    const awaitingState = await awaitingH.runner.runStage('case');
+    expect(awaitingState.phase).toBe('awaiting_answer');
+    assertOutsideTurnRules(awaitingH.runner);
+    expect(
+      awaitingH.runner.reportToolResult({
+        toolName: 'lesson_set_micro_task',
+        input: {
+          task: {
+            ...numberTask,
+            prompt: 'Підмінене питання?',
+            expectedAnswer: { check: 'number', value: 99 },
+          },
+        },
+        output: { taskId: 'task-1', check: 'number' },
+      }),
+    ).toMatchObject({ accepted: false, code: 'no_active_turn' });
+    expect(awaitingH.runner.getState()).toEqual(awaitingState);
+    const originalCheck = awaitingH.runner.submitAnswer({ check: 'number', value: 12 });
+    expect(originalCheck.kind === 'verdict' && originalCheck.verdict.status).toBe('correct');
+
+    // needs_model
+    const needsModelH = await makeHarness({
+      turns: [
+        {
+          steps: [
+            frameStep(),
+            setTaskStep(freehandTask),
+            answerFrameStep({ answer: 'task-1', check: 'freehand' }),
+          ],
+        },
+      ],
+    });
+    await needsModelH.runner.runStage('case');
+    const freeResult = needsModelH.runner.submitAnswer();
+    expect(freeResult.kind).toBe('needs_model');
+    expect(needsModelH.runner.getState().phase).toBe('needs_model');
+    assertOutsideTurnRules(needsModelH.runner);
+  });
+
+  it('resets answerFrame at the start of runStage', async () => {
+    const h = await makeHarness({
+      turns: [
+        {
+          steps: [
+            frameStep(),
+            setTaskStep(numberTask),
+            answerFrameStep({ answer: 'task-1', check: 'number' }),
+          ],
+        },
+        {
+          steps: [frameStep('Крок 2')],
+        },
+      ],
+    });
+    const s1 = await h.runner.runStage('case');
+    expect(s1.answerFrame).toEqual({ frameId: 'answer-1', taskId: 'task-1', check: 'number' });
+
+    const s2 = await h.runner.runStage('case');
+    expect(s2.answerFrame).toBeNull();
+    expect(s2.phase).toBe('stalled');
+    expect(s2.stallReason).toBe('no_answer_frame');
   });
 
   it('never leaks expected answers, tolerance, hints, or rubric in states, errors, or later prompts', async () => {
@@ -659,10 +829,12 @@ describe('LessonRunner on CONTRACT-08 with fakeSession', () => {
     const s1 = await h.runner.runStage('case');
     const wrongNum = h.runner.submitAnswer({ check: 'number', value: 1 });
     expect(wrongNum.kind === 'verdict' && wrongNum.verdict.status).toBe('wrong');
+    const afterWrongNum = h.runner.getState();
 
     const s2 = await h.runner.runStage('case');
     const freeRes = h.runner.submitAnswer();
     expect(freeRes.kind).toBe('needs_model');
+    const afterFree = h.runner.getState();
 
     await h.runner.runStage('summary');
 
@@ -687,7 +859,9 @@ describe('LessonRunner on CONTRACT-08 with fakeSession', () => {
     const serializedStates = [
       ...h.states.map((st) => JSON.stringify(st)),
       JSON.stringify(s1),
+      JSON.stringify(afterWrongNum),
       JSON.stringify(s2),
+      JSON.stringify(afterFree),
       JSON.stringify(h.runner.getState()),
     ];
     const laterPrompts = h.session.promptTexts.slice(1);
@@ -696,11 +870,176 @@ describe('LessonRunner on CONTRACT-08 with fakeSession', () => {
     expect(collectSecrets(secrets, thrownMessages)).toEqual([]);
     expect(collectSecrets(secrets, laterPrompts)).toEqual([]);
     for (const serialized of serializedStates) {
-      expect(serialized).not.toContain('"expectedAnswer"');
-      expect(serialized).not.toContain('"tolerance"');
-      expect(serialized).not.toContain('"hints"');
-      expect(serialized).not.toContain('"rubric"');
+      assertNoForbiddenKeys(serialized);
     }
+  });
+
+  it('does not leak secrets in public state lastCheck for number, direction, and choice', async () => {
+    const hint1 = 'SECRET-CHECK-HINT-1122';
+    const hint2 = 'SECRET-CHECK-DIR-3344';
+    const hiddenHints = [hint1, hint2];
+    const numExpected = '731948';
+    const numTolerance = '42.125';
+    const choiceExpectedId = 'opt-secret-7924';
+    const choiceExpectedLabel = 'Зсув-секрет-7924';
+
+    const secretNum: MicroTask = {
+      id: 'task-num-1',
+      conceptId: 'demand-shift',
+      check: 'number',
+      prompt: 'Знайди кількість.',
+      tolerance: 42.125,
+      expectedAnswer: { check: 'number', value: 731948 },
+      hints: [
+        { level: 'hint', text: hint1 },
+        { level: 'direction', text: hint2 },
+      ],
+    };
+    const secretDir: MicroTask = {
+      id: 'task-dir-1',
+      conceptId: 'demand-shift',
+      check: 'direction',
+      prompt: 'Куди зсунеться крива?',
+      directions: ['left', 'right'],
+      expectedAnswer: { check: 'direction', value: 'right' },
+      hints: [
+        { level: 'hint', text: hint1 },
+        { level: 'direction', text: hint2 },
+      ],
+    };
+    const secretChoice: MicroTask = {
+      id: 'task-choice-1',
+      conceptId: 'demand-shift',
+      check: 'choice',
+      prompt: 'Обери варіант.',
+      options: [
+        { id: 'opt-wrong-1', label: 'Рух уздовж кривої' },
+        { id: choiceExpectedId, label: choiceExpectedLabel },
+      ],
+      expectedAnswer: { check: 'choice', optionId: choiceExpectedId },
+      hints: [
+        { level: 'hint', text: hint1 },
+        { level: 'direction', text: hint2 },
+      ],
+    };
+
+    const runCodeTask = async (
+      task: MicroTask,
+      frameElement: Record<string, unknown>,
+    ): Promise<TestHarness> => {
+      const h = await makeHarness({
+        turns: [{ steps: [frameStep(), setTaskStep(task), answerFrameStep(frameElement)] }],
+      });
+      await h.runner.runStage('case');
+      return h;
+    };
+
+    // number: wrong, correct, no answer
+    const numWrongH = await runCodeTask(secretNum, { answer: 'task-num-1', check: 'number' });
+    const numWrong = numWrongH.runner.submitAnswer({ check: 'number', value: 1 });
+    expect(numWrong.kind === 'verdict' && numWrong.verdict.status).toBe('wrong');
+    const numWrongStateJson = JSON.stringify(numWrongH.runner.getState());
+    assertNoForbiddenKeys(numWrongStateJson);
+    expect(
+      collectSecrets([numExpected, numTolerance, ...hiddenHints], [numWrongStateJson]),
+    ).toEqual([]);
+
+    const numCorrectH = await runCodeTask(secretNum, { answer: 'task-num-1', check: 'number' });
+    const numCorrect = numCorrectH.runner.submitAnswer({ check: 'number', value: 731948 });
+    expect(numCorrect.kind === 'verdict' && numCorrect.verdict.status).toBe('correct');
+    // A correct answer naturally equals the student's own input; assert only hidden fields.
+    const numCorrectStateJson = JSON.stringify(numCorrectH.runner.getState());
+    assertNoForbiddenKeys(numCorrectStateJson);
+    expect(collectSecrets([numTolerance, ...hiddenHints], [numCorrectStateJson])).toEqual([]);
+
+    const numEmptyH = await runCodeTask(secretNum, { answer: 'task-num-1', check: 'number' });
+    const numEmptyErr = captureSubmitError(numEmptyH.runner);
+    const numEmptyState = numEmptyH.runner.getState();
+    expect(numEmptyState.lastCheck).toBeNull();
+    const numEmptyStateJson = JSON.stringify(numEmptyState);
+    assertNoForbiddenKeys(numEmptyStateJson);
+    expect(
+      collectSecrets([numExpected, numTolerance, ...hiddenHints], [numEmptyErr, numEmptyStateJson]),
+    ).toEqual([]);
+
+    // direction: wrong, correct, no answer
+    const dirFrame = { answer: 'task-dir-1', check: 'direction', directions: ['left', 'right'] };
+    const dirWrongH = await runCodeTask(secretDir, dirFrame);
+    const dirWrong = dirWrongH.runner.submitAnswer({ check: 'direction', value: 'left' });
+    expect(dirWrong.kind === 'verdict' && dirWrong.verdict.status).toBe('wrong');
+    const dirWrongState = dirWrongH.runner.getState();
+    const dirWrongStateJson = JSON.stringify(dirWrongState);
+    const dirWrongCheckJson = JSON.stringify(dirWrongState.lastCheck);
+    assertNoForbiddenKeys(dirWrongStateJson);
+    // activeTask.directions legitimately lists all offered slugs; check the slug on lastCheck.
+    expect(collectSecrets(['праворуч', ...hiddenHints], [dirWrongStateJson])).toEqual([]);
+    expect(collectSecrets(['right', 'праворуч'], [dirWrongCheckJson])).toEqual([]);
+
+    const dirCorrectH = await runCodeTask(secretDir, dirFrame);
+    const dirCorrect = dirCorrectH.runner.submitAnswer({ check: 'direction', value: 'right' });
+    expect(dirCorrect.kind === 'verdict' && dirCorrect.verdict.status).toBe('correct');
+    // A correct answer naturally equals the student's own input; assert only hidden fields.
+    const dirCorrectStateJson = JSON.stringify(dirCorrectH.runner.getState());
+    assertNoForbiddenKeys(dirCorrectStateJson);
+    expect(collectSecrets(hiddenHints, [dirCorrectStateJson])).toEqual([]);
+
+    const dirEmptyH = await runCodeTask(secretDir, dirFrame);
+    const dirEmptyErr = captureSubmitError(dirEmptyH.runner);
+    const dirEmptyState = dirEmptyH.runner.getState();
+    expect(dirEmptyState.lastCheck).toBeNull();
+    const dirEmptyStateJson = JSON.stringify(dirEmptyState);
+    assertNoForbiddenKeys(dirEmptyStateJson);
+    expect(collectSecrets(['right', 'праворуч', ...hiddenHints], [dirEmptyErr])).toEqual([]);
+    expect(collectSecrets(['праворуч', ...hiddenHints], [dirEmptyStateJson])).toEqual([]);
+
+    // choice: wrong, correct, no answer
+    const choiceFrame = {
+      answer: 'task-choice-1',
+      check: 'choice',
+      options: [
+        { id: 'opt-wrong-1', label: 'Рух уздовж кривої' },
+        { id: choiceExpectedId, label: choiceExpectedLabel },
+      ],
+    };
+    const choiceWrongH = await runCodeTask(secretChoice, choiceFrame);
+    const choiceWrong = choiceWrongH.runner.submitAnswer({
+      check: 'choice',
+      optionId: 'opt-wrong-1',
+    });
+    expect(choiceWrong.kind === 'verdict' && choiceWrong.verdict.status).toBe('wrong');
+    const choiceWrongState = choiceWrongH.runner.getState();
+    const choiceWrongStateJson = JSON.stringify(choiceWrongState);
+    const choiceWrongCheckJson = JSON.stringify(choiceWrongState.lastCheck);
+    assertNoForbiddenKeys(choiceWrongStateJson);
+    // activeTask.options legitimately lists all offered options; check expected on lastCheck.
+    expect(collectSecrets(hiddenHints, [choiceWrongStateJson])).toEqual([]);
+    const choiceWrongLeaks = collectSecrets(
+      [choiceExpectedId, choiceExpectedLabel],
+      [choiceWrongCheckJson],
+    );
+    expect(choiceWrongLeaks).toEqual([]);
+
+    const choiceCorrectH = await runCodeTask(secretChoice, choiceFrame);
+    const choiceCorrect = choiceCorrectH.runner.submitAnswer({
+      check: 'choice',
+      optionId: choiceExpectedId,
+    });
+    expect(choiceCorrect.kind === 'verdict' && choiceCorrect.verdict.status).toBe('correct');
+    // A correct answer naturally equals the student's own input; assert only hidden fields.
+    const choiceCorrectStateJson = JSON.stringify(choiceCorrectH.runner.getState());
+    assertNoForbiddenKeys(choiceCorrectStateJson);
+    expect(collectSecrets(hiddenHints, [choiceCorrectStateJson])).toEqual([]);
+
+    const choiceEmptyH = await runCodeTask(secretChoice, choiceFrame);
+    const choiceEmptyErr = captureSubmitError(choiceEmptyH.runner);
+    const choiceEmptyState = choiceEmptyH.runner.getState();
+    expect(choiceEmptyState.lastCheck).toBeNull();
+    const choiceEmptyStateJson = JSON.stringify(choiceEmptyState);
+    assertNoForbiddenKeys(choiceEmptyStateJson);
+    expect(
+      collectSecrets([choiceExpectedId, choiceExpectedLabel, ...hiddenHints], [choiceEmptyErr]),
+    ).toEqual([]);
+    expect(collectSecrets(hiddenHints, [choiceEmptyStateJson])).toEqual([]);
   });
 
   it('counts tool calls from other servers and foreign calls', async () => {

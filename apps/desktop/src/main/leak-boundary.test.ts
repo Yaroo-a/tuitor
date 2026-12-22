@@ -2,8 +2,8 @@
 //
 // Proves that micro-task secrets (expected numeric answer, 25% of it, choice option id, hint
 // sentence, rubric sentence) never reach pushed IPC payloads (`agent:event`, `agent:turn`,
-// `app:event`, `lesson:verdict`, `board:command`), the file logger, stderr, or generic MCP tool
-// error text.
+// `app:event`, `lesson:verdict`, `board:command`), `lesson:start` / `lesson:stop` responses, the
+// file logger, stderr, or MCP tool results.
 //
 // Cross-platform: uses `BoardIpcServer`'s native local socket (Unix domain socket on POSIX, named
 // pipe on Windows), `node:path`/`node:os` temp paths, and CRLF-safe assertions. No Electron window,
@@ -25,8 +25,10 @@ import {
   type BoardCommandResult,
   type IpcInvokeChannelName,
   type IpcRequest,
+  type IpcResponse,
   type SessionEventListener,
 } from '@tutor/contracts';
+import { DEFAULT_PROMPTS_DIR, DEFAULT_TEMPLATES_DIR } from '@tutor/lesson';
 import { createToolDispatcher, type StartStdioServerOptions } from '@tutor/mcp-server';
 import type * as McpServerModule from '@tutor/mcp-server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -35,7 +37,7 @@ import { BOARD_IPC_ADDRESS_ENV, BOARD_IPC_TOKEN_ENV } from './board-ipc-protocol
 import { BoardIpcServer, createBrokerCommandHandler } from './board-ipc-server.js';
 import { ConfigStore } from './config-store.js';
 import { EventBus } from './event-bus.js';
-import { createAppHandlers } from './handlers.js';
+import { createAppHandlers, lessonHostDeps } from './handlers.js';
 import {
   IpcError,
   registerIpcHandlers,
@@ -43,6 +45,7 @@ import {
   type IpcMainLike,
   type PushTarget,
 } from './ipc.js';
+import { LessonHost } from './lesson-host.js';
 import { FileLogger } from './logger.js';
 import { connectHostBoardBridge, startMcpHost, type HostBoardBridgeHandle } from './mcp/host.js';
 import {
@@ -576,7 +579,7 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
     const calls: Array<{ name: string; args: unknown; expectError: boolean }> = [
       {
         name: 'lesson_set_micro_task',
-        expectError: true, // not implemented in dispatcher yet
+        expectError: true, // no host tool bridge in this pipeline; wired in the lesson test below
         args: {
           lessonId: 'lesson-1',
           task: {
@@ -856,11 +859,160 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
     assertLogsAndStderrClean();
   });
 
-  // Extensible table for `lesson:*` IPC channels.
-  // TODO (lesson flow task — LESSON-01 / AGENT-05 wiring):
-  // Replace stub expectations below with wired lesson-runner cases that register a micro-task
-  // with `SECRET_NUMBER`, `SECRET_OPTION_ID`, `HINT_SECRET`, and `RUBRIC_SECRET`, then assert no
-  // `lesson:*` response or `lesson:verdict` push leaks any of them (or 25% of `SECRET_NUMBER`).
+  it('lesson:start, the `tool` socket message and lesson:stop stay clean', async () => {
+    const pushed: Array<{ channel: string; payload: unknown }> = [];
+    const broker = new BoardCommandBroker({
+      logError: (line) => env.logger.error('board-command', line),
+    });
+    brokers.push(broker);
+    const target: PushTarget = {
+      isDestroyed: () => false,
+      send: (channel, payload) => {
+        pushed.push({ channel, payload });
+        if (channel !== 'board:command') return;
+        const { requestId } = payload as BoardCommandPushPayload;
+        queueMicrotask(() =>
+          broker.handleResult(requestId, {
+            ok: true,
+            data: { method: 'add', output: { id: 'elem-1' } },
+          }),
+        );
+      },
+    };
+    const server: BoardIpcServer = new BoardIpcServer({
+      logger: env.logger,
+      handleCommand: (command) => lessons.handleBoardCommand(command),
+      handleTool: (toolName, input) => lessons.handleTool(toolName, input),
+    });
+    servers.push(server);
+
+    const session = new FakeSession('session-lesson');
+    let endTurn!: () => void;
+    session.prompt.mockImplementation(
+      () => new Promise((resolve) => (endTurn = () => resolve({ stopReason: 'end_turn' }))),
+    );
+    let mcpEnv: Record<string, string | undefined> = {};
+    const host: ServiceHost = new ServiceHost({
+      userDataDir: env.tempDir,
+      getConfig: () => DEFAULT_APP_CONFIG,
+      logger: env.logger,
+      openStorage: () => ({ close: () => undefined }),
+      boardChannel: server,
+      mcpLaunch: { command: process.execPath, args: ['mcp-server.js'] },
+      createProvider: () => ({
+        id: 'antigravity',
+        capabilities: {} as AgentProvider['capabilities'],
+        getAuthStatus: () => Promise.resolve({ status: 'ok' }),
+        spawn: ({ mcpServers }) => {
+          const mcp = mcpServers[0];
+          if (mcp?.transport === 'stdio') mcpEnv = { ...mcp.command.env };
+          return Promise.resolve(session);
+        },
+      }),
+      createPermissionHandler: () => () => Promise.resolve('allow'),
+      pushAgentEvent: createAgentEventPusher(() => target),
+      pushAgentTurn: createAgentTurnPusher(() => target),
+    });
+    const lessons: LessonHost = new LessonHost({
+      host,
+      getConfig: () => ({
+        ...DEFAULT_APP_CONFIG,
+        courses: [{ id: 'macro-1', title: 'Macro', manualDeadlines: [] }],
+      }),
+      templatesDir: DEFAULT_TEMPLATES_DIR,
+      promptsDir: DEFAULT_PROMPTS_DIR,
+      drawOnBoard: createBrokerCommandHandler(broker, () => target, env.logger),
+      logger: env.logger,
+    });
+    const ipc = makeFakeIpcMain();
+    registerIpcHandlers(
+      ipc,
+      createAppHandlers({
+        configStore: makeConfigStore(env.tempDir),
+        boardCommands: broker,
+        getActiveSessionId: () => host.activeSessionId(),
+        ...lessonHostDeps(lessons),
+      }),
+      () => true,
+      { logError: (line) => env.logger.error('ipc', line) },
+    );
+    await host.start();
+
+    const started = (await ipc.call('lesson:start', {
+      courseId: 'macro-1',
+    })) as IpcResponse<'lesson:start'>;
+    expectNoLeak('lesson:start response', started);
+
+    // The same path as in the app: MCP process code -> socket -> LessonHost -> runner.
+    const logError = (line: string) => void process.stderr.write(`[tutor-mcp] ${line}\n`);
+    const mcp = await startMcpHost(mcpEnv, { logError });
+    hostHandles.push(mcp);
+    expect(capturedStdioOptions.at(-1)?.hostToolBridge).toBe(mcp.hostToolBridge);
+    const dispatcher = createToolDispatcher({
+      bridge: mcp.bridge,
+      hostToolBridge: mcp.hostToolBridge,
+      logError,
+    });
+    const task = {
+      id: 'task-choice-1',
+      conceptId: 'supply-demand',
+      prompt: 'Pick the correct outcome.',
+      check: 'choice',
+      options: [
+        { id: SECRET_OPTION_ID, label: 'A' },
+        { id: 'other', label: 'B' },
+      ],
+      expectedAnswer: { check: 'choice', optionId: SECRET_OPTION_ID },
+      hints: [{ level: 'hint', text: HINT_SECRET }],
+    };
+    const numberTask = {
+      ...{ id: 'task-num-1', conceptId: 'supply-demand', prompt: 'Compute it.' },
+      ...{ check: 'number', unit: 'UAH', tolerance: 0.5 },
+      expectedAnswer: { check: 'number', value: SECRET_NUMBER },
+      hints: [{ level: 'hint', text: HINT_SECRET }],
+    };
+    const numberFrame = (unit: string) => ({
+      frameId: 'elem-1',
+      element: { answer: 'task-num-1', check: 'number', unit },
+    });
+    const calls: ReadonlyArray<readonly [name: string, args: unknown, expectError: boolean]> = [
+      ['lesson_set_micro_task', { lessonId: 'foreign', task }, true],
+      ['lesson_set_micro_task', { task }, false],
+      ['lesson_set_micro_task', { task: numberTask }, false],
+      ['board_add_answer_frame', numberFrame('USD'), true],
+      ['board_add_answer_frame', numberFrame('UAH'), false],
+      ['lesson_set_micro_task', { task: numberTask }, true],
+      [
+        'submit_verdict',
+        { taskId: 'task-num-1', status: 'wrong', summary: `Expected ${LEAKY_TEXT}` },
+        true,
+      ],
+    ];
+    for (const [name, args, expectError] of calls) {
+      const result = await dispatcher.call(name, args);
+      expect(Boolean(result.isError), `${name} ${JSON.stringify(result)}`).toBe(expectError);
+      expectNoLeak(`MCP result for ${name}`, result);
+    }
+    expect(pushed.filter((p) => p.channel === 'board:command')).toHaveLength(1);
+
+    endTurn();
+    await vi.waitFor(() =>
+      expect(pushed.at(-1)).toMatchObject({
+        channel: 'agent:turn',
+        payload: { state: 'finished', taskReady: true },
+      }),
+    );
+    const again = await ipc.call('lesson:start', { courseId: 'macro-1' }).catch((e: unknown) => e);
+    expect(again).toMatchObject({ code: 'lesson_active' });
+    const stopped = await ipc.call('lesson:stop', { lessonId: started.lessonId });
+    expect(stopped).toEqual({ saved: false });
+
+    expectNoLeak('pushed IPC payloads', pushed);
+    assertLogsAndStderrClean();
+    await host.shutdown();
+  });
+
+  // `lesson:check` is still a stub; SHELL-09 replaces it with a wired case.
   type LessonInvokeChannel = Extract<IpcInvokeChannelName, `lesson:${string}`>;
   type LessonInvokeCase = {
     [C in LessonInvokeChannel]: {
@@ -870,14 +1022,6 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
   }[LessonInvokeChannel];
 
   const LESSON_INVOKE_CASES: readonly LessonInvokeCase[] = [
-    {
-      channel: 'lesson:start',
-      request: { courseId: 'macro-1', mode: 'standard' },
-    },
-    {
-      channel: 'lesson:stop',
-      request: { lessonId: 'lesson-1' },
-    },
     {
       channel: 'lesson:check',
       request: {

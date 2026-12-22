@@ -5,11 +5,13 @@
 // - `agent:prompt` / `agent:cancel` enforce active `sessionId` before running.
 // - `agent:prompt` / `agent:cancel` run on the service host's active session (SHELL-03).
 //   `agent:prompt` is a queued chat turn and rejects only if the agent did not get it (SHELL-07).
-// - `lesson:*` stay explicit `not_implemented` stubs until the lesson flow is wired (LESSON/AGENT-05).
+// - `lesson:start` / `lesson:stop` run on the `LessonHost` (SHELL-08); `lesson:check` stays an
+//   explicit `not_implemented` stub until SHELL-09.
 import { redactConfigSecrets, type IpcRequest, type IpcResponse } from '@tutor/contracts';
 import type { BoardCommandBroker } from './board-command-broker.js';
 import { ConfigError, toConfigLoadErrorState, type ConfigStore } from './config-store.js';
 import { IpcError, notImplemented, type InvokeHandlers } from './ipc.js';
+import { LessonHostError, type LessonHost } from './lesson-host.js';
 import { ServiceHostError, type ServiceHost } from './service-host.js';
 import { TurnNotStartedError } from './session-turns.js';
 
@@ -54,9 +56,9 @@ function toIpcConfigError(error: ConfigError): IpcError {
 export function createAppHandlers(deps: AppHandlerDeps): InvokeHandlers {
   const promptStub = notImplemented('SHELL-03');
   const cancelStub = notImplemented('SHELL-03');
-  const startStub = notImplemented('LESSON-01 wiring');
-  const stopStub = notImplemented('LESSON-01 wiring');
-  const checkStub = notImplemented('AGENT-05');
+  const startStub = notImplemented('SHELL-08');
+  const stopStub = notImplemented('SHELL-08');
+  const checkStub = notImplemented('SHELL-09');
 
   return {
     'config:get': () => {
@@ -126,5 +128,19 @@ export function serviceHostAgentDeps(
         throw toIpcHostError(error);
       }
     },
+  };
+}
+
+/** `lesson:start` / `lesson:stop` handler deps; the IPC code is the lesson error code. */
+export function lessonHostDeps(
+  lessons: Pick<LessonHost, 'start' | 'stopLesson'>,
+): Pick<AppHandlerDeps, 'lessonStart' | 'lessonStop'> {
+  const toIpc = (error: unknown): never => {
+    if (error instanceof LessonHostError) throw new IpcError(error.code, error.message);
+    throw error;
+  };
+  return {
+    lessonStart: (request) => lessons.start(request).catch(toIpc),
+    lessonStop: (request) => lessons.stopLesson(request.lessonId).catch(toIpc),
   };
 }

@@ -16,6 +16,7 @@ import { BOARD_IPC_ADDRESS_ENV, BOARD_IPC_TOKEN_ENV } from './board-ipc-protocol
 import { createMemoryLogger } from './logger.js';
 import {
   AGENT_CWD_DIR,
+  createAgentEventPusher,
   ServiceHost,
   ServiceHostError,
   TUTOR_MCP_SERVER_NAME,
@@ -261,6 +262,22 @@ describe('ServiceHost', () => {
     });
     // A new session can be started after the crash.
     await expect(host.startSession()).resolves.toBe('s2');
+  });
+
+  it('drops an agent event of a type it does not know, without logging its content', async () => {
+    const { host, sessions, pushed, logger } = makeHost();
+    await host.start();
+    await host.startSession();
+    sessions[0]!.emit({ type: 'raw_dump', text: 'expected 73.1945' } as never);
+    expect(pushed).toEqual([]);
+    expect(logger.lines.join('\n')).toContain('unknown type');
+    expect(logger.lines.join('\n')).not.toContain('73.1945');
+    const send = vi.fn();
+    createAgentEventPusher(() => ({ isDestroyed: () => false, send }))({
+      sessionId: 's1',
+      event: { type: 'raw_dump' } as never,
+    });
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('prompt/cancel go to the active session only', async () => {
@@ -558,6 +575,27 @@ describe('ServiceHost turns (SHELL-07)', () => {
     const delivered = sessions.flatMap((s) => s.prompt.mock.calls as unknown[][]);
     expect(delivered.filter(([b]) => JSON.stringify(b).includes('question'))).toHaveLength(1);
     expect(turns.slice(2).every((t) => t.sessionId === 's2')).toBe(true);
+  });
+
+  it('a late process_exit of the old session does not touch the new one', async () => {
+    const { host, session, sessions, channel } = await startedHost();
+    // Taken before the stop: an adapter may deliver an event it has already dispatched.
+    const oldListeners = [...session.listeners];
+    const stop = host.stopSession();
+    await vi.runAllTimersAsync();
+    await stop;
+    await host.startSession();
+    const newSession = sessions[1]!;
+    newSession.prompt.mockImplementation(never);
+    void host.prompt('s2', blocks('question'));
+    const token = channel.activeToken;
+
+    for (const listener of oldListeners) listener({ type: 'process_exit', code: 1, signal: null });
+    await vi.runAllTimersAsync();
+    expect(host.activeSessionId()).toBe('s2');
+    expect(host.currentTurn()?.kind).toBe('chat');
+    expect(channel.activeToken).toBe(token);
+    expect(token).not.toBeNull();
   });
 
   it('stopSession settles the running turn and rejects the queue before it resolves', async () => {

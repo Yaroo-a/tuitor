@@ -18,6 +18,7 @@ import {
   type IpcResponse,
 } from '@tutor/contracts';
 import type { z } from 'zod';
+import { errorSummary } from './logger.js';
 
 export type InvokeHandlers = {
   [C in IpcInvokeChannelName]: (request: IpcRequest<C>) => IpcResponse<C> | Promise<IpcResponse<C>>;
@@ -43,6 +44,13 @@ export type IpcErrorCode =
   | 'invalid_path'
   | 'config_error'
   | 'not_implemented'
+  // Lesson flow (SHELL-08):
+  | 'lesson_active'
+  | 'no_lesson'
+  | 'unknown_course'
+  | 'template_error'
+  | 'start_cancelled'
+  | 'session_failed'
   | 'internal';
 
 export type RegisterIpcOptions = {
@@ -108,8 +116,8 @@ async function handleInvoke(
     rawResponse = await handler(request.data);
   } catch (error) {
     if (error instanceof IpcError) throw error;
-    const detail = error instanceof Error ? (error.stack ?? error.message) : String(error);
-    logError(`[ipc] unhandled error in "${channel}": ${detail}`);
+    // Never the message: a lesson handler's error may quote task content (ADR 0014).
+    logError(`[ipc] unhandled error in "${channel}": ${errorSummary(error, { frames: true })}`);
     throw new IpcError('internal', `internal error in "${channel}"`);
   }
   const response = parseIpcResponse(channel, rawResponse);

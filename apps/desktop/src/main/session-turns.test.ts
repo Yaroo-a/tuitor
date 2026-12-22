@@ -265,6 +265,25 @@ describe('SessionTurns', () => {
     expect(session.listeners.size).toBe(0);
   });
 
+  it('cancel of the stage session stops only its own running turn', async () => {
+    const { session, turns } = setup();
+    const stageSession = turns.stageSession();
+    const chat = turns.run({ kind: 'chat', blocks: text('chat') });
+    const stage = stageSession.prompt(text('stage'));
+    await stageSession.cancel(); // the chat turn runs, the stage still waits
+    expect(session.cancel).not.toHaveBeenCalled();
+    await session.end();
+    await expect(chat).resolves.toEqual({ stopReason: 'end_turn' });
+
+    expect(turns.current?.kind).toBe('stage');
+    await turns.stageSession().cancel(); // another stage session does not own this turn
+    expect(session.cancel).not.toHaveBeenCalled();
+    await stageSession.cancel();
+    await expect(stage).resolves.toEqual({ stopReason: 'cancelled' });
+    await stageSession.cancel(); // idle
+    expect(session.cancel).toHaveBeenCalledTimes(1);
+  });
+
   it('a failing push does not break the turn', async () => {
     const { session, turns, logger } = setup(() => {
       throw new Error('secret payload');

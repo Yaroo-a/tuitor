@@ -88,9 +88,8 @@ SHELL-03 збирає в main те, що досі жило окремо: SQLite 
   без деталей. Обробники дозволів перевіряють origin: дозвіл зі списку **і** запит від верхнього фрейму сторінки
   застосунку (`file:` з `out/renderer` або dev-сервер у dev); `data:`, `blob:`, підфрейми, чужі сторінки —
   відмова.
-- **Тестовий шов e2e:** лише якщо застосунок не пакований і `TUTOR_E2E_HOOKS=1`, main кладе
-  `globalThis.__tutorE2E` (`startSession`, `stopSession`, `status`) для Playwright `app.evaluate`. Причина:
-  флоу уроку, який стартує сесію з UI (`lesson:start`), ще не підключений.
+- **Тестовий шов e2e** (`globalThis.__tutorE2E`) видалено в SHELL-08: e2e стартує сесію через `lesson:start`
+  (ADR 0015).
 
 ## Наслідки
 

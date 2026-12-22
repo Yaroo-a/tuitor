@@ -111,21 +111,28 @@ export class SessionTurns {
 
   /**
    * The session as `LessonRunner` sees it: `prompt` is a queued `stage` turn and events are
-   * delivered only while a stage turn runs (plus `process_exit`), because the runner subscribes
-   * before its turn leaves the queue.
+   * delivered only while its own turn runs (plus `process_exit`), because the runner subscribes
+   * before its turn leaves the queue. `cancel` stops only its own running turn, never a chat or
+   * check turn; it does nothing while the stage turn still waits.
    */
   stageSession(options: { readonly taskReady?: () => boolean } = {}): AgentSession {
     const { session } = this.#deps;
+    const own = new WeakSet<TurnRequest>();
+    const ownTurnRuns = (): boolean => this.#current !== null && own.has(this.#current.request);
     return {
       sessionId: session.sessionId,
       providerId: session.providerId,
       capabilities: session.capabilities,
-      prompt: (blocks) => this.run({ kind: 'stage', blocks, ...options }),
-      cancel: () => session.cancel(),
+      prompt: (blocks) => {
+        const request: TurnRequest = { kind: 'stage', blocks, ...options };
+        own.add(request);
+        return this.run(request);
+      },
+      cancel: () => (ownTurnRuns() ? session.cancel() : Promise.resolve()),
       kill: () => session.kill(),
       onEvent: (listener) =>
         session.onEvent((event) => {
-          if (event.type === 'process_exit' || this.current?.kind === 'stage') listener(event);
+          if (event.type === 'process_exit' || ownTurnRuns()) listener(event);
         }),
     };
   }

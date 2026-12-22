@@ -128,9 +128,17 @@ export async function runSmoke(
   checks.push(
     await check('stub channel reports not_implemented', async () => {
       const msg = await js<string>(
-        `window.tutor.invoke('lesson:stop', { lessonId: 'lesson-1' }).then(() => 'resolved', (e) => String(e.message))`,
+        `window.tutor.invoke('lesson:check', { lessonId: 'lesson-1', taskId: 't1', frameId: 'f1', confidence: 'unsure', answer: null }).then(() => 'resolved', (e) => String(e.message))`,
       );
       return msg.includes('not_implemented') || msg;
+    }),
+  );
+  checks.push(
+    await check('lesson:stop without a lesson is refused', async () => {
+      const msg = await js<string>(
+        `window.tutor.invoke('lesson:stop', { lessonId: 'lesson-1' }).then(() => 'resolved', (e) => String(e.message))`,
+      );
+      return msg.includes('[no_lesson]') || msg;
     }),
   );
   checks.push(

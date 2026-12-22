@@ -107,22 +107,37 @@ interface ActiveSession {
  * and `status` on tool events. `title` and `detail` are optional in the contract and unused by the
  * UI, and agents can place raw tool arguments (e.g. `expectedAnswer`) in them.
  */
-export function sanitizeAgentSessionEvent(event: AgentSessionEvent): AgentSessionEvent {
-  if (event.type === 'tool_call') {
-    return { type: 'tool_call', callId: event.callId, identity: event.identity };
+export function sanitizeAgentSessionEvent(event: AgentSessionEvent): AgentSessionEvent | null {
+  switch (event.type) {
+    case 'tool_call':
+      return { type: 'tool_call', callId: event.callId, identity: event.identity };
+    case 'tool_call_update':
+      return { type: 'tool_call_update', callId: event.callId, status: event.status };
+    case 'text_delta':
+    case 'thought_delta':
+    case 'usage_update':
+    case 'quota_update':
+    case 'session_info':
+    case 'auth_required':
+    case 'process_exit':
+      return event;
+    default:
+      return unknownEvent(event);
   }
-  if (event.type === 'tool_call_update') {
-    return { type: 'tool_call_update', callId: event.callId, status: event.status };
-  }
-  return event;
 }
 
-/** Strips optional tool payloads (`title`, `detail`) from an `agent:event` IPC payload. */
-export function sanitizeAgentEventPayload(payload: AgentEventPayload): AgentEventPayload {
-  return {
-    sessionId: payload.sessionId,
-    event: sanitizeAgentSessionEvent(payload.event),
-  };
+/** A new event type does not compile here until someone decides what the renderer may see. */
+function unknownEvent(_event: never): null {
+  return null;
+}
+
+/**
+ * Strips optional tool payloads (`title`, `detail`) from an `agent:event` IPC payload; `null` for
+ * an event type this boundary does not know.
+ */
+export function sanitizeAgentEventPayload(payload: AgentEventPayload): AgentEventPayload | null {
+  const event = sanitizeAgentSessionEvent(payload.event);
+  return event === null ? null : { sessionId: payload.sessionId, event };
 }
 
 /** Creates the main-process `agent:event` pusher used by `index.ts` (and boundary tests). */
@@ -131,8 +146,9 @@ export function createAgentEventPusher(
 ): (payload: AgentEventPayload) => void {
   return (payload) => {
     const target = getTarget();
-    if (target && !target.isDestroyed()) {
-      sendPush(target, 'agent:event', sanitizeAgentEventPayload(payload));
+    const sanitized = sanitizeAgentEventPayload(payload);
+    if (sanitized && target && !target.isDestroyed()) {
+      sendPush(target, 'agent:event', sanitized);
     }
   };
 }
@@ -305,7 +321,9 @@ export class ServiceHost {
     try {
       active.unsubscribe = session.onEvent((event) => {
         try {
-          this.#deps.pushAgentEvent(sanitizeAgentEventPayload({ sessionId, event }));
+          const payload = sanitizeAgentEventPayload({ sessionId, event });
+          if (payload) this.#deps.pushAgentEvent(payload);
+          else logger.warn(LOG, 'dropped an agent event of an unknown type');
         } catch (error) {
           logger.error(LOG, `agent event relay failed: ${errorSummary(error)}`);
         }

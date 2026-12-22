@@ -204,13 +204,38 @@ export function errorText(error: unknown): string {
   return String(error);
 }
 
+const MAX_LOGGED_FRAMES = 8;
+/** `at fn (location:line:col)` or `at location:line:col`; groups: function, location. */
+const STACK_FRAME_RE = /^\s+at (?:(.+?) \()?([^()]+:\d+:\d+)\)?$/;
+
+/** Function names and file names of the stack, without the header (it repeats the message). */
+function stackFrames(error: Error): string[] {
+  const { stack, message } = error;
+  if (typeof stack !== 'string') return [];
+  // A multi-line message could imitate a frame, so everything up to its end is cut off. A message
+  // changed after the throw cannot be located: no frames then.
+  const at = stack.indexOf(message);
+  if (at === -1) return [];
+  const frames: string[] = [];
+  for (const line of stack.slice(at + message.length).split('\n')) {
+    const match = STACK_FRAME_RE.exec(line);
+    if (!match) continue;
+    const file = (match[2] ?? '').split(/[\\/]/).at(-1) ?? '';
+    frames.push(match[1] ? `${match[1]} (${file})` : file);
+    if (frames.length === MAX_LOGGED_FRAMES) break;
+  }
+  return frames;
+}
+
 /**
  * Error class name and optional uppercase system error code (e.g. `Error (ECONNREFUSED)`).
- * Drops `message` and `stack` so tool input, zod dumps, or task secrets never reach logs or stderr.
+ * Drops `message` so tool input, zod dumps, or task secrets never reach logs or stderr. With
+ * `frames`, adds where it was thrown: function and file names only, no message, no directories.
  */
-export function errorSummary(error: unknown): string {
+export function errorSummary(error: unknown, options: { readonly frames?: boolean } = {}): string {
   if (!(error instanceof Error)) return typeof error;
   const code = 'code' in error ? error.code : undefined;
   const suffix = typeof code === 'string' && SAFE_ERROR_CODE_RE.test(code) ? ` (${code})` : '';
-  return `${error.name}${suffix}`;
+  const frames = options.frames ? stackFrames(error) : [];
+  return `${error.name}${suffix}${frames.map((frame) => ` < ${frame}`).join('')}`;
 }

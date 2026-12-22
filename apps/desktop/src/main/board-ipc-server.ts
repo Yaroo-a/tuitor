@@ -7,7 +7,9 @@
 //   `revokeSession` drops every connection of the session and forgets the token.
 // - Authenticated `command` lines are validated against the IPC contract and handed to
 //   `handleCommand` (in production: the `BoardCommandBroker` -> renderer); the answer goes back
-//   as a `result` line with the client's `requestId`.
+//   as a `result` line with the client's `requestId`. Only `add` and `annotate` are accepted:
+//   those are the methods our MCP tools use. `snapshotFrame` belongs to main alone (ADR 0015).
+// - `tool` lines (host tools) go to `handleTool` and come back as `tool-result`.
 // No `electron` import: unit-tested on plain Node with a real socket.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -15,6 +17,7 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BoardCommand, BoardCommandResult } from '@tutor/contracts';
+import { parseHostToolError, type HostToolName, type HostToolResult } from '@tutor/mcp-server';
 import { BoardCommandError, type BoardCommandBroker } from './board-command-broker.js';
 import {
   AUTH_TIMEOUT_MS,
@@ -24,12 +27,20 @@ import {
   MAX_CLIENT_LINE_BYTES,
 } from './board-ipc-protocol.js';
 import type { PushTarget } from './ipc.js';
-import { errorSummary, errorText, type Logger } from './logger.js';
+import { errorSummary, type Logger } from './logger.js';
 
-export type BoardCommandHandler = (command: BoardCommand) => Promise<BoardCommandResult>;
+export type BoardCommandHandler = (
+  command: BoardCommand,
+  options?: { readonly timeoutMs?: number },
+) => Promise<BoardCommandResult>;
+
+/** Runs a host tool in main. `input` comes straight from the socket: not validated yet. */
+export type HostToolHandler = (toolName: HostToolName, input: unknown) => Promise<HostToolResult>;
 
 export interface BoardIpcServerOptions {
   readonly handleCommand: BoardCommandHandler;
+  /** Without it every host tool is refused. */
+  readonly handleTool?: HostToolHandler;
   readonly logger: Logger;
   readonly platform?: NodeJS.Platform;
   /** Parent of the private socket directory (POSIX). Default `os.tmpdir()`. */
@@ -43,10 +54,15 @@ interface Connection {
 }
 
 const LOG = 'board-ipc';
+const SOCKET_BOARD_METHODS: ReadonlySet<BoardCommand['method']> = new Set(['add', 'annotate']);
 
 /** Shown to the model: a timed-out command may still have been drawn. */
 export const BOARD_TIMEOUT_TEXT =
   'The board did not answer in time. Its state is unknown: the element may have appeared. Do not blindly repeat the command.';
+
+function toolError(code: string, message: string): HostToolResult {
+  return { ok: false, error: { code, message } };
+}
 
 function boardError(message: string): BoardCommandResult {
   return { ok: false, error: { code: 'internal', message } };
@@ -62,13 +78,13 @@ export function createBrokerCommandHandler(
   getTarget: () => PushTarget | null,
   logger: Logger,
 ): BoardCommandHandler {
-  return async (command) => {
+  return async (command, options) => {
     const target = getTarget();
     if (target === null || target.isDestroyed()) {
       return boardError('the board window is not open');
     }
     try {
-      return await broker.send(target, command);
+      return await broker.send(target, command, options);
     } catch (error) {
       if (error instanceof BoardCommandError) {
         return error.code === 'timeout'
@@ -83,6 +99,7 @@ export function createBrokerCommandHandler(
 
 export class BoardIpcServer {
   readonly #handleCommand: BoardCommandHandler;
+  readonly #handleTool: HostToolHandler | null;
   readonly #logger: Logger;
   readonly #platform: NodeJS.Platform;
   readonly #tmpDir: string;
@@ -96,6 +113,7 @@ export class BoardIpcServer {
 
   constructor(options: BoardIpcServerOptions) {
     this.#handleCommand = options.handleCommand;
+    this.#handleTool = options.handleTool ?? null;
     this.#logger = options.logger;
     this.#platform = options.platform ?? process.platform;
     this.#tmpDir = options.tmpDir ?? tmpdir();
@@ -228,20 +246,55 @@ export class BoardIpcServer {
       socket.destroy();
       return;
     }
-    if (message.t !== 'command') {
+    if (message.t === 'hello') {
       socket.destroy();
       return;
     }
-    const { requestId, command } = message;
-    void this.#handleCommand(command)
-      .catch((error: unknown) => {
-        this.#logger.error(LOG, `command handler failed: ${errorText(error)}`);
-        return boardError('the board command failed');
-      })
-      .then((result) => {
-        if (socket.destroyed) return;
-        socket.write(encodeMessage({ t: 'result', requestId, result }));
-      });
+    const { requestId } = message;
+    switch (message.t) {
+      case 'command':
+        void this.#runCommand(message.command).then((result) => {
+          if (!socket.destroyed) socket.write(encodeMessage({ t: 'result', requestId, result }));
+        });
+        return;
+      case 'tool':
+        void this.#runTool(message.toolName, message.input).then((result) => {
+          if (socket.destroyed) return;
+          socket.write(encodeMessage({ t: 'tool-result', requestId, result }));
+        });
+    }
+  }
+
+  async #runCommand(command: BoardCommand): Promise<BoardCommandResult> {
+    if (!SOCKET_BOARD_METHODS.has(command.method)) {
+      this.#logger.warn(LOG, `refused board method "${command.method}" from the MCP process`);
+      return {
+        ok: false,
+        error: { code: 'forbidden', message: 'this board method is not available to tools' },
+      };
+    }
+    try {
+      return await this.#handleCommand(command);
+    } catch (error) {
+      this.#logger.error(LOG, `command handler failed: ${errorSummary(error, { frames: true })}`);
+      return boardError('the board command failed');
+    }
+  }
+
+  async #runTool(toolName: HostToolName, input: unknown): Promise<HostToolResult> {
+    if (!this.#handleTool) return toolError('not_available', 'This tool is not available.');
+    try {
+      const result = await this.#handleTool(toolName, input);
+      if (result.ok || parseHostToolError(result.error)) return result;
+      // The MCP side would ignore it and the model would wait for a timeout.
+      this.#logger.error(LOG, `${toolName}: the refusal does not fit the host tool format`);
+    } catch (error) {
+      this.#logger.error(
+        LOG,
+        `${toolName} handler failed: ${errorSummary(error, { frames: true })}`,
+      );
+    }
+    return toolError('internal', 'The host tool call failed.');
   }
 
   #tokenMatches(candidate: string): boolean {

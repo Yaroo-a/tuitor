@@ -11,8 +11,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BoardCommandBroker } from './board-command-broker.js';
 import { ConfigStore } from './config-store.js';
 import { emitConfigLoadFailed, EventBus } from './event-bus.js';
-import { createAppHandlers, serviceHostAgentDeps } from './handlers.js';
+import { createAppHandlers, lessonHostDeps, serviceHostAgentDeps } from './handlers.js';
 import { IpcError } from './ipc.js';
+import { LessonHostError } from './lesson-host.js';
 import { ServiceHostError } from './service-host.js';
 import { TurnNotStartedError } from './session-turns.js';
 
@@ -113,6 +114,24 @@ describe('agent:* handlers on the service host (SHELL-03)', () => {
       Promise.resolve().then(() => handlers['agent:cancel']({ sessionId: 's1' })),
     ).rejects.toThrow(/\[invalid_session\]/);
     cleanup();
+  });
+});
+
+describe('lesson:* handlers on the lesson host (SHELL-08)', () => {
+  it('passes the request on and maps lesson errors to IPC codes', async () => {
+    const response = { saved: false };
+    const lessons = {
+      start: vi.fn(() => Promise.reject(new LessonHostError('unknown_course', 'no such course'))),
+      stopLesson: vi.fn(() => Promise.resolve(response)),
+    };
+    const deps = lessonHostDeps(lessons);
+    await expect(deps.lessonStart!({ courseId: 'macro-1' })).rejects.toMatchObject({
+      name: 'IpcError',
+      code: 'unknown_course',
+      message: '[unknown_course] no such course',
+    });
+    await expect(deps.lessonStop!({ lessonId: 'lesson-1' })).resolves.toEqual(response);
+    expect(lessons.stopLesson).toHaveBeenCalledWith('lesson-1');
   });
 });
 

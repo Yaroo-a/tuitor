@@ -238,7 +238,7 @@ describe('registerIpcHandlers', () => {
     ).rejects.toThrow(/invalid_response/);
   });
 
-  it('masks non-IpcError exceptions from handlers and logs details to stderr', async () => {
+  it('masks non-IpcError exceptions from handlers and logs where they came from, not the message', async () => {
     const deps = createTestDeps();
     const logError = vi.fn();
     const { call } = setup(
@@ -261,7 +261,9 @@ describe('registerIpcHandlers', () => {
     expect((caught as IpcError).code).toBe('internal');
     expect((caught as Error).message).not.toContain('secret database password leaked');
     expect(logError).toHaveBeenCalledOnce();
-    expect(String(logError.mock.calls[0]?.[0] ?? '')).toContain('secret database password leaked');
+    const line = String(logError.mock.calls[0]?.[0] ?? '');
+    expect(line).not.toContain('secret database password leaked');
+    expect(line).toMatch(/unhandled error in "lesson:stop": Error < .*ipc\.test\.ts:\d+:\d+/);
   });
 
   it('keeps unimplemented M1 channels as not_implemented stubs', async () => {

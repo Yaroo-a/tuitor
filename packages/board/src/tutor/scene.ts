@@ -14,6 +14,14 @@ import type { FileId } from '@excalidraw/excalidraw/element/types';
 import type { BinaryFileData, DataURL } from '@excalidraw/excalidraw/types';
 import type { BoardElement } from '@tutor/contracts';
 import {
+  DEFAULT_CURVE_SIZE,
+  buildCurveSkeletons,
+  defaultCurveCatalog,
+  type CurveCatalog,
+  type CurveDef,
+} from '../curves';
+import { BoardApiError } from '../errors';
+import {
   DEFAULT_LAYOUT_OPTIONS,
   layoutFromBoardElements,
   type MeasureFn,
@@ -30,7 +38,7 @@ export const ANSWER_TITLE = 'Твоя відповідь';
 /** Prefix shown on plain text fallbacks when a `latex: true` formula fails to render. */
 export const LATEX_ERROR_PREFIX = '⚠ ';
 
-export type TutorPart = 'frame' | 'answer' | 'formula' | 'text';
+export type TutorPart = 'frame' | 'answer' | 'formula' | 'text' | 'axes' | 'curve' | 'label';
 
 export interface TutorCustomData {
   author: 'tutor';
@@ -48,6 +56,10 @@ export interface SceneWarning {
 export interface BuildTutorSceneOptions {
   /** Viewport width passed to the layout engine (defaults to `DEFAULT_LAYOUT_OPTIONS.viewportWidth`). */
   readonly viewportWidth?: number | undefined;
+  /** Curve catalogue used to resolve `curve` primitives (defaults to `defaultCurveCatalog`). */
+  readonly catalog?: CurveCatalog | undefined;
+  /** Current animated shift parameter per curve element id. */
+  readonly shifts?: ReadonlyMap<string, number> | undefined;
 }
 
 export interface TutorSceneSpec {
@@ -106,17 +118,21 @@ function renderFormula(tex: string): FormulaResult {
 
 type Measured =
   | { kind: 'formula'; w: number; h: number; svg: MathSvg; fileId: FileId }
-  | { kind: 'text'; w: number; h: number; text: string };
+  | { kind: 'text'; w: number; h: number; text: string }
+  | { kind: 'curve'; def: CurveDef; shift: number };
 
 /**
  * Build the whole tutor layer using the pure `src/layout` engine with a `measure` callback
- * backed by MathJax SVG and text wrapping. Invalid LaTeX degrades to a marked plain text
- * element and records a warning instead of throwing or rolling back the document.
+ * backed by MathJax SVG, text wrapping, and the curve catalogue. Invalid LaTeX degrades to a
+ * marked plain text element and records a warning instead of throwing or rolling back the
+ * document. Unknown curve ids throw `BoardApiError('unknown_curve')`.
  */
 export function buildTutorScene(
   elements: readonly BoardElement[],
   options?: BuildTutorSceneOptions,
 ): TutorSceneSpec {
+  const catalog = options?.catalog ?? defaultCurveCatalog;
+  const shifts = options?.shifts;
   const measured = new Map<string, Measured>();
   const warnings: SceneWarning[] = [];
 
@@ -124,6 +140,21 @@ export function buildTutorScene(
     const el = layoutEl.element;
     if (!el) return { w: 0, h: 0 };
     const p = el.primitive;
+    if ('curve' in p) {
+      const def = catalog.get(p.curve);
+      if (!def) {
+        throw new BoardApiError('unknown_curve', `unknown curve "${p.curve}"`, {
+          curve: p.curve,
+          available: catalog.ids(),
+        });
+      }
+      measured.set(el.id, {
+        kind: 'curve',
+        def,
+        shift: shifts?.get(el.id) ?? p.shift?.from ?? 0,
+      });
+      return { w: DEFAULT_CURVE_SIZE.w, h: DEFAULT_CURVE_SIZE.h };
+    }
     if (!('text' in p)) return { w: 0, h: 0 };
     if (p.latex) {
       const res = renderFormula(p.text);
@@ -167,10 +198,19 @@ export function buildTutorScene(
   const files = new Map<FileId, BinaryFileData>();
   const common = { locked: true, roughness: 0, strokeColor: INK, opacity: 100 } as const;
 
-  const emitItem = (itemId: string): boolean => {
+  const emitItem = (itemId: string): string[] => {
     const m = measured.get(itemId);
     const r = lay.items[itemId];
-    if (!m || !r) return false;
+    if (!m || !r) return [];
+    if (m.kind === 'curve') {
+      return buildCurveSkeletons(skeletons, {
+        id: itemId,
+        def: m.def,
+        rect: r,
+        shift: m.shift,
+        ink: INK,
+      });
+    }
     if (m.kind === 'formula') {
       files.set(m.fileId, {
         id: m.fileId,
@@ -202,7 +242,7 @@ export function buildTutorScene(
         customData: tutorData(itemId, 'text'),
       });
     }
-    return true;
+    return [itemId];
   };
 
   for (const f of lay.input) {
@@ -210,7 +250,7 @@ export function buildTutorScene(
     if (!fr) continue;
     const children: string[] = [];
     for (const item of f.items) {
-      if (emitItem(item.id)) children.push(item.id);
+      children.push(...emitItem(item.id));
     }
     const frameName =
       f.element && 'frame' in f.element.primitive ? f.element.primitive.frame : f.id;
@@ -231,7 +271,7 @@ export function buildTutorScene(
       if (!ar) continue;
       const ansChildren: string[] = [];
       for (const item of ans.items ?? []) {
-        if (emitItem(item.id)) ansChildren.push(item.id);
+        ansChildren.push(...emitItem(item.id));
       }
       skeletons.push({
         ...common,

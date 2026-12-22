@@ -14,7 +14,7 @@ import {
 import { BoardApiError } from '../errors';
 
 /** Primitives rendered by this version of the board. The rest arrive with BOARD-04+. */
-export const SUPPORTED_KINDS: readonly PrimitiveKind[] = ['frame', 'text', 'answer'];
+export const SUPPORTED_KINDS: readonly PrimitiveKind[] = ['frame', 'text', 'curve', 'answer'];
 
 export const isSupportedKind = (k: PrimitiveKind): boolean => SUPPORTED_KINDS.includes(k);
 

@@ -2,10 +2,37 @@
 // driver (selftest/main.cjs). Demo content goes through the validated BoardApi, exactly as the
 // MCP server will call it.
 import { sceneCoordsToViewportCoords, viewportCoordsToSceneCoords } from '@excalidraw/excalidraw';
-import type { ExcalidrawFreeDrawElement } from '@excalidraw/excalidraw/element/types';
+import type {
+  ExcalidrawFreeDrawElement,
+  ExcalidrawLinearElement,
+} from '@excalidraw/excalidraw/element/types';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Board, isBoardApiError, semanticKey, type BoardHandle } from '../src/index';
+import {
+  Board,
+  curveElementIds,
+  formulaShifts,
+  isBoardApiError,
+  linearElementGeometry,
+  plotArea,
+  semanticKey,
+  seriesLabelOffset,
+  seriesPointsInPlot,
+  type BoardHandle,
+} from '../src/index';
+
+// Every CSP violation of the page (a blocked load is an attempted load that never reaches the
+// network layer, so `onBeforeRequest` in main.cjs cannot see it).
+const cspViolations: { directive: string; blockedURI: string; source: string; sample: string }[] =
+  [];
+document.addEventListener('securitypolicyviolation', (e) => {
+  cspViolations.push({
+    directive: e.effectiveDirective,
+    blockedURI: e.blockedURI,
+    source: `${e.sourceFile.replace(/^.*\//, '')}:${e.lineNumber}:${e.columnNumber}`,
+    sample: e.sample,
+  });
+});
 
 let handle: BoardHandle | null = null;
 const ids: Record<string, string> = {};
@@ -28,6 +55,7 @@ const visible = (el: Element) => {
 };
 
 async function setup(h: BoardHandle) {
+  instrumentShift(h);
   const { api } = h;
   ids.step = (await api.add({ element: { frame: 'Крок 2: зсув попиту' } })).id;
   ids.formula = (
@@ -75,6 +103,156 @@ const strokeInfo = (e: ExcalidrawFreeDrawElement) => ({
   ).length,
 });
 
+// Time spent inside rAF callbacks per frame (Excalidraw renders its canvases in rAF; the curve
+// animator ticks in rAF), and inside `setCurveShift` alone: tells main-thread cost apart from
+// compositor/offscreen-capture stalls (ADR 0005, BOARD-05 fps investigation).
+const rafWork = new Map<number, number>();
+const nativeRaf = window.requestAnimationFrame.bind(window);
+window.requestAnimationFrame = (cb) =>
+  nativeRaf((t) => {
+    const s = performance.now();
+    try {
+      cb(t);
+    } finally {
+      rafWork.set(t, (rafWork.get(t) ?? 0) + performance.now() - s);
+    }
+  });
+let shiftWork: number[] = [];
+
+function quantile(xs: readonly number[], p: number): number | null {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  return Math.round(s[Math.min(s.length - 1, Math.floor(p * s.length))]! * 100) / 100;
+}
+
+function createFrameMeter() {
+  let times: number[] = [];
+  let gen = 0;
+  let longTasks: number[] = [];
+  const po =
+    typeof PerformanceObserver === 'function'
+      ? new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) longTasks.push(e.duration);
+        })
+      : null;
+  const loop = (g: number) => (t: number) => {
+    if (g !== gen) return;
+    times.push(t);
+    requestAnimationFrame(loop(g));
+  };
+  return {
+    start() {
+      times = [];
+      longTasks = [];
+      shiftWork = [];
+      rafWork.clear();
+      po?.observe({ type: 'longtask', buffered: false });
+      requestAnimationFrame(loop(++gen));
+    },
+    stop() {
+      gen++;
+      po?.disconnect();
+      const work = times.map((t) => rafWork.get(t) ?? 0);
+      rafWork.clear();
+      const d = times.slice(1).map((t, i) => t - times[i]!);
+      const span = times.length > 1 ? times.at(-1)! - times[0]! : 0;
+      const q1 = (xs: readonly number[], p: number) => {
+        const v = quantile(xs, p);
+        return v === null ? null : Math.round(v * 10) / 10;
+      };
+      return {
+        frames: d.length,
+        fps: span ? Math.round((d.length / span) * 10000) / 10 : 0,
+        p50Ms: q1(d, 0.5),
+        p95Ms: q1(d, 0.95),
+        maxMs: q1(d, 1),
+        over20ms: d.filter((x) => x > 20).length,
+        over33ms: d.filter((x) => x > 33).length,
+        longTasks: longTasks.length,
+        rafWorkP50Ms: quantile(work, 0.5),
+        rafWorkP95Ms: quantile(work, 0.95),
+        rafWorkMaxMs: quantile(work, 1),
+        shiftCalls: shiftWork.length,
+        shiftWorkP50Ms: quantile(shiftWork, 0.5),
+        shiftWorkP95Ms: quantile(shiftWork, 0.95),
+        shiftWorkMaxMs: quantile(shiftWork, 1),
+      };
+    },
+  };
+}
+
+/** Times every `setCurveShift` (animation frame → scene update) for the frame meter. */
+function instrumentShift(h: BoardHandle) {
+  const c = h.controller;
+  const original = c.setCurveShift.bind(c);
+  c.setCurveShift = (curveId: string, shift: number) => {
+    const s = performance.now();
+    try {
+      original(curveId, shift);
+    } finally {
+      shiftWork.push(performance.now() - s);
+    }
+  };
+}
+
+const meter = createFrameMeter();
+
+const curveElements = (curveId: string) =>
+  H()
+    .controller.tutorElements()
+    .filter((e) => e.customData?.boardId === curveId);
+
+const curveMatchesShift = (curveId: string, targetShift: number, eps = 1e-3): boolean => {
+  const c = H().controller;
+  const el = c.doc.get(curveId);
+  if (!el || !('curve' in el.primitive)) return false;
+  const def = c.catalog.get(el.primitive.curve);
+  const rect = c.scene().items[curveId];
+  if (!def || !rect) return false;
+
+  const plot = plotArea({ x: 0, y: 0, w: rect.w, h: rect.h });
+  const all = H().excalidraw.getSceneElements();
+  for (let i = 0; i < def.series.length; i++) {
+    const series = def.series[i]!;
+    if (!formulaShifts(series.formula)) continue;
+    const pts = seriesPointsInPlot(def, series, targetShift, plot);
+    if (pts.length >= 2) {
+      const lineId = curveElementIds.seriesLine(curveId, series.id);
+      const live = all.find((e) => e.id === lineId) as ExcalidrawLinearElement | undefined;
+      if (!live) return false;
+      const expected = linearElementGeometry(pts, rect.x, rect.y);
+      if (
+        Math.abs(live.x - expected.x) > eps ||
+        Math.abs(live.y - expected.y) > eps ||
+        Math.abs(live.width - expected.width) > eps ||
+        Math.abs(live.height - expected.height) > eps ||
+        live.points.length !== expected.points.length
+      ) {
+        return false;
+      }
+      const livePoints = live.points as unknown as readonly (readonly [number, number])[];
+      for (let j = 0; j < expected.points.length; j++) {
+        const lp = livePoints[j]!;
+        const ep = expected.points[j]!;
+        if (Math.abs(lp[0] - ep[0]) > eps || Math.abs(lp[1] - ep[1]) > eps) return false;
+      }
+    }
+    if (series.label.trim().length > 0) {
+      const labelId = curveElementIds.seriesLabel(curveId, series.id);
+      const liveLabel = all.find((e) => e.id === labelId);
+      if (!liveLabel) return false;
+      const pos = seriesLabelOffset(pts, plot, i);
+      if (
+        Math.abs(liveLabel.x - (rect.x + pos.x)) > eps ||
+        Math.abs(liveLabel.y - (rect.y + pos.y)) > eps
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+};
+
 async function errorCode(p: Promise<unknown>) {
   try {
     await p;
@@ -90,6 +268,7 @@ const rt = {
     H().controller.tutorElements().length > 0 &&
     document.fonts.status === 'loaded',
   ids: () => ids,
+  cspViolations: () => [...cspViolations],
   env: () => {
     const st = H().excalidraw.getAppState();
     return {
@@ -190,7 +369,15 @@ const rt = {
   /** Negative and positive BoardApi calls, through the real facade. */
   apiProbe: async () => {
     const { api } = H();
-    const curve = await errorCode(api.add({ frameId: ids.step!, element: { curve: 'demand' } }));
+    const series = await errorCode(
+      api.add({
+        frameId: ids.step!,
+        element: { series: 'inflation', country: 'UA', years: [2015, 2025] },
+      }),
+    );
+    const unknownCurve = await errorCode(
+      api.add({ frameId: ids.step!, element: { curve: 'nonexistent-curve' } }),
+    );
     const coords = await errorCode(
       api.add({ frameId: ids.step!, element: { text: 'a', x: 1, y: 2 } as never }),
     );
@@ -220,7 +407,8 @@ const rt = {
       .excalidraw.getSceneElements()
       .find((e) => e.id === ids.note) as { text?: string } | undefined;
     return {
-      curve,
+      series,
+      unknownCurve,
       coords,
       annotate,
       kind,
@@ -238,6 +426,71 @@ const rt = {
   /** Tutor adds a formula mid-session (not undoable by the student). */
   addTutorFormula: async (tex: string) =>
     (await H().api.add({ frameId: ids.step!, element: { text: tex, latex: true } })).id,
+  /** Add a curve primitive via BoardApi and return its contract id. */
+  addCurve: async (curve: string, shift?: { from: number; to: number }) => {
+    const res = await H().api.add({
+      frameId: ids.step!,
+      element: shift ? { curve, shift } : { curve },
+    });
+    ids.curve = res.id;
+    return res.id;
+  },
+  replayCurve: (curveId: string) => H().api.replay(curveId),
+  isCurveAnimating: (curveId: string) => H().controller.isAnimating(curveId),
+  curveShift: (curveId: string) => H().controller.curveShift(curveId) ?? null,
+  curveSummary: (curveId: string) => {
+    const els = curveElements(curveId);
+    return {
+      count: els.length,
+      locked: els.filter((e) => e.locked).length,
+      deleted: els.filter((e) => e.isDeleted).length,
+      kinds: [...new Set(els.map((e) => e.type))].sort(),
+    };
+  },
+  curveTutor: (curveId: string) =>
+    curveElements(curveId)
+      .map((e) => semanticKey(e))
+      .sort(),
+  curveState: (curveId: string, targetShift?: number) => {
+    const c = H().controller;
+    const el = c.doc.get(curveId);
+    const def = el && 'curve' in el.primitive ? c.catalog.get(el.primitive.curve) : undefined;
+    const firstShifting = def?.series.find((s) => formulaShifts(s.formula));
+    const lineId = firstShifting ? curveElementIds.seriesLine(curveId, firstShifting.id) : null;
+    const live = lineId
+      ? (H()
+          .excalidraw.getSceneElements()
+          .find((e) => e.id === lineId) as ExcalidrawLinearElement | undefined)
+      : undefined;
+    return {
+      shift: c.curveShift(curveId) ?? null,
+      animating: c.isAnimating(curveId),
+      matchesTarget: targetShift !== undefined ? curveMatchesShift(curveId, targetShift) : null,
+      line: live
+        ? {
+            x: live.x,
+            y: live.y,
+            width: live.width,
+            height: live.height,
+            pointsCount: live.points.length,
+          }
+        : null,
+    };
+  },
+  curveRect: (curveId: string) => {
+    const r = H().controller.scene().items[curveId];
+    if (!r) return null;
+    const st = H().excalidraw.getAppState();
+    const a = sceneCoordsToViewportCoords({ sceneX: r.x, sceneY: r.y }, st);
+    const z = sceneCoordsToViewportCoords({ sceneX: r.x + r.w, sceneY: r.y + r.h }, st);
+    return { x: a.x, y: a.y, w: z.x - a.x, h: z.y - a.y };
+  },
+  focusCurve: (curveId: string) => {
+    const els = curveElements(curveId);
+    if (els.length > 0) H().excalidraw.scrollToContent(els, { animate: false });
+  },
+  meterStart: () => meter.start(),
+  meterStop: () => meter.stop(),
   /** UI audit for QUESTIONS п.19: external links, library, help, embeds. */
   ui: () => {
     const links = [...document.querySelectorAll('a[href]')]

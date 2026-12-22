@@ -8,6 +8,21 @@
 //
 // Options: --out-dir=<dir> (report + PNGs, default selftest/dist/report), --no-sandbox (CI),
 //          --evidence=<dir> (copy screenshots there), --ozone=auto|wayland|x11 (Linux).
+// Chromium switches pass through, e.g. --in-process-gpu or --disable-gpu (see "GPU mode" below).
+//
+// GPU mode (BOARD-05, ADR 0005). The fps gate (≥ 55 fps of the curve animation while drawing)
+// is a property of the board on a GPU-composited page, as the app runs. Two environments are
+// known where that is not what runs:
+// - A sandboxed agent shell where Chromium's separate GPU process cannot start (its sandbox
+//   needs namespaces the outer sandbox forbids): the page never gets an animation frame and the
+//   test times out. `--in-process-gpu` runs the GPU thread inside the browser process: GPU
+//   compositing stays on and the fps gate applies (measured 60 fps, as SPIKE-05).
+// - `--disable-gpu` (or a machine without GL): software compositing. Copying a 1280×860
+//   offscreen frame in software caps the frame rate below 60 for any full-window canvas — the
+//   SPIKE-05 page drops to 17–23 fps there too, with < 1 ms of JS per frame. In that mode the
+//   gate checks the board's own share instead: main-thread work per frame (rAF callbacks incl.
+//   Excalidraw's render, p95) must fit the 60 fps budget with room to spare (≤ 8 ms). fps is
+//   still measured and reported.
 const { app, BrowserWindow, nativeTheme, session } = require('electron');
 const { existsSync, mkdirSync, readdirSync, writeFileSync } = require('node:fs');
 const { join, resolve } = require('node:path');
@@ -22,6 +37,8 @@ const outDir = resolve(option('out-dir') ?? join(distDir, 'report'));
 const evidenceDir = option('evidence') ? resolve(option('evidence')) : null;
 const ozone = option('ozone') ?? 'auto';
 const startedAt = Date.now();
+/** Main-thread budget per frame when compositing is software (see "GPU mode" above). */
+const SOFTWARE_RAF_WORK_P95_MS = 8;
 const log = (...parts) => console.log('[board-selftest]', ...parts);
 
 if (process.platform === 'linux') {
@@ -152,6 +169,8 @@ async function runSelfTest(win) {
       electron: process.versions.electron,
       chrome: process.versions.chrome,
       ozone,
+      gpuFeatures: app.getGPUFeatureStatus(),
+      switches: argv.filter((a) => a.startsWith('--')),
     },
     checks: [],
     measurements: {},
@@ -206,8 +225,9 @@ async function runSelfTest(win) {
     const probe = await B('apiProbe()');
     M.apiProbe = probe;
     check(
-      'BoardApi rejects unsupported primitives/annotate with unsupported_primitive, coordinates with invalid_input, kind change with kind_mismatch',
-      probe.curve === 'unsupported_primitive' &&
+      'BoardApi rejects unsupported primitives/annotate with unsupported_primitive, unknown curve with unknown_curve, coordinates with invalid_input, kind change with kind_mismatch',
+      probe.series === 'unsupported_primitive' &&
+        probe.unknownCurve === 'unknown_curve' &&
         probe.annotate === 'unsupported_primitive' &&
         probe.coords === 'invalid_input' &&
         probe.kind === 'kind_mismatch' &&
@@ -574,7 +594,135 @@ async function runSelfTest(win) {
       save(evidenceDir, 'snapshot-answer.png', Buffer.from(M.snapshots.answer.data, 'base64'));
     for (const s of Object.values(M.snapshots)) delete s.data;
 
-    // 11. Offline: zero network, Xiaolai neither shipped nor requested.
+    // 11. Curve catalog & shift animation (BOARD-05): fps during pen stroke, exact end shift,
+    //     guard quietness, replay, and erase/undo isolation.
+    const curveId = await B(`addCurve('demand', { from: 0, to: 20 })`);
+    const cSummary = await B(`curveSummary(${JSON.stringify(curveId)})`);
+    M.curveSummary = cSummary;
+    check(
+      'curve added via BoardApi: axes, labels, title, line — all locked',
+      cSummary.count >= 6 &&
+        cSummary.locked === cSummary.count &&
+        cSummary.deleted === 0 &&
+        ['line', 'text'].every((k) => cSummary.kinds.includes(k)),
+      cSummary,
+    );
+    await waitFor(wc, `!window.boardTest.isCurveAnimating(${JSON.stringify(curveId)})`);
+    const cInit = await B(`curveState(${JSON.stringify(curveId)}, 20)`);
+    check(
+      'initial curve shift animation ends exactly at shift.to with normalized geometry',
+      cInit.shift === 20 && !cInit.animating && cInit.matchesTarget,
+      cInit,
+    );
+
+    // Measure fps of the shift animation while a synthetic pen stroke is drawn.
+    await B("setTool('freedraw')");
+    await B('fit()');
+    await frames(wc, 4);
+    answer = await B(`rect(${JSON.stringify(ids.answer)})`);
+    const gAnim0 = await B('guardStats()');
+    await B('meterStart()');
+    const animReplayStarted = await B(`replayCurve(${JSON.stringify(curveId)})`);
+    await penStroke(
+      wc,
+      wave({ ...answer, y: answer.y + 20, h: Math.max(40, answer.h - 40) }, 140, 0.5, 0.3),
+      (i) => 0.2 + 0.7 * Math.abs(Math.sin(i / 20)),
+    );
+    await waitFor(wc, `!window.boardTest.isCurveAnimating(${JSON.stringify(curveId)})`);
+    const animMetrics = await B('meterStop()');
+    const gAnim1 = await B('guardStats()');
+    const cAfterAnim = await B(`curveState(${JSON.stringify(curveId)}, 20)`);
+    M.curveAnimation = {
+      started: animReplayStarted,
+      metrics: animMetrics,
+      endState: cAfterAnim,
+      guardBefore: gAnim0,
+      guardAfter: gAnim1,
+    };
+    const gpuCompositing = String(report.environment.gpuFeatures.gpu_compositing ?? '');
+    const softwareMode = !gpuCompositing.startsWith('enabled');
+    M.curveAnimation.mode = softwareMode ? 'software-compositing' : 'gpu-compositing';
+    if (softwareMode)
+      check(
+        `curve shift animation while drawing with the pen: main-thread work per frame p95 ≤ ${SOFTWARE_RAF_WORK_P95_MS} ms (software compositing: fps ${animMetrics.fps} reported, not gated — run with GPU or --in-process-gpu for the 55 fps gate)`,
+        animReplayStarted &&
+          animMetrics.frames > 0 &&
+          animMetrics.longTasks === 0 &&
+          animMetrics.rafWorkP95Ms !== null &&
+          animMetrics.rafWorkP95Ms <= SOFTWARE_RAF_WORK_P95_MS,
+        { gpuCompositing, ...animMetrics },
+      );
+    else
+      check(
+        'curve shift animation runs at ≥ 55 fps while drawing with the pen',
+        animReplayStarted && animMetrics.frames > 0 && animMetrics.fps >= 55,
+        { gpuCompositing, ...animMetrics },
+      );
+    check(
+      'curve shift ends exactly at shift.to (20) with matching normalized geometry',
+      cAfterAnim.shift === 20 && !cAfterAnim.animating && cAfterAnim.matchesTarget,
+      cAfterAnim,
+    );
+    check(
+      'tutor guard does not roll back curve animation frames',
+      gAnim1.restores === gAnim0.restores,
+      { guardBefore: gAnim0, guardAfter: gAnim1 },
+    );
+
+    // Replay check: restarts from shift.from and completes exactly at shift.to.
+    const replayed = await B(`replayCurve(${JSON.stringify(curveId)})`);
+    await frames(wc, 2);
+    const cMidReplay = await B(`curveState(${JSON.stringify(curveId)}, 20)`);
+    await waitFor(wc, `!window.boardTest.isCurveAnimating(${JSON.stringify(curveId)})`);
+    const cEndReplay = await B(`curveState(${JSON.stringify(curveId)}, 20)`);
+    M.curveReplay = { replayed, mid: cMidReplay, end: cEndReplay };
+    check(
+      'curve replay restarts animation and ends exactly at shift.to (20)',
+      replayed &&
+        cMidReplay.animating &&
+        cMidReplay.shift !== null &&
+        cMidReplay.shift < 20 &&
+        cEndReplay.shift === 20 &&
+        !cEndReplay.animating &&
+        cEndReplay.matchesTarget,
+      M.curveReplay,
+    );
+
+    // Erase and undo over the curve leave all curve elements unchanged.
+    await B(`focusCurve(${JSON.stringify(curveId)})`);
+    await frames(wc, 4);
+    const curveRect = await B(`curveRect(${JSON.stringify(curveId)})`);
+    const curveBefore = JSON.stringify(await B(`curveTutor(${JSON.stringify(curveId)})`));
+    const strokesBeforeCurve = (await B('strokes()')).length;
+    const overCurve = wave(curveRect, 24, 0.5, 0.15);
+    await penStroke(wc, overCurve, () => 0.6);
+    const strokesOnCurve = (await B('strokes()')).length;
+    await B("setTool('eraser')");
+    await frames(wc, 3);
+    await mouseDrag(wc, overCurve, 4);
+    const strokesAfterCurveErase = (await B('strokes()')).length;
+    const curveAfterErase = JSON.stringify(await B(`curveTutor(${JSON.stringify(curveId)})`));
+    await B("setTool('selection')");
+    await undo(wc);
+    const strokesAfterCurveUndo = (await B('strokes()')).length;
+    const curveAfterUndo = JSON.stringify(await B(`curveTutor(${JSON.stringify(curveId)})`));
+    M.curveEraseUndo = {
+      before: strokesBeforeCurve,
+      withStroke: strokesOnCurve,
+      afterErase: strokesAfterCurveErase,
+      afterUndo: strokesAfterCurveUndo,
+    };
+    check(
+      'eraser and undo over the curve affect student ink only; curve elements unchanged',
+      strokesOnCurve === strokesBeforeCurve + 1 &&
+        strokesAfterCurveErase === strokesBeforeCurve &&
+        strokesAfterCurveUndo === strokesOnCurve &&
+        curveAfterErase === curveBefore &&
+        curveAfterUndo === curveBefore,
+      M.curveEraseUndo,
+    );
+
+    // 12. Offline: zero network, Xiaolai neither shipped nor requested.
     const shipped = existsSync(join(distDir, 'fonts')) ? readdirSync(join(distDir, 'fonts')) : [];
     M.fonts = { shipped, requested: [...new Set(localFonts)] };
     check(
@@ -586,6 +734,16 @@ async function runSelfTest(win) {
     );
     M.consoleErrors = consoleErrors;
     check('no network requests (fully offline)', network.length === 0, network);
+    // A CSP-blocked load never reaches onBeforeRequest: count attempts on the page and in the
+    // console as well (Excalidraw's esm.sh font fallback is stripped by @tutor/board/vite).
+    const csp = await B('cspViolations()');
+    const cspConsole = consoleErrors.filter((m) => /Content Security Policy|esm\.sh/.test(m));
+    M.remoteAttempts = { cspViolations: csp, cspConsoleErrors: cspConsole };
+    check(
+      'no remote load attempts: 0 CSP violations, 0 esm.sh/CSP console errors',
+      csp.length === 0 && cspConsole.length === 0,
+      M.remoteAttempts,
+    );
     wc.debugger.detach();
     report.ok = report.checks.every((c) => c.pass);
   } catch (err) {
@@ -628,6 +786,9 @@ void app.whenReady().then(() => {
   });
   setTimeout(() => {
     log('SELF-TEST TIMEOUT');
+    log(
+      'hint: if the page never got an animation frame, the GPU process may not start in this sandbox; rerun with --in-process-gpu (GPU) or --disable-gpu (software)',
+    );
     app.exit(2);
   }, 180000).unref();
   win.webContents.once('did-finish-load', () => void runSelfTest(win));

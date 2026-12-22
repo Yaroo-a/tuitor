@@ -66,8 +66,45 @@ describe('BoardApi facade', () => {
     expect(await code(api.add({ element: { text: 'no frame' } } as never))).toBe('invalid_input');
   });
 
+  it('adds and updates a curve element via BoardApi and exposes replay', async () => {
+    const replay = vi.fn(() => true);
+    const { e, lastScene, api } = engine({ replay });
+    const f = await api.add({ element: { frame: 'Крок 2' } });
+    const c = await api.add({
+      frameId: f.id,
+      element: { curve: 'demand', shift: { from: 0, to: 20 } },
+    });
+    expect(c).toEqual({ id: 't2' });
+    expect(
+      lastScene().skeletons.some(
+        (s) =>
+          s.type === 'line' &&
+          (s.customData as { boardId?: unknown } | undefined)?.boardId === c.id,
+      ),
+    ).toBe(true);
+    expect(api.replay(c.id)).toBe(true);
+    expect(replay).toHaveBeenCalledWith(c.id);
+
+    await api.update({ id: c.id, element: { curve: 'supply', shift: { from: 0, to: -10 } } });
+    expect(e.doc.get(c.id)?.primitive).toEqual({
+      curve: 'supply',
+      shift: { from: 0, to: -10 },
+    });
+  });
+
+  it('rejects an unknown curve id with typed unknown_curve and leaves the board unchanged', async () => {
+    const { e, api } = engine();
+    const f = await api.add({ element: { frame: 'F' } });
+    expect(
+      await code(
+        api.add({ frameId: f.id, element: { curve: 'unknown-id', shift: { from: 0, to: 10 } } }),
+      ),
+    ).toBe('unknown_curve');
+    expect(e.doc.list()).toHaveLength(1);
+    expect(() => api.replay('missing')).toThrow(BoardApiError);
+  });
+
   it.each([
-    ['curve', { curve: 'demand', shift: { from: 0, to: 20 } }],
     ['series', { series: 'inflation', country: 'UA', years: [2015, 2025] }],
     ['slide', { slide: 'lecture5.pdf', page: 3 }],
     ['image', { image: 'supply and demand', license: 'free' }],

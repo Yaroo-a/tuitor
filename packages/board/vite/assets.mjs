@@ -1,6 +1,12 @@
 // Vite plugin for hosts of @tutor/board (renderer build of the desktop app, the self-test).
 // - Excalidraw's fonts are served locally next to index.html (`fonts/…`), never from esm.sh.
 //   Xiaolai (CJK, 13 MB) is not shipped (QUESTIONS п.19): CJK text falls back to a system font.
+// - Excalidraw appends a remote fallback (`https://esm.sh/@excalidraw/excalidraw@…/dist/prod/`)
+//   to the `src` of every font face it registers. Under our CSP each such URL is a blocked
+//   load and a console error; without a CSP it would be a network request. The fallback is cut
+//   out of Excalidraw's code at build time (and in the dev pre-bundle), so no remote font load
+//   is ever attempted. If a new Excalidraw version changes that code, the build fails loudly
+//   instead of silently shipping the fallback again.
 // - `process.env.IS_PREACT` is defined, as Excalidraw's build expects.
 // Plain ESM (no TypeScript) so a Vite config can import it without a loader.
 import { cpSync, createReadStream, existsSync, statSync } from 'node:fs';
@@ -20,14 +26,68 @@ export function excalidrawFontsDir() {
 const excluded = (rel) =>
   EXCLUDED_FONTS.some((f) => rel === f || rel.startsWith(`${f}${sep}`) || rel.startsWith(`${f}/`));
 
+/** Remote origin Excalidraw falls back to for fonts. */
+export const REMOTE_FONT_ORIGIN = 'https://esm.sh/';
+
+const EXCALIDRAW_DIST = /[\\/]@excalidraw[\\/]excalidraw[\\/]dist[\\/]/;
+// `urls.push(new URL(assetUrl, X.ASSETS_FALLBACK_URL))` (dev) and its minified form (prod).
+const FALLBACK_PUSH =
+  /[\w$]+\.push\(\s*new URL\(\s*[\w$]+\s*,\s*[\w$]+\.ASSETS_FALLBACK_URL\s*\)\s*\)/g;
+
+/**
+ * Removes Excalidraw's remote font fallback from one module. Returns the patched code, `null`
+ * when the module has nothing to patch, or throws when it references the fallback in a shape
+ * this patch does not know (an Excalidraw upgrade must be looked at, not shipped blindly).
+ * @param {string} code
+ * @param {string} id
+ * @returns {string | null}
+ */
+export function stripRemoteFontFallback(code, id) {
+  if (!code.includes('ASSETS_FALLBACK_URL') && !code.includes(REMOTE_FONT_ORIGIN)) return null;
+  const patched = code
+    .replace(FALLBACK_PUSH, 'void 0')
+    // The constant itself stays (dead) but no longer names a remote host.
+    .replaceAll(REMOTE_FONT_ORIGIN, 'tutor-offline:/');
+  if (/\.push\([^)]*ASSETS_FALLBACK_URL/.test(patched) || patched.includes('esm.sh')) {
+    throw new Error(
+      `@tutor/board/vite: unknown Excalidraw font fallback in ${id}; update stripRemoteFontFallback`,
+    );
+  }
+  return patched;
+}
+
+/** Rolldown/Vite transform shared by the build and the dev dependency pre-bundle. */
+const offlineFontsTransform = {
+  name: 'tutor-board-excalidraw-offline-fonts',
+  /** @param {string} code @param {string} id */
+  transform(code, id) {
+    if (!EXCALIDRAW_DIST.test(id)) return null;
+    const patched = stripRemoteFontFallback(code, id);
+    return patched === null ? null : { code: patched, map: null };
+  },
+};
+
 /** @returns {import('vite').Plugin} */
 export function excalidrawAssets() {
   const fontsDir = excalidrawFontsDir();
   let outDir = 'dist';
   return {
     name: 'tutor-board-excalidraw-assets',
+    enforce: 'pre',
     config() {
-      return { define: { 'process.env.IS_PREACT': JSON.stringify('false') } };
+      return {
+        define: { 'process.env.IS_PREACT': JSON.stringify('false') },
+        // `vite dev` pre-bundles Excalidraw; plugin transforms do not run there.
+        optimizeDeps: { rolldownOptions: { plugins: [offlineFontsTransform] } },
+      };
+    },
+    transform: offlineFontsTransform.transform,
+    generateBundle(_options, bundle) {
+      for (const [name, out] of Object.entries(bundle)) {
+        if (out.type === 'chunk' && out.code.includes(REMOTE_FONT_ORIGIN)) {
+          this.error(`remote font origin ${REMOTE_FONT_ORIGIN} left in ${name}`);
+        }
+      }
     },
     configResolved(c) {
       outDir = c.build.outDir;

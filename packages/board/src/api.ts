@@ -13,17 +13,28 @@ import {
   type BoardElement,
 } from '@tutor/contracts';
 import type { z } from 'zod';
+import type { CurveCatalog } from './curves';
 import { BoardApiError, isBoardApiError } from './errors';
 import { assertSupported, type TutorDocument } from './tutor/document';
 
 /** What the facade needs from the board (BoardController in the app, a fake in unit tests). */
 export interface BoardEngine {
   readonly doc: TutorDocument;
+  /** Optional curve catalogue for early `unknown_curve` validation before mutating the document. */
+  readonly catalog?: CurveCatalog | undefined;
   /** Re-derive and write the tutor layer. Throws on content that cannot be rendered. */
   sync(): unknown;
   /** base64 PNG of exactly one frame (tutor or answer frame). */
   snapshotPng(frameId: string): Promise<{ data: string }>;
   answerValue(frameId: string): AnswerValue | null;
+  /** Replay the shift animation of a curve element. */
+  replay?(curveId: string): boolean;
+}
+
+/** Contract `BoardApi` extended with curve animation replay (BOARD-05). */
+export interface ExtendedBoardApi extends BoardApi {
+  /** Replay a curve's `shift.from → to` animation. Throws `not_found` if not a curve element. */
+  replay(curveId: string): boolean;
 }
 
 function parse<S extends z.ZodType>(schema: S, input: unknown, method: string): z.output<S> {
@@ -58,12 +69,26 @@ function syncOrRevert(engine: BoardEngine, revert: () => void): void {
 /** Run a synchronous step as a promise: a throw becomes a rejection, never a sync throw. */
 const run = <T>(f: () => T): Promise<T> => new Promise<T>((resolve) => resolve(f()));
 
-export function createBoardApi(engine: BoardEngine): BoardApi {
+function assertKnownCurve(engine: BoardEngine, element: unknown): void {
+  if (!engine.catalog || typeof element !== 'object' || element === null || !('curve' in element)) {
+    return;
+  }
+  const curveId = element.curve;
+  if (typeof curveId === 'string' && !engine.catalog.has(curveId)) {
+    throw new BoardApiError('unknown_curve', `unknown curve "${curveId}"`, {
+      curve: curveId,
+      available: engine.catalog.ids(),
+    });
+  }
+}
+
+export function createBoardApi(engine: BoardEngine): ExtendedBoardApi {
   const { doc } = engine;
   return {
     add: (input) =>
       run(() => {
         const data = parse(boardApiSchemas.add.input, input, 'add');
+        assertKnownCurve(engine, data.element);
         const added: BoardElement = doc.add(data);
         syncOrRevert(engine, () => doc.revert({ added }));
         return boardApiSchemas.add.output.parse({ id: added.id });
@@ -72,6 +97,7 @@ export function createBoardApi(engine: BoardEngine): BoardApi {
     update: (input) =>
       run(() => {
         const data = parse(boardApiSchemas.update.input, input, 'update');
+        assertKnownCurve(engine, data.element);
         const { before } = doc.update(data);
         syncOrRevert(engine, () => doc.revert({ before }));
         return boardApiSchemas.update.output.parse({ id: data.id });
@@ -114,6 +140,13 @@ export function createBoardApi(engine: BoardEngine): BoardApi {
         );
       }
       return out.data;
+    },
+
+    replay: (curveId) => {
+      if (doc.kindOf(curveId) !== 'curve') {
+        throw new BoardApiError('not_found', `"${curveId}" is not a curve element`, { curveId });
+      }
+      return engine.replay ? engine.replay(curveId) : false;
     },
   };
 }

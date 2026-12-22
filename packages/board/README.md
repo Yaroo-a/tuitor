@@ -70,6 +70,12 @@ pnpm --filter @tutor/board selftest   # offscreen Electron, один прогі�
 фреймів, світлу/темну тему, відсутність Xiaolai і **0 мережевих запитів**. Звіт —
 `selftest/dist/report/selftest.json` + PNG; `--evidence=<dir>` копіює скріншоти.
 Опції: `--ozone=auto|wayland|x11` (Linux). У CI на Linux — під `xvfb-run`.
+Прапорці Chromium передаються наскрізь. Гейт анімації кривої (≥ 55 fps під час штриха) діє
+при GPU-композиції; при програмній (`--disable-gpu`) гейт — JS на кадр p95 ≤ 8 мс, fps лише
+звітується (ADR 0005, «BOARD-05»). Якщо самотест висне без жодного кадру (пісочниця агента не
+дає стартувати GPU-процесу) — `node selftest/run.mjs --in-process-gpu`.
+Також перевіряє 0 CSP-порушень (спроби завантажити віддалений шрифт, `eval`), а не лише
+0 запитів.
 
 Якщо Electron не розпакувався при `pnpm install` (pnpm блокує postinstall):
 `node packages/board/node_modules/electron/install.js`.

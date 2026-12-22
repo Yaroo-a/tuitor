@@ -5,9 +5,8 @@ import '@excalidraw/excalidraw/index.css';
 import './board.css';
 import { CaptureUpdateAction, Excalidraw, MainMenu } from '@excalidraw/excalidraw';
 import type { AppState, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
-import type { BoardApi } from '@tutor/contracts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { createBoardApi } from './api';
+import { createBoardApi, type ExtendedBoardApi } from './api';
 import { BoardController } from './controller';
 import { installPenAddon, type PenAddon } from './pen/addon';
 
@@ -15,8 +14,8 @@ export type BoardTheme = 'light' | 'dark';
 
 /** Everything a host needs once the board is mounted. */
 export interface BoardHandle {
-  /** Validated facade over the tutor layer (contract `BoardApi`). */
-  api: BoardApi;
+  /** Validated facade over the tutor layer (contract `BoardApi` + curve `replay`). */
+  api: ExtendedBoardApi;
   controller: BoardController;
   excalidraw: ExcalidrawImperativeAPI;
   pen: PenAddon;
@@ -109,7 +108,15 @@ export function Board({
     } else {
       handle.current.pen = pen;
     }
-    return () => pen.dispose();
+    const onVisibilityChange = () => {
+      controller.current?.pauseAnimationsIfHidden();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      controller.current?.cancelAllAnimations();
+      pen.dispose();
+    };
   }, [excalidraw]);
 
   const onChange = (_: unknown, appState: AppState) => {

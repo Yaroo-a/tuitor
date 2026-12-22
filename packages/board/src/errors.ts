@@ -16,6 +16,8 @@ export const BOARD_API_ERROR_CODES = [
   'not_ready',
   /** Rendering or export failed. */
   'render_failed',
+  /** Curve id is not present in the curve catalogue. */
+  'unknown_curve',
 ] as const;
 export type BoardApiErrorCode = (typeof BOARD_API_ERROR_CODES)[number];
 

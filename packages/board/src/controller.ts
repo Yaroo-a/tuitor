@@ -5,14 +5,32 @@ import {
   CaptureUpdateAction,
   convertToExcalidrawElements,
   exportToBlob,
+  newElementWith,
 } from '@excalidraw/excalidraw';
 import type {
   ExcalidrawElement,
   ExcalidrawFrameLikeElement,
+  ExcalidrawLinearElement,
+  ExcalidrawTextElement,
   NonDeleted,
 } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
-import { AnswerValue, type BoardElement } from '@tutor/contracts';
+import { AnswerValue, type BoardElement, type CurveShift } from '@tutor/contracts';
+import {
+  CurveAnimator,
+  DEFAULT_CURVE_ANIMATION_MS,
+  curveElementIds,
+  defaultCurveCatalog,
+  formulaShifts,
+  linearElementGeometry,
+  plotArea,
+  seriesLabelOffset,
+  seriesPointsInPlot,
+  type AnimationScheduler,
+  type CurveCatalog,
+  type CurveSeriesDef,
+  type Point2D,
+} from './curves';
 import { BoardApiError } from './errors';
 import { TutorDocument } from './tutor/document';
 import { guardTutor, isTutor } from './tutor/guard';
@@ -55,21 +73,109 @@ export interface GuardStats {
   adopted: number;
 }
 
+export interface BoardControllerOptions {
+  /** Curve catalogue used to validate and render `curve` primitives. */
+  readonly catalog?: CurveCatalog | undefined;
+  /** Custom animation scheduler (fake rAF/clock in tests). */
+  readonly scheduler?: AnimationScheduler | undefined;
+  /** Default shift animation duration in ms. */
+  readonly animationDurationMs?: number | undefined;
+}
+
+function sameShift(a: CurveShift | null, b: CurveShift | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.from === b.from && a.to === b.to;
+}
+
+/** Shallow canonical copy for a linear element (avoids `structuredClone` per animation frame). */
+function snapshotLinearElement(el: ExcalidrawLinearElement): SceneElement {
+  // `LocalPoint` comes from `@excalidraw/math`, which the package does not ship: read the
+  // points as plain tuples and hand them back as the element's own point type.
+  const points = el.points as unknown as readonly (readonly [number, number])[];
+  return {
+    ...el,
+    points: points.map(([x, y]) => [x, y]) as unknown as ExcalidrawLinearElement['points'],
+    groupIds: [...el.groupIds],
+    ...(el.customData ? { customData: { ...el.customData } } : {}),
+  };
+}
+
+/** Shallow canonical copy for a text label (avoids `structuredClone` per animation frame). */
+function snapshotTextElement(el: ExcalidrawTextElement): SceneElement {
+  return {
+    ...el,
+    groupIds: [...el.groupIds],
+    ...(el.customData ? { customData: { ...el.customData } } : {}),
+  };
+}
+
 export class BoardController {
   readonly doc = new TutorDocument();
+  readonly catalog: CurveCatalog;
   readonly guardStats: GuardStats = { restores: 0, adopted: 0 };
+  private readonly animator: CurveAnimator;
+  private readonly animationDurationMs: number;
+  private readonly shifts = new Map<string, number>();
+  private readonly curveSpecs = new Map<string, CurveShift | null>();
   private canonical = new Map<string, SceneElement>();
   private last: TutorSceneSpec | null = null;
   private readonly answers = new Map<string, AnswerValue>();
 
-  constructor(readonly host: ExcalidrawHost) {}
+  constructor(
+    readonly host: ExcalidrawHost,
+    options?: BoardControllerOptions,
+  ) {
+    this.catalog = options?.catalog ?? defaultCurveCatalog;
+    this.animationDurationMs = options?.animationDurationMs ?? DEFAULT_CURVE_ANIMATION_MS;
+    this.animator = new CurveAnimator(
+      { onFrame: (curveId, shift) => this.setCurveShift(curveId, shift) },
+      options?.scheduler,
+    );
+  }
 
   /**
    * Re-derive the tutor layer from the document and write it with `captureUpdate: NEVER`
    * (never in the student's undo stack). Student elements are kept as they are.
    */
   sync(): TutorSceneSpec {
-    const spec = buildTutorScene(this.doc.list());
+    const docList = this.doc.list();
+    const currentCurves = new Map<string, CurveShift | null>();
+    for (const el of docList) {
+      if ('curve' in el.primitive) {
+        currentCurves.set(el.id, el.primitive.shift ?? null);
+      }
+    }
+
+    // Plan animator transitions without mutating state until `buildTutorScene` succeeds.
+    const toForget: string[] = [];
+    for (const id of this.curveSpecs.keys()) {
+      if (!currentCurves.has(id)) {
+        toForget.push(id);
+      }
+    }
+
+    const toCancel: string[] = [];
+    const toPlay: { id: string; shift: CurveShift }[] = [];
+    const nextShifts = new Map<string, number>();
+    const nextSpecs = new Map<string, CurveShift | null>();
+    for (const [id, shiftSpec] of currentCurves) {
+      const prevSpec = this.curveSpecs.get(id);
+      nextSpecs.set(id, shiftSpec);
+      if (prevSpec === undefined) {
+        nextShifts.set(id, shiftSpec?.from ?? 0);
+        if (shiftSpec) toPlay.push({ id, shift: shiftSpec });
+      } else if (!sameShift(prevSpec, shiftSpec)) {
+        toCancel.push(id);
+        nextShifts.set(id, shiftSpec?.from ?? 0);
+        if (shiftSpec) toPlay.push({ id, shift: shiftSpec });
+      } else {
+        nextShifts.set(id, this.shifts.get(id) ?? shiftSpec?.from ?? 0);
+      }
+    }
+
+    // Validate and build the scene first so errors (e.g. `unknown_curve`) leave animator state intact.
+    const spec = buildTutorScene(docList, { catalog: this.catalog, shifts: nextShifts });
     const built = convertToExcalidrawElements(spec.skeletons, { regenerateIds: false }).map(
       (e) => ({ ...e, locked: true }),
     );
@@ -88,8 +194,146 @@ export class BoardController {
     const elements = [...fresh.values(), ...merged].map((e) => ({ ...e, index: null }));
     this.host.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
     this.last = spec;
+
+    for (const id of toForget) {
+      this.animator.forget(id);
+    }
+    for (const id of toCancel) {
+      this.animator.cancel(id);
+    }
+    this.shifts.clear();
+    for (const [id, value] of nextShifts) this.shifts.set(id, value);
+    this.curveSpecs.clear();
+    for (const [id, value] of nextSpecs) this.curveSpecs.set(id, value);
     this.refreshCanonical();
+
+    for (const item of toPlay) {
+      this.animator.play(item.id, item.shift.from, item.shift.to, this.animationDurationMs);
+    }
     return spec;
+  }
+
+  /**
+   * Update a curve's shift in place by normalizing geometry (`x`, `y`, `width`, `height`, `points`)
+   * of its animated series lines (and moving their labels) with `captureUpdate: NEVER`
+   * (ADR 0005 approach that kept 60 fps). Updates only moving elements without cloning the scene.
+   */
+  setCurveShift(curveId: string, shift: number): void {
+    const el = this.doc.get(curveId);
+    if (!el || !('curve' in el.primitive)) return;
+    const def = this.catalog.get(el.primitive.curve);
+    const rect = this.last?.items[curveId];
+    if (!def || !rect) return;
+
+    this.shifts.set(curveId, shift);
+    const targets = new Map<string, { index: number; series: CurveSeriesDef; isLabel: boolean }>();
+    for (let i = 0; i < def.series.length; i++) {
+      const series = def.series[i]!;
+      if (!formulaShifts(series.formula)) continue;
+      targets.set(curveElementIds.seriesLine(curveId, series.id), {
+        index: i,
+        series,
+        isLabel: false,
+      });
+      if (series.label.trim().length > 0) {
+        targets.set(curveElementIds.seriesLabel(curveId, series.id), {
+          index: i,
+          series,
+          isLabel: true,
+        });
+      }
+    }
+    if (targets.size === 0) return;
+
+    const plot = plotArea({ x: 0, y: 0, w: rect.w, h: rect.h });
+    const all = this.host.getSceneElementsIncludingDeleted();
+    const ptsCache = new Map<string, readonly Point2D[]>();
+    const getPts = (series: CurveSeriesDef): readonly Point2D[] => {
+      let cached = ptsCache.get(series.id);
+      if (!cached) {
+        cached = seriesPointsInPlot(def, series, shift, plot);
+        ptsCache.set(series.id, cached);
+      }
+      return cached;
+    };
+
+    let nextElements: SceneElement[] | null = null;
+    let remaining = targets.size;
+    for (let idx = 0; idx < all.length && remaining > 0; idx++) {
+      const current = all[idx]!;
+      const target = targets.get(current.id);
+      if (!target) continue;
+      remaining--;
+
+      const pts = getPts(target.series);
+      if (!target.isLabel) {
+        if (pts.length < 2) continue;
+        const line = current as ExcalidrawLinearElement;
+        const geom = linearElementGeometry(pts, rect.x, rect.y);
+        const nextLine = newElementWith(line, {
+          x: geom.x,
+          y: geom.y,
+          width: geom.width,
+          height: geom.height,
+          points: geom.points as never,
+        });
+        this.canonical.set(current.id, snapshotLinearElement(nextLine));
+        nextElements ??= all.slice();
+        nextElements[idx] = nextLine;
+      } else {
+        const label = current as ExcalidrawTextElement;
+        const pos = seriesLabelOffset(pts, plot, target.index);
+        const nextLabel = newElementWith(label, {
+          x: rect.x + pos.x,
+          y: rect.y + pos.y,
+        });
+        this.canonical.set(current.id, snapshotTextElement(nextLabel));
+        nextElements ??= all.slice();
+        nextElements[idx] = nextLabel;
+      }
+    }
+
+    if (!nextElements) return;
+    this.host.updateScene({
+      elements: nextElements,
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+  }
+
+  /** Whether a curve element currently has an active shift animation. */
+  isAnimating(curveId: string): boolean {
+    return this.animator.isAnimating(curveId);
+  }
+
+  /** Replay a curve's shift animation (`from → to`). Returns `false` if not replayable. */
+  replay(curveId: string): boolean {
+    if (this.doc.kindOf(curveId) !== 'curve') return false;
+    return this.animator.replay(curveId);
+  }
+
+  /** Cancel an active animation for a single curve element. */
+  cancelAnimation(curveId: string): boolean {
+    return this.animator.cancel(curveId);
+  }
+
+  /** Cancel all active animations (specs remain replayable). */
+  cancelAllAnimations(): void {
+    this.animator.cancelAll();
+  }
+
+  /** Stop active curve animations if the document is hidden. */
+  pauseAnimationsIfHidden(): void {
+    this.animator.pauseIfHidden();
+  }
+
+  /** Current shift value of a curve element, if known. */
+  curveShift(curveId: string): number | undefined {
+    return this.shifts.get(curveId);
+  }
+
+  /** Stop all animations and release resources. */
+  dispose(): void {
+    this.animator.dispose();
   }
 
   /** Canonical copies are clones: Excalidraw mutates scene elements in place. */

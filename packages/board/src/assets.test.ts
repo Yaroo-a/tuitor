@@ -1,8 +1,14 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { EXCLUDED_FONTS, excalidrawAssets, excalidrawFontsDir } from '../vite/assets.mjs';
+import {
+  EXCLUDED_FONTS,
+  REMOTE_FONT_ORIGIN,
+  excalidrawAssets,
+  excalidrawFontsDir,
+  stripRemoteFontFallback,
+} from '../vite/assets.mjs';
 
 describe('excalidrawAssets (local fonts, QUESTIONS п.19)', () => {
   const out = mkdtempSync(join(tmpdir(), 'board-fonts-'));
@@ -23,5 +29,60 @@ describe('excalidrawAssets (local fonts, QUESTIONS п.19)', () => {
     for (const f of ['Excalifont', 'Virgil', 'Nunito', 'Assistant']) expect(shipped).toContain(f);
     expect(existsSync(join(out, 'fonts', 'Excalifont'))).toBe(true);
     expect(plugin.config().define['process.env.IS_PREACT']).toBe('"false"');
+  });
+});
+
+describe('stripRemoteFontFallback (no esm.sh font loads, UI-01)', () => {
+  /** Every JS file of the installed Excalidraw dist (dev and prod builds). */
+  const dist = dirname(dirname(excalidrawFontsDir()));
+  const files = ['prod', 'dev'].flatMap((sub) =>
+    readdirSync(join(dist, sub))
+      .filter((f) => f.endsWith('.js'))
+      .map((f) => join(dist, sub, f)),
+  );
+
+  it('finds the fallback in the installed Excalidraw and removes every trace of it', () => {
+    let patchedFiles = 0;
+    for (const file of files) {
+      const code = readFileSync(file, 'utf8');
+      const out = stripRemoteFontFallback(code, file);
+      if (out === null) {
+        expect(code).not.toContain(REMOTE_FONT_ORIGIN);
+        continue;
+      }
+      patchedFiles++;
+      expect(out).not.toContain('esm.sh');
+      expect(out).not.toMatch(/\.push\([^)]*ASSETS_FALLBACK_URL/);
+    }
+    // One chunk in prod and one in dev define the font face class.
+    expect(patchedFiles).toBe(2);
+  });
+
+  it('keeps the expression shape valid (minified and readable forms)', () => {
+    const prod = 'r.push(new URL(n,o));return r.push(new URL(n,jn.ASSETS_FALLBACK_URL)),r}';
+    expect(stripRemoteFontFallback(prod, 'x')).toBe('r.push(new URL(n,o));return void 0,r}');
+    const dev = '    urls.push(new URL(assetUrl, _ExcalidrawFontFace.ASSETS_FALLBACK_URL));';
+    expect(stripRemoteFontFallback(dev, 'x')).toBe('    void 0;');
+    expect(stripRemoteFontFallback('const a = 1;', 'x')).toBeNull();
+  });
+
+  it('fails loudly on a fallback shape it does not know', () => {
+    expect(() =>
+      stripRemoteFontFallback('urls.push(fallback(F.ASSETS_FALLBACK_URL, u));', 'chunk.js'),
+    ).toThrow(/unknown Excalidraw font fallback in chunk\.js/);
+  });
+
+  it('is wired into the build transform and the dev pre-bundle', () => {
+    const plugin = excalidrawAssets() as unknown as {
+      config: () => { optimizeDeps: { rolldownOptions: { plugins: { name: string }[] } } };
+      transform: (code: string, id: string) => { code: string } | null;
+    };
+    const id = '/x/node_modules/@excalidraw/excalidraw/dist/prod/chunk.js';
+    const out = plugin.transform('a.push(new URL(b,C.ASSETS_FALLBACK_URL))', id);
+    expect(out?.code).toBe('void 0');
+    expect(plugin.transform('a.push(new URL(b,C.ASSETS_FALLBACK_URL))', '/src/x.ts')).toBeNull();
+    expect(plugin.config().optimizeDeps.rolldownOptions.plugins.map((p) => p.name)).toContain(
+      'tutor-board-excalidraw-offline-fonts',
+    );
   });
 });

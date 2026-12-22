@@ -19,6 +19,27 @@ pnpm format           # Prettier
 
 Пакети: `apps/desktop` (Electron: main / preload / renderer) і `packages/*` (`@tutor/<name>`), розкладка — розділ 2 `docs/TASKS.md`.
 
+### Electron-оболонка (SHELL-01)
+
+- Одне вікно; renderer без Node (`contextIsolation`, `sandbox`, `nodeIntegration: false`), API — лише `window.tutor` з preload (`invoke`/`on` поверх реєстру `ipcChannels` з `@tutor/contracts`, zod на обох боках).
+- Офлайн: http(s) заблоковано (`webRequest`, CSP без http(s) з main, `file:` віддає лише `out/renderer`), нові вікна й навігація заборонені, дозволи — лише запис у буфер обміну. Деталі — `docs/adr/0011-electron-shell-security.md`.
+- Linux: Ozone за замовчуванням `auto` (Wayland у Wayland-сесії, інакше X11). Сумісний режим пера — `"board": { "x11Compat": true }` у `config.json` у теці даних застосунку (`~/.config/@tutor/desktop/` на Linux) або разово `pnpm dev -- --ozone-platform=x11`.
+- Якщо Electron не розпакувався (pnpm не запускає postinstall): `node apps/desktop/node_modules/electron/install.js`.
+
+Автоматичний smoke-тест старту (вікно приховане й offscreen — на робочому столі нічого не зʼявляється):
+
+```bash
+node scripts/desktop-smoke.mjs --ozone=wayland          # прод-збірка, Wayland
+node scripts/desktop-smoke.mjs --ozone=x11              # прод-збірка, X11/XWayland (у CI — під xvfb-run)
+node scripts/desktop-smoke.mjs --dev --ozone=wayland    # те саме, що запускає pnpm dev
+```
+
+**Ручна перевірка (людина, відкриває вікно):**
+
+1. `pnpm dev` у Wayland-сесії → зʼявляється вікно «ШІ-тютор» з рамкою; `hyprctl clients | grep -A3 'ШІ-тютор'` показує `xwayland: 0`.
+2. `pnpm dev -- --ozone-platform=x11` → те саме вікно, `xwayland: 1`.
+3. У DevTools (Ctrl+Shift+I) консоль без помилок; `typeof require` → `"undefined"`; `await tutor.invoke('config:get', {})` повертає конфіг без секретів; `fetch('https://example.com')` відхиляється.
+
 ## Що де лежить
 
 | Шлях | Що це |

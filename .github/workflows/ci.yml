@@ -43,3 +43,62 @@ jobs:
       - run: pnpm -r typecheck
       - run: pnpm -r lint
       - run: pnpm -r test
+
+  # Offscreen self-test of @tutor/board (BOARD-01): pen, tutor-layer guard, offline UI, fonts.
+  # Required whenever Excalidraw is updated (exact pin, no auto-merge).
+  board-selftest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      # pnpm does not run Electron's postinstall; the binary zip is cached between runs.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm install --frozen-lockfile
+      - name: Install Electron binary
+        run: node packages/board/node_modules/electron/install.js
+      - name: Self-test (X11 under Xvfb, offscreen)
+        run: xvfb-run -a pnpm --filter @tutor/board selftest --ozone=x11 --no-sandbox
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: board-selftest-report
+          path: packages/board/selftest/dist/report/
+          if-no-files-found: warn
+
+  # Start-up smoke test of the desktop shell (SHELL-01): hidden offscreen window, no Node in the
+  # renderer, typed IPC, offline policy (CSP, webRequest, navigation, window.open).
+  desktop-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm install --frozen-lockfile
+      - name: Install Electron binary
+        run: node apps/desktop/node_modules/electron/install.js
+      # Ubuntu 24.04 AppArmor blocks the unprivileged user namespaces Chromium's sandbox needs.
+      # Allow them instead of --no-sandbox, so the app runs with its real sandbox.
+      - name: Allow user namespaces for the Chromium sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Smoke, production build, X11 (Xvfb)
+        run: xvfb-run -a node scripts/desktop-smoke.mjs --ozone=x11 --out=smoke-report/x11.json
+      - name: Smoke, production build, headless Ozone
+        run: node scripts/desktop-smoke.mjs --no-build --ozone=headless --out=smoke-report/headless.json
+      - name: Smoke, pnpm dev (electron-vite dev server), X11 (Xvfb)
+        run: xvfb-run -a node scripts/desktop-smoke.mjs --dev --ozone=x11 --out=smoke-report/dev-x11.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-smoke-report
+          path: smoke-report/
+          if-no-files-found: warn

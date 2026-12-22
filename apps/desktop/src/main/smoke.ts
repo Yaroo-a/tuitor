@@ -1,0 +1,190 @@
+// Start-up smoke test of the shell (SHELL-01), run by `scripts/desktop-smoke.mjs`.
+//
+// Active only when `TUTOR_SMOKE=1` and the app is not packaged. The window stays hidden
+// (`show: false`, never shown): nothing appears on the desktop. One run, no retries:
+// prints one `TUTOR_SMOKE_RESULT <json>` line and exits 0 (all checks pass) or 1.
+import { BrowserWindow, app, type WebContents } from 'electron';
+import { RedactedAppConfig } from '@tutor/contracts';
+
+export const SMOKE_RESULT_PREFIX = 'TUTOR_SMOKE_RESULT ';
+
+/** Reserved TLD: never resolves, so even a leak past every guard could not reach a server. */
+const PROBE_HOST = 'example.invalid';
+
+export function isSmokeMode(): boolean {
+  return process.env['TUTOR_SMOKE'] === '1' && !app.isPackaged;
+}
+
+type Check = { name: string; ok: boolean; detail?: string };
+
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Collects console errors and crashes of a web contents from the moment it is created. */
+export function watchContents(contents: WebContents): { errors: string[] } {
+  const errors: string[] = [];
+  contents.on('console-message', (event) => {
+    if (event.level === 'error') errors.push(`console: ${event.message}`);
+  });
+  contents.on('preload-error', (_e, path, error) =>
+    errors.push(`preload ${path}: ${error.message}`),
+  );
+  contents.on('render-process-gone', (_e, details) =>
+    errors.push(`renderer gone: ${details.reason}`),
+  );
+  contents.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
+    if (isMainFrame) errors.push(`load failed ${code} ${description}: ${url}`);
+  });
+  return { errors };
+}
+
+async function check(name: string, fn: () => Promise<string | true>): Promise<Check> {
+  try {
+    const result = await fn();
+    return result === true ? { name, ok: true } : { name, ok: false, detail: result };
+  } catch (error) {
+    return { name, ok: false, detail: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** Loads a remote URL in a throwaway hidden window: `webRequest` must cancel it. */
+function remoteLoadIsBlocked(): Promise<string | true> {
+  const probe = new BrowserWindow({
+    show: false,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  return new Promise<string | true>((resolve) => {
+    probe.webContents.once('did-fail-load', (_e, code) => {
+      // -20 ERR_BLOCKED_BY_CLIENT: cancelled by our webRequest handler.
+      resolve(code === -20 ? true : `failed with ${code}, expected -20 (ERR_BLOCKED_BY_CLIENT)`);
+    });
+    probe.webContents.once('did-finish-load', () => resolve('remote page loaded'));
+    probe.loadURL('https://example.invalid/').catch(() => undefined);
+  }).finally(() => probe.destroy());
+}
+
+export async function runSmoke(
+  win: BrowserWindow,
+  watched: { errors: string[] },
+  readyToShowMs: number,
+  startedAt: number,
+): Promise<never> {
+  const wc = win.webContents;
+  const js = <T>(code: string) => wc.executeJavaScript(code, true) as Promise<T>;
+  const holdMs = Number(process.env['TUTOR_SMOKE_HOLD_MS'] ?? 3000);
+  const pageUrl = wc.getURL();
+
+  const checks: Check[] = [];
+  checks.push({ name: 'ready-to-show', ok: true, detail: `${readyToShowMs - startedAt} ms` });
+  checks.push({ name: 'window hidden', ok: !win.isVisible() });
+
+  checks.push(
+    await check('renderer has no Node', async () => {
+      // In dev, Vite's `define` shim may create a plain `globalThis.process = { env }`;
+      // that is not Node, so `process.versions.node` is what is checked.
+      const kinds = await js<string[]>(
+        `[typeof require, typeof module, typeof Buffer, typeof global, typeof globalThis.process?.versions?.node]`,
+      );
+      return kinds.every((k) => k === 'undefined') || `typeof: ${kinds.join(', ')}`;
+    }),
+  );
+  checks.push(
+    await check('preload bridge exposed', async () => {
+      const keys = await js<string[]>(`Object.keys(window.tutor ?? {}).sort()`);
+      return keys.join(',') === 'invoke,on,platform' || `window.tutor keys: ${keys.join(',')}`;
+    }),
+  );
+  checks.push(
+    await check('config:get returns redacted config', async () => {
+      const raw = await js<unknown>(`window.tutor.invoke('config:get', {})`);
+      const parsed = RedactedAppConfig.safeParse(raw);
+      return parsed.success || 'response does not match RedactedAppConfig';
+    }),
+  );
+  checks.push(
+    await check('invalid request rejected', async () => {
+      const msg = await js<string>(
+        `window.tutor.invoke('config:get', { extra: 1 }).then(() => 'resolved', (e) => String(e.message))`,
+      );
+      return msg.includes('invalid_request') || msg;
+    }),
+  );
+  checks.push(
+    await check('unknown channel rejected', async () => {
+      const msg = await js<string>(
+        `window.tutor.invoke('fs:read', {}).then(() => 'resolved', (e) => String(e.message))`,
+      );
+      return msg.includes('unknown_channel') || msg;
+    }),
+  );
+  checks.push(
+    await check('stub channel reports not_implemented', async () => {
+      const msg = await js<string>(
+        `window.tutor.invoke('config:update', { patch: {} }).then(() => 'resolved', (e) => String(e.message))`,
+      );
+      return msg.includes('not_implemented') || msg;
+    }),
+  );
+  checks.push(
+    await check('window.open denied', async () => {
+      const opened = await js<boolean>(`window.open('https://example.invalid/') !== null`);
+      return !opened || 'window.open returned a window';
+    }),
+  );
+  checks.push(
+    await check('fetch over https blocked', async () => {
+      const result = await js<string>(
+        `fetch('https://example.invalid/').then(() => 'fetched', () => 'blocked')`,
+      );
+      return result === 'blocked' || 'fetch succeeded';
+    }),
+  );
+  checks.push(
+    await check('navigation away blocked', async () => {
+      await js(`location.href = 'https://example.invalid/'; true`);
+      await wait(500);
+      return wc.getURL() === pageUrl || `navigated to ${wc.getURL()}`;
+    }),
+  );
+  checks.push(
+    await check('CSP blocks http(s)', async () => {
+      // Violation event = blocked by CSP itself, before webRequest sees the request.
+      const blocked = await js<string>(
+        `new Promise((r) => {
+          document.addEventListener('securitypolicyviolation', (e) => r(e.effectiveDirective + ' ' + e.blockedURI), { once: true });
+          const i = new Image(); i.onload = () => r('loaded'); i.src = 'https://example.invalid/x.png';
+          setTimeout(() => r('no violation'), 2000);
+        })`,
+      );
+      return blocked.startsWith('img-src https://example.invalid') || blocked;
+    }),
+  );
+  checks.push(await check('remote load cancelled by webRequest', remoteLoadIsBlocked));
+
+  await wait(holdMs);
+  checks.push({
+    name: `alive after ${holdMs} ms`,
+    ok: !wc.isDestroyed() && !wc.isCrashed() && !win.isDestroyed(),
+  });
+  // The probes above provoke CSP / blocked-request errors for example.invalid; anything else
+  // (load failures, preload errors, crashes, app console errors) fails the smoke test.
+  const unexpected = watched.errors.filter((e) => !e.includes(PROBE_HOST));
+  checks.push({
+    name: 'no console errors / crashes',
+    ok: unexpected.length === 0,
+    ...(unexpected.length ? { detail: unexpected.join(' | ') } : {}),
+  });
+
+  const ok = checks.every((c) => c.ok);
+  const result = {
+    ok,
+    platform: process.platform,
+    ozonePlatform: app.commandLine.getSwitchValue('ozone-platform') || 'auto',
+    sessionType: process.env['XDG_SESSION_TYPE'] ?? null,
+    electron: process.versions.electron,
+    checks,
+  };
+  process.stdout.write(`${SMOKE_RESULT_PREFIX}${JSON.stringify(result)}\n`);
+  app.exit(ok ? 0 : 1);
+  // app.exit does not return in practice; keep the type honest.
+  return new Promise<never>(() => undefined);
+}

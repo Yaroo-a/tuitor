@@ -41,7 +41,7 @@
 | LESSON-01 | Template loader + minimal runner | learning-engine | M1 | M | CONTRACT-05, CONTRACT-04 | done | PR #15 |
 | UI-01 | Design system, themes, lesson layout | ui-pet | M1 | M | SHELL-01 | in-progress | task/UI-01-design-system |
 | UI-02 | Chat panel | ui-pet | M1 | M | UI-01, AGENT-01 | todo |  |
-| QA-01 | Testkit: fake ACP agent + e2e harness | qa | M1 | M | CONTRACT-04, SHELL-01 | in-progress | task/QA-01-testkit |
+| QA-01 | Testkit: fake ACP agent + e2e harness | qa | M1 | M | CONTRACT-04, SHELL-01 | review | PR #23 |
 | QA-02 | M1 vertical slice e2e | qa | M1 | S | AGENT-05, UI-02, LESSON-01, SHELL-03 | todo |  |
 | SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | todo |  |
 | BOARD-08 | Real data series primitive | board-engine | M2 | M | BOARD-03, DATA-01 | todo |  |

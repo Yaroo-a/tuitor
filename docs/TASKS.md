@@ -98,6 +98,7 @@ pnpm workspaces, TS project refs, ESLint/Prettier, Vitest, electron-vite заг�
 `.claude/agents/<role>.md` для 7 ролей (зона, папки, заборони, команди тестів), кореневий `CLAUDE.md` з правилами розділу 6.
 - [ ] 7 файлів агентів з явним переліком папок-власності
 - [ ] CLAUDE.md містить DoD і правило contract-first
+- [ ] (QA-01) CI-job `e2e` (YAML у PR #23), `e2e` у `pnpm-workspace.yaml`, кореневий скрипт `"e2e"`; виправити в CLAUDE.md команду DoD (`pnpm -r typecheck lint test` не працює — окремі команди); `.prettierignore` для lock-файлів
 
 **SPIKE-01 · Pen pressure in Electron + tldraw on Linux/Wayland** — board-engine · M0 · M · ARCH-01
 Мінімальний Electron + tldraw у `spikes/pen/`: логувати `pointerType`, `pressure`, `tiltX/Y`, частоту подій; перевірити Wayland/Hyprland (ozone-прапорці), X11, за можливості Windows/macOS.
@@ -261,6 +262,7 @@ MCP TS SDK, транспорт з ADR 0002, реєстрація інструм�
 `board_add_frame`, `board_add_text`, `board_add_curve`, `board_add_answer_frame`.
 - [ ] fake agent ставить 3 примітиви + фрейм відповіді, e2e бачить їх на дошці
 - [ ] (ревʼю AGENT-03) моделі — загальний текст помилки транспорту/output-схеми, деталі лише в stderr; `bin.ts` реально запускається як stdio-процес (збірка/артефакт) і тест на чистоту stdout через справжній транспорт SDK; прибрати дублювання валідації з SDK і однакові гілки `prepareBoardCommand`
+- [ ] (QA-01) тести agent-bridge перейти на `@tutor/testkit` (`createFakeAgent`), прибрати `test/fixtures/fake-agent.ts`
 
 **AGENT-05 · Check flow: snapshot → verdict** — agent-bridge · M1 · M · AGENT-01, AGENT-04, BOARD-07, CHECK-01
 На «Перевір»: якщо `MicroTask` має code-тип — локальний `checkers`, без моделі; інакше prompt з PNG фрейму + умовою задачі + впевненістю; модель відповідає через `submit_verdict`; вердикт → дошка + подія `task_correct|task_wrong`.
@@ -296,6 +298,7 @@ Tailwind + shadcn/Radix, токени, темна/світла теми, роз�
 e2e за критерієм M1 + чекліст ручного прогону з реальним `agy`.
 - [ ] e2e зелений у CI на Linux
 - [ ] `docs/qa/m1-manual.md` заповнений
+- [ ] (QA-01) борг testkit: сценарії `--grandchild` і режим `auto` для Claude
 
 ### M2 — повне ядро
 
@@ -378,6 +381,7 @@ yt-dlp лише субтитри (ручні, інакше авто) → `transc
 - [ ] e2e: урок проходить усі етапи з fake agent
 - [ ] питання в чаті посеред етапу не ламає стан раннера
 - [ ] (ревʼю LESSON-01) стан для IPC/UI — проєкція без `expectedAnswer`; таймаут/cancel у `runStage`; тест на ін'єкцію через topic/extraContext (переноси рядків); сильніший тест «не розкриває відповідь»
+- [ ] (QA-01) тести раннера перейти на `fakeSession` з testkit; вирішити `output` інструмента в сценарії
 
 **LESSON-03 · Hint ladder** — learning-engine · M2 · S · LESSON-02, AGENT-05
 Натяк → напрямок → розвʼязаний крок; рівень підказки фіксується як доказ; подія `hint_used`, `stuck`.

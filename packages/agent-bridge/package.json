@@ -15,5 +15,9 @@
     "@agentclientprotocol/sdk": "2.15.0",
     "@tutor/contracts": "workspace:*",
     "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@tutor/mcp-server": "workspace:*",
+    "@tutor/testkit": "workspace:*"
   }
 }

@@ -261,6 +261,13 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+    devDependencies:
+      '@tutor/mcp-server':
+        specifier: workspace:*
+        version: link:../mcp-server
+      '@tutor/testkit':
+        specifier: workspace:*
+        version: link:../testkit
 
   packages/board:
     dependencies:
@@ -347,6 +354,10 @@ importers:
       '@tutor/contracts':
         specifier: workspace:*
         version: link:../contracts
+    devDependencies:
+      '@modelcontextprotocol/client':
+        specifier: 2.6.0
+        version: 2.6.0
 
   packages/pet: {}
 

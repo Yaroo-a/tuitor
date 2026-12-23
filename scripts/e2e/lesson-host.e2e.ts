@@ -165,6 +165,25 @@ describe('lesson host (SHELL-08)', () => {
     expect(agentPids().length).toBeGreaterThanOrEqual(1);
   });
 
+  it('a dead renderer ends the lesson and its processes, the app stays alive', async () => {
+    tutor = await launch([addFrame, { do: 'hang' }]);
+    await startLesson(tutor);
+    await expect.poll(mcpCalls).toEqual(['board_add_frame:ok']);
+    const agentPids = descendants(tutor.app.process().pid!)
+      .filter((p) => /fake-agent|mcp-server\.js/.test(p.args))
+      .map((p) => p.pid);
+    expect(agentPids.length).toBeGreaterThanOrEqual(2);
+    const rendererPid = await tutor.app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.webContents.getOSProcessId(),
+    );
+    process.kill(rendererPid, 'SIGKILL');
+    expect(await waitGone(agentPids)).toEqual([]);
+    expect(mainLog()).toContain('renderer gone');
+    expect(
+      await tutor.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length),
+    ).toBe(1);
+  });
+
   it('reads templates from out/main; a broken one or an unknown course starts no CLI', async () => {
     const template = JSON.parse(readFileSync(join(OUT_TEMPLATES, 'default.json'), 'utf8')) as {
       id: string;

@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import type {
   AgentEventPayload,
   AgentTurnPayload,
+  AppEvent,
   BoardCommandPushPayload,
   IpcInvokeChannelName,
   IpcRequest,
@@ -108,7 +109,10 @@ export async function recordPushes(tutor: TutorApp, answerBoard = false): Promis
       __board: unknown[];
       __events: unknown[];
       __turns: unknown[];
+      __app: unknown[];
     };
+    w.__app = [];
+    w.tutor.on('app:event', (payload) => w.__app.push(payload));
     w.__board = [];
     w.__events = [];
     w.__turns = [];
@@ -132,10 +136,12 @@ export const rendererState = (tutor: TutorApp) =>
       __board: unknown[];
       __events: unknown[];
       __turns: unknown[];
+      __app: unknown[];
     };
-    return { board: w.__board, events: w.__events, turns: w.__turns };
+    return { board: w.__board, events: w.__events, turns: w.__turns, app: w.__app };
   }) as Promise<{
     board: BoardCommandPushPayload[];
     events: AgentEventPayload[];
     turns: AgentTurnPayload[];
+    app: AppEvent[];
   }>;

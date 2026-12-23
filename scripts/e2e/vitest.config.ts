@@ -12,6 +12,7 @@ export default defineConfig({
     alias: {
       '@tutor/contracts': fromRoot('packages/contracts/src/index.ts'),
       '@tutor/testkit/electron': fromRoot('packages/testkit/src/electron.ts'),
+      '@tutor/testkit': fromRoot('packages/testkit/src/index.ts'),
     },
   },
   test: {

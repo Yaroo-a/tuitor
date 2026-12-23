@@ -14,10 +14,10 @@ export function LessonToolbar({ store }: LessonToolbarProps) {
   const { phase, courses, selectedCourseId } = state;
 
   return (
-    <div className="flex items-center gap-gap" data-testid="lesson-toolbar">
+    <div className="flex min-w-0 items-center gap-gap" data-testid="lesson-toolbar">
       {courses.length > 1 && (
-        <div className="flex items-center gap-gap">
-          <label htmlFor={selectId} className="text-small text-fg-muted">
+        <div className="flex min-w-0 items-center gap-gap">
+          <label htmlFor={selectId} className="shrink-0 text-small text-fg-muted">
             Курс
           </label>
           <select
@@ -26,7 +26,7 @@ export function LessonToolbar({ store }: LessonToolbarProps) {
             disabled={phase !== 'idle'}
             onChange={(event) => store.selectCourse(event.target.value)}
             className={
-              'h-control-sm rounded-tt bg-surface-2 px-pad-x text-small text-fg ' +
+              'h-control-sm min-w-0 truncate rounded-tt bg-surface-2 px-pad-x text-small text-fg ' +
               'focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50'
             }
           >
@@ -41,6 +41,7 @@ export function LessonToolbar({ store }: LessonToolbarProps) {
       <Button
         variant="primary"
         size="sm"
+        className="shrink-0"
         disabled={phase !== 'idle' || selectedCourseId === null}
         onClick={() => void store.start()}
       >
@@ -49,6 +50,7 @@ export function LessonToolbar({ store }: LessonToolbarProps) {
       <Button
         variant="subtle"
         size="sm"
+        className="shrink-0"
         disabled={phase !== 'active'}
         onClick={() => void store.stop()}
       >

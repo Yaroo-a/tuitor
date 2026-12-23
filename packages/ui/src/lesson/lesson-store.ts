@@ -29,6 +29,10 @@ export interface LessonState {
 export interface LessonStoreOptions {
   /** Called when `lesson:start` succeeds so chat follows the new session. */
   readonly onSession?: (sessionId: string) => void;
+  /** Called when `lesson:stop` is requested, before main starts ending the session. */
+  readonly onStopping?: () => void;
+  /** Called when `lesson:stop` failed and the lesson goes on. */
+  readonly onStopFailed?: () => void;
   /** Called when the active lesson stops so chat retires the session and keeps queued items. */
   readonly onSessionEnded?: () => void;
   /** Called to display a short safe Ukrainian notice line in the chat. */
@@ -170,6 +174,7 @@ export class LessonStore {
     const mountToken = this.#mountToken;
     const lessonToken = this.#lessonToken;
     this.#set({ phase: 'stopping' });
+    this.#options.onStopping?.();
 
     return this.#api.invoke('lesson:stop', { lessonId }).then(
       () => {
@@ -197,6 +202,7 @@ export class LessonStore {
           this.#options.onSessionEnded?.();
         } else {
           this.#set({ phase: 'active' });
+          this.#options.onStopFailed?.();
         }
         this.#options.onNotice?.(formatLessonStopError(error));
       },

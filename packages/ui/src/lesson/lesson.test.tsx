@@ -487,3 +487,96 @@ describe('check hotkey', () => {
     expect(board.submitCheck).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('check hotkey and the board', () => {
+  function setup(accelerator: string, submitted = true) {
+    const submitCheck = vi.fn(() => submitted);
+    const board = { submitCheck } as unknown as BoardHandle;
+    function Harness() {
+      useCheckHotkey(accelerator, () => board);
+      return <div data-testid="surface" tabIndex={0} />;
+    }
+    render(<Harness />);
+    // Excalidraw listens on `document`.
+    const excalidraw = vi.fn();
+    document.addEventListener('keydown', excalidraw);
+    const press = (init: KeyboardEventInit) =>
+      fireEvent.keyDown(screen.getByTestId('surface'), init);
+    const dispose = () => document.removeEventListener('keydown', excalidraw);
+    return { submitCheck, excalidraw, press, dispose };
+  }
+
+  it.each([true, false])('keeps the key from the board (submitted: %s)', (submitted) => {
+    const { submitCheck, excalidraw, press, dispose } = setup('CommandOrControl+Enter', submitted);
+    expect(press({ key: 'Enter', ctrlKey: true })).toBe(false);
+    press({ key: 'Enter', ctrlKey: true, repeat: true });
+    expect(submitCheck).toHaveBeenCalledTimes(1);
+    expect(excalidraw).not.toHaveBeenCalled();
+    press({ key: 'Enter' });
+    expect(excalidraw).toHaveBeenCalledTimes(1);
+    dispose();
+  });
+
+  it('matches a letter binding by the physical key in the Ukrainian layout', () => {
+    const { submitCheck, press, dispose } = setup('CommandOrControl+K');
+    press({ key: 'л', code: 'KeyK', ctrlKey: true });
+    expect(submitCheck).toHaveBeenCalledTimes(1);
+    press({ key: 'д', code: 'KeyL', ctrlKey: true });
+    // another Latin layout: the typed letter decides, not the physical key
+    press({ key: 't', code: 'KeyK', ctrlKey: true });
+    expect(submitCheck).toHaveBeenCalledTimes(1);
+    dispose();
+  });
+});
+
+describe('stop notifications and texts', () => {
+  it('reports stopping before lesson:stop settles, and a failed stop', async () => {
+    const stop = createDeferred<unknown>();
+    const { api } = createFakeApi((channel) =>
+      channel === 'lesson:start' ? START_RESPONSE : stop.promise,
+    );
+    const order: string[] = [];
+    const store = new LessonStore(api, {
+      onStopping: () => order.push('stopping'),
+      onStopFailed: () => order.push('failed'),
+      onSessionEnded: () => order.push('ended'),
+    });
+    await store.start('c1');
+    const stopped = store.stop();
+    expect(order).toEqual(['stopping']);
+    stop.reject(new Error('[internal] x'));
+    await stopped;
+    expect(order).toEqual(['stopping', 'failed']);
+  });
+
+  it('tells to press «Стоп» first when the tutor session has ended', () => {
+    expect(formatLessonCheckError(new Error('[session_ended] x'))).toContain(
+      'натисни „Стоп“ і почни новий урок',
+    );
+  });
+});
+
+describe('toolbar in a narrow window', () => {
+  // Measured in headless Electron at 800 px; jsdom has no layout, so the classes are pinned.
+  it('lets the course list shrink and truncate while the buttons keep their size', async () => {
+    const long = 'Дуже довга назва курсу '.repeat(5);
+    const { api } = createFakeApi(() =>
+      makeConfig([
+        { id: 'a', title: long, manualDeadlines: [] },
+        { id: 'b', title: 'Статистика', manualDeadlines: [] },
+      ]),
+    );
+    const store = new LessonStore(api);
+    const disconnect = store.connect();
+    render(<LessonToolbar store={store} />);
+    const select = await screen.findByRole('combobox');
+    expect(select.classList).toContain('min-w-0');
+    expect(select.classList).toContain('truncate');
+    expect(select.parentElement?.classList).toContain('min-w-0');
+    expect(screen.getByTestId('lesson-toolbar').classList).toContain('min-w-0');
+    for (const name of ['Почати урок', 'Стоп']) {
+      expect(screen.getByRole('button', { name }).classList).toContain('shrink-0');
+    }
+    disconnect();
+  });
+});

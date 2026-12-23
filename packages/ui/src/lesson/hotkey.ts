@@ -16,6 +16,7 @@ export type HotkeyEventLike = Pick<
   KeyboardEvent,
   'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'
 > & {
+  readonly code?: string;
   readonly repeat?: boolean;
   readonly isComposing?: boolean;
 };
@@ -126,6 +127,17 @@ export function parseHotkey(accelerator: string): ParsedHotkey | null {
 }
 
 /**
+ * A letter binding follows the typed Latin letter; in a non-Latin layout (Ukrainian) `key` is
+ * a Cyrillic letter, so the physical key (`code`) decides.
+ */
+function matchesKey(key: string, event: HotkeyEventLike): boolean {
+  const eventKey = event.key.toLowerCase();
+  if (eventKey === key) return true;
+  if (!/^[a-z]$/.test(key) || /^[a-z]$/.test(eventKey)) return false;
+  return event.code === `Key${key.toUpperCase()}`;
+}
+
+/**
  * Checks whether a DOM key event matches an Electron accelerator string.
  * Ignores key repeat and IME composition. `CommandOrControl` accepts either Ctrl or Cmd/Meta
  * (matching `isChatHotkey`) while rejecting unexpected Alt/Shift modifiers.
@@ -135,8 +147,7 @@ export function matchesHotkey(accelerator: string, event: HotkeyEventLike): bool
   const parsed = parseHotkey(accelerator);
   if (!parsed) return false;
 
-  const eventKey = event.key.toLowerCase();
-  if (eventKey !== parsed.key) return false;
+  if (!matchesKey(parsed.key, event)) return false;
 
   if (parsed.alt !== event.altKey) return false;
   if (parsed.shift !== event.shiftKey) return false;
@@ -165,11 +176,16 @@ export function useCheckHotkey(
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (isTextareaTarget(event.target)) return;
-      if (!matchesHotkey(accelerator, event)) return;
+      const { key, code, ctrlKey, metaKey, altKey, shiftKey, repeat, isComposing } = event;
+      const stroke = { key, code, ctrlKey, metaKey, altKey, shiftKey, isComposing };
+      if (!matchesHotkey(accelerator, stroke)) return;
       const handle = getBoardHandle();
       if (!handle) return;
+      // The key is ours even if nothing is submitted: Excalidraw (on `document`) would otherwise
+      // start point editing on Ctrl+Enter, also from auto-repeat.
       event.preventDefault();
-      handle.submitCheck();
+      event.stopPropagation();
+      if (!repeat) handle.submitCheck();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);

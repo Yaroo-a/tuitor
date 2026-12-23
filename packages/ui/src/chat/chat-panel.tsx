@@ -127,7 +127,7 @@ export function ChatPanel({
       {state.sendError !== null && (
         <div role="alert" className="flex items-center gap-gap text-small">
           <span className="min-w-0 flex-1 break-words">Не надіслано: {state.sendError}</span>
-          <Button size="sm" onClick={() => store.retry()}>
+          <Button size="sm" disabled={state.sessionEnded} onClick={() => store.retry()}>
             Повторити
           </Button>
         </div>

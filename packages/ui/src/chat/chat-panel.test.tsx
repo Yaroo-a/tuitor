@@ -7,7 +7,20 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentTurnPayload, IpcRequest, PromptResult } from '@tutor/contracts';
 import type { TutorApi } from '../theme/bridge';
 import { ChatPanel } from './chat-panel';
-import { ChatStore, TASK_NOT_READY_NOTICE } from './chat-store';
+import {
+  ChatStore,
+  NO_LESSON_QUEUE_ERROR,
+  SESSION_CHANGED_QUEUE_ERROR,
+  TASK_NOT_READY_NOTICE,
+} from './chat-store';
+import {
+  CANCEL_SESSION_ENDED_ERROR,
+  PROMPT_ERROR_MESSAGES,
+  PROMPT_SESSION_ENDED_ERROR,
+  UNKNOWN_CANCEL_ERROR,
+  UNKNOWN_PROMPT_ERROR,
+  formatPromptError,
+} from './errors';
 
 afterEach(cleanup);
 
@@ -363,7 +376,9 @@ describe('ChatPanel', () => {
     render(<ChatPanel api={api} sessionId={session.sessionId} />);
     failNext(new Error('a turn is already in progress in this session'));
     await ask('питання');
-    expect((await screen.findByRole('alert')).textContent).toContain('already in progress');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(UNKNOWN_PROMPT_ERROR);
+    expect(alert.textContent).not.toContain('already in progress');
     expect(screen.getByRole('list', { name: 'Черга повідомлень' }).textContent).toContain(
       'питання',
     );
@@ -701,5 +716,202 @@ describe('ChatPanel', () => {
     expect(listenerCount('agent:turn')).toBe(1);
     view.unmount();
     expect(listenerCount()).toBe(0);
+  });
+});
+
+/** A bridge whose `agent:prompt` / `agent:cancel` calls are settled by the test. */
+function manualBridge() {
+  const sent: { sessionId: string; text: string }[] = [];
+  const pending: {
+    resolve: (result: PromptResult) => void;
+    reject: (error: Error) => void;
+  }[] = [];
+  const listeners = new Map<string, AnyListener>();
+  const api = {
+    on: (channel: string, listener: AnyListener) => {
+      listeners.set(channel, listener);
+      return () => listeners.delete(channel);
+    },
+    invoke: (_channel: string, request: Partial<IpcRequest<'agent:prompt'>>) => {
+      sent.push({ sessionId: request.sessionId ?? '', text: request.blocks?.[0]?.text ?? '' });
+      return new Promise<PromptResult>((resolve, reject) => pending.push({ resolve, reject }));
+    },
+  } as unknown as TutorApi;
+  const store = new ChatStore(api);
+  store.connect();
+  const turn = (payload: AgentTurnPayload) => listeners.get('agent:turn')?.(payload as never);
+  const event = (payload: IpcRequest<'agent:event'>) =>
+    listeners.get('agent:event')?.(payload as never);
+  const bubbles = () => store.getState().items.filter((i) => i.kind === 'user');
+  const queued = () => store.getState().queue.map((m) => m.text);
+  const notices = () =>
+    store
+      .getState()
+      .items.filter((i) => i.kind === 'notice')
+      .map((i) => i.text);
+  return { store, sent, pending, turn, event, bubbles, queued, notices };
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+const RAW = "Error invoking remote method 'agent:prompt': IpcError:";
+
+describe('ChatStore around «Стоп» and between lessons', () => {
+  it('holds the queue while stopping: a killed turn finishing first sends nothing', () => {
+    const { store, sent, turn, queued } = manualBridge();
+    store.setSessionId('s1');
+    turn({ sessionId: 's1', turnId: 'st', kind: 'stage', state: 'started' });
+    store.send('з черги');
+    store.holdSending();
+    turn({
+      sessionId: 's1',
+      turnId: 'st',
+      kind: 'stage',
+      state: 'finished',
+      stopReason: 'killed',
+    });
+    expect(sent).toEqual([]);
+    store.retireSession();
+    expect(sent).toEqual([]);
+    expect(queued()).toEqual(['з черги']);
+    expect(store.getState().sendError).toBe(NO_LESSON_QUEUE_ERROR);
+  });
+
+  it('sends the queue on when the stop fails', () => {
+    const { store, sent, turn } = manualBridge();
+    store.setSessionId('s1');
+    turn({ sessionId: 's1', turnId: 'st', kind: 'stage', state: 'started' });
+    store.send('з черги');
+    store.holdSending();
+    turn({
+      sessionId: 's1',
+      turnId: 'st',
+      kind: 'stage',
+      state: 'finished',
+      stopReason: 'cancelled',
+    });
+    expect(sent).toEqual([]);
+    store.resumeSending();
+    expect(sent).toEqual([{ sessionId: 's1', text: 'з черги' }]);
+  });
+
+  it('a message written between lessons waits for «Повторити», also in the new session', () => {
+    const { store, sent, queued } = manualBridge();
+    store.setSessionId('s1');
+    store.retireSession();
+    store.send('між уроками');
+    expect(sent).toEqual([]);
+    expect(queued()).toEqual(['між уроками']);
+    expect(store.getState().sendError).toBe(NO_LESSON_QUEUE_ERROR);
+    store.retry();
+    expect(sent).toEqual([]);
+    expect(store.getState().sendError).toBe(NO_LESSON_QUEUE_ERROR);
+
+    store.setSessionId('s2');
+    expect(sent).toEqual([]);
+    expect(store.getState().sendError).toBe(SESSION_CHANGED_QUEUE_ERROR);
+    store.retry();
+    expect(sent).toEqual([{ sessionId: 's2', text: 'між уроками' }]);
+  });
+
+  it('a dead CLI keeps messages back and says to press «Стоп»', () => {
+    const { store, sent, event, queued } = manualBridge();
+    store.setSessionId('s1');
+    event({ sessionId: 's1', event: { type: 'process_exit', code: 1, signal: null } });
+    store.send('після падіння');
+    expect(sent).toEqual([]);
+    expect(queued()).toEqual(['після падіння']);
+    expect(store.getState().sendError).toBe(PROMPT_SESSION_ENDED_ERROR);
+  });
+
+  it.each([
+    ['retired, session gone', false, `${RAW} [invalid_session] sessionId does not match`],
+    ['retired, other refusal', false, `${RAW} [internal] internal error in "agent:prompt"`],
+    ['replaced, other refusal', true, `${RAW} [invalid_request] withdrawn`],
+  ])('a late refusal leaves no duplicate (%s)', async (_name, replaced, message) => {
+    const { store, sent, pending, bubbles, queued } = manualBridge();
+    store.setSessionId('s1');
+    store.send('одне');
+    if (replaced) store.setSessionId('s2');
+    else store.retireSession();
+    pending[0]?.reject(new Error(message));
+    await tick();
+    expect(bubbles()).toEqual([]);
+    expect(queued()).toEqual(['одне']);
+    expect(store.getState().sendError).toBe(
+      replaced ? SESSION_CHANGED_QUEUE_ERROR : NO_LESSON_QUEUE_ERROR,
+    );
+    if (!replaced) store.setSessionId('s2');
+    store.retry();
+    store.retry();
+    expect(sent.slice(1)).toEqual([{ sessionId: 's2', text: 'одне' }]);
+    expect(bubbles()).toHaveLength(1);
+    expect(queued()).toEqual([]);
+  });
+
+  it.each([
+    ['invalid_session', PROMPT_SESSION_ENDED_ERROR],
+    ...Object.entries(PROMPT_ERROR_MESSAGES),
+    ['something_new', UNKNOWN_PROMPT_ERROR],
+  ])('shows a fixed line for a refusal with [%s]', async (code, line) => {
+    const { store, pending } = manualBridge();
+    store.setSessionId('s1');
+    store.send('питання');
+    pending[0]?.reject(new Error(`${RAW} [${code}] /home/x/secret.ts:1 at foo`));
+    await tick();
+    expect(store.getState().sendError).toBe(line);
+  });
+
+  it('never shows the text of an unknown error, a failed stop or a provider message', async () => {
+    expect(formatPromptError('boom at /home/x')).toBe(UNKNOWN_PROMPT_ERROR);
+    for (const [code, line] of [
+      ['internal', UNKNOWN_CANCEL_ERROR],
+      ['invalid_session', CANCEL_SESSION_ENDED_ERROR],
+    ]) {
+      const { store, pending, turn, notices } = manualBridge();
+      store.setSessionId('s1');
+      turn({ sessionId: 's1', turnId: 't', kind: 'stage', state: 'started' });
+      store.cancel();
+      pending[0]?.reject(new Error(`${RAW} [${code}] /home/x`));
+      await tick();
+      expect(notices()).toEqual([line]);
+    }
+    const { store, pending, notices } = manualBridge();
+    store.setSessionId('s1');
+    store.send('питання');
+    pending[0]?.resolve({ stopReason: 'error', errorMessage: 'ENOENT /home/x/agent' });
+    await tick();
+    expect(notices()).toEqual(['Помилка агента.']);
+  });
+
+  it('one notice when the answer arrives before both turn events', async () => {
+    const { store, pending, turn, notices } = manualBridge();
+    store.setSessionId('s1');
+    store.send('перше');
+    pending[0]?.resolve({ stopReason: 'cancelled' });
+    await tick();
+    store.send('друге');
+    turn({ sessionId: 's1', turnId: 'c1', kind: 'chat', state: 'started' });
+    turn({
+      sessionId: 's1',
+      turnId: 'c1',
+      kind: 'chat',
+      state: 'finished',
+      stopReason: 'cancelled',
+    });
+    expect(notices()).toEqual(['Відповідь зупинено.']);
+
+    // The next prompt still owns its own turn.
+    turn({ sessionId: 's1', turnId: 'c2', kind: 'chat', state: 'started' });
+    turn({
+      sessionId: 's1',
+      turnId: 'c2',
+      kind: 'chat',
+      state: 'finished',
+      stopReason: 'max_tokens',
+    });
+    pending[1]?.resolve({ stopReason: 'max_tokens' });
+    await tick();
+    expect(notices()).toHaveLength(2);
+    expect(store.getState().busy).toBe(false);
   });
 });

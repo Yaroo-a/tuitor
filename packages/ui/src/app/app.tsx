@@ -19,6 +19,8 @@ function Lesson({ api }: { api: TutorApi | undefined }) {
     () =>
       new LessonStore(api, {
         onSession: (sessionId) => chatStore.setSessionId(sessionId),
+        onStopping: () => chatStore.holdSending(),
+        onStopFailed: () => chatStore.resumeSending(),
         onSessionEnded: () => chatStore.retireSession(),
         onNotice: (text) => chatStore.addNotice(text),
       }),

@@ -3,8 +3,9 @@
 // TEMPORARY BEHAVIOUR (until the human's design): a session runs one turn at a time, so a message
 // written while any turn (stage, chat, check) is running is queued and sent (FIFO) when that turn
 // ends. "Stop" cancels the current turn of any kind; the queue then continues. A message main
-// refuses stays at the head of the queue until the student retries or removes it. Queued messages
-// and messages rejected with `session_ended` survive a session change without auto-sending.
+// refuses stays at the head of the queue until the student retries or removes it. Nothing is sent
+// into a session that is being stopped or has ended; messages written then (also between lessons)
+// or refused after a session change stay queued and are never auto-sent.
 import type {
   AgentEventPayload,
   AgentSessionEvent,
@@ -12,9 +13,8 @@ import type {
   AgentTurnPayload,
   PromptResult,
 } from '@tutor/contracts';
-import { isSessionEndedError } from '../lesson/errors';
 import type { TutorApi } from '../theme/bridge';
-import { redactSecrets } from './redact';
+import { formatCancelError, formatPromptError, PROMPT_SESSION_ENDED_ERROR } from './errors';
 
 export type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed';
 
@@ -45,6 +45,8 @@ export interface ChatState {
   sessionId: string | null;
   /** Why the head of the queue could not be sent (or is held after a session change). */
   sendError: string | null;
+  /** The session is stopped or dead: «Повторити» has nothing to send into yet. */
+  sessionEnded: boolean;
 }
 
 interface InFlightPrompt {
@@ -60,6 +62,8 @@ const UNKNOWN_TOOL_NAME = 'інструмент';
 export const TASK_NOT_READY_NOTICE = 'Тютор не дав задачі.';
 export const SESSION_CHANGED_QUEUE_ERROR =
   'Сесію змінено. Натисни «Повторити», щоб надіслати повідомлення.';
+export const NO_LESSON_QUEUE_ERROR =
+  'Урок зупинено. Почни новий урок і натисни «Повторити», щоб надіслати повідомлення.';
 
 const STOP_NOTICES: Partial<Record<PromptResult['stopReason'], string>> = {
   cancelled: 'Відповідь зупинено.',
@@ -71,7 +75,14 @@ const STOP_NOTICES: Partial<Record<PromptResult['stopReason'], string>> = {
 };
 
 export class ChatStore {
-  #state: ChatState = { items: [], queue: [], busy: false, sessionId: null, sendError: null };
+  #state: ChatState = {
+    items: [],
+    queue: [],
+    busy: false,
+    sessionId: null,
+    sendError: null,
+    sessionEnded: false,
+  };
   readonly #listeners = new Set<() => void>();
   readonly #retired = new Set<string>();
   readonly #activeTurns = new Map<string, AgentTurnKind>();
@@ -80,7 +91,13 @@ export class ChatStore {
   readonly #api: TutorApi | undefined;
   #explicitSession: string | undefined;
   #inFlightPrompt: InFlightPrompt | null = null;
-  /** Bumped when the session changes: stale results are dropped (except `session_ended`). */
+  /** The current session while it is stopped or dead, with the line shown over the queue. */
+  #ended: { readonly sessionId: string; readonly line: string } | null = null;
+  /** `lesson:stop` is running: the queue waits for its outcome. */
+  #held = false;
+  /** Chat prompts answered before any `agent:turn` of theirs: their late turns are silent. */
+  #unclaimedResults = 0;
+  /** Bumped when the session changes: stale results are dropped (refused messages are kept). */
   #generation = 0;
   #nextId = 1;
 
@@ -113,6 +130,17 @@ export class ChatStore {
     this.#pump();
   }
 
+  /** A stop of the session has been requested: send nothing until its outcome is known. */
+  holdSending(): void {
+    this.#held = true;
+  }
+
+  /** The stop failed: the session is still there. */
+  resumeSending(): void {
+    this.#held = false;
+    this.#pump();
+  }
+
   /**
    * Retires the current session (e.g. when a lesson stops) while keeping its transcript and
    * queued messages visible. Late events of the retired session are ignored, and the next
@@ -127,9 +155,28 @@ export class ChatStore {
     this.#handledChatTurns.clear();
     this.#finishedTurns.clear();
     this.#inFlightPrompt = null;
-    if (this.#state.busy) {
+    this.#unclaimedResults = 0;
+    this.#held = false;
+    if (current === null) {
       this.#set({ busy: false });
+      return;
     }
+    this.#end(current, NO_LESSON_QUEUE_ERROR);
+    this.#set({ busy: false });
+  }
+
+  #end(sessionId: string, line: string): void {
+    this.#ended = { sessionId, line };
+    this.#set({ sessionEnded: true, ...(this.#state.queue.length > 0 ? { sendError: line } : {}) });
+  }
+
+  /** Why this message must not be sent right now, if it must not. */
+  #holdReason(message: QueuedMessage): string | null {
+    const { sessionId } = this.#state;
+    if (this.#ended !== null && this.#ended.sessionId === sessionId) return this.#ended.line;
+    return message.sessionId !== undefined && sessionId !== null && message.sessionId !== sessionId
+      ? SESSION_CHANGED_QUEUE_ERROR
+      : null;
   }
 
   /** Appends a short plain-text notice line to the chat log. */
@@ -152,7 +199,8 @@ export class ChatStore {
   }
 
   retry(): void {
-    const { sessionId, queue } = this.#state;
+    const { sessionId, queue, sessionEnded } = this.#state;
+    if (sessionEnded) return;
     const retargeted =
       sessionId === null
         ? queue
@@ -167,14 +215,9 @@ export class ChatStore {
     const wasHead = this.#state.queue[0]?.id === id;
     const nextQueue = this.#state.queue.filter((m) => m.id !== id);
     const nextHead = nextQueue[0];
-    const heldForOtherSession =
-      nextHead !== undefined &&
-      nextHead.sessionId !== undefined &&
-      this.#state.sessionId !== null &&
-      nextHead.sessionId !== this.#state.sessionId;
     this.#set({
       queue: nextQueue,
-      ...(wasHead ? { sendError: heldForOtherSession ? SESSION_CHANGED_QUEUE_ERROR : null } : {}),
+      ...(wasHead ? { sendError: nextHead === undefined ? null : this.#holdReason(nextHead) } : {}),
     });
     this.#pump();
   }
@@ -183,7 +226,7 @@ export class ChatStore {
     const { sessionId, busy } = this.#state;
     if (!this.#api || !sessionId || !busy) return;
     this.#api.invoke('agent:cancel', { sessionId }).catch((error: unknown) => {
-      this.#append({ kind: 'notice', text: `Не вдалося зупинити: ${errorText(error)}` });
+      this.#append({ kind: 'notice', text: formatCancelError(error) });
     });
   }
 
@@ -224,26 +267,33 @@ export class ChatStore {
     this.#handledChatTurns.clear();
     this.#finishedTurns.clear();
     this.#inFlightPrompt = null;
+    this.#unclaimedResults = 0;
+    this.#held = false;
+    this.#ended = null;
     const heldQueue = this.#state.queue.map((m) =>
       m.sessionId === undefined ? { ...m, sessionId: previous } : m,
     );
-    const nextSendError =
-      heldQueue.length > 0 ? (this.#state.sendError ?? SESSION_CHANGED_QUEUE_ERROR) : null;
+    const nextSendError = heldQueue.length > 0 ? SESSION_CHANGED_QUEUE_ERROR : null;
     this.#set({
       sessionId,
       items: [],
       queue: heldQueue,
       busy: false,
       sendError: nextSendError,
+      sessionEnded: false,
     });
   }
 
-  #holdMessageForNewSession(message: QueuedMessage, error: unknown): void {
-    const alreadyQueued = this.#state.queue.some((m) => m.id === message.id);
-    const queue = alreadyQueued ? this.#state.queue : [message, ...this.#state.queue];
+  /** A refused message was not delivered: it is queued again and is no longer a bubble. */
+  #requeue(message: QueuedMessage, error: unknown): void {
+    const queue = this.#state.queue.some((m) => m.id === message.id)
+      ? this.#state.queue
+      : [message, ...this.#state.queue];
     this.#set({
+      busy: this.#isBusy(),
+      items: this.#state.items.filter((item) => item.id !== message.id),
       queue,
-      sendError: this.#state.sendError ?? errorText(error),
+      sendError: this.#holdReason(message) ?? formatPromptError(error),
     });
   }
 
@@ -278,6 +328,7 @@ export class ChatStore {
       if (this.#finishedTurns.has(payload.turnId) || this.#handledChatTurns.has(payload.turnId)) {
         return;
       }
+      if (payload.kind === 'chat' && this.#claimLateTurn(payload.turnId)) return;
       this.#activeTurns.set(payload.turnId, payload.kind);
       if (
         payload.kind === 'chat' &&
@@ -296,16 +347,19 @@ export class ChatStore {
     // Finished turn (self-contained: accepted even if `started` was missed).
     if (this.#finishedTurns.has(payload.turnId)) return;
     this.#finishedTurns.add(payload.turnId);
+    if (payload.kind === 'chat' && !this.#activeTurns.has(payload.turnId)) {
+      this.#claimLateTurn(payload.turnId);
+    }
     this.#activeTurns.delete(payload.turnId);
 
     let suppressStopNotice = false;
     if (payload.kind === 'chat') {
       const inFlight = this.#inFlightPrompt;
-      if (inFlight && (inFlight.turnId === payload.turnId || inFlight.turnId === null)) {
+      if (this.#handledChatTurns.delete(payload.turnId)) {
+        suppressStopNotice = true;
+      } else if (inFlight && (inFlight.turnId === payload.turnId || inFlight.turnId === null)) {
         inFlight.turnId = payload.turnId;
         inFlight.finishedByEvent = true;
-        suppressStopNotice = true;
-      } else if (this.#handledChatTurns.delete(payload.turnId)) {
         suppressStopNotice = true;
       }
     }
@@ -327,6 +381,14 @@ export class ChatStore {
       items: notices.length > 0 ? [...closedItems, ...notices] : closedItems,
     });
     this.#pump();
+  }
+
+  /** The turn of a prompt that was answered before any event of it arrived: already reported. */
+  #claimLateTurn(turnId: string): boolean {
+    if (this.#unclaimedResults === 0 || this.#inFlightPrompt?.turnId === turnId) return false;
+    this.#unclaimedResults -= 1;
+    this.#handledChatTurns.add(turnId);
+    return true;
   }
 
   #apply(event: AgentSessionEvent): void {
@@ -374,6 +436,9 @@ export class ChatStore {
         break;
       case 'process_exit':
         this.#append({ kind: 'notice', text: 'Процес агента завершився.' });
+        if (this.#state.sessionId !== null) {
+          this.#end(this.#state.sessionId, PROMPT_SESSION_ENDED_ERROR);
+        }
         break;
       // Thoughts, usage, quota and session titles are not part of the chat.
       default:
@@ -384,11 +449,13 @@ export class ChatStore {
   #pump(): void {
     const { sessionId, queue, sendError } = this.#state;
     const next = queue[0];
-    if (!this.#api || !sessionId || !next || this.#isBusy() || sendError !== null) return;
-    if (next.sessionId !== undefined && next.sessionId !== sessionId) {
-      this.#set({ sendError: SESSION_CHANGED_QUEUE_ERROR });
+    if (!this.#api || !sessionId || !next || sendError !== null) return;
+    const holdReason = this.#holdReason(next);
+    if (holdReason !== null) {
+      this.#set({ sendError: holdReason });
       return;
     }
+    if (this.#held || this.#isBusy()) return;
     const message: QueuedMessage = next.sessionId === undefined ? { ...next, sessionId } : next;
     const generation = this.#generation;
     const promptState: InFlightPrompt = {
@@ -413,47 +480,27 @@ export class ChatStore {
           if (this.#inFlightPrompt === promptState) {
             this.#inFlightPrompt = null;
           }
-          if (generation !== this.#generation) {
-            if (isSessionEndedError(error)) {
-              this.#holdMessageForNewSession(message, error);
-            }
-            return;
-          }
-          // Always back to the queue: events that arrived meanwhile may belong to a turn main
-          // started («Перевір»), so they do not prove that this message was delivered.
-          const nextQueue = this.#state.queue.some((m) => m.id === message.id)
-            ? this.#state.queue
-            : [message, ...this.#state.queue];
-          this.#set({
-            busy: this.#isBusy(),
-            sendError: errorText(error),
-            items: this.#state.items.filter((item) => item.id !== message.id),
-            queue: nextQueue,
-          });
+          // Also after a session change: main refuses only what the agent did not get, and events
+          // that arrived meanwhile may belong to a turn main started («Перевір»).
+          this.#requeue(message, error);
         },
       );
   }
 
-  #finishPrompt(promptState: InFlightPrompt, { stopReason, errorMessage }: PromptResult): void {
+  #finishPrompt(promptState: InFlightPrompt, { stopReason }: PromptResult): void {
     if (this.#inFlightPrompt === promptState) {
       this.#inFlightPrompt = null;
     }
     if (promptState.generation !== this.#generation) return;
-    if (promptState.turnId !== null && !promptState.finishedByEvent) {
+    if (promptState.turnId === null) this.#unclaimedResults += 1;
+    else if (!promptState.finishedByEvent) {
       this.#handledChatTurns.add(promptState.turnId);
       this.#activeTurns.delete(promptState.turnId);
     }
     const closedItems = this.#closeAssistantItems(this.#state.items);
     const notice = STOP_NOTICES[stopReason];
     const nextItems = notice
-      ? [
-          ...closedItems,
-          {
-            kind: 'notice' as const,
-            id: this.#nextId++,
-            text: notice + (errorMessage ? ` ${redactSecrets(errorMessage)}` : ''),
-          },
-        ]
+      ? [...closedItems, { kind: 'notice' as const, id: this.#nextId++, text: notice }]
       : closedItems;
     this.#set({
       busy: this.#isBusy(),
@@ -464,7 +511,3 @@ export class ChatStore {
 }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
-
-function errorText(error: unknown): string {
-  return redactSecrets(error instanceof Error ? error.message : String(error));
-}

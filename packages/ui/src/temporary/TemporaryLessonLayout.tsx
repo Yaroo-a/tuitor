@@ -78,6 +78,7 @@ export function TemporaryLessonLayout({
         <Button
           variant="ghost"
           size="sm"
+          className="shrink-0"
           aria-expanded={chatOpen}
           aria-controls={chatId}
           title="Чат (Ctrl+\)"

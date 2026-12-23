@@ -4,6 +4,7 @@ import { layout } from './engine';
 import {
   DEFAULT_SCROLL_MARGIN_PX,
   computeScrollToShow,
+  isUnderInset,
   resolveLayoutWidth,
   type ScrollViewport,
 } from './scroll';
@@ -253,5 +254,13 @@ describe('properties panel inset (BOARD-14)', () => {
     const next = computeScrollToShow(view, { primary, context, answer: true })!;
     expect(primary.x + primary.w + next.scrollX).toBe(1000);
     expect(context.x + next.scrollX).toBe(92);
+  });
+
+  it('tells whether a panel lies over a rect that is on screen', () => {
+    expect(isUnderInset(board, frame, ['left'])).toBe(true);
+    expect(isUnderInset(board, frame, ['top'])).toBe(false);
+    expect(isUnderInset({ ...board, scrollX: 200 }, frame, ['left'])).toBe(false);
+    expect(isUnderInset({ ...board, scrollY: -900 }, frame, ['left'])).toBe(false);
+    expect(isUnderInset({ ...board, insets: { bottom: 400 } }, frame, ['bottom'])).toBe(true);
   });
 });

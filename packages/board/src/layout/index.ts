@@ -11,6 +11,7 @@ export {
 export {
   DEFAULT_SCROLL_MARGIN_PX,
   computeScrollToShow,
+  isUnderInset,
   resolveLayoutWidth,
   type ScrollPosition,
   type ScrollTarget,

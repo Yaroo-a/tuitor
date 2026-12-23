@@ -12,8 +12,9 @@ export interface PointerTracker {
   /** `pointerup`, `pointercancel`. */
   end(e: TrackedPointer): void;
   /**
-   * `pointermove`: with no button held, by a tracked pointer or any other (the mouse after a pen
-   * whose `pointerup` got lost), every earlier contact is over.
+   * `pointermove`: a move with no button held ends the contacts whose `pointerup` got lost: its
+   * own pointer, an earlier contact of its type, or one silent for `STALE_CONTACT_MS` (the mouse
+   * after a lost pen). A pen still erasing or panning keeps reporting and is kept.
    */
   move(e: TrackedPointer): void;
   /** `lostpointercapture`: only its own pointer. */
@@ -23,12 +24,15 @@ export interface PointerTracker {
   dispose(): void;
 }
 
+/** A held contact reports moves far more often than this. */
+export const STALE_CONTACT_MS = 1000;
+
 export function createPointerTracker(onChange: (down: boolean) => void): PointerTracker {
-  const active = new Map<number, string>();
+  const active = new Map<number, { readonly type: string; seen: number }>();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const dropType = (type: string) => {
-    for (const [id, t] of active) if (t === type) active.delete(id);
+    for (const [id, contact] of active) if (contact.type === type) active.delete(id);
   };
   // The release is reported on the next task: these listeners run in the capture phase, and
   // Excalidraw must finish its own `pointerup` (eraser, drag) with the old scroll first.
@@ -46,16 +50,26 @@ export function createPointerTracker(onChange: (down: boolean) => void): Pointer
     down(e) {
       // A new primary contact means every earlier contact of that type is over.
       if (e.isPrimary) dropType(e.pointerType);
-      active.set(e.pointerId, e.pointerType);
+      active.set(e.pointerId, { type: e.pointerType, seen: Date.now() });
       onChange(true);
     },
     end(e) {
       remove(e.pointerId);
     },
     move(e) {
-      if (e.buttons !== 0 || active.size === 0) return;
-      active.clear();
-      release();
+      const now = Date.now();
+      if (e.buttons !== 0) {
+        const contact = active.get(e.pointerId);
+        if (contact) contact.seen = now;
+        return;
+      }
+      if (active.size === 0) return;
+      active.delete(e.pointerId);
+      if (e.isPrimary) dropType(e.pointerType);
+      for (const [id, contact] of active) {
+        if (now - contact.seen >= STALE_CONTACT_MS) active.delete(id);
+      }
+      if (active.size === 0) release();
     },
     lost(e) {
       if (e.buttons === 0) remove(e.pointerId);

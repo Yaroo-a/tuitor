@@ -60,6 +60,7 @@ import {
 import { BoardApiError, isBoardApiError } from './errors';
 import {
   computeScrollToShow,
+  isUnderInset,
   resolveLayoutWidth,
   type Rect,
   type ScrollTarget,
@@ -676,21 +677,28 @@ export class BoardController {
   }
 
   /**
-   * Excalidraw's panels come and go with the tool and the board width, so one can cover a frame
-   * after it was placed. Place the latest frame again when a panel grows, but only while the view
-   * and the student's work are still as the last automatic placement left them.
+   * Excalidraw's panels come and go with the board width, so one can cover a frame after it was
+   * placed. Place the latest frame again when a panel appears over it, but only while the view and
+   * the student's work are still as the last automatic placement left them. A panel going away
+   * moves nothing.
    */
   syncInsets(appState: Partial<AppState> = this.host.getAppState()): boolean {
     if (this.disposed || this.pendingScroll || this.isUserBusy(appState)) return false;
     const insets = this.readInsets();
-    const grew = SIDES.some((side) => insets[side] > this.lastInsets[side]);
+    const grown = SIDES.filter((side) => insets[side] > this.lastInsets[side]);
     this.lastInsets = insets;
     const placed = this.autoPlaced;
-    if (!grew || !this.latestFrame || !placed) return false;
+    if (grown.length === 0 || !this.latestFrame || !placed) return false;
     if (!sameView(placed.view, viewStamp(appState)) || placed.work !== this.studentWork()) {
       return false;
     }
-    return this.place(this.latestFrame, appState);
+    const target = this.scrollTarget(this.latestFrame);
+    const viewport = this.readScrollViewport(appState);
+    if (!target || !viewport) return false;
+    const covered = [target.primary, target.context].some(
+      (rect) => rect !== undefined && isUnderInset(viewport, rect, grown),
+    );
+    return covered && this.place(this.latestFrame, appState);
   }
 
   private place(frame: FrameTarget, appState: Partial<AppState>): boolean {

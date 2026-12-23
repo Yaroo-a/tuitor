@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createPointerTracker, type TrackedPointer } from './pointer-tracker';
+import { createPointerTracker, STALE_CONTACT_MS, type TrackedPointer } from './pointer-tracker';
 
 const pen = (over: Partial<TrackedPointer> = {}): TrackedPointer => ({
   pointerId: 7,
@@ -50,9 +50,22 @@ describe('createPointerTracker (BOARD-14)', () => {
   it('recovers from a lost pen pointerup on a mouse move without buttons', () => {
     const t = tracker();
     t.down(pen());
+    vi.advanceTimersByTime(STALE_CONTACT_MS);
     t.move(pen({ pointerId: 1, pointerType: 'mouse', buttons: 0 }));
     vi.runAllTimers();
     expect(states).toEqual([true, false]);
+  });
+
+  it('keeps a pen that is still erasing or panning while the mouse moves', () => {
+    const t = tracker();
+    t.down(pen());
+    for (let i = 0; i < 5; i++) {
+      vi.advanceTimersByTime(STALE_CONTACT_MS - 1);
+      t.move(pen());
+      t.move(pen({ pointerId: 1, pointerType: 'mouse', buttons: 0 }));
+    }
+    vi.runAllTimers();
+    expect(states).toEqual([true]);
   });
 
   it('keeps the stroke while buttons are held or another pointer loses capture', () => {

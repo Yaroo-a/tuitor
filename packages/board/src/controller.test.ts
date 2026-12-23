@@ -2673,4 +2673,18 @@ describe('BoardController frozen layout width, auto-scroll, and init guard (BOAR
     expect(controller.hasPendingScroll()).toBe(true);
     controller.dispose();
   });
+
+  it('does not move for a panel that appears without covering the frame, or goes away', () => {
+    const fake = narrowHost({ width: 1100, height: 800 });
+    let left = 228;
+    const controller = new BoardController(fake.host, { getInsets: () => ({ left }) });
+    addPair(controller, 'a');
+    controller.sync();
+    const calls = fake.scrollCalls.length;
+    for (const next of [0, 228, 240, 0]) {
+      left = next;
+      expect(controller.syncInsets()).toBe(false);
+    }
+    expect(fake.scrollCalls).toHaveLength(calls);
+  });
 });

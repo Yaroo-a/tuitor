@@ -18,9 +18,9 @@ const board = (elements: Record<string, ReturnType<typeof box>>): PanelHost => (
   },
 });
 
-const [panel] = PANEL_SELECTORS.left;
+const [panel, footer] = PANEL_SELECTORS.left;
 const [toolbar] = PANEL_SELECTORS.top;
-const [mobileBar, footer] = PANEL_SELECTORS.bottom;
+const [mobileBar] = PANEL_SELECTORS.bottom;
 
 describe('measureInsets (BOARD-14)', () => {
   it('is the reach of each bar in from its edge of the board', () => {
@@ -32,10 +32,14 @@ describe('measureInsets (BOARD-14)', () => {
       }),
     );
     expect(found).toEqual({ left: 216, top: 60, right: 0, bottom: 60 });
-    expect(measureInsets(board({ [footer]: box(316, 648, 220, 36) })).bottom).toBe(52);
-    // Within the properties panel's column the footer covers nothing extra.
-    const both = { [panel]: box(316, 170, 200, 400), [footer]: box(316, 648, 220, 36) };
-    expect(measureInsets(board(both)).bottom).toBe(0);
+  });
+
+  it('reserves the same left column with and without the properties panel', () => {
+    const buttons = box(316, 648, 212, 36);
+    const withPanel = measureInsets(board({ [panel]: box(316, 170, 200, 400), [footer]: buttons }));
+    const without = measureInsets(board({ [footer]: buttons }));
+    expect(withPanel).toEqual({ left: 228, top: 0, right: 0, bottom: 0 });
+    expect(without).toEqual(withPanel);
   });
 
   it('is 0 without the bars, with hidden ones, or with ones slid off the board', () => {

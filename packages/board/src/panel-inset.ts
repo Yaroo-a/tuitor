@@ -1,15 +1,17 @@
 // How far Excalidraw 0.18.1's own UI reaches into the board, measured from the DOM:
-// - left: the properties panel `.App-menu__left` (desktop layout only);
+// - left: the desktop layout's column: the properties panel `.App-menu__left` and, under it, the
+//   zoom and undo buttons. The buttons stay when the panel goes (eraser, hand, selection), so the
+//   inset, and with it the placement of frames, does not depend on the current tool;
 // - top: the tool bar `.App-toolbar-container` (both layouts);
 // - bottom: the mobile layout's bar (`.App-bottom-bar footer`, without the style menu the student
-//   opens above it) or the desktop footer's zoom and undo buttons.
+//   opens above it).
 // Nothing there reaches in from the right as a full-height strip.
-import { DEFAULT_SCROLL_MARGIN_PX, type ViewInsets } from './layout';
+import type { ViewInsets } from './layout';
 
 export const PANEL_SELECTORS = {
-  left: ['.App-menu__left'],
+  left: ['.App-menu__left', '.layer-ui__wrapper__footer-left'],
   top: ['.App-toolbar-container'],
-  bottom: ['.App-bottom-bar footer.App-toolbar', '.layer-ui__wrapper__footer-left'],
+  bottom: ['.App-bottom-bar footer.App-toolbar'],
 } as const;
 
 interface Box {
@@ -36,10 +38,6 @@ export function measureInsets(board: PanelHost | null): ViewInsets {
       // Hidden, or slid off the board (zen mode): covers nothing.
       if (!box || box.width <= 0 || box.height <= 0) continue;
       if (box.right <= outer.left || box.bottom <= outer.top || box.top >= outer.bottom) continue;
-      // The desktop footer buttons sit under the left panel's column: frames are placed clear of
-      // that column anyway, so reserving a strip below as well would only hide the condition.
-      const column = insets.left > 0 ? outer.left + insets.left + DEFAULT_SCROLL_MARGIN_PX : 0;
-      if (side === 'bottom' && box.right <= column) continue;
       const reach =
         side === 'left'
           ? box.right - outer.left

@@ -1848,6 +1848,44 @@ async function runSelfTest(win) {
         M[`board14Submit_${label}`],
       );
     }
+    // 11m. Switching tools never moves the board (BOARD-14): board sizes of a 1280x800 and a
+    // 1100x700 window with the chat, and of 800x600 without it; frames placed with the pen or
+    // with the hand selected, nothing drawn yet.
+    for (const [width, height] of [
+      [880, 716],
+      [751, 616],
+      [776, 516],
+    ]) {
+      for (const first of ['freedraw', 'hand']) {
+        const label = `${width}x${height}_${first}`;
+        await B('resetTutorDoc()');
+        await B(`setBoardWidth(${width})`);
+        await B(`setBoardHeight(${height})`);
+        await B(`setTool('${first}')`);
+        await B('setZoom(1)');
+        await B('setScroll(0, 0)');
+        await frames(wc, 8);
+        const demo = await B(`addAnswerDemoFrame('freehand')`);
+        await frames(wc, 8);
+        const scrolls = [await B('scroll()')];
+        for (const tool of ['freedraw', 'eraser', 'hand', 'selection', 'freedraw']) {
+          await B(`setTool('${tool}')`);
+          await frames(wc, 6);
+          scrolls.push(await B('scroll()'));
+        }
+        const area = await B(`freeArea(${JSON.stringify(demo.answerId)})`);
+        M[`board14Tools_${label}`] = { scrolls, area };
+        check(
+          `${label}: pen, eraser, hand, selection, pen leave the board where it is`,
+          scrolls.every((s) => s.x === scrolls[0].x && s.y === scrolls[0].y) &&
+            area.inset > 100 &&
+            area.frame.x >= area.inset &&
+            area.hits.every((h) => h === 'canvas'),
+          M[`board14Tools_${label}`],
+        );
+      }
+    }
+    await B("setTool('freedraw')");
     await B('setBoardWidth(null)');
     await B('setBoardHeight(null)');
 

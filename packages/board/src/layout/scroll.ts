@@ -220,3 +220,26 @@ export function computeScrollToShow(
 
   return { scrollX, scrollY };
 }
+
+/** Whether a panel on one of `sides` lies over part of `rect` in the current view. */
+export function isUnderInset(
+  viewport: ScrollViewport,
+  rect: Rect,
+  sides: readonly (keyof ViewInsets)[],
+): boolean {
+  if (!isValidViewport(viewport) || !isValidRect(rect)) return false;
+  const { scrollX, scrollY, zoom, width, height } = viewport;
+  const left = (rect.x + scrollX) * zoom;
+  const top = (rect.y + scrollY) * zoom;
+  const right = left + rect.w * zoom;
+  const bottom = top + rect.h * zoom;
+  if (right <= 0 || bottom <= 0 || left >= width || top >= height) return false;
+  return sides.some((side) => {
+    const inset = viewport.insets?.[side] ?? 0;
+    if (inset <= 0) return false;
+    if (side === 'left') return left < inset;
+    if (side === 'top') return top < inset;
+    if (side === 'right') return right > width - inset;
+    return bottom > height - inset;
+  });
+}

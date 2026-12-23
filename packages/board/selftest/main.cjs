@@ -346,11 +346,14 @@ async function runSelfTest(win) {
     });
     const after = await B('strokes()');
     const ms = after.at(-1);
+    // Stroke boxes are in scene units, so compare with the frame in scene units too: `answer` is
+    // on screen, and the two differ as soon as the view is scrolled.
+    const answerScene = (await B('sceneFrameRects()'))[ids.answer];
     const jumped = Boolean(
       ms &&
-      (ms.bbox.h > answer.h * 0.3 ||
-        ms.bbox.x + ms.bbox.w > answer.x + answer.w + 5 ||
-        ms.bbox.x < answer.x - 5),
+      (ms.bbox.h > answerScene.h * 0.3 ||
+        ms.bbox.x + ms.bbox.w > answerScene.x + answerScene.w + 5 ||
+        ms.bbox.x < answerScene.x - 5),
     );
     check(
       'pen:mouse in the middle of a pen stroke does not break it',
@@ -1743,6 +1746,69 @@ async function runSelfTest(win) {
       ),
       M.board14Narrow,
     );
+
+    // 11k. The properties panel must not cover a new answer frame (BOARD-14). The panel exists in
+    // the desktop layout (board wider than the mobile breakpoint); `later` is the case where the
+    // frame is placed on a narrow board (mobile layout, no panel) and the window then grows.
+    const panelCase = async (label, { width, later }) => {
+      await B('resetTutorDoc()');
+      await B("setTool('freedraw')");
+      await B(`setBoardWidth(${width})`);
+      await B('setZoom(1)');
+      await B('setScroll(0, 0)');
+      await frames(wc, 8);
+      const demo = await B(`addAnswerDemoFrame('freehand')`);
+      await frames(wc, 8);
+      const placed = await B('sceneFrameRects()');
+      if (later) {
+        await B(`setBoardWidth(${later})`);
+        await frames(wc, 10);
+      }
+      const id = JSON.stringify(demo.answerId);
+      const area = await B(`freeArea(${id})`);
+      const align = await B(`overlayAlignment(${id})`);
+      const before = await B(`snapshot(${id})`);
+      const idsBefore = new Set((await B('strokes()')).map((s) => s.id));
+      await penStroke(
+        wc,
+        wave({ x: area.x, y: area.y - 20, w: Math.min(120, area.w), h: 40 }, 24),
+        () => 0.5,
+      );
+      await frames(wc, 4);
+      const after = await B(`snapshot(${id})`);
+      // New strokes by id: a frame child is inserted below its frame, not at the end.
+      const drawn = (await B('strokes()')).filter((s) => !idsBefore.has(s.id));
+      const moved = JSON.stringify(await B('sceneFrameRects()')) !== JSON.stringify(placed);
+      const result = {
+        area,
+        align,
+        moved,
+        strokes: drawn.length,
+        strokeFrame: drawn[0]?.frameId,
+        answerId: demo.answerId,
+        inSnapshot: before.snapshot.image.data !== after.snapshot.image.data,
+      };
+      M[`board14Panel_${label}`] = result;
+      const withPanel = (later ?? width) >= 730;
+      check(
+        `${label}: the new answer frame is clear of the panel and a pen stroke reaches its snapshot`,
+        (withPanel ? area.inset > 100 : area.inset === 0) &&
+          area.w >= 200 &&
+          area.hits.every((h) => h === 'canvas') &&
+          area.frame.x >= area.inset &&
+          !moved &&
+          result.strokes === 1 &&
+          result.strokeFrame === demo.answerId &&
+          result.inSnapshot &&
+          Math.abs(align.dx) <= 1 &&
+          Math.abs(align.dy) <= 1,
+        result,
+      );
+    };
+    await panelCase('narrow530', { width: 530 });
+    await panelCase('panel800', { width: 800 });
+    await panelCase('grown530to1100', { width: 530, later: 1100 });
+    await B('setBoardWidth(null)');
 
     // 12. Offline: zero network, Xiaolai neither shipped nor requested.
     const shipped = existsSync(join(distDir, 'fonts')) ? readdirSync(join(distDir, 'fonts')) : [];

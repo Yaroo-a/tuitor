@@ -827,6 +827,31 @@ const rt = {
   clearPointerLog: () => {
     pointerLog.length = 0;
   },
+  /**
+   * The part of an answer frame that is on screen and clear of the properties panel, with what a
+   * pen would hit at its left, middle and right.
+   */
+  freeArea: (answerId: string) => {
+    const frame = rt.rect(answerId)!;
+    const board = document.querySelector('.tutor-board')!.getBoundingClientRect();
+    const panel = document.querySelector('.App-menu__left')?.getBoundingClientRect();
+    const panelRight = panel && panel.width > 0 ? panel.right : board.left;
+    const x = Math.max(frame.x, panelRight);
+    const w = Math.min(frame.x + frame.w, board.right) - x;
+    const y = frame.y + frame.h / 2;
+    return {
+      inset: panelRight - board.left,
+      frame,
+      boardRight: board.right,
+      x,
+      w,
+      y,
+      hits: [0.02, 0.5, 0.98].map((f) => {
+        const el = document.elementFromPoint(x + w * f, y);
+        return el?.classList.contains('interactive') === true ? 'canvas' : (el?.className ?? null);
+      }),
+    };
+  },
   inputDiagnostics: () => {
     const st = H().excalidraw.getAppState();
     return {

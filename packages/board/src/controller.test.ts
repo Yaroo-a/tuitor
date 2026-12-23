@@ -2384,7 +2384,9 @@ describe('BoardController frozen layout width, auto-scroll, and init guard (BOAR
     expect(fake.state.scrollY).toBeLessThan(0);
     expect(fake.state.zoom).toBe(1);
 
-    // Updates, curve shift ticks, verdicts, re-syncs, and removals never scroll.
+    // Updates, curve shift ticks, verdicts, re-syncs, and removals never scroll. Start from a
+    // panned board: with the frames already in view a wrong scroll would be a no-op.
+    fake.state.scrollY = 0;
     controller.doc.update({ id: t1.id, element: { text: 'Updated text' } });
     controller.sync();
     clock.step(100);
@@ -2516,5 +2518,107 @@ describe('BoardController frozen layout width, auto-scroll, and init guard (BOAR
       expect.arrayContaining([f.id, eq.id]),
     );
     expect(Object.keys(fake.files)).toContain(spec.files[0]!.id);
+  });
+
+  const narrowHost = (overrides: ViewportState = {}) =>
+    createViewportFakeHost({
+      width: 530,
+      height: 600,
+      scrollX: 0,
+      scrollY: 0,
+      zoom: 1,
+      ...overrides,
+    });
+  const addPair = (controller: BoardController, title: string) => {
+    const frame = controller.doc.add({ element: { frame: title } });
+    const answer = controller.doc.add({
+      frameId: frame.id,
+      element: { answer: `mt-${title}`, check: 'freehand' },
+    });
+    return { frame, answer };
+  };
+
+  it('narrows the layout and scrolls even the first frame past the properties panel', () => {
+    const fake = narrowHost({ width: 900 });
+    const controller = new BoardController(fake.host, { getLeftInset: () => 216 });
+    const frame = controller.doc.add({ element: { frame: 'First' } });
+    const spec = controller.sync();
+    expect(controller.layoutWidth()).toBe(900 - 216 - 80);
+    // The left edge lands right of the panel, at the same zoom.
+    expect(spec.frames[frame.id]!.x + fake.state.scrollX!).toBeGreaterThanOrEqual(216);
+    expect(fake.state.zoom).toBe(1);
+    expect(fake.scrollCalls).toHaveLength(1);
+  });
+
+  it('moves the view right when the panel appears later, once, and never back', () => {
+    // Placed on a narrow board with the mobile layout (no panel), then the window grows.
+    const fake = narrowHost();
+    let inset = 0;
+    const controller = new BoardController(fake.host, { getLeftInset: () => inset });
+    const { answer } = addPair(controller, 'a');
+    const spec = controller.sync();
+    const x = () => spec.frames[answer.id]!.x + fake.state.scrollX!;
+    const scrollY = fake.state.scrollY;
+    const calls = fake.scrollCalls.length;
+
+    fake.state.width = 1100;
+    inset = 216;
+    controller.setPointerDown(true);
+    expect(controller.syncLeftInset()).toBe(false); // never under a stroke
+    controller.setPointerDown(false);
+    expect(x()).toBeGreaterThanOrEqual(216);
+    expect(fake.state.scrollY).toBe(scrollY);
+    expect(fake.scrollCalls).toHaveLength(calls + 1);
+    expect(fake.scrollCalls.at(-1)!.captureUpdate).toBe('NEVER');
+
+    inset = 0;
+    controller.syncLeftInset();
+    inset = 216;
+    controller.syncLeftInset();
+    expect(fake.scrollCalls).toHaveLength(calls + 1);
+  });
+
+  it('leaves a view the student panned past the frame when the panel reappears', () => {
+    const fake = narrowHost();
+    let inset = 0;
+    const controller = new BoardController(fake.host, { getLeftInset: () => inset });
+    addPair(controller, 'a');
+    controller.sync();
+    fake.state.width = 1100;
+    fake.state.scrollX = -300;
+    inset = 216;
+    expect(controller.syncLeftInset()).toBe(false);
+    expect(fake.state.scrollX).toBe(-300);
+  });
+
+  it('waits while the number field has focus and scrolls after it loses it', () => {
+    const fake = narrowHost();
+    let typing = true;
+    const controller = new BoardController(fake.host, { isTextEntryFocused: () => typing });
+    addPair(controller, 'a');
+    controller.sync();
+    expect(controller.hasPendingScroll()).toBe(true);
+    expect(fake.scrollCalls).toHaveLength(0);
+    typing = false;
+    expect(controller.flushPendingScroll()).toBe(true);
+    expect(fake.scrollCalls).toHaveLength(1);
+  });
+
+  it('drops a waiting scroll if the student moved the view, but not for a later frame', () => {
+    for (const moved of [{ scrollX: -50 }, { scrollY: 40 }, { zoom: 0.8 }]) {
+      const fake = narrowHost();
+      const controller = new BoardController(fake.host);
+      controller.setPointerDown(true);
+      addPair(controller, 'a');
+      controller.sync();
+      Object.assign(fake.state, moved);
+      controller.setPointerDown(false);
+      expect(controller.hasPendingScroll()).toBe(false);
+      expect(fake.scrollCalls).toHaveLength(0);
+
+      addPair(controller, 'b');
+      controller.sync();
+      expect(fake.scrollCalls).toHaveLength(1);
+    }
   });
 });

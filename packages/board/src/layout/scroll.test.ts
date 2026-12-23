@@ -4,6 +4,7 @@ import { layout } from './engine';
 import {
   DEFAULT_SCROLL_MARGIN_PX,
   computeScrollToShow,
+  computeScrollPastInset,
   resolveLayoutWidth,
   type ScrollViewport,
 } from './scroll';
@@ -177,5 +178,51 @@ describe('computeScrollToShow (BOARD-14)', () => {
         context: tutor,
       }),
     ).toBeNull();
+  });
+});
+
+describe('properties panel inset (BOARD-14)', () => {
+  const frame = { x: 40, y: 40, w: 460, h: 200 };
+  const board = { scrollX: 0, scrollY: 0, zoom: 1, width: 900, height: 600, insetLeft: 216 };
+
+  it('subtracts the inset from the layout width below 1280 only', () => {
+    expect(resolveLayoutWidth(900, 1, 40, 216)).toBe(604);
+    expect(resolveLayoutWidth(540, 1, 40, 216)).toBe(DEFAULT_LAYOUT_OPTIONS.minFrameWidth);
+    expect(resolveLayoutWidth(1280, 1, 40, 216)).toBe(resolveLayoutWidth(1280, 1, 40));
+    expect(resolveLayoutWidth(1600, 1, 40, 216)).toBe(1280);
+    for (const bad of [0, -5, Number.NaN, 900]) {
+      expect(resolveLayoutWidth(900, 1, 40, bad)).toBe(820);
+    }
+  });
+
+  it('treats the covered area as not visible, in screen px at any zoom', () => {
+    expect(computeScrollToShow(board, { primary: frame })).toEqual({ scrollX: 200, scrollY: 0 });
+    expect(computeScrollToShow({ ...board, zoom: 2, width: 1400 }, { primary: frame })).toEqual({
+      scrollX: (216 + DEFAULT_SCROLL_MARGIN_PX) / 2 - 40,
+      scrollY: 0,
+    });
+    expect(computeScrollToShow({ ...board, scrollX: 200 }, { primary: frame })).toBeNull();
+  });
+
+  it('puts the left edge of a frame wider than the free area right after the margin', () => {
+    const next = computeScrollToShow({ ...board, width: 530 }, { primary: frame })!;
+    expect(frame.x + next.scrollX).toBe(216 + DEFAULT_SCROLL_MARGIN_PX);
+  });
+
+  it('corrects only a frame the panel newly covers, horizontally', () => {
+    expect(computeScrollPastInset(board, { primary: frame })).toEqual({
+      scrollX: 200,
+      scrollY: 0,
+    });
+    // Tight fit: the margin shrinks instead of pushing the frame off the right edge.
+    expect(computeScrollPastInset({ ...board, width: 686 }, { primary: frame })!.scrollX).toBe(181);
+    for (const view of [
+      { ...board, insetLeft: 0 },
+      { ...board, scrollX: 200 }, // already clear
+      { ...board, scrollX: -100 }, // the student panned past the left edge
+      { ...board, scrollY: -900 }, // off-screen
+    ]) {
+      expect(computeScrollPastInset(view, { primary: frame })).toBeNull();
+    }
   });
 });

@@ -58,7 +58,14 @@ import {
   type Point2D,
 } from './curves';
 import { BoardApiError, isBoardApiError } from './errors';
-import { computeScrollToShow, resolveLayoutWidth, type Rect, type ScrollViewport } from './layout';
+import {
+  computeScrollPastInset,
+  computeScrollToShow,
+  resolveLayoutWidth,
+  type Rect,
+  type ScrollTarget,
+  type ScrollViewport,
+} from './layout';
 import { TutorDocument } from './tutor/document';
 import { guardTutor, isTutor } from './tutor/guard';
 import { ORIGIN, buildTutorScene, type TutorSceneSpec } from './tutor/scene';
@@ -125,7 +132,32 @@ export interface BoardControllerOptions {
    */
   readonly getContainerSize?:
     (() => { readonly width: number; readonly height: number } | undefined) | undefined;
+  /** Width (CSS px) of the board's left edge currently covered by the properties panel. */
+  readonly getLeftInset?: (() => number) | undefined;
+  /** Whether the student is typing in a widget outside the canvas (the answer number field). */
+  readonly isTextEntryFocused?: (() => boolean) | undefined;
 }
+
+interface FrameTarget {
+  readonly primaryId: string;
+  readonly contextId: string | null;
+}
+
+/** Where the view was when a scroll was queued; a different view means the student moved it. */
+interface ViewStamp {
+  readonly scrollX: number | undefined;
+  readonly scrollY: number | undefined;
+  readonly zoom: number | undefined;
+}
+
+const viewStamp = (appState: Partial<AppState>): ViewStamp => ({
+  scrollX: appState.scrollX,
+  scrollY: appState.scrollY,
+  zoom: appState.zoom?.value,
+});
+
+const sameView = (a: ViewStamp, b: ViewStamp): boolean =>
+  Object.is(a.scrollX, b.scrollX) && Object.is(a.scrollY, b.scrollY) && Object.is(a.zoom, b.zoom);
 
 function sameShift(a: CurveShift | null, b: CurveShift | null): boolean {
   if (a === b) return true;
@@ -204,8 +236,13 @@ export class BoardController {
   /** Layout viewport width frozen on the first non-empty sync until the document becomes empty. */
   private frozenLayoutWidth: number | null = null;
   /** Latest newly added frame waiting to be scrolled into view once the student is idle. */
-  private pendingScroll: { readonly primaryId: string; readonly contextId: string | null } | null =
-    null;
+  private pendingScroll: (FrameTarget & { readonly from: ViewStamp }) | null = null;
+  /** Latest newly added frame, kept clear of the properties panel when that appears later. */
+  private latestFrame: FrameTarget | null = null;
+  /** Panel width seen at the last scroll decision. */
+  private lastInset = 0;
+  private readonly getLeftInset: (() => number) | undefined;
+  private readonly isTextEntryFocused: (() => boolean) | undefined;
   private pointerDown = false;
   private disposed = false;
 
@@ -216,6 +253,8 @@ export class BoardController {
     this.catalog = options?.catalog ?? defaultCurveCatalog;
     this.animationDurationMs = options?.animationDurationMs ?? DEFAULT_CURVE_ANIMATION_MS;
     this.getContainerSize = options?.getContainerSize;
+    this.getLeftInset = options?.getLeftInset;
+    this.isTextEntryFocused = options?.isTextEntryFocused;
     this.animator = new CurveAnimator(
       { onFrame: (curveId, shift) => this.setCurveShift(curveId, shift) },
       options?.scheduler,
@@ -297,16 +336,14 @@ export class BoardController {
     if (docList.length === 0) {
       this.frozenLayoutWidth = null;
       this.pendingScroll = null;
+      this.latestFrame = null;
     } else if (this.frozenLayoutWidth === null && layoutWidth !== null) {
       this.frozenLayoutWidth = layoutWidth;
     }
 
     // Track only frames/answer frames newly added by this sync (never updates, shifts, verdicts,
     // removals, or unchanged re-syncs).
-    let addedTarget: {
-      readonly primaryId: string;
-      readonly contextId: string | null;
-    } | null = null;
+    let addedTarget: FrameTarget | null = null;
     for (const el of docList) {
       const isTutorFrame = 'frame' in el.primitive;
       const isAnswerFrame = 'answer' in el.primitive;
@@ -319,7 +356,8 @@ export class BoardController {
       };
     }
     if (addedTarget) {
-      this.pendingScroll = addedTarget;
+      this.latestFrame = addedTarget;
+      this.pendingScroll = { ...addedTarget, from: viewStamp(this.host.getAppState()) };
     }
 
     for (const id of toForget) {
@@ -600,26 +638,53 @@ export class BoardController {
     this.pointerDown = down;
     if (!down) {
       this.flushPendingScroll();
+      this.syncLeftInset();
     }
   }
 
   /**
    * Apply a postponed scroll to the latest newly added frame once the student is no longer
-   * drawing, dragging, or editing text. Instant update with `captureUpdate: NEVER` (preserves
-   * zoom, stays out of undo history, and respects `prefers-reduced-motion`).
+   * drawing, dragging, or typing. Dropped if the student moved the view in the meantime. Instant
+   * update with `captureUpdate: NEVER` (preserves zoom, stays out of undo history, and respects
+   * `prefers-reduced-motion`).
    */
   flushPendingScroll(appState: Partial<AppState> = this.host.getAppState()): boolean {
     if (this.disposed || !this.pendingScroll) return false;
     if (this.isUserBusy(appState)) return false;
-    const target = this.pendingScroll;
+    const pending = this.pendingScroll;
     this.pendingScroll = null;
-    const frames = this.last?.frames;
-    const primary = frames?.[target.primaryId];
-    if (!primary) return false;
-    const context = target.contextId !== null ? frames?.[target.contextId] : undefined;
+    this.lastInset = this.readLeftInset();
+    if (!sameView(pending.from, viewStamp(appState))) return false;
+    const target = this.scrollTarget(pending);
     const viewport = this.readScrollViewport(appState);
-    if (!viewport) return false;
-    const next = computeScrollToShow(viewport, { primary, context });
+    if (!target || !viewport) return false;
+    return this.scrollTo(computeScrollToShow(viewport, target));
+  }
+
+  /**
+   * The properties panel appears only with some tools and only on a board wide enough for it, so
+   * it can cover a frame after that frame was placed: shift the view right past it (never back).
+   */
+  syncLeftInset(appState: Partial<AppState> = this.host.getAppState()): boolean {
+    if (this.disposed || this.pendingScroll || this.isUserBusy(appState)) return false;
+    const inset = this.readLeftInset();
+    const grew = inset > this.lastInset;
+    this.lastInset = inset;
+    if (!grew || !this.latestFrame) return false;
+    const target = this.scrollTarget(this.latestFrame);
+    const viewport = this.readScrollViewport(appState);
+    if (!target || !viewport) return false;
+    return this.scrollTo(computeScrollPastInset(viewport, target));
+  }
+
+  private scrollTarget(frame: FrameTarget): ScrollTarget | null {
+    const primary = this.last?.frames[frame.primaryId];
+    if (!primary) return null;
+    const context = frame.contextId !== null ? this.last?.frames[frame.contextId] : undefined;
+    return { primary, context };
+  }
+
+  private scrollTo(next: { readonly scrollX: number; readonly scrollY: number } | null): boolean {
     if (!next) return false;
     this.host.updateScene({
       appState: { scrollX: next.scrollX, scrollY: next.scrollY },
@@ -628,12 +693,17 @@ export class BoardController {
     return true;
   }
 
+  private readLeftInset(): number {
+    const inset = this.getLeftInset?.() ?? 0;
+    return Number.isFinite(inset) && inset > 0 ? inset : 0;
+  }
+
   private measureLayoutWidth(): number {
     const appState: Partial<AppState> = this.host.getAppState();
     const container = this.getContainerSize?.();
     const width = container && container.width > 0 ? container.width : appState.width;
     const zoom = appState.zoom?.value;
-    return resolveLayoutWidth(width, zoom, ORIGIN.x);
+    return resolveLayoutWidth(width, zoom, ORIGIN.x, this.readLeftInset());
   }
 
   private readScrollViewport(appState: Partial<AppState>): ScrollViewport | null {
@@ -660,12 +730,13 @@ export class BoardController {
     ) {
       return null;
     }
-    return { scrollX, scrollY, zoom, width, height };
+    return { scrollX, scrollY, zoom, width, height, insetLeft: this.readLeftInset() };
   }
 
   private isUserBusy(appState: Partial<AppState>): boolean {
     return (
       this.pointerDown ||
+      Boolean(this.isTextEntryFocused?.()) ||
       Boolean(appState.newElement) ||
       Boolean(appState.editingTextElement) ||
       Boolean(appState.selectionElement) ||
@@ -680,6 +751,7 @@ export class BoardController {
   dispose(): void {
     this.disposed = true;
     this.pendingScroll = null;
+    this.latestFrame = null;
     this.pointerDown = false;
     for (const timer of this.voidCheckTimers) clearTimeout(timer);
     this.voidCheckTimers.clear();

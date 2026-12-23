@@ -10,6 +10,7 @@ export {
 } from './geometry';
 export {
   DEFAULT_SCROLL_MARGIN_PX,
+  computeScrollPastInset,
   computeScrollToShow,
   resolveLayoutWidth,
   type ScrollPosition,

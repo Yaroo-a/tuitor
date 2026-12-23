@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **48 / 98**
+Готово: **49 / 98**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -29,7 +29,7 @@
 | SHELL-06 | Desktop leak boundary | architect | M1 | S | AGENT-04, LESSON-07 | done | tuitor#16 (Antigravity) |
 | SHELL-07 | Turn queue, session intent, board timeout | architect | M1 | M | CONTRACT-09, SHELL-06 | done | tuitor#21 |
 | SHELL-08 | Lesson host: start, stop, tool reports | architect | M1 | M | SHELL-07, AGENT-05, LESSON-09 | done | tuitor#24 |
-| SHELL-09 | Check flow in main | architect | M1 | S | SHELL-08 | review | tuitor#25 APPROVE (повторне ревʼю, на GitHub не опубліковано) |
+| SHELL-09 | Check flow in main | architect | M1 | S | SHELL-08 | done | tuitor#25 |
 | STORE-01 | SQLite layer + library layout | data-ingest | M1 | M | CONTRACT-03, CONTRACT-02 | done | PR #19 |
 | BOARD-01 | Board engine + tutor/student layers | board-engine | M1 | M | SPIKE-05, CONTRACT-01 | done | PR #14 |
 | BOARD-02 | Pen pressure & smoothing | board-engine | M1 | S | BOARD-01 | done | tuitor#2 |

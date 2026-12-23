@@ -2172,3 +2172,519 @@ describe('BoardController verdict knows the answer changed (BOARD-13)', () => {
     await finishCh();
   });
 });
+
+describe('BoardController frozen layout width, auto-scroll, and init guard (BOARD-14)', () => {
+  interface ViewportState {
+    width?: number;
+    height?: number;
+    scrollX?: number;
+    scrollY?: number;
+    zoom?: number;
+    newElement?: ExcalidrawElement | null;
+    editingTextElement?: ExcalidrawElement | null;
+    selectedElementsAreBeingDragged?: boolean;
+  }
+
+  function createViewportFakeHost(initial: ViewportState = {}) {
+    let scene: ExcalidrawElement[] = [];
+    const files: BinaryFiles = {};
+    const state: ViewportState = { ...initial };
+    const scrollCalls: { scrollX: number; scrollY: number; captureUpdate: unknown }[] = [];
+
+    const host: ExcalidrawHost = {
+      addFiles: vi.fn((incoming: Parameters<ExcalidrawHost['addFiles']>[0]) => {
+        for (const f of incoming) files[f.id] = f;
+      }),
+      getAppState: () =>
+        ({
+          selectedElementIds: {},
+          newElement: state.newElement ?? null,
+          editingTextElement: state.editingTextElement ?? null,
+          selectionElement: null,
+          isResizing: false,
+          isRotating: false,
+          selectedElementsAreBeingDragged: state.selectedElementsAreBeingDragged ?? false,
+          multiElement: null,
+          ...(state.width !== undefined ? { width: state.width } : {}),
+          ...(state.height !== undefined ? { height: state.height } : {}),
+          ...(state.scrollX !== undefined ? { scrollX: state.scrollX } : {}),
+          ...(state.scrollY !== undefined ? { scrollY: state.scrollY } : {}),
+          ...(state.zoom !== undefined ? { zoom: { value: state.zoom } } : {}),
+        }) as unknown as AppState,
+      getFiles: () => files,
+      getSceneElements: () =>
+        scene.filter((e) => !e.isDeleted) as unknown as ReturnType<
+          ExcalidrawHost['getSceneElements']
+        >,
+      getSceneElementsIncludingDeleted: () =>
+        scene as unknown as ReturnType<ExcalidrawHost['getSceneElementsIncludingDeleted']>,
+      updateScene: vi.fn(
+        (data: {
+          elements?: readonly ExcalidrawElement[] | null;
+          appState?: Partial<AppState> | null;
+          captureUpdate?: unknown;
+        }) => {
+          if (data.elements) scene = [...data.elements];
+          if (data.appState) {
+            const nextX = data.appState.scrollX;
+            const nextY = data.appState.scrollY;
+            if (typeof nextX === 'number') state.scrollX = nextX;
+            if (typeof nextY === 'number') state.scrollY = nextY;
+            if (typeof nextX === 'number' || typeof nextY === 'number') {
+              scrollCalls.push({
+                scrollX: state.scrollX ?? 0,
+                scrollY: state.scrollY ?? 0,
+                captureUpdate: data.captureUpdate,
+              });
+            }
+          }
+        },
+      ),
+    };
+
+    return {
+      host,
+      state,
+      files,
+      scrollCalls,
+      clearScene: () => {
+        scene = [];
+      },
+      clearFiles: () => {
+        for (const k of Object.keys(files)) delete files[k];
+      },
+    };
+  }
+
+  it('freezes layout width on first non-empty sync across resize and zoom, and resets when empty', () => {
+    const fake = createViewportFakeHost({
+      width: 530,
+      height: 600,
+      scrollX: 0,
+      scrollY: 0,
+      zoom: 1,
+    });
+    const controller = new BoardController(fake.host);
+
+    // Empty initial sync does not freeze width yet.
+    controller.sync();
+    expect(controller.layoutWidth()).toBeNull();
+
+    // First element freezes width at 450 (530 - 2 * ORIGIN.x).
+    const f1 = controller.doc.add({ element: { frame: 'Narrow 1' } });
+    const a1 = controller.doc.add({
+      frameId: f1.id,
+      element: { answer: 'mt-1', check: 'freehand' },
+    });
+    const first = controller.sync();
+    expect(controller.layoutWidth()).toBe(450);
+    expect(first.frames[f1.id]).toMatchObject({ x: 40, w: 450 });
+    expect(first.frames[a1.id]!.x).toBe(first.frames[f1.id]!.x);
+    expect(first.frames[a1.id]!.y).toBeGreaterThan(first.frames[f1.id]!.y + first.frames[f1.id]!.h);
+
+    // Resizing wider and zooming out never moves existing elements or re-measures width.
+    fake.state.width = 1600;
+    fake.state.zoom = 0.5;
+    const afterResize = controller.sync();
+    expect(controller.layoutWidth()).toBe(450);
+    expect(afterResize.frames[f1.id]).toEqual(first.frames[f1.id]);
+    expect(afterResize.frames[a1.id]).toEqual(first.frames[a1.id]);
+
+    // Emptying the document unlocks the frozen width for the next document.
+    controller.doc.clear();
+    controller.sync();
+    expect(controller.layoutWidth()).toBeNull();
+
+    const f2 = controller.doc.add({ element: { frame: 'Wide 1' } });
+    const a2 = controller.doc.add({
+      frameId: f2.id,
+      element: { answer: 'mt-2', check: 'freehand' },
+    });
+    const wide = controller.sync();
+    expect(controller.layoutWidth()).toBe(1280);
+    expect(wide.frames[f2.id]).toMatchObject({ x: 40, w: 560 });
+    expect(wide.frames[a2.id]).toMatchObject({ x: 648, y: 40, w: 480 });
+  });
+
+  it('does not freeze layout width when the first sync throws unknown_curve', () => {
+    const fake = createViewportFakeHost({
+      width: 530,
+      height: 600,
+      scrollX: 0,
+      scrollY: 0,
+      zoom: 1,
+    });
+    const controller = new BoardController(fake.host);
+
+    const f = controller.doc.add({ element: { frame: 'F' } });
+    const bad = controller.doc.add({ frameId: f.id, element: { curve: 'no-such-curve' } });
+    expectBoardErrorCode(() => controller.sync(), 'unknown_curve');
+    expect(controller.layoutWidth()).toBeNull();
+
+    controller.doc.revert({ added: bad });
+    fake.state.width = 1280;
+    controller.sync();
+    expect(controller.layoutWidth()).toBe(1200);
+  });
+
+  it('falls back to 1280 when container width or zoom is missing or zero', () => {
+    for (const bad of [
+      {},
+      { width: 0, height: 600, zoom: 1 },
+      { width: -100, height: 600, zoom: 1 },
+      { width: 530, height: 600, zoom: 0 },
+      { width: Number.NaN, height: 600, zoom: 1 },
+    ]) {
+      const fake = createViewportFakeHost(bad);
+      const controller = new BoardController(fake.host);
+      const f = controller.doc.add({ element: { frame: 'Fallback' } });
+      const a = controller.doc.add({
+        frameId: f.id,
+        element: { answer: 'mt-fb', check: 'freehand' },
+      });
+      const spec = controller.sync();
+      expect(controller.layoutWidth()).toBe(1280);
+      expect(spec.frames[f.id]).toMatchObject({ x: 40, w: 560 });
+      expect(spec.frames[a.id]).toMatchObject({ x: 648, y: 40, w: 480 });
+    }
+  });
+
+  it('scrolls on newly added frames preserving zoom, and never on updates, shifts, verdicts, removals, or re-syncs', () => {
+    const clock = new FakeClock();
+    const fake = createViewportFakeHost({
+      width: 530,
+      height: 600,
+      scrollX: 0,
+      scrollY: 0,
+      zoom: 1,
+    });
+    const controller = new BoardController(fake.host, {
+      scheduler: clock.scheduler,
+      animationDurationMs: 200,
+    });
+
+    // First tutor frame fits inside [0..530]×[0..600] → no scroll.
+    const f1 = controller.doc.add({ element: { frame: 'Step 1' } });
+    const t1 = controller.doc.add({ frameId: f1.id, element: { text: 'Intro' } });
+    const c1 = controller.doc.add({
+      frameId: f1.id,
+      element: { curve: 'demand', shift: { from: 0, to: 20 } },
+    });
+    controller.sync();
+    expect(fake.scrollCalls).toHaveLength(0);
+
+    // Adding an answer frame below f1 overflows 600 px height → scrolls with NEVER, keeps zoom.
+    const a1 = controller.doc.add({
+      frameId: f1.id,
+      element: { answer: 'mt-1', check: 'freehand' },
+    });
+    controller.sync();
+    expect(fake.scrollCalls).toHaveLength(1);
+    expect(fake.scrollCalls[0]!.captureUpdate).toBe('NEVER');
+    expect(fake.state.scrollY).toBeLessThan(0);
+    expect(fake.state.zoom).toBe(1);
+
+    // Updates, curve shift ticks, verdicts, re-syncs, and removals never scroll. Start from a
+    // panned board: with the frames already in view a wrong scroll would be a no-op.
+    fake.state.scrollY = 0;
+    controller.doc.update({ id: t1.id, element: { text: 'Updated text' } });
+    controller.sync();
+    clock.step(100);
+    clock.step(100);
+    controller.showVerdict(
+      {
+        taskId: 'mt-1',
+        frameId: a1.id,
+        status: 'correct',
+        summary: 'Ok',
+        comments: [],
+        checkedBy: 'model',
+      },
+      a1.id,
+    );
+    controller.clearVerdict(a1.id);
+    controller.sync();
+    controller.doc.revert({ added: c1 });
+    controller.sync();
+    expect(fake.scrollCalls).toHaveLength(1);
+  });
+
+  it('postpones scroll during a stroke/text edit and performs one scroll to the latest target afterwards', () => {
+    const fake = createViewportFakeHost({
+      width: 530,
+      height: 600,
+      scrollX: 0,
+      scrollY: 0,
+      zoom: 1,
+    });
+    const controller = new BoardController(fake.host);
+
+    controller.doc.add({ element: { frame: 'Step 1' } });
+    controller.sync();
+    expect(fake.scrollCalls).toHaveLength(0);
+
+    // Start a stroke: both pointerDown and newElement are active.
+    controller.setPointerDown(true);
+    fake.state.newElement = { id: 'live-stroke', type: 'freedraw' } as unknown as ExcalidrawElement;
+
+    const f2 = controller.doc.add({ element: { frame: 'Step 2' } });
+    controller.sync();
+    const f3 = controller.doc.add({ element: { frame: 'Step 3' } });
+    const a3 = controller.doc.add({
+      frameId: f3.id,
+      element: { answer: 'mt-3', check: 'freehand' },
+    });
+    const spec = controller.sync();
+    expect(controller.hasPendingScroll()).toBe(true);
+    expect(fake.scrollCalls).toHaveLength(0);
+
+    // Releasing pointer while Excalidraw still holds newElement waits for onChange flush.
+    controller.setPointerDown(false);
+    expect(fake.scrollCalls).toHaveLength(0);
+    expect(controller.hasPendingScroll()).toBe(true);
+
+    // Once newElement clears, exactly one scroll runs targeting the latest frame (a3).
+    fake.state.newElement = null;
+    expect(controller.flushPendingScroll()).toBe(true);
+    expect(controller.hasPendingScroll()).toBe(false);
+    expect(fake.scrollCalls).toHaveLength(1);
+    const a3Rect = spec.frames[a3.id]!;
+    expect(fake.state.scrollY).toBe(600 - 8 - (a3Rect.y + a3Rect.h));
+    // f2 was superseded by a3.
+    expect(spec.frames[f2.id]!.y).toBeLessThan(a3Rect.y);
+
+    // Text editing also defers scrolling until editing ends.
+    fake.state.editingTextElement = { id: 'txt', type: 'text' } as unknown as ExcalidrawElement;
+    controller.doc.add({ element: { frame: 'Step 4' } });
+    controller.sync();
+    expect(fake.scrollCalls).toHaveLength(1);
+    expect(controller.hasPendingScroll()).toBe(true);
+
+    fake.state.editingTextElement = null;
+    expect(controller.flushPendingScroll()).toBe(true);
+    expect(fake.scrollCalls).toHaveLength(2);
+  });
+
+  it('cancels postponed scroll on dispose', () => {
+    const fake = createViewportFakeHost({
+      width: 530,
+      height: 600,
+      scrollX: 0,
+      scrollY: 0,
+      zoom: 1,
+    });
+    const controller = new BoardController(fake.host);
+
+    controller.doc.add({ element: { frame: 'Step 1' } });
+    controller.sync();
+
+    controller.setPointerDown(true);
+    controller.doc.add({ element: { frame: 'Step 2' } });
+    controller.doc.add({ element: { frame: 'Step 3' } });
+    controller.sync();
+    expect(controller.hasPendingScroll()).toBe(true);
+
+    controller.dispose();
+    expect(controller.hasPendingScroll()).toBe(false);
+    controller.setPointerDown(false);
+    expect(controller.flushPendingScroll()).toBe(false);
+    expect(fake.scrollCalls).toHaveLength(0);
+  });
+
+  it('guard restores elements and missing formula SVG files wiped before initializeScene completes', () => {
+    const fake = createViewportFakeHost({
+      width: 1280,
+      height: 860,
+      scrollX: 0,
+      scrollY: 0,
+      zoom: 1,
+    });
+    const controller = new BoardController(fake.host);
+
+    const f = controller.doc.add({ element: { frame: 'Formula' } });
+    const eq = controller.doc.add({ frameId: f.id, element: { text: 'Y = C + I', latex: true } });
+    const spec = controller.sync();
+    expect(spec.files.length).toBeGreaterThan(0);
+
+    // Simulate Excalidraw's async initializeScene replacing the scene with empty elements/files.
+    fake.clearScene();
+    fake.clearFiles();
+    expect(fake.host.getSceneElementsIncludingDeleted()).toHaveLength(0);
+    expect(Object.keys(fake.files)).toHaveLength(0);
+
+    const restored = controller.guard();
+    expect(restored).toEqual(expect.arrayContaining([f.id, eq.id]));
+    expect(fake.host.getSceneElementsIncludingDeleted().map((e) => e.id)).toEqual(
+      expect.arrayContaining([f.id, eq.id]),
+    );
+    expect(Object.keys(fake.files)).toContain(spec.files[0]!.id);
+  });
+
+  const narrowHost = (overrides: ViewportState = {}) =>
+    createViewportFakeHost({
+      width: 530,
+      height: 600,
+      scrollX: 0,
+      scrollY: 0,
+      zoom: 1,
+      ...overrides,
+    });
+  const addPair = (controller: BoardController, title: string) => {
+    const frame = controller.doc.add({ element: { frame: title } });
+    const answer = controller.doc.add({
+      frameId: frame.id,
+      element: { answer: `mt-${title}`, check: 'freehand' },
+    });
+    return { frame, answer };
+  };
+
+  it('narrows the layout and scrolls even the first frame past the properties panel', () => {
+    const fake = narrowHost({ width: 900 });
+    const controller = new BoardController(fake.host, { getInsets: () => ({ left: 216 }) });
+    const frame = controller.doc.add({ element: { frame: 'First' } });
+    const spec = controller.sync();
+    expect(controller.layoutWidth()).toBe(900 - 216 - 80);
+    // The left edge lands right of the panel, at the same zoom.
+    expect(spec.frames[frame.id]!.x + fake.state.scrollX!).toBeGreaterThanOrEqual(216);
+    expect(fake.state.zoom).toBe(1);
+    expect(fake.scrollCalls).toHaveLength(1);
+  });
+
+  it('moves the view right when the panel appears later, once, and never back', () => {
+    // Placed on a narrow board with the mobile layout (no panel), then the window grows.
+    const fake = narrowHost();
+    let inset = 0;
+    const controller = new BoardController(fake.host, { getInsets: () => ({ left: inset }) });
+    const { answer } = addPair(controller, 'a');
+    const spec = controller.sync();
+    const x = () => spec.frames[answer.id]!.x + fake.state.scrollX!;
+    const scrollY = fake.state.scrollY;
+    const calls = fake.scrollCalls.length;
+
+    fake.state.width = 1100;
+    inset = 216;
+    controller.setPointerDown(true);
+    expect(controller.syncInsets()).toBe(false); // never under a stroke
+    controller.setPointerDown(false);
+    expect(x()).toBeGreaterThanOrEqual(216);
+    expect(fake.state.scrollY).toBe(scrollY);
+    expect(fake.scrollCalls).toHaveLength(calls + 1);
+    expect(fake.scrollCalls.at(-1)!.captureUpdate).toBe('NEVER');
+
+    inset = 0;
+    controller.syncInsets();
+    inset = 216;
+    controller.syncInsets();
+    expect(fake.scrollCalls).toHaveLength(calls + 1);
+  });
+
+  it('leaves the view alone once the student has moved it or drawn', () => {
+    for (const touch of ['pan', 'draw'] as const) {
+      const fake = narrowHost();
+      let inset = 0;
+      const controller = new BoardController(fake.host, { getInsets: () => ({ left: inset }) });
+      addPair(controller, 'a');
+      controller.sync();
+      fake.state.width = 1100;
+      if (touch === 'pan') fake.state.scrollX = 10;
+      else {
+        fake.host.updateScene({
+          elements: [
+            ...fake.host.getSceneElementsIncludingDeleted(),
+            { id: 'ink', type: 'freedraw', version: 1 } as unknown as ExcalidrawElement,
+          ],
+        });
+      }
+      const calls = fake.scrollCalls.length;
+      inset = 216;
+      expect(controller.syncInsets()).toBe(false);
+      expect(fake.scrollCalls).toHaveLength(calls);
+    }
+  });
+
+  it('places the latest frame again when a bottom bar appears over it', () => {
+    const fake = narrowHost({ height: 800 });
+    let bottom = 0;
+    const controller = new BoardController(fake.host, { getInsets: () => ({ bottom }) });
+    const { answer } = addPair(controller, 'a');
+    const spec = controller.sync();
+    bottom = 100;
+    expect(controller.syncInsets()).toBe(true);
+    const rect = spec.frames[answer.id]!;
+    expect(rect.y + rect.h + fake.state.scrollY!).toBeLessThanOrEqual(800 - 100);
+  });
+
+  it('waits while the number field has focus and scrolls after it loses it', () => {
+    const fake = narrowHost();
+    let typing = true;
+    const controller = new BoardController(fake.host, { isTextEntryFocused: () => typing });
+    addPair(controller, 'a');
+    controller.sync();
+    expect(controller.hasPendingScroll()).toBe(true);
+    expect(fake.scrollCalls).toHaveLength(0);
+    typing = false;
+    expect(controller.flushPendingScroll()).toBe(true);
+    expect(fake.scrollCalls).toHaveLength(1);
+  });
+
+  it('drops a waiting scroll if the student moved the view, but not for a later frame', () => {
+    for (const moved of [{ scrollX: -50 }, { scrollY: 40 }, { zoom: 0.8 }]) {
+      const fake = narrowHost();
+      const controller = new BoardController(fake.host);
+      controller.setPointerDown(true);
+      addPair(controller, 'a');
+      controller.sync();
+      Object.assign(fake.state, moved);
+      controller.setPointerDown(false);
+      expect(controller.hasPendingScroll()).toBe(false);
+      expect(fake.scrollCalls).toHaveLength(0);
+
+      addPair(controller, 'b');
+      controller.sync();
+      expect(fake.scrollCalls).toHaveLength(1);
+    }
+  });
+
+  it('stops treating the focused number field as typing once the answer is sent', () => {
+    const fake = narrowHost();
+    const controller = new BoardController(fake.host, { isTextEntryFocused: () => true });
+    const frame = controller.doc.add({ element: { frame: 'n' } });
+    const answer = controller.doc.add({
+      frameId: frame.id,
+      element: { answer: 'mt-n', check: 'number' },
+    });
+    controller.sync();
+    controller.setAnswerRawNumber(answer.id, '5');
+    controller.setAnswerConfidence(answer.id, 'confident');
+    expect(fake.scrollCalls).toHaveLength(0);
+    expect(controller.submitCheck(answer.id, () => {})).toBe(true);
+    expect(fake.scrollCalls).toHaveLength(1);
+    expect(controller.hasPendingScroll()).toBe(false);
+
+    // The next frame scrolls although the focus never left.
+    addPair(controller, 'next');
+    controller.sync();
+    expect(fake.scrollCalls).toHaveLength(2);
+
+    // Typing again counts as busy again.
+    controller.setAnswerRawNumber(answer.id, '6');
+    addPair(controller, 'later');
+    controller.sync();
+    expect(controller.hasPendingScroll()).toBe(true);
+    controller.dispose();
+  });
+
+  it('does not move for a panel that appears without covering the frame, or goes away', () => {
+    const fake = narrowHost({ width: 1100, height: 800 });
+    let left = 228;
+    const controller = new BoardController(fake.host, { getInsets: () => ({ left }) });
+    addPair(controller, 'a');
+    controller.sync();
+    const calls = fake.scrollCalls.length;
+    for (const next of [0, 228, 240, 0]) {
+      left = next;
+      expect(controller.syncInsets()).toBe(false);
+    }
+    expect(fake.scrollCalls).toHaveLength(calls);
+  });
+});

@@ -16,8 +16,13 @@ import {
 } from './answer';
 import { createBoardApi, type ExtendedBoardApi } from './api';
 import { BoardController } from './controller';
+import { INITIAL_BOARD_DATA } from './initial-data';
+import { measureInsets } from './panel-inset';
 import { installPenAddon, type PenAddon } from './pen/addon';
+import { createPointerTracker } from './pointer-tracker';
 import { VerdictOverlay, type PartialVerdictLabels } from './verdict';
+
+export { INITIAL_BOARD_DATA } from './initial-data';
 
 export type BoardTheme = 'light' | 'dark';
 
@@ -154,11 +159,27 @@ export function Board({
     // One controller and one onReady per Excalidraw instance: StrictMode re-runs effects, and
     // the tutor document must survive that. Only the window listeners of the pen are per-run.
     if (handle.current?.excalidraw !== excalidraw) {
-      const c = new BoardController(excalidraw);
+      const readContainerSize = () => {
+        const box = containerRef.current?.getBoundingClientRect();
+        return box && box.width > 0 && box.height > 0
+          ? { width: box.width, height: box.height }
+          : undefined;
+      };
+      const c = new BoardController(excalidraw, {
+        getContainerSize: readContainerSize,
+        getInsets: () => measureInsets(containerRef.current),
+        isTextEntryFocused: () => {
+          const active = document.activeElement;
+          return (
+            active !== null &&
+            active.matches('.tutor-answer-input') &&
+            containerRef.current?.contains(active) === true
+          );
+        },
+      });
       controller.current = c;
       c.setCheckPending(pendingRef.current);
       c.sync();
-      excalidraw.setActiveTool({ type: 'freedraw' });
       const submitCheck = (frameId?: string) => c.submitCheck(frameId, onCheckRef.current);
       const showVerdict = (verdict: Verdict, frameId?: string) => c.showVerdict(verdict, frameId);
       const clearVerdict = (frameId: string) => c.clearVerdict(frameId);
@@ -185,7 +206,25 @@ export function Board({
     const onVisibilityChange = () => {
       controller.current?.pauseAnimationsIfHidden();
     };
-    const onResize = () => measureOffset();
+    const pointers = createPointerTracker((down) => controller.current?.setPointerDown(down));
+    const onPointerDown = (e: PointerEvent) => pointers.down(e);
+    const onPointerEnd = (e: PointerEvent) => pointers.end(e);
+    const onPointerIdle = (e: PointerEvent) => pointers.move(e);
+    const onCaptureLost = (e: PointerEvent) => pointers.lost(e);
+    const onWindowBlur = () => pointers.reset();
+    // `activeElement` is updated only after `focusout`.
+    let focusTimer: ReturnType<typeof setTimeout> | undefined;
+    const onFocusOut = () => {
+      clearTimeout(focusTimer);
+      focusTimer = setTimeout(() => controller.current?.textEntryBlurred(), 0);
+    };
+    // Panels come and go with the board width (mobile layout): look after the re-render.
+    let insetFrame = 0;
+    const onResize = () => {
+      measureOffset();
+      cancelAnimationFrame(insetFrame);
+      insetFrame = requestAnimationFrame(() => controller.current?.syncInsets());
+    };
     const resizeObserver =
       typeof ResizeObserver === 'function' && containerRef.current
         ? new ResizeObserver(onResize)
@@ -193,11 +232,30 @@ export function Board({
     if (resizeObserver && containerRef.current) {
       resizeObserver.observe(containerRef.current);
     }
+    const captureOpts = { capture: true } as const;
+    window.addEventListener('pointerdown', onPointerDown, captureOpts);
+    window.addEventListener('pointerup', onPointerEnd, captureOpts);
+    window.addEventListener('pointercancel', onPointerEnd, captureOpts);
+    window.addEventListener('pointermove', onPointerIdle, captureOpts);
+    window.addEventListener('lostpointercapture', onCaptureLost, captureOpts);
+    window.addEventListener('focusout', onFocusOut, captureOpts);
+    window.addEventListener('blur', onWindowBlur);
     window.addEventListener('resize', onResize);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('pointerdown', onPointerDown, captureOpts);
+      window.removeEventListener('pointerup', onPointerEnd, captureOpts);
+      window.removeEventListener('pointercancel', onPointerEnd, captureOpts);
+      window.removeEventListener('pointermove', onPointerIdle, captureOpts);
+      window.removeEventListener('lostpointercapture', onCaptureLost, captureOpts);
+      window.removeEventListener('focusout', onFocusOut, captureOpts);
+      window.removeEventListener('blur', onWindowBlur);
+      clearTimeout(focusTimer);
+      cancelAnimationFrame(insetFrame);
+      pointers.dispose();
+      controller.current?.setPointerDown(false);
       resizeObserver?.disconnect();
       controller.current?.cancelAllAnimations();
       pen.dispose();
@@ -208,6 +266,8 @@ export function Board({
     controller.current?.guard();
     controller.current?.deselectTutor(appState);
     controller.current?.notifyIfAnswerStrokesChanged();
+    controller.current?.flushPendingScroll(appState);
+    controller.current?.syncInsets(appState);
     setViewport((prev) =>
       prev.scrollX === appState.scrollX &&
       prev.scrollY === appState.scrollY &&
@@ -232,6 +292,7 @@ export function Board({
     >
       <Excalidraw
         excalidrawAPI={setExcalidraw}
+        initialData={INITIAL_BOARD_DATA}
         theme={effectiveTheme}
         langCode={langCode}
         aiEnabled={false}

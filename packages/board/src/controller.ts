@@ -58,10 +58,18 @@ import {
   type Point2D,
 } from './curves';
 import { BoardApiError, isBoardApiError } from './errors';
-import type { Rect } from './layout';
+import {
+  computeScrollToShow,
+  isUnderInset,
+  resolveLayoutWidth,
+  type Rect,
+  type ScrollTarget,
+  type ScrollViewport,
+  type ViewInsets,
+} from './layout';
 import { TutorDocument } from './tutor/document';
 import { guardTutor, isTutor } from './tutor/guard';
-import { buildTutorScene, type TutorSceneSpec } from './tutor/scene';
+import { ORIGIN, buildTutorScene, type TutorSceneSpec } from './tutor/scene';
 import {
   computeAnswerFingerprint,
   parseVerdictInput,
@@ -119,7 +127,43 @@ export interface BoardControllerOptions {
   readonly scheduler?: AnimationScheduler | undefined;
   /** Default shift animation duration in ms. */
   readonly animationDurationMs?: number | undefined;
+  /**
+   * Optional container size reader (CSS px). Preferred over `appState.width/height` so resizes
+   * are seen immediately before Excalidraw's own ResizeObserver fires.
+   */
+  readonly getContainerSize?:
+    (() => { readonly width: number; readonly height: number } | undefined) | undefined;
+  /** How far Excalidraw's panels and bars currently reach into the board (CSS px). */
+  readonly getInsets?: (() => Partial<ViewInsets>) | undefined;
+  /** Whether the student is typing in a widget outside the canvas (the answer number field). */
+  readonly isTextEntryFocused?: (() => boolean) | undefined;
 }
+
+interface FrameTarget {
+  readonly primaryId: string;
+  readonly contextId: string | null;
+  /** The primary frame is an answer frame (its bottom must stay reachable). */
+  readonly answer: boolean;
+}
+
+const NO_INSETS: ViewInsets = { left: 0, top: 0, right: 0, bottom: 0 };
+const SIDES = ['left', 'top', 'right', 'bottom'] as const;
+
+/** Where the view was when a scroll was queued; a different view means the student moved it. */
+interface ViewStamp {
+  readonly scrollX: number | undefined;
+  readonly scrollY: number | undefined;
+  readonly zoom: number | undefined;
+}
+
+const viewStamp = (appState: Partial<AppState>): ViewStamp => ({
+  scrollX: appState.scrollX,
+  scrollY: appState.scrollY,
+  zoom: appState.zoom?.value,
+});
+
+const sameView = (a: ViewStamp, b: ViewStamp): boolean =>
+  Object.is(a.scrollX, b.scrollX) && Object.is(a.scrollY, b.scrollY) && Object.is(a.zoom, b.zoom);
 
 function sameShift(a: CurveShift | null, b: CurveShift | null): boolean {
   if (a === b) return true;
@@ -193,6 +237,24 @@ export class BoardController {
   /** Frames submitted and not touched since. */
   private readonly sentAnswerFrames = new Set<string>();
   private checkPending = false;
+  private readonly getContainerSize:
+    (() => { readonly width: number; readonly height: number } | undefined) | undefined;
+  /** Layout viewport width frozen on the first non-empty sync until the document becomes empty. */
+  private frozenLayoutWidth: number | null = null;
+  /** Latest newly added frame waiting to be scrolled into view once the student is idle. */
+  private pendingScroll: (FrameTarget & { readonly from: ViewStamp }) | null = null;
+  /** Latest newly added frame, placed again if a panel appears before the student does anything. */
+  private latestFrame: FrameTarget | null = null;
+  /** Insets seen at the last scroll decision. */
+  private lastInsets: ViewInsets = NO_INSETS;
+  /** The view and the student's work as the last automatic placement left them. */
+  private autoPlaced: { readonly view: ViewStamp; readonly work: number } | null = null;
+  /** The answer was submitted from the number field, which may keep the focus. */
+  private textEntryDone = false;
+  private readonly getInsets: (() => Partial<ViewInsets>) | undefined;
+  private readonly isTextEntryFocused: (() => boolean) | undefined;
+  private pointerDown = false;
+  private disposed = false;
 
   constructor(
     readonly host: ExcalidrawHost,
@@ -200,6 +262,9 @@ export class BoardController {
   ) {
     this.catalog = options?.catalog ?? defaultCurveCatalog;
     this.animationDurationMs = options?.animationDurationMs ?? DEFAULT_CURVE_ANIMATION_MS;
+    this.getContainerSize = options?.getContainerSize;
+    this.getInsets = options?.getInsets;
+    this.isTextEntryFocused = options?.isTextEntryFocused;
     this.animator = new CurveAnimator(
       { onFrame: (curveId, shift) => this.setCurveShift(curveId, shift) },
       options?.scheduler,
@@ -246,8 +311,16 @@ export class BoardController {
       }
     }
 
-    // Validate and build the scene first so errors (e.g. `unknown_curve`) leave animator state intact.
-    const spec = buildTutorScene(docList, { catalog: this.catalog, shifts: nextShifts });
+    const layoutWidth =
+      docList.length === 0 ? null : (this.frozenLayoutWidth ?? this.measureLayoutWidth());
+
+    // Validate and build the scene first so errors (e.g. `unknown_curve`) leave animator state
+    // and frozen layout width intact.
+    const spec = buildTutorScene(docList, {
+      catalog: this.catalog,
+      shifts: nextShifts,
+      ...(layoutWidth !== null ? { viewportWidth: layoutWidth } : {}),
+    });
     const built = convertToExcalidrawElements(spec.skeletons, { regenerateIds: false }).map(
       (e) => ({ ...e, locked: true }),
     );
@@ -270,6 +343,35 @@ export class BoardController {
     this.host.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
     this.last = spec;
 
+    if (docList.length === 0) {
+      this.frozenLayoutWidth = null;
+      this.pendingScroll = null;
+      this.latestFrame = null;
+      this.autoPlaced = null;
+    } else if (this.frozenLayoutWidth === null && layoutWidth !== null) {
+      this.frozenLayoutWidth = layoutWidth;
+    }
+
+    // Track only frames/answer frames newly added by this sync (never updates, shifts, verdicts,
+    // removals, or unchanged re-syncs).
+    let addedTarget: FrameTarget | null = null;
+    for (const el of docList) {
+      const isTutorFrame = 'frame' in el.primitive;
+      const isAnswerFrame = 'answer' in el.primitive;
+      if (!isTutorFrame && !isAnswerFrame) continue;
+      if (prevFrames && Object.hasOwn(prevFrames, el.id)) continue;
+      if (!Object.hasOwn(spec.frames, el.id)) continue;
+      addedTarget = {
+        primaryId: el.id,
+        contextId: isAnswerFrame ? el.parentId : null,
+        answer: isAnswerFrame,
+      };
+    }
+    if (addedTarget) {
+      this.latestFrame = addedTarget;
+      this.pendingScroll = { ...addedTarget, from: viewStamp(this.host.getAppState()) };
+    }
+
     for (const id of toForget) {
       this.animator.forget(id);
     }
@@ -283,6 +385,10 @@ export class BoardController {
     this.refreshCanonical();
 
     this.reconcileAnswers(docList, prevFrames);
+
+    if (addedTarget) {
+      this.flushPendingScroll();
+    }
 
     for (const item of toPlay) {
       this.animator.play(item.id, item.shift.from, item.shift.to, this.animationDurationMs);
@@ -528,12 +634,194 @@ export class BoardController {
     return this.shifts.get(curveId);
   }
 
-  /** Stop all animations and release resources. */
+  /** Frozen layout viewport width for the active document, or `null` when empty/not synced. */
+  layoutWidth(): number | null {
+    return this.frozenLayoutWidth;
+  }
+
+  /** A widget field lost the focus: the next focused one counts as typing again. */
+  textEntryBlurred(): void {
+    this.textEntryDone = false;
+    this.flushPendingScroll();
+  }
+
+  /** Whether a scroll to a newly added frame is waiting for the student to finish interacting. */
+  hasPendingScroll(): boolean {
+    return this.pendingScroll !== null;
+  }
+
+  /** Update pointer-down state from window listeners; flushes a postponed scroll on release. */
+  setPointerDown(down: boolean): void {
+    if (this.pointerDown === down) return;
+    this.pointerDown = down;
+    if (!down) {
+      this.flushPendingScroll();
+      this.syncInsets();
+    }
+  }
+
+  /**
+   * Apply a postponed scroll to the latest newly added frame once the student is no longer
+   * drawing, dragging, or typing. Dropped if the student moved the view in the meantime. Instant
+   * update with `captureUpdate: NEVER` (preserves zoom, stays out of undo history, and respects
+   * `prefers-reduced-motion`).
+   */
+  flushPendingScroll(appState: Partial<AppState> = this.host.getAppState()): boolean {
+    if (this.disposed || !this.pendingScroll) return false;
+    if (this.isUserBusy(appState)) return false;
+    const pending = this.pendingScroll;
+    this.pendingScroll = null;
+    this.lastInsets = this.readInsets();
+    if (!sameView(pending.from, viewStamp(appState))) return false;
+    return this.place(pending, appState);
+  }
+
+  /**
+   * Excalidraw's panels come and go with the board width, so one can cover a frame after it was
+   * placed. Place the latest frame again when a panel appears over it, but only while the view and
+   * the student's work are still as the last automatic placement left them. A panel going away
+   * moves nothing.
+   */
+  syncInsets(appState: Partial<AppState> = this.host.getAppState()): boolean {
+    if (this.disposed || this.pendingScroll || this.isUserBusy(appState)) return false;
+    const insets = this.readInsets();
+    const grown = SIDES.filter((side) => insets[side] > this.lastInsets[side]);
+    this.lastInsets = insets;
+    const placed = this.autoPlaced;
+    if (grown.length === 0 || !this.latestFrame || !placed) return false;
+    if (!sameView(placed.view, viewStamp(appState)) || placed.work !== this.studentWork()) {
+      return false;
+    }
+    const target = this.scrollTarget(this.latestFrame);
+    const viewport = this.readScrollViewport(appState);
+    if (!target || !viewport) return false;
+    const covered = [target.primary, target.context].some(
+      (rect) => rect !== undefined && isUnderInset(viewport, rect, grown),
+    );
+    return covered && this.place(this.latestFrame, appState);
+  }
+
+  private place(frame: FrameTarget, appState: Partial<AppState>): boolean {
+    const target = this.scrollTarget(frame);
+    const viewport = this.readScrollViewport(appState);
+    if (!target || !viewport) return false;
+    const next = computeScrollToShow(viewport, target);
+    // Stamped from the values written: `updateScene` may apply them later.
+    this.autoPlaced = {
+      view: { ...viewStamp(appState), ...next },
+      work: this.studentWork(),
+    };
+    return this.scrollTo(next);
+  }
+
+  /** Changes with every stroke, erasure, undo or edit of the student's own elements. */
+  private studentWork(): number {
+    let work = 0;
+    for (const e of this.host.getSceneElementsIncludingDeleted()) {
+      if (!isTutor(e)) work += 1 + e.version;
+    }
+    return work;
+  }
+
+  private scrollTarget(frame: FrameTarget): ScrollTarget | null {
+    const primary = this.last?.frames[frame.primaryId];
+    if (!primary) return null;
+    const context = frame.contextId !== null ? this.last?.frames[frame.contextId] : undefined;
+    return { primary, context, answer: frame.answer };
+  }
+
+  private scrollTo(next: { readonly scrollX: number; readonly scrollY: number } | null): boolean {
+    if (!next) return false;
+    this.host.updateScene({
+      appState: { scrollX: next.scrollX, scrollY: next.scrollY },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+    return true;
+  }
+
+  private readInsets(): ViewInsets {
+    const found = this.getInsets?.();
+    const side = (value: number | undefined) =>
+      value !== undefined && Number.isFinite(value) && value > 0 ? value : 0;
+    return {
+      left: side(found?.left),
+      top: side(found?.top),
+      right: side(found?.right),
+      bottom: side(found?.bottom),
+    };
+  }
+
+  private measureLayoutWidth(): number {
+    const appState: Partial<AppState> = this.host.getAppState();
+    const container = this.getContainerSize?.();
+    const width = container && container.width > 0 ? container.width : appState.width;
+    const zoom = appState.zoom?.value;
+    const { left, right } = this.readInsets();
+    return resolveLayoutWidth(width, zoom, ORIGIN.x, left + right);
+  }
+
+  private readScrollViewport(appState: Partial<AppState>): ScrollViewport | null {
+    const container = this.getContainerSize?.();
+    const width = container && container.width > 0 ? container.width : appState.width;
+    const height = container && container.height > 0 ? container.height : appState.height;
+    const zoom = appState.zoom?.value;
+    const scrollX = appState.scrollX;
+    const scrollY = appState.scrollY;
+    if (
+      width === undefined ||
+      height === undefined ||
+      zoom === undefined ||
+      scrollX === undefined ||
+      scrollY === undefined ||
+      !Number.isFinite(width) ||
+      !Number.isFinite(height) ||
+      !Number.isFinite(zoom) ||
+      !Number.isFinite(scrollX) ||
+      !Number.isFinite(scrollY) ||
+      width <= 0 ||
+      height <= 0 ||
+      zoom <= 0
+    ) {
+      return null;
+    }
+    return { scrollX, scrollY, zoom, width, height, insets: this.readInsets() };
+  }
+
+  private isUserBusy(appState: Partial<AppState>): boolean {
+    return (
+      this.pointerDown ||
+      (!this.textEntryDone && Boolean(this.isTextEntryFocused?.())) ||
+      Boolean(appState.newElement) ||
+      Boolean(appState.editingTextElement) ||
+      Boolean(appState.selectionElement) ||
+      Boolean(appState.isResizing) ||
+      Boolean(appState.isRotating) ||
+      Boolean(appState.selectedElementsAreBeingDragged) ||
+      Boolean(appState.multiElement)
+    );
+  }
+
+  /** Stop all animations and release resources (including any postponed scroll). */
   dispose(): void {
+    this.disposed = true;
+    this.pendingScroll = null;
+    this.latestFrame = null;
+    this.pointerDown = false;
     for (const timer of this.voidCheckTimers) clearTimeout(timer);
     this.voidCheckTimers.clear();
     this.submittedFingerprints.clear();
     this.animator.dispose();
+  }
+
+  /** Restore any tutor SVG files missing from Excalidraw (e.g. after async scene reset). */
+  private ensureTutorFiles(): void {
+    const expected = this.last?.files;
+    if (!expected?.length) return;
+    const present = this.host.getFiles();
+    const missing = expected.filter((f) => !Object.hasOwn(present, f.id));
+    if (missing.length > 0) {
+      this.host.addFiles(missing);
+    }
   }
 
   /** Canonical copies are clones: Excalidraw mutates scene elements in place. */
@@ -555,6 +843,7 @@ export class BoardController {
     this.guardStats.adopted += r.adopted.length;
     if (!r.scene) return [];
     this.guardStats.restores += r.restored.length;
+    this.ensureTutorFiles();
     this.host.updateScene({ elements: r.scene, captureUpdate: CaptureUpdateAction.NEVER });
     this.refreshCanonical();
     return r.restored;
@@ -754,6 +1043,7 @@ export class BoardController {
 
   /** Keep raw numeric text verbatim and convert only unambiguous input to `AnswerValue`. */
   setAnswerRawNumber(frameId: string, raw: string): void {
+    this.textEntryDone = false;
     const prev = this.answerStates.get(frameId) ?? createEmptyAnswerState();
     const primitive = asAnswerPrimitive(this.doc.get(frameId));
     const unit = primitive?.check === 'number' ? primitive.unit : undefined;
@@ -1002,6 +1292,9 @@ export class BoardController {
       throw error;
     }
     this.notifyAnswers();
+    // Sent (Ctrl+Enter keeps the focus in the number field): the student is no longer typing.
+    this.textEntryDone = true;
+    this.flushPendingScroll();
     if (typeof result?.then !== 'function') {
       const timer = setTimeout(() => {
         this.voidCheckTimers.delete(timer);

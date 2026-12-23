@@ -36,6 +36,7 @@ export {
 export {
   Board,
   BoardMainMenu,
+  INITIAL_BOARD_DATA,
   UI_OPTIONS,
   type BoardHandle,
   type BoardProps,
@@ -118,6 +119,8 @@ export {
 } from './pen/config';
 export {
   DEFAULT_LAYOUT_OPTIONS,
+  DEFAULT_SCROLL_MARGIN_PX,
+  computeScrollToShow,
   contains,
   fitToContentWidth,
   groupBoardElements,
@@ -126,6 +129,7 @@ export {
   overlaps,
   relayout,
   resolveLayoutOptions,
+  resolveLayoutWidth,
   sanitizeSize,
   shiftRect,
   unionRect,
@@ -141,6 +145,9 @@ export {
   type Rect,
   type ResolvedLayoutOptions,
   type RowMetrics,
+  type ScrollPosition,
+  type ScrollTarget,
+  type ScrollViewport,
   type Size,
 } from './layout';
 export { SUPPORTED_KINDS, TutorDocument } from './tutor/document';

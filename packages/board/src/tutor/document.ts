@@ -106,6 +106,11 @@ export class TutorDocument {
     return { before, after };
   }
 
+  /** Remove all tutor elements (keeps the id sequence monotonic to avoid colliding with old ids). */
+  clear(): void {
+    this.elements.length = 0;
+  }
+
   /** Undo an `add` or `update` whose rendering failed (keeps the document consistent). */
   revert(change: { added: BoardElement } | { before: BoardElement }): void {
     if ('added' in change) {

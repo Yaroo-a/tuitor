@@ -827,6 +827,31 @@ const rt = {
   clearPointerLog: () => {
     pointerLog.length = 0;
   },
+  /**
+   * The part of an answer frame that is on screen and clear of the properties panel, with what a
+   * pen would hit at its left, middle and right.
+   */
+  freeArea: (answerId: string) => {
+    const frame = rt.rect(answerId)!;
+    const board = document.querySelector('.tutor-board')!.getBoundingClientRect();
+    const panel = document.querySelector('.App-menu__left')?.getBoundingClientRect();
+    const panelRight = panel && panel.width > 0 ? panel.right : board.left;
+    const x = Math.max(frame.x, panelRight);
+    const w = Math.min(frame.x + frame.w, board.right) - x;
+    const y = frame.y + frame.h / 2;
+    return {
+      inset: panelRight - board.left,
+      frame,
+      boardRight: board.right,
+      x,
+      w,
+      y,
+      hits: [0.02, 0.5, 0.98].map((f) => {
+        const el = document.elementFromPoint(x + w * f, y);
+        return el?.classList.contains('interactive') === true ? 'canvas' : (el?.className ?? null);
+      }),
+    };
+  },
   inputDiagnostics: () => {
     const st = H().excalidraw.getAppState();
     return {
@@ -864,6 +889,18 @@ const rt = {
     H().excalidraw.updateScene({
       appState: { zoom: { value: value as AppState['zoom']['value'] } },
     }),
+  zoom: () => H().excalidraw.getAppState().zoom.value,
+  setScroll: (x: number, y: number) =>
+    H().excalidraw.updateScene({
+      appState: { scrollX: x, scrollY: y },
+    }),
+  sceneFrameRects: () => ({ ...H().controller.scene().frames }),
+  resetTutorDoc: () => {
+    H().controller.doc.clear();
+    H().controller.sync();
+  },
+  addTextToFrame: async (frameId: string, text: string) =>
+    (await H().api.add({ frameId, element: { text } })).id,
   focusElement: (selector: string) => document.querySelector<HTMLElement>(selector)?.focus(),
   /** Widget overlay vs its scene frame, and every scroll offset that could shift it. */
   overlayAlignment: (frameId: string) => {
@@ -902,6 +939,18 @@ const rt = {
   /** Narrow the board inside the window (`null` restores), so a drag can leave the board. */
   setBoardWidth: (px: number | null) => {
     document.getElementById('root')!.style.width = px === null ? '' : `${px}px`;
+  },
+  setBoardHeight: (px: number | null) => {
+    document.getElementById('root')!.style.height = px === null ? '' : `${px}px`;
+  },
+  /** «Перевір» of a frame: its centre, and whether a click there would reach it. */
+  submitButton: (answerId: string) => {
+    const button = document.querySelector(`[data-submit-frame-id="${answerId}"]`)!;
+    const r = button.getBoundingClientRect();
+    const x = Math.round(r.x + r.width / 2);
+    const y = Math.round(r.y + r.height / 2);
+    const hit = document.elementFromPoint(x, y);
+    return { x, y, reachable: hit !== null && button.contains(hit), frame: rt.rect(answerId) };
   },
   boardRight: () => document.querySelector('.tutor-board')!.getBoundingClientRect().right,
   /** Everything that lives on the canvas: all scene elements and binary files. */

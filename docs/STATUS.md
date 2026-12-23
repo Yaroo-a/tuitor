@@ -39,7 +39,7 @@
 | BOARD-06 | Answer frame + confidence + frame snapshot | board-engine | M1 | M | BOARD-02, BOARD-04, CONTRACT-05 | done | tuitor#6 |
 | BOARD-07 | Verdict overlay | board-engine | M1 | S | BOARD-06 | done | tuitor#13 (Antigravity) |
 | BOARD-13 | Verdict knows the answer changed | board-engine | M1 | S | BOARD-07 | done | tuitor#19 (Antigravity) |
-| BOARD-14 | Pen on start, answer frame in view | board-engine | M1 | S | BOARD-13 | in-progress | Antigravity → task/BOARD-14-pen-and-view |
+| BOARD-14 | Pen on start, answer frame in view | board-engine | M1 | S | BOARD-13 | review | tuitor#27 (Antigravity) |
 | AGENT-01 | ACP client core + chat stream | agent-bridge | M1 | M | SPIKE-02, CONTRACT-04 | done | PR #11 |
 | AGENT-02 | Providers: antigravity, claude-code | agent-bridge | M1 | S | AGENT-01, SPIKE-03 | done | PR #17 |
 | AGENT-03 | MCP server skeleton + renderer bridge | agent-bridge | M1 | M | CONTRACT-04, CONTRACT-02 | done | PR #20 (Antigravity) |

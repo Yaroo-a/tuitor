@@ -1808,7 +1808,48 @@ async function runSelfTest(win) {
     await panelCase('narrow530', { width: 530 });
     await panelCase('panel800', { width: 800 });
     await panelCase('grown530to1100', { width: 530, later: 1100 });
+    // 11l. «Перевір» is under no bar of Excalidraw's UI, also on a low narrow board (the mobile
+    // layout with its bottom bar), and a real click there submits the answer.
+    for (const [label, width, height] of [
+      ['530x540', 530, 540],
+      ['1280', null, null],
+    ]) {
+      await B('resetTutorDoc()');
+      await B("setTool('freedraw')");
+      await B(`setBoardWidth(${width})`);
+      await B(`setBoardHeight(${height})`);
+      await B('setZoom(1)');
+      await B('setScroll(0, 0)');
+      await frames(wc, 8);
+      const demo = await B(`addAnswerDemoFrame('freehand')`);
+      await frames(wc, 8);
+      const id = JSON.stringify(demo.answerId);
+      await click(
+        wc,
+        await B(
+          `center('[data-answer-frame-id="${demo.answerId}"] .tutor-answer-confidence input[value="confident"]')`,
+        ),
+      );
+      const area = await B(`freeArea(${id})`);
+      await penStroke(
+        wc,
+        wave({ x: area.x, y: area.y - 20, w: Math.min(120, area.w), h: 40 }, 24),
+        () => 0.5,
+      );
+      await frames(wc, 4);
+      await B('clearCheckPayloads()');
+      const button = await B(`submitButton(${id})`);
+      await click(wc, button);
+      const payloads = await B('checkPayloads()');
+      M[`board14Submit_${label}`] = { button, payloads };
+      check(
+        `${label}: «Перевір» of a new answer frame is reachable and a click submits it`,
+        button.reachable && payloads.length === 1 && payloads[0].frameId === demo.answerId,
+        M[`board14Submit_${label}`],
+      );
+    }
     await B('setBoardWidth(null)');
+    await B('setBoardHeight(null)');
 
     // 12. Offline: zero network, Xiaolai neither shipped nor requested.
     const shipped = existsSync(join(distDir, 'fonts')) ? readdirSync(join(distDir, 'fonts')) : [];

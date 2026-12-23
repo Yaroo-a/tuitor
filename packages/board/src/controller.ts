@@ -59,12 +59,12 @@ import {
 } from './curves';
 import { BoardApiError, isBoardApiError } from './errors';
 import {
-  computeScrollPastInset,
   computeScrollToShow,
   resolveLayoutWidth,
   type Rect,
   type ScrollTarget,
   type ScrollViewport,
+  type ViewInsets,
 } from './layout';
 import { TutorDocument } from './tutor/document';
 import { guardTutor, isTutor } from './tutor/guard';
@@ -132,8 +132,8 @@ export interface BoardControllerOptions {
    */
   readonly getContainerSize?:
     (() => { readonly width: number; readonly height: number } | undefined) | undefined;
-  /** Width (CSS px) of the board's left edge currently covered by the properties panel. */
-  readonly getLeftInset?: (() => number) | undefined;
+  /** How far Excalidraw's panels and bars currently reach into the board (CSS px). */
+  readonly getInsets?: (() => Partial<ViewInsets>) | undefined;
   /** Whether the student is typing in a widget outside the canvas (the answer number field). */
   readonly isTextEntryFocused?: (() => boolean) | undefined;
 }
@@ -141,7 +141,12 @@ export interface BoardControllerOptions {
 interface FrameTarget {
   readonly primaryId: string;
   readonly contextId: string | null;
+  /** The primary frame is an answer frame (its bottom must stay reachable). */
+  readonly answer: boolean;
 }
+
+const NO_INSETS: ViewInsets = { left: 0, top: 0, right: 0, bottom: 0 };
+const SIDES = ['left', 'top', 'right', 'bottom'] as const;
 
 /** Where the view was when a scroll was queued; a different view means the student moved it. */
 interface ViewStamp {
@@ -237,11 +242,15 @@ export class BoardController {
   private frozenLayoutWidth: number | null = null;
   /** Latest newly added frame waiting to be scrolled into view once the student is idle. */
   private pendingScroll: (FrameTarget & { readonly from: ViewStamp }) | null = null;
-  /** Latest newly added frame, kept clear of the properties panel when that appears later. */
+  /** Latest newly added frame, placed again if a panel appears before the student does anything. */
   private latestFrame: FrameTarget | null = null;
-  /** Panel width seen at the last scroll decision. */
-  private lastInset = 0;
-  private readonly getLeftInset: (() => number) | undefined;
+  /** Insets seen at the last scroll decision. */
+  private lastInsets: ViewInsets = NO_INSETS;
+  /** The view and the student's work as the last automatic placement left them. */
+  private autoPlaced: { readonly view: ViewStamp; readonly work: number } | null = null;
+  /** The answer was submitted from the number field, which may keep the focus. */
+  private textEntryDone = false;
+  private readonly getInsets: (() => Partial<ViewInsets>) | undefined;
   private readonly isTextEntryFocused: (() => boolean) | undefined;
   private pointerDown = false;
   private disposed = false;
@@ -253,7 +262,7 @@ export class BoardController {
     this.catalog = options?.catalog ?? defaultCurveCatalog;
     this.animationDurationMs = options?.animationDurationMs ?? DEFAULT_CURVE_ANIMATION_MS;
     this.getContainerSize = options?.getContainerSize;
-    this.getLeftInset = options?.getLeftInset;
+    this.getInsets = options?.getInsets;
     this.isTextEntryFocused = options?.isTextEntryFocused;
     this.animator = new CurveAnimator(
       { onFrame: (curveId, shift) => this.setCurveShift(curveId, shift) },
@@ -337,6 +346,7 @@ export class BoardController {
       this.frozenLayoutWidth = null;
       this.pendingScroll = null;
       this.latestFrame = null;
+      this.autoPlaced = null;
     } else if (this.frozenLayoutWidth === null && layoutWidth !== null) {
       this.frozenLayoutWidth = layoutWidth;
     }
@@ -353,6 +363,7 @@ export class BoardController {
       addedTarget = {
         primaryId: el.id,
         contextId: isAnswerFrame ? el.parentId : null,
+        answer: isAnswerFrame,
       };
     }
     if (addedTarget) {
@@ -627,6 +638,12 @@ export class BoardController {
     return this.frozenLayoutWidth;
   }
 
+  /** A widget field lost the focus: the next focused one counts as typing again. */
+  textEntryBlurred(): void {
+    this.textEntryDone = false;
+    this.flushPendingScroll();
+  }
+
   /** Whether a scroll to a newly added frame is waiting for the student to finish interacting. */
   hasPendingScroll(): boolean {
     return this.pendingScroll !== null;
@@ -638,7 +655,7 @@ export class BoardController {
     this.pointerDown = down;
     if (!down) {
       this.flushPendingScroll();
-      this.syncLeftInset();
+      this.syncInsets();
     }
   }
 
@@ -653,35 +670,56 @@ export class BoardController {
     if (this.isUserBusy(appState)) return false;
     const pending = this.pendingScroll;
     this.pendingScroll = null;
-    this.lastInset = this.readLeftInset();
+    this.lastInsets = this.readInsets();
     if (!sameView(pending.from, viewStamp(appState))) return false;
-    const target = this.scrollTarget(pending);
-    const viewport = this.readScrollViewport(appState);
-    if (!target || !viewport) return false;
-    return this.scrollTo(computeScrollToShow(viewport, target));
+    return this.place(pending, appState);
   }
 
   /**
-   * The properties panel appears only with some tools and only on a board wide enough for it, so
-   * it can cover a frame after that frame was placed: shift the view right past it (never back).
+   * Excalidraw's panels come and go with the tool and the board width, so one can cover a frame
+   * after it was placed. Place the latest frame again when a panel grows, but only while the view
+   * and the student's work are still as the last automatic placement left them.
    */
-  syncLeftInset(appState: Partial<AppState> = this.host.getAppState()): boolean {
+  syncInsets(appState: Partial<AppState> = this.host.getAppState()): boolean {
     if (this.disposed || this.pendingScroll || this.isUserBusy(appState)) return false;
-    const inset = this.readLeftInset();
-    const grew = inset > this.lastInset;
-    this.lastInset = inset;
-    if (!grew || !this.latestFrame) return false;
-    const target = this.scrollTarget(this.latestFrame);
+    const insets = this.readInsets();
+    const grew = SIDES.some((side) => insets[side] > this.lastInsets[side]);
+    this.lastInsets = insets;
+    const placed = this.autoPlaced;
+    if (!grew || !this.latestFrame || !placed) return false;
+    if (!sameView(placed.view, viewStamp(appState)) || placed.work !== this.studentWork()) {
+      return false;
+    }
+    return this.place(this.latestFrame, appState);
+  }
+
+  private place(frame: FrameTarget, appState: Partial<AppState>): boolean {
+    const target = this.scrollTarget(frame);
     const viewport = this.readScrollViewport(appState);
     if (!target || !viewport) return false;
-    return this.scrollTo(computeScrollPastInset(viewport, target));
+    const next = computeScrollToShow(viewport, target);
+    // Stamped from the values written: `updateScene` may apply them later.
+    this.autoPlaced = {
+      view: { ...viewStamp(appState), ...next },
+      work: this.studentWork(),
+    };
+    return this.scrollTo(next);
+  }
+
+  /** Changes with every stroke, erasure, undo or edit of the student's own elements. */
+  private studentWork(): number {
+    let work = 0;
+    for (const e of this.host.getSceneElementsIncludingDeleted()) {
+      if (!isTutor(e)) work += 1 + e.version;
+    }
+    return work;
   }
 
   private scrollTarget(frame: FrameTarget): ScrollTarget | null {
     const primary = this.last?.frames[frame.primaryId];
     if (!primary) return null;
     const context = frame.contextId !== null ? this.last?.frames[frame.contextId] : undefined;
-    return { primary, context };
+    return { primary, context, answer: frame.answer };
   }
 
   private scrollTo(next: { readonly scrollX: number; readonly scrollY: number } | null): boolean {
@@ -693,9 +731,16 @@ export class BoardController {
     return true;
   }
 
-  private readLeftInset(): number {
-    const inset = this.getLeftInset?.() ?? 0;
-    return Number.isFinite(inset) && inset > 0 ? inset : 0;
+  private readInsets(): ViewInsets {
+    const found = this.getInsets?.();
+    const side = (value: number | undefined) =>
+      value !== undefined && Number.isFinite(value) && value > 0 ? value : 0;
+    return {
+      left: side(found?.left),
+      top: side(found?.top),
+      right: side(found?.right),
+      bottom: side(found?.bottom),
+    };
   }
 
   private measureLayoutWidth(): number {
@@ -703,7 +748,8 @@ export class BoardController {
     const container = this.getContainerSize?.();
     const width = container && container.width > 0 ? container.width : appState.width;
     const zoom = appState.zoom?.value;
-    return resolveLayoutWidth(width, zoom, ORIGIN.x, this.readLeftInset());
+    const { left, right } = this.readInsets();
+    return resolveLayoutWidth(width, zoom, ORIGIN.x, left + right);
   }
 
   private readScrollViewport(appState: Partial<AppState>): ScrollViewport | null {
@@ -730,13 +776,13 @@ export class BoardController {
     ) {
       return null;
     }
-    return { scrollX, scrollY, zoom, width, height, insetLeft: this.readLeftInset() };
+    return { scrollX, scrollY, zoom, width, height, insets: this.readInsets() };
   }
 
   private isUserBusy(appState: Partial<AppState>): boolean {
     return (
       this.pointerDown ||
-      Boolean(this.isTextEntryFocused?.()) ||
+      (!this.textEntryDone && Boolean(this.isTextEntryFocused?.())) ||
       Boolean(appState.newElement) ||
       Boolean(appState.editingTextElement) ||
       Boolean(appState.selectionElement) ||
@@ -989,6 +1035,7 @@ export class BoardController {
 
   /** Keep raw numeric text verbatim and convert only unambiguous input to `AnswerValue`. */
   setAnswerRawNumber(frameId: string, raw: string): void {
+    this.textEntryDone = false;
     const prev = this.answerStates.get(frameId) ?? createEmptyAnswerState();
     const primitive = asAnswerPrimitive(this.doc.get(frameId));
     const unit = primitive?.check === 'number' ? primitive.unit : undefined;
@@ -1237,6 +1284,9 @@ export class BoardController {
       throw error;
     }
     this.notifyAnswers();
+    // Sent (Ctrl+Enter keeps the focus in the number field): the student is no longer typing.
+    this.textEntryDone = true;
+    this.flushPendingScroll();
     if (typeof result?.then !== 'function') {
       const timer = setTimeout(() => {
         this.voidCheckTimers.delete(timer);

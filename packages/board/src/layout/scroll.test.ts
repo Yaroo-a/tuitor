@@ -4,7 +4,6 @@ import { layout } from './engine';
 import {
   DEFAULT_SCROLL_MARGIN_PX,
   computeScrollToShow,
-  computeScrollPastInset,
   resolveLayoutWidth,
   type ScrollViewport,
 } from './scroll';
@@ -183,7 +182,7 @@ describe('computeScrollToShow (BOARD-14)', () => {
 
 describe('properties panel inset (BOARD-14)', () => {
   const frame = { x: 40, y: 40, w: 460, h: 200 };
-  const board = { scrollX: 0, scrollY: 0, zoom: 1, width: 900, height: 600, insetLeft: 216 };
+  const board = { scrollX: 0, scrollY: 0, zoom: 1, width: 900, height: 600, insets: { left: 216 } };
 
   it('subtracts the inset from the layout width below 1280 only', () => {
     expect(resolveLayoutWidth(900, 1, 40, 216)).toBe(604);
@@ -209,20 +208,50 @@ describe('properties panel inset (BOARD-14)', () => {
     expect(frame.x + next.scrollX).toBe(216 + DEFAULT_SCROLL_MARGIN_PX);
   });
 
-  it('corrects only a frame the panel newly covers, horizontally', () => {
-    expect(computeScrollPastInset(board, { primary: frame })).toEqual({
-      scrollX: 200,
-      scrollY: 0,
+  it('keeps the target inside all four insets', () => {
+    const view = {
+      ...board,
+      insets: { left: 100, top: 60, right: 80, bottom: 50 },
+    };
+    const margin = DEFAULT_SCROLL_MARGIN_PX;
+    // Under the left and top bars.
+    expect(computeScrollToShow(view, { primary: { x: 0, y: 0, w: 300, h: 200 } })).toEqual({
+      scrollX: 100 + margin,
+      scrollY: 60 + margin,
     });
-    // Tight fit: the margin shrinks instead of pushing the frame off the right edge.
-    expect(computeScrollPastInset({ ...board, width: 686 }, { primary: frame })!.scrollX).toBe(181);
-    for (const view of [
-      { ...board, insetLeft: 0 },
-      { ...board, scrollX: 200 }, // already clear
-      { ...board, scrollX: -100 }, // the student panned past the left edge
-      { ...board, scrollY: -900 }, // off-screen
-    ]) {
-      expect(computeScrollPastInset(view, { primary: frame })).toBeNull();
-    }
+    // Under the right and bottom bars.
+    expect(computeScrollToShow(view, { primary: { x: 600, y: 400, w: 300, h: 200 } })).toEqual({
+      scrollX: 900 - 80 - margin - 900,
+      scrollY: 600 - 50 - margin - 600,
+    });
+  });
+
+  it('gives the answer frame the bottom of the free area when the condition does not fit too', () => {
+    const view = { ...board, height: 540, insets: { top: 60, bottom: 50 } };
+    const context = { x: 40, y: 40, w: 460, h: 236 };
+    const primary = { x: 40, y: 348, w: 460, h: 320 };
+    const bottomPad = 8;
+    const next = computeScrollToShow(view, { primary, context, answer: true })!;
+    expect(primary.y + primary.h + next.scrollY).toBe(540 - 50 - bottomPad);
+    // Already visible answer: still moved down, so more of the condition shows.
+    const seen = { ...view, scrollY: -250 };
+    expect(computeScrollToShow(seen, { primary, context, answer: true })!.scrollY).toBe(
+      next.scrollY,
+    );
+    // Taller than the free area: the bottom («Перевір») wins, the top is cut.
+    const tall = computeScrollToShow({ ...view, height: 340 }, { primary, answer: true })!;
+    expect(primary.y + primary.h + tall.scrollY).toBe(340 - 50);
+    // A tall condition on its own still aligns by its top.
+    const condition = computeScrollToShow({ ...view, height: 300 }, { primary })!;
+    expect(primary.y + condition.scrollY).toBe(60 + DEFAULT_SCROLL_MARGIN_PX);
+  });
+
+  it('brings out a condition beside the answer only as far as the answer allows', () => {
+    const view = { ...board, width: 1000, insets: { left: 216 } };
+    const context = { x: 40, y: 40, w: 560, h: 300 };
+    const primary = { x: 648, y: 40, w: 300, h: 300 };
+    const next = computeScrollToShow(view, { primary, context, answer: true })!;
+    expect(primary.x + primary.w + next.scrollX).toBe(1000);
+    expect(context.x + next.scrollX).toBe(92);
   });
 });

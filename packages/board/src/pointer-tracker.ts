@@ -11,8 +11,13 @@ export interface PointerTracker {
   down(e: TrackedPointer): void;
   /** `pointerup`, `pointercancel`. */
   end(e: TrackedPointer): void;
-  /** `pointermove`, `lostpointercapture`: with no button held, a lost `pointerup` is made up for. */
-  idle(e: TrackedPointer): void;
+  /**
+   * `pointermove`: with no button held, by a tracked pointer or any other (the mouse after a pen
+   * whose `pointerup` got lost), every earlier contact is over.
+   */
+  move(e: TrackedPointer): void;
+  /** `lostpointercapture`: only its own pointer. */
+  lost(e: TrackedPointer): void;
   /** Window blur: forget everything and report the release at once. */
   reset(): void;
   dispose(): void;
@@ -47,11 +52,13 @@ export function createPointerTracker(onChange: (down: boolean) => void): Pointer
     end(e) {
       remove(e.pointerId);
     },
-    idle(e) {
+    move(e) {
       if (e.buttons !== 0 || active.size === 0) return;
-      if (!e.isPrimary) return remove(e.pointerId);
-      dropType(e.pointerType);
-      if (active.size === 0) release();
+      active.clear();
+      release();
+    },
+    lost(e) {
+      if (e.buttons === 0) remove(e.pointerId);
     },
     reset() {
       clearTimeout(timer);

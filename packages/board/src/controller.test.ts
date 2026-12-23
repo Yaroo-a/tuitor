@@ -2449,7 +2449,7 @@ describe('BoardController frozen layout width, auto-scroll, and init guard (BOAR
     expect(controller.hasPendingScroll()).toBe(false);
     expect(fake.scrollCalls).toHaveLength(1);
     const a3Rect = spec.frames[a3.id]!;
-    expect(fake.state.scrollY).toBe(600 - 24 - (a3Rect.y + a3Rect.h));
+    expect(fake.state.scrollY).toBe(600 - 8 - (a3Rect.y + a3Rect.h));
     // f2 was superseded by a3.
     expect(spec.frames[f2.id]!.y).toBeLessThan(a3Rect.y);
 
@@ -2540,7 +2540,7 @@ describe('BoardController frozen layout width, auto-scroll, and init guard (BOAR
 
   it('narrows the layout and scrolls even the first frame past the properties panel', () => {
     const fake = narrowHost({ width: 900 });
-    const controller = new BoardController(fake.host, { getLeftInset: () => 216 });
+    const controller = new BoardController(fake.host, { getInsets: () => ({ left: 216 }) });
     const frame = controller.doc.add({ element: { frame: 'First' } });
     const spec = controller.sync();
     expect(controller.layoutWidth()).toBe(900 - 216 - 80);
@@ -2554,7 +2554,7 @@ describe('BoardController frozen layout width, auto-scroll, and init guard (BOAR
     // Placed on a narrow board with the mobile layout (no panel), then the window grows.
     const fake = narrowHost();
     let inset = 0;
-    const controller = new BoardController(fake.host, { getLeftInset: () => inset });
+    const controller = new BoardController(fake.host, { getInsets: () => ({ left: inset }) });
     const { answer } = addPair(controller, 'a');
     const spec = controller.sync();
     const x = () => spec.frames[answer.id]!.x + fake.state.scrollX!;
@@ -2564,7 +2564,7 @@ describe('BoardController frozen layout width, auto-scroll, and init guard (BOAR
     fake.state.width = 1100;
     inset = 216;
     controller.setPointerDown(true);
-    expect(controller.syncLeftInset()).toBe(false); // never under a stroke
+    expect(controller.syncInsets()).toBe(false); // never under a stroke
     controller.setPointerDown(false);
     expect(x()).toBeGreaterThanOrEqual(216);
     expect(fake.state.scrollY).toBe(scrollY);
@@ -2572,23 +2572,46 @@ describe('BoardController frozen layout width, auto-scroll, and init guard (BOAR
     expect(fake.scrollCalls.at(-1)!.captureUpdate).toBe('NEVER');
 
     inset = 0;
-    controller.syncLeftInset();
+    controller.syncInsets();
     inset = 216;
-    controller.syncLeftInset();
+    controller.syncInsets();
     expect(fake.scrollCalls).toHaveLength(calls + 1);
   });
 
-  it('leaves a view the student panned past the frame when the panel reappears', () => {
-    const fake = narrowHost();
-    let inset = 0;
-    const controller = new BoardController(fake.host, { getLeftInset: () => inset });
-    addPair(controller, 'a');
-    controller.sync();
-    fake.state.width = 1100;
-    fake.state.scrollX = -300;
-    inset = 216;
-    expect(controller.syncLeftInset()).toBe(false);
-    expect(fake.state.scrollX).toBe(-300);
+  it('leaves the view alone once the student has moved it or drawn', () => {
+    for (const touch of ['pan', 'draw'] as const) {
+      const fake = narrowHost();
+      let inset = 0;
+      const controller = new BoardController(fake.host, { getInsets: () => ({ left: inset }) });
+      addPair(controller, 'a');
+      controller.sync();
+      fake.state.width = 1100;
+      if (touch === 'pan') fake.state.scrollX = 10;
+      else {
+        fake.host.updateScene({
+          elements: [
+            ...fake.host.getSceneElementsIncludingDeleted(),
+            { id: 'ink', type: 'freedraw', version: 1 } as unknown as ExcalidrawElement,
+          ],
+        });
+      }
+      const calls = fake.scrollCalls.length;
+      inset = 216;
+      expect(controller.syncInsets()).toBe(false);
+      expect(fake.scrollCalls).toHaveLength(calls);
+    }
+  });
+
+  it('places the latest frame again when a bottom bar appears over it', () => {
+    const fake = narrowHost({ height: 800 });
+    let bottom = 0;
+    const controller = new BoardController(fake.host, { getInsets: () => ({ bottom }) });
+    const { answer } = addPair(controller, 'a');
+    const spec = controller.sync();
+    bottom = 100;
+    expect(controller.syncInsets()).toBe(true);
+    const rect = spec.frames[answer.id]!;
+    expect(rect.y + rect.h + fake.state.scrollY!).toBeLessThanOrEqual(800 - 100);
   });
 
   it('waits while the number field has focus and scrolls after it loses it', () => {
@@ -2620,5 +2643,34 @@ describe('BoardController frozen layout width, auto-scroll, and init guard (BOAR
       controller.sync();
       expect(fake.scrollCalls).toHaveLength(1);
     }
+  });
+
+  it('stops treating the focused number field as typing once the answer is sent', () => {
+    const fake = narrowHost();
+    const controller = new BoardController(fake.host, { isTextEntryFocused: () => true });
+    const frame = controller.doc.add({ element: { frame: 'n' } });
+    const answer = controller.doc.add({
+      frameId: frame.id,
+      element: { answer: 'mt-n', check: 'number' },
+    });
+    controller.sync();
+    controller.setAnswerRawNumber(answer.id, '5');
+    controller.setAnswerConfidence(answer.id, 'confident');
+    expect(fake.scrollCalls).toHaveLength(0);
+    expect(controller.submitCheck(answer.id, () => {})).toBe(true);
+    expect(fake.scrollCalls).toHaveLength(1);
+    expect(controller.hasPendingScroll()).toBe(false);
+
+    // The next frame scrolls although the focus never left.
+    addPair(controller, 'next');
+    controller.sync();
+    expect(fake.scrollCalls).toHaveLength(2);
+
+    // Typing again counts as busy again.
+    controller.setAnswerRawNumber(answer.id, '6');
+    addPair(controller, 'later');
+    controller.sync();
+    expect(controller.hasPendingScroll()).toBe(true);
+    controller.dispose();
   });
 });

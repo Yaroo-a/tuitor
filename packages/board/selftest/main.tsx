@@ -940,6 +940,18 @@ const rt = {
   setBoardWidth: (px: number | null) => {
     document.getElementById('root')!.style.width = px === null ? '' : `${px}px`;
   },
+  setBoardHeight: (px: number | null) => {
+    document.getElementById('root')!.style.height = px === null ? '' : `${px}px`;
+  },
+  /** «Перевір» of a frame: its centre, and whether a click there would reach it. */
+  submitButton: (answerId: string) => {
+    const button = document.querySelector(`[data-submit-frame-id="${answerId}"]`)!;
+    const r = button.getBoundingClientRect();
+    const x = Math.round(r.x + r.width / 2);
+    const y = Math.round(r.y + r.height / 2);
+    const hit = document.elementFromPoint(x, y);
+    return { x, y, reachable: hit !== null && button.contains(hit), frame: rt.rect(answerId) };
+  },
   boardRight: () => document.querySelector('.tutor-board')!.getBoundingClientRect().right,
   /** Everything that lives on the canvas: all scene elements and binary files. */
   sceneJson: () =>

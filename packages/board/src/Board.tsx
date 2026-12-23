@@ -17,7 +17,7 @@ import {
 import { createBoardApi, type ExtendedBoardApi } from './api';
 import { BoardController } from './controller';
 import { INITIAL_BOARD_DATA } from './initial-data';
-import { measureLeftInset } from './panel-inset';
+import { measureInsets } from './panel-inset';
 import { installPenAddon, type PenAddon } from './pen/addon';
 import { createPointerTracker } from './pointer-tracker';
 import { VerdictOverlay, type PartialVerdictLabels } from './verdict';
@@ -167,7 +167,7 @@ export function Board({
       };
       const c = new BoardController(excalidraw, {
         getContainerSize: readContainerSize,
-        getLeftInset: () => measureLeftInset(containerRef.current),
+        getInsets: () => measureInsets(containerRef.current),
         isTextEntryFocused: () => {
           const active = document.activeElement;
           return (
@@ -209,20 +209,21 @@ export function Board({
     const pointers = createPointerTracker((down) => controller.current?.setPointerDown(down));
     const onPointerDown = (e: PointerEvent) => pointers.down(e);
     const onPointerEnd = (e: PointerEvent) => pointers.end(e);
-    const onPointerIdle = (e: PointerEvent) => pointers.idle(e);
+    const onPointerIdle = (e: PointerEvent) => pointers.move(e);
+    const onCaptureLost = (e: PointerEvent) => pointers.lost(e);
     const onWindowBlur = () => pointers.reset();
     // `activeElement` is updated only after `focusout`.
     let focusTimer: ReturnType<typeof setTimeout> | undefined;
     const onFocusOut = () => {
       clearTimeout(focusTimer);
-      focusTimer = setTimeout(() => controller.current?.flushPendingScroll(), 0);
+      focusTimer = setTimeout(() => controller.current?.textEntryBlurred(), 0);
     };
-    // The panel comes and goes with the board width (mobile layout): look after the re-render.
+    // Panels come and go with the board width (mobile layout): look after the re-render.
     let insetFrame = 0;
     const onResize = () => {
       measureOffset();
       cancelAnimationFrame(insetFrame);
-      insetFrame = requestAnimationFrame(() => controller.current?.syncLeftInset());
+      insetFrame = requestAnimationFrame(() => controller.current?.syncInsets());
     };
     const resizeObserver =
       typeof ResizeObserver === 'function' && containerRef.current
@@ -236,7 +237,7 @@ export function Board({
     window.addEventListener('pointerup', onPointerEnd, captureOpts);
     window.addEventListener('pointercancel', onPointerEnd, captureOpts);
     window.addEventListener('pointermove', onPointerIdle, captureOpts);
-    window.addEventListener('lostpointercapture', onPointerIdle, captureOpts);
+    window.addEventListener('lostpointercapture', onCaptureLost, captureOpts);
     window.addEventListener('focusout', onFocusOut, captureOpts);
     window.addEventListener('blur', onWindowBlur);
     window.addEventListener('resize', onResize);
@@ -248,7 +249,7 @@ export function Board({
       window.removeEventListener('pointerup', onPointerEnd, captureOpts);
       window.removeEventListener('pointercancel', onPointerEnd, captureOpts);
       window.removeEventListener('pointermove', onPointerIdle, captureOpts);
-      window.removeEventListener('lostpointercapture', onPointerIdle, captureOpts);
+      window.removeEventListener('lostpointercapture', onCaptureLost, captureOpts);
       window.removeEventListener('focusout', onFocusOut, captureOpts);
       window.removeEventListener('blur', onWindowBlur);
       clearTimeout(focusTimer);
@@ -266,7 +267,7 @@ export function Board({
     controller.current?.deselectTutor(appState);
     controller.current?.notifyIfAnswerStrokesChanged();
     controller.current?.flushPendingScroll(appState);
-    controller.current?.syncLeftInset(appState);
+    controller.current?.syncInsets(appState);
     setViewport((prev) =>
       prev.scrollX === appState.scrollX &&
       prev.scrollY === appState.scrollY &&

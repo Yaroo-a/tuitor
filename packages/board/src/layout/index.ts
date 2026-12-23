@@ -10,12 +10,12 @@ export {
 } from './geometry';
 export {
   DEFAULT_SCROLL_MARGIN_PX,
-  computeScrollPastInset,
   computeScrollToShow,
   resolveLayoutWidth,
   type ScrollPosition,
   type ScrollTarget,
   type ScrollViewport,
+  type ViewInsets,
 } from './scroll';
 export type {
   AnswerPlacement,

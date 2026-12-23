@@ -7,6 +7,9 @@ import type { Rect } from './types';
 /** Default margin (CSS px) kept around a frame when scrolling it into view. */
 export const DEFAULT_SCROLL_MARGIN_PX = 24;
 
+/** Gap under an answer frame put at the bottom: small, so more of the condition shows above. */
+export const ANSWER_BOTTOM_PAD_PX = 8;
+
 /** Minimum floating-point delta treated as a real scroll mismatch. */
 const SCROLL_EPS = 1e-6;
 
@@ -19,8 +22,16 @@ export interface ScrollViewport {
   readonly width: number;
   /** Visible board height in CSS px. */
   readonly height: number;
-  /** Left part of the board covered by the properties panel (CSS px); `0` when there is none. */
-  readonly insetLeft?: number | undefined;
+  /** Board edges covered by Excalidraw's own UI (CSS px). */
+  readonly insets?: Partial<ViewInsets> | undefined;
+}
+
+/** How far Excalidraw's panels and bars reach in from each edge of the board (CSS px). */
+export interface ViewInsets {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
 }
 
 /** Scene-space rectangles to bring into view. */
@@ -29,6 +40,11 @@ export interface ScrollTarget {
   readonly primary: Rect;
   /** Optional paired rect (parent tutor frame when a new answer frame is added). */
   readonly context?: Rect | undefined;
+  /**
+   * `primary` is an answer frame: its bottom («Перевір») must stay reachable, so when it does not
+   * fit together with `context` it goes to the bottom of the free area.
+   */
+  readonly answer?: boolean | undefined;
 }
 
 /** Target Excalidraw scroll offsets (zoom is never changed). */
@@ -139,15 +155,23 @@ function scrollAxis(
   return currentScroll;
 }
 
+/** The free span of one axis: scroll as if the board started after `before` px. */
+function freeSpan(size: number, before: number | undefined, after: number | undefined) {
+  const start = coveredWidth(before, size);
+  const end = coveredWidth(after, size - start);
+  return { start, free: size - start - end };
+}
+
 /**
  * Compute the new `{ scrollX, scrollY }` needed to bring `target` into `viewport` without changing
  * zoom. Returns `null` when no move is needed or inputs are invalid.
  *
- * - If `target.context` is provided and the union of `context` and `primary` fits in the viewport,
- *   both rects are shown together.
- * - "Visible" means right of `viewport.insetLeft`: the area under the properties panel is not.
- * - If the chosen rect is already fully visible, returns `null`.
- * - If the chosen rect is larger than the viewport on an axis, aligns its top/left edge with margin.
+ * "Visible" means inside `viewport.insets`: what Excalidraw's panels cover is not. On each axis:
+ * - `context` and `primary` are shown together if their union fits;
+ * - otherwise an answer frame is put at the bottom edge, leaving as much of the bottom of the
+ *   condition above it as fits (also when the frame alone is taller: «Перевір» stays reachable);
+ * - a context beside the primary and cut on the left is brought out as far as the primary allows;
+ * - anything else larger than the free area aligns its top/left edge with a margin.
  */
 export function computeScrollToShow(
   viewport: ScrollViewport,
@@ -157,39 +181,35 @@ export function computeScrollToShow(
   if (!isValidViewport(viewport) || !isValidRect(target.primary)) {
     return null;
   }
+  const { zoom } = viewport;
+  const { primary } = target;
+  const context = target.context && isValidRect(target.context) ? target.context : undefined;
+  const union = context ? unionRect(context, primary) : primary;
+  const margin = Math.max(0, Number.isFinite(marginPx) ? marginPx : 0);
+  const x = freeSpan(viewport.width, viewport.insets?.left, viewport.insets?.right);
+  const y = freeSpan(viewport.height, viewport.insets?.top, viewport.insets?.bottom);
 
-  const inset = coveredWidth(viewport.insetLeft, viewport.width);
-  const freeWidth = viewport.width - inset;
-  const visW = freeWidth / viewport.zoom;
-  const visH = viewport.height / viewport.zoom;
-  let chosen: Rect = target.primary;
-
-  if (target.context && isValidRect(target.context)) {
-    const combined = unionRect(target.context, target.primary);
-    if (combined.w <= visW + SCROLL_EPS && combined.h <= visH + SCROLL_EPS) {
-      chosen = combined;
-    }
+  const fitsX = union.w * zoom <= x.free + SCROLL_EPS;
+  const shownX = fitsX ? union : primary;
+  let scrollX =
+    scrollAxis(viewport.scrollX - x.start / zoom, x.free, zoom, shownX.x, shownX.w, margin) +
+    x.start / zoom;
+  if (!fitsX && context && context.x < primary.x) {
+    const missing = x.start + margin - (context.x + scrollX) * zoom;
+    const room = x.start + x.free - (primary.x + primary.w + scrollX) * zoom;
+    scrollX += Math.max(0, Math.min(missing, room)) / zoom;
   }
 
-  // Horizontally, work in the coordinates of the free area (shifted right by the inset).
-  const insetScene = inset / viewport.zoom;
-  const scrollX =
-    scrollAxis(
-      viewport.scrollX - insetScene,
-      freeWidth,
-      viewport.zoom,
-      chosen.x,
-      chosen.w,
-      marginPx,
-    ) + insetScene;
-  const scrollY = scrollAxis(
-    viewport.scrollY,
-    viewport.height,
-    viewport.zoom,
-    chosen.y,
-    chosen.h,
-    marginPx,
-  );
+  let scrollY: number;
+  if (union.h * zoom <= y.free + SCROLL_EPS || !target.answer) {
+    const shownY = union.h * zoom <= y.free + SCROLL_EPS ? union : primary;
+    scrollY =
+      scrollAxis(viewport.scrollY - y.start / zoom, y.free, zoom, shownY.y, shownY.h, margin) +
+      y.start / zoom;
+  } else {
+    const pad = Math.min(margin, ANSWER_BOTTOM_PAD_PX, Math.max(0, y.free - primary.h * zoom));
+    scrollY = (y.start + y.free - pad) / zoom - (primary.y + primary.h);
+  }
 
   if (
     Math.abs(scrollX - viewport.scrollX) <= SCROLL_EPS &&
@@ -199,30 +219,4 @@ export function computeScrollToShow(
   }
 
   return { scrollX, scrollY };
-}
-
-/**
- * Horizontal-only correction for a panel that appeared (or grew) over a frame that was fully clear
- * of the left edge: returns the scroll that puts its left edge right of the panel, or `null` when
- * the panel does not newly cover it (frame off-screen, or panned past the left edge by the student).
- */
-export function computeScrollPastInset(
-  viewport: ScrollViewport,
-  target: ScrollTarget,
-  marginPx: number = DEFAULT_SCROLL_MARGIN_PX,
-): ScrollPosition | null {
-  if (!isValidViewport(viewport) || !isValidRect(target.primary)) return null;
-  const { scrollX, scrollY, zoom, width, height } = viewport;
-  const inset = coveredWidth(viewport.insetLeft, width);
-  let rect = target.primary;
-  if (target.context && isValidRect(target.context)) {
-    const combined = unionRect(target.context, target.primary);
-    if (combined.w * zoom <= width - inset) rect = combined;
-  }
-  const left = (rect.x + scrollX) * zoom;
-  const top = (rect.y + scrollY) * zoom;
-  if (left < -SCROLL_EPS || left >= inset - SCROLL_EPS) return null;
-  if (top >= height || top + rect.h * zoom <= 0) return null;
-  const pad = Math.min(Math.max(0, marginPx), Math.max(0, (width - inset - rect.w * zoom) / 2));
-  return { scrollX: (inset + pad) / zoom - rect.x, scrollY };
 }

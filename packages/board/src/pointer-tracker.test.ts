@@ -41,19 +41,30 @@ describe('createPointerTracker (BOARD-14)', () => {
       states = [];
       const t = tracker();
       t.down(pen());
-      t.idle(pen({ pointerId: id, buttons: 0 }));
+      t.move(pen({ pointerId: id, buttons: 0 }));
       vi.runAllTimers();
       expect(states).toEqual([true, false]);
     }
   });
 
-  it('keeps the stroke while buttons are held or another pointer type hovers', () => {
+  it('recovers from a lost pen pointerup on a mouse move without buttons', () => {
     const t = tracker();
     t.down(pen());
-    t.idle(pen());
-    t.idle(pen({ pointerId: 1, pointerType: 'mouse', buttons: 0 }));
+    t.move(pen({ pointerId: 1, pointerType: 'mouse', buttons: 0 }));
+    vi.runAllTimers();
+    expect(states).toEqual([true, false]);
+  });
+
+  it('keeps the stroke while buttons are held or another pointer loses capture', () => {
+    const t = tracker();
+    t.down(pen());
+    t.move(pen());
+    t.lost(pen({ pointerId: 1, buttons: 0 }));
     vi.runAllTimers();
     expect(states).toEqual([true]);
+    t.lost(pen({ buttons: 0 }));
+    vi.runAllTimers();
+    expect(states).toEqual([true, false]);
   });
 
   it('forgets a lost pen contact when the next one starts', () => {

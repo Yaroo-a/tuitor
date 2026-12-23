@@ -11,10 +11,12 @@ import type {
   BoardCommandResultResponse,
 } from '@tutor/contracts';
 
-// Avoid loading Excalidraw and its CSS through the `@tutor/board` barrel inside jsdom.
-// `BUILTIN_CURVES` mirrors the ids exported from `packages/board/src/curves/catalog.ts`
-// (`packages/ui/tsconfig.json` has `rootDir: "src"`, so tests cannot import that file directly).
-vi.mock('@tutor/board', () => {
+// Avoid loading Excalidraw and its CSS through the `@tutor/board` barrel inside jsdom, while
+// importing the real curve catalogue via `vi.importActual` so catalogue drift fails tests.
+vi.mock('@tutor/board', async () => {
+  const { BUILTIN_CURVES } = await vi.importActual<{
+    BUILTIN_CURVES: readonly { readonly id: string }[];
+  }>('../../../board/src/curves/catalog');
   class MockBoardApiError extends Error {
     override readonly name = 'BoardApiError';
     constructor(
@@ -25,22 +27,8 @@ vi.mock('@tutor/board', () => {
       super(message);
     }
   }
-  const BUILTIN_CURVE_IDS = [
-    'demand',
-    'supply',
-    'ad',
-    'as',
-    'ad-as',
-    'is-lm',
-    'phillips',
-    'ppf',
-    'labor-market',
-    'budget-constraint',
-    'indifference',
-    'cost-curves',
-  ] as const;
   return {
-    BUILTIN_CURVES: BUILTIN_CURVE_IDS.map((id) => ({ id })),
+    BUILTIN_CURVES,
     BoardApiError: MockBoardApiError,
     isBoardApiError: (error: unknown): error is MockBoardApiError =>
       error instanceof MockBoardApiError,

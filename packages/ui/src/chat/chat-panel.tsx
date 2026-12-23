@@ -14,6 +14,8 @@ export interface ChatPanelProps {
   sessionId?: string;
   /** Preload bridge; defaults to `window.tutor`. */
   api?: TutorApi;
+  /** Host-owned chat store (when provided with no `sessionId`, the host manages the session). */
+  store?: ChatStore;
 }
 
 const TOOL_STATUS: Record<ToolStatus, string> = {
@@ -52,15 +54,24 @@ function Item({ item }: { item: ChatItem }) {
   }
 }
 
-export function ChatPanel({ sessionId, api = getTutorApi() }: ChatPanelProps) {
-  const [store] = useState(() => new ChatStore(api));
+export function ChatPanel({
+  sessionId,
+  api = getTutorApi(),
+  store: externalStore,
+}: ChatPanelProps) {
+  const [internalStore] = useState(() => externalStore ?? new ChatStore(api));
+  const store = externalStore ?? internalStore;
   const state = useSyncExternalStore(store.subscribe, store.getState);
   const [draft, setDraft] = useState('');
   const log = useRef<HTMLDivElement>(null);
   const following = useRef(true);
 
   useEffect(() => store.connect(), [store]);
-  useEffect(() => store.setSessionId(sessionId), [store, sessionId]);
+  useEffect(() => {
+    if (!externalStore || sessionId !== undefined) {
+      store.setSessionId(sessionId);
+    }
+  }, [store, externalStore, sessionId]);
   useEffect(() => {
     const el = log.current;
     if (el && following.current) el.scrollTop = el.scrollHeight;

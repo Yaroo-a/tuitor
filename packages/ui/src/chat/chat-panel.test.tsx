@@ -1,34 +1,61 @@
 // @vitest-environment jsdom
 import { fakeSession, type FakeAgentSession } from '@tutor/testkit';
+import { StrictMode } from 'react';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { IpcRequest, PromptResult } from '@tutor/contracts';
+import type { AgentTurnPayload, IpcRequest, PromptResult } from '@tutor/contracts';
 import type { TutorApi } from '../theme/bridge';
 import { ChatPanel } from './chat-panel';
-import { ChatStore } from './chat-store';
+import { ChatStore, TASK_NOT_READY_NOTICE } from './chat-store';
 
 afterEach(cleanup);
 
-type Listener = (payload: IpcRequest<'agent:event'>) => void;
+type AnyListener = (payload: never) => void;
 
-/** `window.tutor` backed by the testkit fake session. */
+/** `window.tutor` backed by the testkit fake session, routing push listeners by channel. */
 function bridge(session?: FakeAgentSession) {
-  const listeners = new Set<Listener>();
+  const byChannel = new Map<string, Set<AnyListener>>();
   const calls: { channel: string; request: unknown }[] = [];
+  const getSet = (channel: string) => {
+    let set = byChannel.get(channel);
+    if (!set) {
+      set = new Set();
+      byChannel.set(channel, set);
+    }
+    return set;
+  };
+  const emit = (channel: string, payload: unknown) => {
+    const set = byChannel.get(channel);
+    if (!set) return;
+    for (const listener of set) listener(payload as never);
+  };
   const push = (payload: IpcRequest<'agent:event'>) =>
     act(() => {
-      for (const l of listeners) l(payload);
+      emit('agent:event', payload);
     });
+  const pushTurn = (payload: AgentTurnPayload) =>
+    act(() => {
+      emit('agent:turn', payload);
+    });
+  const listenerCount = (channel?: string) => {
+    if (channel !== undefined) return byChannel.get(channel)?.size ?? 0;
+    let total = 0;
+    for (const set of byChannel.values()) total += set.size;
+    return total;
+  };
   session?.onEvent((event) => {
-    for (const l of listeners) l({ sessionId: session.sessionId, event });
+    emit('agent:event', { sessionId: session.sessionId, event });
   });
   let reject: Error | undefined;
   let during: IpcRequest<'agent:event'> | undefined;
   const api = {
-    on: (_channel: string, listener: Listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
+    on: (channel: string, listener: AnyListener) => {
+      const set = getSet(channel);
+      set.add(listener);
+      return () => {
+        set.delete(listener);
+      };
     },
     invoke: async (channel: string, request: unknown): Promise<unknown> => {
       calls.push({ channel, request });
@@ -36,7 +63,7 @@ function bridge(session?: FakeAgentSession) {
         const error = reject;
         reject = undefined;
         // An event of somebody else's turn arriving before the refusal.
-        if (during) for (const l of listeners) l(during);
+        if (during) emit('agent:event', during);
         throw error;
       }
       if (channel === 'agent:cancel') {
@@ -56,7 +83,8 @@ function bridge(session?: FakeAgentSession) {
     calls,
     prompts,
     push,
-    listeners,
+    pushTurn,
+    listenerCount,
     failNext: (error: Error, event?: IpcRequest<'agent:event'>) => {
       reject = error;
       during = event;
@@ -311,7 +339,7 @@ describe('ChatPanel', () => {
 
   it('keeps messages written before a session exists and follows the event stream', async () => {
     const session = fakeSession({ turns: [{ steps: [{ do: 'say', text: 'ok' }] }] });
-    const { api, prompts, push, listeners } = bridge(session);
+    const { api, prompts, push, listenerCount } = bridge(session);
     const view = render(<ChatPanel api={api} />);
     await ask('рано');
     expect(prompts()).toEqual([]);
@@ -319,7 +347,7 @@ describe('ChatPanel', () => {
     await screen.findByText('ok');
     expect(prompts()).toEqual(['рано']);
     view.unmount();
-    expect(listeners.size).toBe(0);
+    expect(listenerCount()).toBe(0);
   });
 
   it('ignores other sessions when the session is given', () => {
@@ -369,5 +397,309 @@ describe('ChatPanel', () => {
     await userEvent.type(input(), 'a{Shift>}{Enter}{/Shift}b');
     expect(input().value).toBe('a\nb');
     expect(prompts()).toEqual([]);
+  });
+
+  it('shows busy on stage/check turns, queues messages, and cancels running turn', async () => {
+    const session = fakeSession({ turns: [{ steps: [{ do: 'say', text: 'відповідь чату' }] }] });
+    const { api, calls, prompts, pushTurn } = bridge(session);
+    render(<ChatPanel api={api} sessionId={session.sessionId} />);
+
+    // Stage turn starts -> busy, queue waits, stop calls agent:cancel
+    pushTurn({ sessionId: session.sessionId, turnId: 't-stage', kind: 'stage', state: 'started' });
+    expect(screen.getByRole('log').getAttribute('aria-busy')).toBe('true');
+    await ask('під час етапу');
+    expect(prompts()).toEqual([]);
+    expect(screen.getByRole('list', { name: 'Черга повідомлень' }).textContent).toContain(
+      'під час етапу',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Зупинити' }));
+    expect(calls).toContainEqual({
+      channel: 'agent:cancel',
+      request: { sessionId: session.sessionId },
+    });
+
+    // Stage turn ends -> queued chat message is sent
+    pushTurn({
+      sessionId: session.sessionId,
+      turnId: 't-stage',
+      kind: 'stage',
+      state: 'finished',
+      stopReason: 'end_turn',
+      taskReady: true,
+    });
+    await screen.findByText('відповідь чату');
+    expect(prompts()).toEqual(['під час етапу']);
+    expect(screen.getByRole('log').getAttribute('aria-busy')).toBe('false');
+
+    // Check turn starts -> busy again, stop calls agent:cancel
+    pushTurn({ sessionId: session.sessionId, turnId: 't-check', kind: 'check', state: 'started' });
+    expect(screen.getByRole('log').getAttribute('aria-busy')).toBe('true');
+    await userEvent.click(screen.getByRole('button', { name: 'Зупинити' }));
+    expect(calls.filter((c) => c.channel === 'agent:cancel').length).toBe(2);
+    pushTurn({
+      sessionId: session.sessionId,
+      turnId: 't-check',
+      kind: 'check',
+      state: 'finished',
+      stopReason: 'end_turn',
+    });
+    expect(screen.getByRole('log').getAttribute('aria-busy')).toBe('false');
+  });
+
+  it('never merges assistant text across different turns', () => {
+    const { api, push, pushTurn } = bridge();
+    const store = new ChatStore(api);
+    const disconnect = store.connect();
+    store.setSessionId('s1');
+
+    pushTurn({ sessionId: 's1', turnId: 't1', kind: 'stage', state: 'started' });
+    push({ sessionId: 's1', event: { type: 'text_delta', text: 'Перший ' } });
+    push({ sessionId: 's1', event: { type: 'text_delta', text: 'хід' } });
+    pushTurn({
+      sessionId: 's1',
+      turnId: 't1',
+      kind: 'stage',
+      state: 'finished',
+      stopReason: 'end_turn',
+      taskReady: true,
+    });
+
+    pushTurn({ sessionId: 's1', turnId: 't2', kind: 'check', state: 'started' });
+    push({ sessionId: 's1', event: { type: 'text_delta', text: 'Другий хід' } });
+    pushTurn({
+      sessionId: 's1',
+      turnId: 't2',
+      kind: 'check',
+      state: 'finished',
+      stopReason: 'end_turn',
+    });
+
+    // Even if finished was missed, started closes the previous assistant message
+    push({ sessionId: 's1', event: { type: 'text_delta', text: 'Третій' } });
+    pushTurn({ sessionId: 's1', turnId: 't3', kind: 'stage', state: 'started' });
+    push({ sessionId: 's1', event: { type: 'text_delta', text: 'Четвертий' } });
+
+    const assistantTexts = store
+      .getState()
+      .items.filter((i) => i.kind === 'assistant')
+      .map((i) => i.text);
+    expect(assistantTexts).toEqual(['Перший хід', 'Другий хід', 'Третій', 'Четвертий']);
+    disconnect();
+  });
+
+  it('emits one notice per non-end_turn turn and never duplicates for chat turns', async () => {
+    let resolvePrompt!: (result: PromptResult) => void;
+    const listenersByChannel = new Map<string, Set<AnyListener>>();
+    const api = {
+      on: (channel: string, listener: AnyListener) => {
+        const set = listenersByChannel.get(channel) ?? new Set<AnyListener>();
+        set.add(listener);
+        listenersByChannel.set(channel, set);
+        return () => set.delete(listener);
+      },
+      invoke: () =>
+        new Promise<PromptResult>((resolve) => {
+          resolvePrompt = resolve;
+        }),
+    } as unknown as TutorApi;
+    const emitTurn = (payload: AgentTurnPayload) => {
+      for (const l of listenersByChannel.get('agent:turn') ?? []) l(payload as never);
+    };
+
+    const store = new ChatStore(api);
+    const disconnect = store.connect();
+    store.setSessionId('s1');
+
+    // Stage turn ends with limit_reached and taskReady: false
+    emitTurn({
+      sessionId: 's1',
+      turnId: 'st1',
+      kind: 'stage',
+      state: 'finished',
+      stopReason: 'limit_reached',
+      taskReady: false,
+    });
+    expect(
+      store
+        .getState()
+        .items.filter((i) => i.kind === 'notice')
+        .map((i) => i.text),
+    ).toEqual(['Досягнуто ліміт провайдера.', TASK_NOT_READY_NOTICE]);
+
+    // Check turn ends with timeout -> one notice
+    emitTurn({
+      sessionId: 's1',
+      turnId: 'ch1',
+      kind: 'check',
+      state: 'finished',
+      stopReason: 'timeout',
+    });
+    expect(
+      store
+        .getState()
+        .items.filter((i) => i.kind === 'notice')
+        .map((i) => i.text),
+    ).toEqual(['Досягнуто ліміт провайдера.', TASK_NOT_READY_NOTICE, 'Агент не відповів вчасно.']);
+
+    // Chat turn: agent:turn finished arrives before prompt resolves -> only one notice
+    store.send('привіт');
+    emitTurn({ sessionId: 's1', turnId: 'chat1', kind: 'chat', state: 'started' });
+    emitTurn({
+      sessionId: 's1',
+      turnId: 'chat1',
+      kind: 'chat',
+      state: 'finished',
+      stopReason: 'cancelled',
+    });
+    expect(
+      store.getState().items.filter((i) => i.kind === 'notice' && i.text === 'Відповідь зупинено.'),
+    ).toHaveLength(0);
+    resolvePrompt({ stopReason: 'cancelled' });
+    await waitFor(() =>
+      expect(
+        store
+          .getState()
+          .items.filter((i) => i.kind === 'notice' && i.text === 'Відповідь зупинено.'),
+      ).toHaveLength(1),
+    );
+
+    // Chat turn: prompt resolves before agent:turn finished arrives -> still only one notice
+    store.send('ще раз');
+    emitTurn({ sessionId: 's1', turnId: 'chat2', kind: 'chat', state: 'started' });
+    resolvePrompt({ stopReason: 'error', errorMessage: 'boom' });
+    await waitFor(() =>
+      expect(
+        store.getState().items.filter((i) => i.kind === 'notice' && i.text.startsWith('Помилка')),
+      ).toHaveLength(1),
+    );
+    emitTurn({
+      sessionId: 's1',
+      turnId: 'chat2',
+      kind: 'chat',
+      state: 'finished',
+      stopReason: 'error',
+    });
+    expect(
+      store.getState().items.filter((i) => i.kind === 'notice' && i.text.startsWith('Помилка')),
+    ).toHaveLength(1);
+
+    disconnect();
+  });
+
+  it('retry sends a refused message once without duplicating the question in the log', async () => {
+    let rejectFirst = true;
+    const sent: string[] = [];
+    let resolveSecond!: (result: PromptResult) => void;
+    const api = {
+      on: () => () => undefined,
+      invoke: (_channel: string, req: IpcRequest<'agent:prompt'>) => {
+        sent.push(req.blocks[0]?.text ?? '');
+        if (rejectFirst) {
+          rejectFirst = false;
+          return Promise.reject(new Error('[invalid_session] session_ended'));
+        }
+        return new Promise<PromptResult>((resolve) => {
+          resolveSecond = resolve;
+        });
+      },
+    } as unknown as TutorApi;
+
+    const store = new ChatStore(api);
+    store.setSessionId('s1');
+    store.send('єдине питання');
+    await waitFor(() => expect(store.getState().sendError).not.toBeNull());
+    expect(store.getState().items.filter((i) => i.kind === 'user')).toHaveLength(0);
+    expect(store.getState().queue.map((m) => m.text)).toEqual(['єдине питання']);
+
+    // Double retry while sending sends only one request
+    store.retry();
+    store.retry();
+    expect(sent).toEqual(['єдине питання', 'єдине питання']);
+    expect(store.getState().items.filter((i) => i.kind === 'user')).toHaveLength(1);
+    expect(store.getState().queue).toHaveLength(0);
+
+    resolveSecond({ stopReason: 'end_turn' });
+    await waitFor(() => expect(store.getState().busy).toBe(false));
+    expect(store.getState().items.filter((i) => i.kind === 'user')).toHaveLength(1);
+  });
+
+  it('keeps queued and session_ended messages on session change without auto-send', async () => {
+    const sent: { sessionId: string; text: string }[] = [];
+    let rejectInFlight!: (error: Error) => void;
+    const listenersByChannel = new Map<string, Set<AnyListener>>();
+    const api = {
+      on: (channel: string, listener: AnyListener) => {
+        const set = listenersByChannel.get(channel) ?? new Set<AnyListener>();
+        set.add(listener);
+        listenersByChannel.set(channel, set);
+        return () => set.delete(listener);
+      },
+      invoke: (_channel: string, req: IpcRequest<'agent:prompt'>) => {
+        const text = req.blocks[0]?.text ?? '';
+        sent.push({ sessionId: req.sessionId, text });
+        if (req.sessionId === 's1') {
+          return new Promise<PromptResult>((_resolve, reject) => {
+            rejectInFlight = reject;
+          });
+        }
+        return Promise.resolve<PromptResult>({ stopReason: 'end_turn' });
+      },
+    } as unknown as TutorApi;
+    const emitEvent = (payload: IpcRequest<'agent:event'>) => {
+      for (const l of listenersByChannel.get('agent:event') ?? []) l(payload as never);
+    };
+
+    const store = new ChatStore(api);
+    const disconnect = store.connect();
+    store.setSessionId('s1');
+
+    // First message is in flight on s1; second message waits in queue
+    store.send('в польоті');
+    store.send('у черзі');
+    expect(sent).toEqual([{ sessionId: 's1', text: 'в польоті' }]);
+    expect(store.getState().queue.map((m) => m.text)).toEqual(['у черзі']);
+
+    // Session switches to s2 before s1's prompt rejects
+    store.setSessionId('s2');
+    expect(store.getState().queue.map((m) => m.text)).toEqual(['у черзі']);
+    expect(store.getState().sendError).not.toBeNull();
+    // Not sent automatically to s2
+    expect(sent).toEqual([{ sessionId: 's1', text: 'в польоті' }]);
+
+    // Late session_ended rejection from s1 returns the first message to the queue too
+    rejectInFlight(new Error('[invalid_session] the agent session has ended'));
+    await waitFor(() =>
+      expect(store.getState().queue.map((m) => m.text)).toEqual(['в польоті', 'у черзі']),
+    );
+    // Still NOT sent automatically to s2
+    expect(sent).toEqual([{ sessionId: 's1', text: 'в польоті' }]);
+
+    // Events from retired session s1 are ignored
+    emitEvent({ sessionId: 's1', event: { type: 'text_delta', text: 'запізнілий' } });
+    expect(store.getState().items.some((i) => i.kind === 'assistant')).toBe(false);
+
+    // Retry explicitly sends them to s2
+    store.retry();
+    await waitFor(() =>
+      expect(sent).toEqual([
+        { sessionId: 's1', text: 'в польоті' },
+        { sessionId: 's2', text: 'в польоті' },
+        { sessionId: 's2', text: 'у черзі' },
+      ]),
+    );
+    disconnect();
+  });
+
+  it('unsubscribes agent:event and agent:turn cleanly under StrictMode and unmount', () => {
+    const { api, listenerCount } = bridge();
+    const view = render(
+      <StrictMode>
+        <ChatPanel api={api} sessionId="s1" />
+      </StrictMode>,
+    );
+    expect(listenerCount('agent:event')).toBe(1);
+    expect(listenerCount('agent:turn')).toBe(1);
+    view.unmount();
+    expect(listenerCount()).toBe(0);
   });
 });

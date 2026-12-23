@@ -1,0 +1,263 @@
+// TEMPORARY (UI-14): lesson lifecycle state outside React (same pattern as `ChatStore`).
+// Handles `config:get` course loading, `lesson:start`, `lesson:stop`, and `lesson:check`.
+// Will be replaced together with the temporary toolbar when the human designs the lesson screen
+// (QUESTIONS п.20, п.21).
+import type { AnswerCheckPayload, BoardHandle } from '@tutor/board';
+import { DEFAULT_HOTKEYS, type CourseConfig } from '@tutor/contracts';
+import type { TutorApi } from '../theme/bridge';
+import {
+  LESSON_CHECK_ERROR_MESSAGES,
+  extractIpcErrorCode,
+  formatLessonCheckError,
+  formatLessonStartError,
+  formatLessonStopError,
+} from './errors';
+
+export type LessonPhase = 'idle' | 'starting' | 'active' | 'stopping';
+
+export interface LessonState {
+  phase: LessonPhase;
+  courses: readonly CourseConfig[];
+  selectedCourseId: string | null;
+  coursesLoaded: boolean;
+  checkHotkey: string;
+  lessonId: string | null;
+  sessionId: string | null;
+  checkPending: boolean;
+}
+
+export interface LessonStoreOptions {
+  /** Called when `lesson:start` succeeds so chat follows the new session. */
+  readonly onSession?: (sessionId: string) => void;
+  /** Called when the active lesson stops so chat retires the session and keeps queued items. */
+  readonly onSessionEnded?: () => void;
+  /** Called to display a short safe Ukrainian notice line in the chat. */
+  readonly onNotice?: (text: string) => void;
+}
+
+export const NO_COURSES_NOTICE =
+  'У конфігурації немає жодного курсу. Додай курс у конфіг, щоб почати урок.';
+export const CONFIG_LOAD_ERROR_NOTICE = 'Не вдалося завантажити конфігурацію.';
+export const LESSON_STOPPED_NOTICE = 'Урок зупинено.';
+export const VERDICT_DISPLAY_ERROR_NOTICE = 'Не вдалося показати вердикт на дошці.';
+
+export class LessonStore {
+  #state: LessonState = {
+    phase: 'idle',
+    courses: [],
+    selectedCourseId: null,
+    coursesLoaded: false,
+    checkHotkey: DEFAULT_HOTKEYS.check,
+    lessonId: null,
+    sessionId: null,
+    checkPending: false,
+  };
+  readonly #listeners = new Set<() => void>();
+  readonly #api: TutorApi | undefined;
+  readonly #options: LessonStoreOptions;
+  #board: BoardHandle | null = null;
+  /** Bumped on connect/disconnect so results arriving after unmount are ignored. */
+  #mountToken = 0;
+  /** Bumped on start/stop so results from an older lesson are ignored. */
+  #lessonToken = 0;
+  #noCoursesNoticeShown = false;
+
+  constructor(api: TutorApi | undefined, options: LessonStoreOptions = {}) {
+    this.#api = api;
+    this.#options = options;
+  }
+
+  readonly getState = (): LessonState => this.#state;
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  };
+
+  readonly getBoard = (): BoardHandle | null => this.#board;
+
+  setBoard(board: BoardHandle | null): void {
+    this.#board = board;
+  }
+
+  /** Connects the store to IPC on mount and loads config; returns an unmount disposer. */
+  connect(): () => void {
+    const token = ++this.#mountToken;
+    void this.loadConfig();
+    return () => {
+      if (this.#mountToken === token) {
+        this.#mountToken += 1;
+      }
+    };
+  }
+
+  async loadConfig(): Promise<void> {
+    if (!this.#api) return;
+    const mountToken = this.#mountToken;
+    try {
+      const config = await this.#api.invoke('config:get', {});
+      if (mountToken !== this.#mountToken) return;
+      const courses = config.courses;
+      const currentSelected = this.#state.selectedCourseId;
+      const keepSelected =
+        currentSelected !== null && courses.some((course) => course.id === currentSelected);
+      const selectedCourseId = keepSelected ? currentSelected : (courses[0]?.id ?? null);
+      this.#set({
+        courses,
+        selectedCourseId,
+        coursesLoaded: true,
+        checkHotkey: config.hotkeys.check,
+      });
+      if (courses.length === 0 && !this.#noCoursesNoticeShown) {
+        this.#noCoursesNoticeShown = true;
+        this.#options.onNotice?.(NO_COURSES_NOTICE);
+      }
+    } catch {
+      if (mountToken !== this.#mountToken) return;
+      this.#set({ courses: [], selectedCourseId: null, coursesLoaded: true });
+      this.#options.onNotice?.(CONFIG_LOAD_ERROR_NOTICE);
+    }
+  }
+
+  selectCourse(courseId: string): void {
+    if (this.#state.phase !== 'idle') return;
+    if (!this.#state.courses.some((course) => course.id === courseId)) return;
+    if (this.#state.selectedCourseId === courseId) return;
+    this.#set({ selectedCourseId: courseId });
+  }
+
+  start(courseId?: string): Promise<void> {
+    if (this.#state.phase !== 'idle' || !this.#api) return Promise.resolve();
+    const targetCourseId = courseId ?? this.#state.selectedCourseId;
+    if (targetCourseId === null) {
+      this.#options.onNotice?.(NO_COURSES_NOTICE);
+      return Promise.resolve();
+    }
+
+    const mountToken = this.#mountToken;
+    const lessonToken = ++this.#lessonToken;
+    this.#set({ phase: 'starting', checkPending: false });
+
+    return this.#api.invoke('lesson:start', { courseId: targetCourseId }).then(
+      (response) => {
+        if (this.#isStale(mountToken, lessonToken)) return;
+        this.#set({
+          phase: 'active',
+          lessonId: response.lessonId,
+          sessionId: response.sessionId,
+          checkPending: false,
+        });
+        this.#options.onSession?.(response.sessionId);
+      },
+      (error: unknown) => {
+        if (this.#isStale(mountToken, lessonToken)) return;
+        this.#set({
+          phase: 'idle',
+          lessonId: null,
+          sessionId: null,
+          checkPending: false,
+        });
+        this.#options.onNotice?.(formatLessonStartError(error));
+      },
+    );
+  }
+
+  stop(): Promise<void> {
+    const { phase, lessonId } = this.#state;
+    // Main cannot cancel a running start, and double clicks send only one request.
+    if (phase !== 'active' || lessonId === null || !this.#api) return Promise.resolve();
+
+    const mountToken = this.#mountToken;
+    const lessonToken = this.#lessonToken;
+    this.#set({ phase: 'stopping' });
+
+    return this.#api.invoke('lesson:stop', { lessonId }).then(
+      () => {
+        if (this.#isStale(mountToken, lessonToken)) return;
+        this.#lessonToken += 1;
+        this.#set({
+          phase: 'idle',
+          lessonId: null,
+          sessionId: null,
+          checkPending: false,
+        });
+        this.#options.onSessionEnded?.();
+        this.#options.onNotice?.(LESSON_STOPPED_NOTICE);
+      },
+      (error: unknown) => {
+        if (this.#isStale(mountToken, lessonToken)) return;
+        if (extractIpcErrorCode(error) === 'no_lesson') {
+          this.#lessonToken += 1;
+          this.#set({
+            phase: 'idle',
+            lessonId: null,
+            sessionId: null,
+            checkPending: false,
+          });
+          this.#options.onSessionEnded?.();
+        } else {
+          this.#set({ phase: 'active' });
+        }
+        this.#options.onNotice?.(formatLessonStopError(error));
+      },
+    );
+  }
+
+  /**
+   * Handles `<Board onCheck={...} />`. Returns the promise so the board keeps its pending guard
+   * until `lesson:check` settles. Shows the verdict only if the lesson and board did not change.
+   */
+  check(payload: AnswerCheckPayload, board: BoardHandle | null = this.#board): Promise<void> {
+    const { phase, lessonId, checkPending } = this.#state;
+    if (phase !== 'active' || lessonId === null) {
+      this.#options.onNotice?.(LESSON_CHECK_ERROR_MESSAGES.no_lesson);
+      return Promise.resolve();
+    }
+    if (!this.#api || checkPending) return Promise.resolve();
+
+    const mountToken = this.#mountToken;
+    const lessonToken = this.#lessonToken;
+    const submittedBoard = board;
+    this.#set({ checkPending: true });
+
+    return this.#api
+      .invoke('lesson:check', {
+        lessonId,
+        taskId: payload.taskId,
+        frameId: payload.frameId,
+        confidence: payload.confidence,
+        answer: payload.answer,
+      })
+      .then(
+        (response) => {
+          if (this.#isStale(mountToken, lessonToken)) return;
+          this.#set({ checkPending: false });
+          if (
+            submittedBoard !== null &&
+            this.#board === submittedBoard &&
+            this.#state.lessonId === lessonId
+          ) {
+            try {
+              submittedBoard.showVerdict(response.verdict, payload.frameId);
+            } catch {
+              this.#options.onNotice?.(VERDICT_DISPLAY_ERROR_NOTICE);
+            }
+          }
+        },
+        (error: unknown) => {
+          if (this.#isStale(mountToken, lessonToken)) return;
+          this.#set({ checkPending: false });
+          this.#options.onNotice?.(formatLessonCheckError(error));
+        },
+      );
+  }
+
+  #isStale(mountToken: number, lessonToken: number): boolean {
+    return mountToken !== this.#mountToken || lessonToken !== this.#lessonToken;
+  }
+
+  #set(patch: Partial<LessonState>): void {
+    this.#state = { ...this.#state, ...patch };
+    for (const listener of this.#listeners) listener();
+  }
+}

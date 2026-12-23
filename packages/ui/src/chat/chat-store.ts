@@ -1,12 +1,20 @@
 // Chat state outside React: the agent event stream, the message queue and turn control.
 //
 // TEMPORARY BEHAVIOUR (until the human's design): a session runs one turn at a time, so a message
-// written while a turn is running is queued and sent (FIFO) when that turn ends. "Stop" cancels
-// only the current turn; the queue then continues. A message main refuses stays at the head of
-// the queue until the student retries or removes it.
-import type { AgentEventPayload, AgentSessionEvent, PromptResult } from '@tutor/contracts';
+// written while any turn (stage, chat, check) is running is queued and sent (FIFO) when that turn
+// ends. "Stop" cancels the current turn of any kind; the queue then continues. A message main
+// refuses stays at the head of the queue until the student retries or removes it. Nothing is sent
+// into a session that is being stopped or has ended; messages written then (also between lessons)
+// or refused after a session change stay queued and are never auto-sent.
+import type {
+  AgentEventPayload,
+  AgentSessionEvent,
+  AgentTurnKind,
+  AgentTurnPayload,
+  PromptResult,
+} from '@tutor/contracts';
 import type { TutorApi } from '../theme/bridge';
-import { redactSecrets } from './redact';
+import { formatCancelError, formatPromptError, PROMPT_SESSION_ENDED_ERROR } from './errors';
 
 export type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed';
 
@@ -25,19 +33,37 @@ export type ChatItem =
 export interface QueuedMessage {
   id: number;
   text: string;
+  /** Session this message was targeted at; prevents auto-sending it to a different session. */
+  sessionId?: string;
 }
 
 export interface ChatState {
   items: readonly ChatItem[];
   queue: readonly QueuedMessage[];
-  /** A turn started by this chat is running. */
+  /** Any turn of the current session (stage, chat or check) or a chat prompt is running. */
   busy: boolean;
   sessionId: string | null;
-  /** Why the head of the queue could not be sent. */
+  /** Why the head of the queue could not be sent (or is held after a session change). */
   sendError: string | null;
+  /** The session is stopped or dead: «Повторити» has nothing to send into yet. */
+  sessionEnded: boolean;
+}
+
+interface InFlightPrompt {
+  readonly generation: number;
+  readonly sessionId: string;
+  readonly message: QueuedMessage;
+  turnId: string | null;
+  finishedByEvent: boolean;
 }
 
 const UNKNOWN_TOOL_NAME = 'інструмент';
+
+export const TASK_NOT_READY_NOTICE = 'Тютор не дав задачі.';
+export const SESSION_CHANGED_QUEUE_ERROR =
+  'Сесію змінено. Натисни «Повторити», щоб надіслати повідомлення.';
+export const NO_LESSON_QUEUE_ERROR =
+  'Урок зупинено. Почни новий урок і натисни «Повторити», щоб надіслати повідомлення.';
 
 const STOP_NOTICES: Partial<Record<PromptResult['stopReason'], string>> = {
   cancelled: 'Відповідь зупинено.',
@@ -49,12 +75,29 @@ const STOP_NOTICES: Partial<Record<PromptResult['stopReason'], string>> = {
 };
 
 export class ChatStore {
-  #state: ChatState = { items: [], queue: [], busy: false, sessionId: null, sendError: null };
+  #state: ChatState = {
+    items: [],
+    queue: [],
+    busy: false,
+    sessionId: null,
+    sendError: null,
+    sessionEnded: false,
+  };
   readonly #listeners = new Set<() => void>();
   readonly #retired = new Set<string>();
+  readonly #activeTurns = new Map<string, AgentTurnKind>();
+  readonly #handledChatTurns = new Set<string>();
+  readonly #finishedTurns = new Set<string>();
   readonly #api: TutorApi | undefined;
   #explicitSession: string | undefined;
-  /** Bumped when the session changes: results of the previous session are dropped. */
+  #inFlightPrompt: InFlightPrompt | null = null;
+  /** The current session while it is stopped or dead, with the line shown over the queue. */
+  #ended: { readonly sessionId: string; readonly line: string } | null = null;
+  /** `lesson:stop` is running: the queue waits for its outcome. */
+  #held = false;
+  /** Chat prompts answered before any `agent:turn` of theirs: their late turns are silent. */
+  #unclaimedResults = 0;
+  /** Bumped when the session changes: stale results are dropped (refused messages are kept). */
   #generation = 0;
   #nextId = 1;
 
@@ -69,37 +112,112 @@ export class ChatStore {
     return () => this.#listeners.delete(listener);
   };
 
-  /** Subscribes to `agent:event`; returns the unsubscribe function. */
+  /** Subscribes to `agent:event` and `agent:turn`; returns the unsubscribe function. */
   connect(): () => void {
-    return this.#api?.on('agent:event', (payload) => this.#onEvent(payload)) ?? (() => undefined);
+    if (!this.#api) return () => undefined;
+    const offEvent = this.#api.on('agent:event', (payload) => this.#onEvent(payload));
+    const offTurn = this.#api.on('agent:turn', (payload) => this.#onTurn(payload));
+    return () => {
+      offEvent();
+      offTurn();
+    };
   }
 
-  /** `undefined`: follow the session of the incoming events. */
+  /** `undefined`: follow the session of incoming events/turns. */
   setSessionId(sessionId: string | undefined): void {
     this.#explicitSession = sessionId;
     if (sessionId !== undefined) this.#switchSession(sessionId);
     this.#pump();
   }
 
+  /** A stop of the session has been requested: send nothing until its outcome is known. */
+  holdSending(): void {
+    this.#held = true;
+  }
+
+  /** The stop failed: the session is still there. */
+  resumeSending(): void {
+    this.#held = false;
+    this.#pump();
+  }
+
+  /**
+   * Retires the current session (e.g. when a lesson stops) while keeping its transcript and
+   * queued messages visible. Late events of the retired session are ignored, and the next
+   * session can be followed immediately without missing an early `agent:turn` `started` event.
+   */
+  retireSession(): void {
+    const current = this.#state.sessionId;
+    if (current !== null) this.#retired.add(current);
+    this.#explicitSession = undefined;
+    this.#generation += 1;
+    this.#activeTurns.clear();
+    this.#handledChatTurns.clear();
+    this.#finishedTurns.clear();
+    this.#inFlightPrompt = null;
+    this.#unclaimedResults = 0;
+    this.#held = false;
+    if (current === null) {
+      this.#set({ busy: false });
+      return;
+    }
+    this.#end(current, NO_LESSON_QUEUE_ERROR);
+    this.#set({ busy: false });
+  }
+
+  #end(sessionId: string, line: string): void {
+    this.#ended = { sessionId, line };
+    this.#set({ sessionEnded: true, ...(this.#state.queue.length > 0 ? { sendError: line } : {}) });
+  }
+
+  /** Why this message must not be sent right now, if it must not. */
+  #holdReason(message: QueuedMessage): string | null {
+    const { sessionId } = this.#state;
+    if (this.#ended !== null && this.#ended.sessionId === sessionId) return this.#ended.line;
+    return message.sessionId !== undefined && sessionId !== null && message.sessionId !== sessionId
+      ? SESSION_CHANGED_QUEUE_ERROR
+      : null;
+  }
+
+  /** Appends a short plain-text notice line to the chat log. */
+  addNotice(text: string): void {
+    if (!text.trim()) return;
+    this.#append({ kind: 'notice', text });
+  }
+
   send(text: string): void {
     if (!text.trim()) return;
+    const message: QueuedMessage = {
+      id: this.#nextId++,
+      text,
+      ...(this.#state.sessionId === null ? {} : { sessionId: this.#state.sessionId }),
+    };
     this.#set({
-      queue: [...this.#state.queue, { id: this.#nextId++, text }],
-      sendError: null,
+      queue: [...this.#state.queue, message],
     });
     this.#pump();
   }
 
   retry(): void {
-    this.#set({ sendError: null });
+    const { sessionId, queue, sessionEnded } = this.#state;
+    if (sessionEnded) return;
+    const retargeted =
+      sessionId === null
+        ? queue
+        : queue.map((m) =>
+            m.sessionId !== undefined && m.sessionId !== sessionId ? { ...m, sessionId } : m,
+          );
+    this.#set({ queue: retargeted, sendError: null });
     this.#pump();
   }
 
   removeQueued(id: number): void {
     const wasHead = this.#state.queue[0]?.id === id;
+    const nextQueue = this.#state.queue.filter((m) => m.id !== id);
+    const nextHead = nextQueue[0];
     this.#set({
-      queue: this.#state.queue.filter((m) => m.id !== id),
-      ...(wasHead ? { sendError: null } : {}),
+      queue: nextQueue,
+      ...(wasHead ? { sendError: nextHead === undefined ? null : this.#holdReason(nextHead) } : {}),
     });
     this.#pump();
   }
@@ -108,8 +226,12 @@ export class ChatStore {
     const { sessionId, busy } = this.#state;
     if (!this.#api || !sessionId || !busy) return;
     this.#api.invoke('agent:cancel', { sessionId }).catch((error: unknown) => {
-      this.#append({ kind: 'notice', text: `Не вдалося зупинити: ${errorText(error)}` });
+      this.#append({ kind: 'notice', text: formatCancelError(error) });
     });
+  }
+
+  #isBusy(): boolean {
+    return this.#activeTurns.size > 0 || this.#inFlightPrompt !== null;
   }
 
   #set(patch: Partial<ChatState>): void {
@@ -123,18 +245,56 @@ export class ChatStore {
     return id;
   }
 
+  #closeAssistantItems(items: readonly ChatItem[]): readonly ChatItem[] {
+    if (!items.some((item) => item.kind === 'assistant' && !item.closed)) return items;
+    return items.map((item) =>
+      item.kind === 'assistant' && !item.closed ? { ...item, closed: true } : item,
+    );
+  }
+
   #switchSession(sessionId: string): void {
     const previous = this.#state.sessionId;
     if (previous === sessionId) return;
     this.#retired.delete(sessionId);
     if (previous === null) {
-      // Messages written before the first session existed stay in the queue.
+      // Messages written before the first session existed stay in the queue and may auto-send.
       this.#set({ sessionId });
       return;
     }
     this.#retired.add(previous);
     this.#generation += 1;
-    this.#set({ sessionId, items: [], queue: [], busy: false, sendError: null });
+    this.#activeTurns.clear();
+    this.#handledChatTurns.clear();
+    this.#finishedTurns.clear();
+    this.#inFlightPrompt = null;
+    this.#unclaimedResults = 0;
+    this.#held = false;
+    this.#ended = null;
+    const heldQueue = this.#state.queue.map((m) =>
+      m.sessionId === undefined ? { ...m, sessionId: previous } : m,
+    );
+    const nextSendError = heldQueue.length > 0 ? SESSION_CHANGED_QUEUE_ERROR : null;
+    this.#set({
+      sessionId,
+      items: [],
+      queue: heldQueue,
+      busy: false,
+      sendError: nextSendError,
+      sessionEnded: false,
+    });
+  }
+
+  /** A refused message was not delivered: it is queued again and is no longer a bubble. */
+  #requeue(message: QueuedMessage, error: unknown): void {
+    const queue = this.#state.queue.some((m) => m.id === message.id)
+      ? this.#state.queue
+      : [message, ...this.#state.queue];
+    this.#set({
+      busy: this.#isBusy(),
+      items: this.#state.items.filter((item) => item.id !== message.id),
+      queue,
+      sendError: this.#holdReason(message) ?? formatPromptError(error),
+    });
   }
 
   #onEvent({ sessionId, event }: AgentEventPayload): void {
@@ -148,6 +308,87 @@ export class ChatStore {
     this.#switchSession(sessionId);
     this.#apply(event);
     if (isNew) this.#pump();
+  }
+
+  #onTurn(payload: AgentTurnPayload): void {
+    if (this.#explicitSession !== undefined) {
+      if (payload.sessionId !== this.#explicitSession) return;
+      this.#applyTurn(payload);
+      return;
+    }
+    if (this.#retired.has(payload.sessionId)) return;
+    const isNew = payload.sessionId !== this.#state.sessionId;
+    this.#switchSession(payload.sessionId);
+    this.#applyTurn(payload);
+    if (isNew) this.#pump();
+  }
+
+  #applyTurn(payload: AgentTurnPayload): void {
+    if (payload.state === 'started') {
+      if (this.#finishedTurns.has(payload.turnId) || this.#handledChatTurns.has(payload.turnId)) {
+        return;
+      }
+      if (payload.kind === 'chat' && this.#claimLateTurn(payload.turnId)) return;
+      this.#activeTurns.set(payload.turnId, payload.kind);
+      if (
+        payload.kind === 'chat' &&
+        this.#inFlightPrompt !== null &&
+        this.#inFlightPrompt.turnId === null
+      ) {
+        this.#inFlightPrompt.turnId = payload.turnId;
+      }
+      this.#set({
+        busy: this.#isBusy(),
+        items: this.#closeAssistantItems(this.#state.items),
+      });
+      return;
+    }
+
+    // Finished turn (self-contained: accepted even if `started` was missed).
+    if (this.#finishedTurns.has(payload.turnId)) return;
+    this.#finishedTurns.add(payload.turnId);
+    if (payload.kind === 'chat' && !this.#activeTurns.has(payload.turnId)) {
+      this.#claimLateTurn(payload.turnId);
+    }
+    this.#activeTurns.delete(payload.turnId);
+
+    let suppressStopNotice = false;
+    if (payload.kind === 'chat') {
+      const inFlight = this.#inFlightPrompt;
+      if (this.#handledChatTurns.delete(payload.turnId)) {
+        suppressStopNotice = true;
+      } else if (inFlight && (inFlight.turnId === payload.turnId || inFlight.turnId === null)) {
+        inFlight.turnId = payload.turnId;
+        inFlight.finishedByEvent = true;
+        suppressStopNotice = true;
+      }
+    }
+
+    const notices: ChatItem[] = [];
+    if (!suppressStopNotice) {
+      const stopNotice = STOP_NOTICES[payload.stopReason];
+      if (stopNotice) {
+        notices.push({ kind: 'notice', id: this.#nextId++, text: stopNotice });
+      }
+    }
+    if (payload.kind === 'stage' && payload.taskReady === false) {
+      notices.push({ kind: 'notice', id: this.#nextId++, text: TASK_NOT_READY_NOTICE });
+    }
+
+    const closedItems = this.#closeAssistantItems(this.#state.items);
+    this.#set({
+      busy: this.#isBusy(),
+      items: notices.length > 0 ? [...closedItems, ...notices] : closedItems,
+    });
+    this.#pump();
+  }
+
+  /** The turn of a prompt that was answered before any event of it arrived: already reported. */
+  #claimLateTurn(turnId: string): boolean {
+    if (this.#unclaimedResults === 0 || this.#inFlightPrompt?.turnId === turnId) return false;
+    this.#unclaimedResults -= 1;
+    this.#handledChatTurns.add(turnId);
+    return true;
   }
 
   #apply(event: AgentSessionEvent): void {
@@ -195,6 +436,9 @@ export class ChatStore {
         break;
       case 'process_exit':
         this.#append({ kind: 'notice', text: 'Процес агента завершився.' });
+        if (this.#state.sessionId !== null) {
+          this.#end(this.#state.sessionId, PROMPT_SESSION_ENDED_ERROR);
+        }
         break;
       // Thoughts, usage, quota and session titles are not part of the chat.
       default:
@@ -203,51 +447,67 @@ export class ChatStore {
   }
 
   #pump(): void {
-    const { sessionId, queue, busy, sendError } = this.#state;
+    const { sessionId, queue, sendError } = this.#state;
     const next = queue[0];
-    if (!this.#api || !sessionId || !next || busy || sendError !== null) return;
+    if (!this.#api || !sessionId || !next || sendError !== null) return;
+    const holdReason = this.#holdReason(next);
+    if (holdReason !== null) {
+      this.#set({ sendError: holdReason });
+      return;
+    }
+    if (this.#held || this.#isBusy()) return;
+    const message: QueuedMessage = next.sessionId === undefined ? { ...next, sessionId } : next;
     const generation = this.#generation;
-    const userItem: ChatItem = { kind: 'user', id: next.id, text: next.text };
-    this.#set({ busy: true, queue: queue.slice(1), items: [...this.#state.items, userItem] });
+    const promptState: InFlightPrompt = {
+      generation,
+      sessionId,
+      message,
+      turnId: null,
+      finishedByEvent: false,
+    };
+    this.#inFlightPrompt = promptState;
+    const items = this.#state.items.some((item) => item.id === message.id)
+      ? this.#state.items
+      : [...this.#state.items, { kind: 'user' as const, id: message.id, text: message.text }];
+    this.#set({ busy: true, queue: queue.slice(1), items });
     this.#api
-      .invoke('agent:prompt', { sessionId, blocks: [{ type: 'text', text: next.text }] })
+      .invoke('agent:prompt', { sessionId, blocks: [{ type: 'text', text: message.text }] })
       .then(
         (result) => {
-          if (generation !== this.#generation) return;
-          this.#finishTurn(result);
+          this.#finishPrompt(promptState, result);
         },
         (error: unknown) => {
-          if (generation !== this.#generation) return;
-          // Always back to the queue: events that arrived meanwhile may belong to a turn main
-          // started («Перевір»), so they do not prove that this message was delivered.
-          this.#set({
-            busy: false,
-            sendError: errorText(error),
-            items: this.#state.items.filter((item) => item.id !== next.id),
-            queue: [next, ...this.#state.queue],
-          });
+          if (this.#inFlightPrompt === promptState) {
+            this.#inFlightPrompt = null;
+          }
+          // Also after a session change: main refuses only what the agent did not get, and events
+          // that arrived meanwhile may belong to a turn main started («Перевір»).
+          this.#requeue(message, error);
         },
       );
   }
 
-  #finishTurn({ stopReason, errorMessage }: PromptResult): void {
-    this.#set({
-      busy: false,
-      items: this.#state.items.map((item) =>
-        item.kind === 'assistant' && !item.closed ? { ...item, closed: true } : item,
-      ),
-    });
-    const notice = STOP_NOTICES[stopReason];
-    if (notice) {
-      const reason = errorMessage ? ` ${redactSecrets(errorMessage)}` : '';
-      this.#append({ kind: 'notice', text: notice + reason });
+  #finishPrompt(promptState: InFlightPrompt, { stopReason }: PromptResult): void {
+    if (this.#inFlightPrompt === promptState) {
+      this.#inFlightPrompt = null;
     }
+    if (promptState.generation !== this.#generation) return;
+    if (promptState.turnId === null) this.#unclaimedResults += 1;
+    else if (!promptState.finishedByEvent) {
+      this.#handledChatTurns.add(promptState.turnId);
+      this.#activeTurns.delete(promptState.turnId);
+    }
+    const closedItems = this.#closeAssistantItems(this.#state.items);
+    const notice = STOP_NOTICES[stopReason];
+    const nextItems = notice
+      ? [...closedItems, { kind: 'notice' as const, id: this.#nextId++, text: notice }]
+      : closedItems;
+    this.#set({
+      busy: this.#isBusy(),
+      items: nextItems,
+    });
     this.#pump();
   }
 }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
-
-function errorText(error: unknown): string {
-  return redactSecrets(error instanceof Error ? error.message : String(error));
-}

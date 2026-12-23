@@ -13,9 +13,10 @@ import { ConfigStore } from './config-store.js';
 import { emitConfigLoadFailed, EventBus } from './event-bus.js';
 import { createAppHandlers, lessonHostDeps, serviceHostAgentDeps } from './handlers.js';
 import { IpcError } from './ipc.js';
-import { LessonHostError } from './lesson-host.js';
+import { LessonHostError } from './lesson-errors.js';
 import { ServiceHostError } from './service-host.js';
 import { TurnNotStartedError } from './session-turns.js';
+import { unwiredChannels } from './test-support.js';
 
 const tempDirs: string[] = [];
 const fixedNow = () => new Date('2026-12-22T12:00:00.000Z');
@@ -48,7 +49,7 @@ function setupConfigWiring(filePath: string) {
   const handlers = createAppHandlers({
     configStore,
     boardCommands: new BoardCommandBroker({ logError: () => undefined }),
-    getActiveSessionId: () => null,
+    ...unwiredChannels,
   });
 
   return { configStore, events, handlers, logError };
@@ -61,6 +62,7 @@ function handlersWith(host: Parameters<typeof serviceHostAgentDeps>[0]) {
   const handlers = createAppHandlers({
     configStore,
     boardCommands: new BoardCommandBroker({ logError: () => undefined }),
+    ...unwiredChannels,
     ...serviceHostAgentDeps(host),
   });
   return { handlers, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
@@ -123,15 +125,25 @@ describe('lesson:* handlers on the lesson host (SHELL-08)', () => {
     const lessons = {
       start: vi.fn(() => Promise.reject(new LessonHostError('unknown_course', 'no such course'))),
       stopLesson: vi.fn(() => Promise.resolve(response)),
+      check: vi.fn(() => Promise.reject(new LessonHostError('no_verdict', 'no verdict'))),
     };
     const deps = lessonHostDeps(lessons);
-    await expect(deps.lessonStart!({ courseId: 'macro-1' })).rejects.toMatchObject({
+    await expect(deps.lessonStart({ courseId: 'macro-1' })).rejects.toMatchObject({
       name: 'IpcError',
       code: 'unknown_course',
       message: '[unknown_course] no such course',
     });
-    await expect(deps.lessonStop!({ lessonId: 'lesson-1' })).resolves.toEqual(response);
+    await expect(deps.lessonStop({ lessonId: 'lesson-1' })).resolves.toEqual(response);
     expect(lessons.stopLesson).toHaveBeenCalledWith('lesson-1');
+    const request = {
+      ...{ lessonId: 'lesson-1', taskId: 'task-1', frameId: 't2' },
+      ...{ confidence: 'unsure' as const, answer: null },
+    };
+    await expect(deps.lessonCheck(request)).rejects.toMatchObject({
+      name: 'IpcError',
+      message: '[no_verdict] no verdict',
+    });
+    expect(lessons.check).toHaveBeenCalledWith(request);
   });
 });
 

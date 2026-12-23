@@ -9,6 +9,7 @@ import { ConfigStore, type ConfigLoadErrorCode } from './config-store.js';
 import { emitConfigLoadFailed, EventBus } from './event-bus.js';
 import { createAppHandlers } from './handlers.js';
 import { IpcError, registerIpcHandlers, type IpcMainLike } from './ipc.js';
+import { unwiredChannels } from './test-support.js';
 
 type RendererListener = (event: unknown, ...args: unknown[]) => void;
 type MainListener = (event: unknown, ...args: unknown[]) => unknown;
@@ -175,7 +176,7 @@ describe('EventBus', () => {
       createAppHandlers({
         configStore,
         boardCommands,
-        getActiveSessionId: () => null,
+        ...unwiredChannels,
       }),
       (event) => event === trustedEvent,
     );

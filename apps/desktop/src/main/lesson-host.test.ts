@@ -1,26 +1,25 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  AppConfig,
-  LessonStartResponse,
-  type AgentSession,
-  type AgentTurnPayload,
-  type BoardCommand,
-  type BoardCommandResult,
-  type PromptContentBlock,
-  type PromptResult,
-  type SessionEventListener,
-} from '@tutor/contracts';
-import { DEFAULT_PROMPTS_DIR, DEFAULT_TEMPLATES_DIR, loadLessonTemplate } from '@tutor/lesson';
+import { LessonStartResponse, type BoardCommandResult } from '@tutor/contracts';
+import { DEFAULT_TEMPLATES_DIR, loadLessonTemplate } from '@tutor/lesson';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardCommandHandler } from './board-ipc-server.js';
-import { LessonHost, type LessonHostDeps } from './lesson-host.js';
-import { createMemoryLogger } from './logger.js';
-import { ServiceHost } from './service-host.js';
-
-const COURSE = { id: 'course-a', title: 'Курс А' };
-const config = AppConfig.parse({ courses: [COURSE] });
+import type { LessonHostDeps } from './lesson-host.js';
+import {
+  added,
+  answerFrame,
+  blocks,
+  choiceTask,
+  COURSE,
+  createLessons,
+  failure,
+  FakeSession,
+  frame,
+  OPTIONS,
+  setTask,
+} from './lesson-test-support.js';
+import type { ServiceHost } from './service-host.js';
 
 let dir: string;
 const hosts: ServiceHost[] = [];
@@ -32,90 +31,10 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** One turn at a time; the test ends each turn. `cancel` and `kill` end it too. */
-class FakeSession implements AgentSession {
-  readonly providerId = 'antigravity' as const;
-  readonly capabilities = {} as AgentSession['capabilities'];
-  readonly prompts: string[] = [];
-  readonly listeners = new Set<SessionEventListener>();
-  #end: ((result: PromptResult) => void) | null = null;
-  constructor(readonly sessionId: string) {}
-  prompt = (blocks: readonly PromptContentBlock[]): Promise<PromptResult> => {
-    this.prompts.push(blocks.map((b) => (b.type === 'text' ? b.text : '[image]')).join('\n'));
-    return new Promise((resolve) => (this.#end = resolve));
-  };
-  end(stopReason: PromptResult['stopReason'] = 'end_turn'): void {
-    this.#end?.({ stopReason });
-    this.#end = null;
-  }
-  cancel = vi.fn(() => {
-    this.end('cancelled');
-    return Promise.resolve();
-  });
-  kill = vi.fn(() => {
-    this.end('killed');
-    return Promise.resolve();
-  });
-  onEvent(listener: SessionEventListener): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
-  crash(): void {
-    for (const l of [...this.listeners]) l({ type: 'process_exit', code: 1, signal: null });
-    this.end('error');
-  }
-}
-
-type Draw = { command: BoardCommand; timeoutMs: number | undefined };
-
 function setup(overrides: Partial<LessonHostDeps> = {}) {
-  const logger = createMemoryLogger();
-  const sessions: FakeSession[] = [];
-  const turns: AgentTurnPayload[] = [];
-  const drawn: Draw[] = [];
-  const spawn = vi.fn(() => {
-    const session = new FakeSession(`s${sessions.length + 1}`);
-    sessions.push(session);
-    return Promise.resolve(session);
-  });
-  const host = new ServiceHost({
-    userDataDir: dir,
-    getConfig: () => config,
-    logger,
-    openStorage: () => ({ close: () => undefined }),
-    boardChannel: {
-      listen: () => Promise.resolve('address'),
-      openSession: () => 'token',
-      revokeSession: () => undefined,
-      close: () => Promise.resolve(),
-    },
-    mcpLaunch: { command: 'node', args: [] },
-    createProvider: () => ({
-      id: 'antigravity',
-      capabilities: {} as never,
-      getAuthStatus: () => Promise.resolve({ status: 'ok' }),
-      spawn,
-    }),
-    createPermissionHandler: () => () => Promise.resolve('deny'),
-    pushAgentEvent: () => undefined,
-    pushAgentTurn: (p) => turns.push(p),
-    cancelWaitMs: 20,
-  });
-  hosts.push(host);
-  let ids = 0;
-  const lessons = new LessonHost({
-    host,
-    getConfig: () => config,
-    templatesDir: DEFAULT_TEMPLATES_DIR,
-    promptsDir: DEFAULT_PROMPTS_DIR,
-    drawOnBoard: (command, options) => {
-      drawn.push({ command, timeoutMs: options?.timeoutMs });
-      return Promise.resolve(added(`t${++ids}`));
-    },
-    logger,
-    ...overrides,
-  });
-  return { host, lessons, logger, sessions, spawn, turns, drawn };
+  const made = createLessons(dir, overrides);
+  hosts.push(made.host);
+  return made;
 }
 
 async function startedLesson(overrides: Partial<LessonHostDeps> = {}) {
@@ -124,39 +43,6 @@ async function startedLesson(overrides: Partial<LessonHostDeps> = {}) {
   const lesson = await made.lessons.start({ courseId: COURSE.id });
   return { ...made, lesson, session: made.sessions[0]! };
 }
-
-const added = (id: string): BoardCommandResult => ({
-  ok: true,
-  data: { method: 'add', output: { id } },
-});
-const frame: BoardCommand = { method: 'add', input: { element: { frame: 'Крок 1' } } };
-const OPTIONS = [
-  { id: 'a', label: 'Зросте' },
-  { id: 'b', label: 'Впаде' },
-];
-const answerFrame = (options = OPTIONS, taskId = 'task-1'): BoardCommand => ({
-  method: 'add',
-  input: { frameId: 't1', element: { answer: taskId, check: 'choice', options } },
-});
-const choiceTask = (id = 'task-1') => ({
-  task: {
-    id,
-    conceptId: 'demand',
-    prompt: 'Що станеться з ціною?',
-    check: 'choice',
-    options: OPTIONS,
-    expectedAnswer: { check: 'choice', optionId: 'a' },
-    hints: [{ level: 'hint', text: 'Secret hint 7f3' }],
-  },
-});
-const setTask = (lessons: LessonHost, id?: string) =>
-  lessons.handleTool('lesson_set_micro_task', choiceTask(id));
-const failure = (promise: Promise<unknown>): Promise<Error> =>
-  promise.then(
-    () => new Error('resolved'),
-    (error: unknown) => error as Error,
-  );
-const blocks = (text: string): PromptContentBlock[] => [{ type: 'text', text }];
 
 describe('LessonHost: start and stop', () => {
   it('starts the session and the practical stage of the template', async () => {
@@ -277,6 +163,23 @@ describe('LessonHost: start and stop', () => {
     const next = await lessons.start({ courseId: COURSE.id });
     expect(next.sessionId).toBe('s2');
     expect(next.lessonId).not.toBe(lesson.lessonId);
+  });
+
+  it('a start that fails keeps the lesson of a dead CLI; stopping that lesson spares the start', async () => {
+    const { lessons, session, lesson, spawn, host } = await startedLesson();
+    session.crash();
+    spawn.mockRejectedValueOnce(new Error('no cli'));
+    await expect(lessons.start({ courseId: COURSE.id })).rejects.toMatchObject({
+      code: 'session_failed',
+    });
+    await expect(
+      lessons.start({ courseId: COURSE.id, templateId: 'missing' }),
+    ).rejects.toMatchObject({ code: 'template_error' });
+
+    const next = lessons.start({ courseId: COURSE.id });
+    await expect(lessons.stopLesson(lesson.lessonId)).resolves.toEqual({ saved: false });
+    await expect(next).resolves.toMatchObject({ sessionId: 's2' });
+    expect(host.activeSessionId()).toBe('s2');
   });
 });
 
@@ -420,7 +323,29 @@ describe('LessonHost: tool calls', () => {
     expect(drawOnBoard).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses calls without a lesson, queued calls of a stopped one, and submit_verdict', async () => {
+  it('sends nothing to the board with almost no time left', async () => {
+    let finishDraw!: (result: BoardCommandResult) => void;
+    const drawOnBoard = vi.fn<BoardCommandHandler>(
+      () => new Promise((resolve) => (finishDraw = resolve)),
+    );
+    const { lessons } = await startedLesson({ drawOnBoard });
+    const start = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
+    try {
+      const first = lessons.handleBoardCommand(frame);
+      const second = lessons.handleBoardCommand(frame);
+      await vi.waitFor(() => expect(drawOnBoard).toHaveBeenCalled());
+      clock.mockReturnValue(start + 14_000); // 1 s of 15 s left
+      finishDraw(added('t1'));
+      await expect(first).resolves.toEqual(added('t1'));
+      await expect(second).resolves.toMatchObject({ ok: false, error: { code: 'timeout' } });
+      expect(drawOnBoard).toHaveBeenCalledTimes(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('refuses calls without a lesson and queued calls of a stopped one', async () => {
     const { lessons } = setup();
     await expect(lessons.handleBoardCommand(frame)).resolves.toMatchObject({ ok: false });
     await expect(setTask(lessons)).resolves.toMatchObject({
@@ -436,7 +361,7 @@ describe('LessonHost: tool calls', () => {
     await stop;
     await expect(running.lessons.handleTool('submit_verdict', {})).resolves.toMatchObject({
       ok: false,
-      error: { code: 'not_implemented' },
+      error: { code: 'no_active_lesson' },
     });
   });
 

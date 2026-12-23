@@ -19,6 +19,7 @@ import {
   type InvokeHandlers,
   type IpcMainLike,
 } from './ipc.js';
+import { unwiredChannels } from './test-support.js';
 
 type Listener = (event: unknown, ...args: unknown[]) => unknown;
 
@@ -63,7 +64,7 @@ function createTestDeps(overrides: Partial<AppHandlerDeps> = {}) {
   const deps: AppHandlerDeps = {
     configStore,
     boardCommands,
-    getActiveSessionId: () => null,
+    ...unwiredChannels,
     ...overrides,
   };
   return deps;
@@ -264,11 +265,6 @@ describe('registerIpcHandlers', () => {
     const line = String(logError.mock.calls[0]?.[0] ?? '');
     expect(line).not.toContain('secret database password leaked');
     expect(line).toMatch(/unhandled error in "lesson:stop": Error < .*ipc\.test\.ts:\d+:\d+/);
-  });
-
-  it('keeps unimplemented M1 channels as not_implemented stubs', async () => {
-    const { call } = setup();
-    await expect(call('lesson:stop', { lessonId: 'lesson-1' })).rejects.toThrow(/not_implemented/);
   });
 });
 

@@ -5,13 +5,13 @@
 // - `agent:prompt` / `agent:cancel` enforce active `sessionId` before running.
 // - `agent:prompt` / `agent:cancel` run on the service host's active session (SHELL-03).
 //   `agent:prompt` is a queued chat turn and rejects only if the agent did not get it (SHELL-07).
-// - `lesson:start` / `lesson:stop` run on the `LessonHost` (SHELL-08); `lesson:check` stays an
-//   explicit `not_implemented` stub until SHELL-09.
+// - `lesson:start` / `lesson:stop` / `lesson:check` run on the `LessonHost` (SHELL-08, SHELL-09).
 import { redactConfigSecrets, type IpcRequest, type IpcResponse } from '@tutor/contracts';
 import type { BoardCommandBroker } from './board-command-broker.js';
 import { ConfigError, toConfigLoadErrorState, type ConfigStore } from './config-store.js';
-import { IpcError, notImplemented, type InvokeHandlers } from './ipc.js';
-import { LessonHostError, type LessonHost } from './lesson-host.js';
+import { IpcError, type InvokeHandlers } from './ipc.js';
+import { LessonHostError } from './lesson-errors.js';
+import type { LessonHost } from './lesson-host.js';
 import { ServiceHostError, type ServiceHost } from './service-host.js';
 import { TurnNotStartedError } from './session-turns.js';
 
@@ -19,19 +19,19 @@ export type AppHandlerDeps = {
   readonly configStore: ConfigStore;
   readonly boardCommands: BoardCommandBroker;
   readonly getActiveSessionId: () => string | null;
-  readonly agentPrompt?: (
+  readonly agentPrompt: (
     request: IpcRequest<'agent:prompt'>,
   ) => IpcResponse<'agent:prompt'> | Promise<IpcResponse<'agent:prompt'>>;
-  readonly agentCancel?: (
+  readonly agentCancel: (
     request: IpcRequest<'agent:cancel'>,
   ) => IpcResponse<'agent:cancel'> | Promise<IpcResponse<'agent:cancel'>>;
-  readonly lessonStart?: (
+  readonly lessonStart: (
     request: IpcRequest<'lesson:start'>,
   ) => IpcResponse<'lesson:start'> | Promise<IpcResponse<'lesson:start'>>;
-  readonly lessonStop?: (
+  readonly lessonStop: (
     request: IpcRequest<'lesson:stop'>,
   ) => IpcResponse<'lesson:stop'> | Promise<IpcResponse<'lesson:stop'>>;
-  readonly lessonCheck?: (
+  readonly lessonCheck: (
     request: IpcRequest<'lesson:check'>,
   ) => IpcResponse<'lesson:check'> | Promise<IpcResponse<'lesson:check'>>;
 };
@@ -54,12 +54,6 @@ function toIpcConfigError(error: ConfigError): IpcError {
 }
 
 export function createAppHandlers(deps: AppHandlerDeps): InvokeHandlers {
-  const promptStub = notImplemented('SHELL-03');
-  const cancelStub = notImplemented('SHELL-03');
-  const startStub = notImplemented('SHELL-08');
-  const stopStub = notImplemented('SHELL-08');
-  const checkStub = notImplemented('SHELL-09');
-
   return {
     'config:get': () => {
       const redacted = deps.configStore.getRedactedConfig();
@@ -79,17 +73,17 @@ export function createAppHandlers(deps: AppHandlerDeps): InvokeHandlers {
     },
     'agent:prompt': (request) => {
       assertActiveSession(deps.getActiveSessionId(), request.sessionId);
-      return deps.agentPrompt ? deps.agentPrompt(request) : promptStub();
+      return deps.agentPrompt(request);
     },
     'agent:cancel': (request) => {
       assertActiveSession(deps.getActiveSessionId(), request.sessionId);
-      return deps.agentCancel ? deps.agentCancel(request) : cancelStub();
+      return deps.agentCancel(request);
     },
     'board:command-result': (request) =>
       deps.boardCommands.handleResult(request.requestId, request.result),
-    'lesson:start': (request) => (deps.lessonStart ? deps.lessonStart(request) : startStub()),
-    'lesson:stop': (request) => (deps.lessonStop ? deps.lessonStop(request) : stopStub()),
-    'lesson:check': (request) => (deps.lessonCheck ? deps.lessonCheck(request) : checkStub()),
+    'lesson:start': (request) => deps.lessonStart(request),
+    'lesson:stop': (request) => deps.lessonStop(request),
+    'lesson:check': (request) => deps.lessonCheck(request),
   };
 }
 
@@ -131,10 +125,10 @@ export function serviceHostAgentDeps(
   };
 }
 
-/** `lesson:start` / `lesson:stop` handler deps; the IPC code is the lesson error code. */
+/** `lesson:*` handler deps; the IPC code is the lesson error code. */
 export function lessonHostDeps(
-  lessons: Pick<LessonHost, 'start' | 'stopLesson'>,
-): Pick<AppHandlerDeps, 'lessonStart' | 'lessonStop'> {
+  lessons: Pick<LessonHost, 'start' | 'stopLesson' | 'check'>,
+): Pick<AppHandlerDeps, 'lessonStart' | 'lessonStop' | 'lessonCheck'> {
   const toIpc = (error: unknown): never => {
     if (error instanceof LessonHostError) throw new IpcError(error.code, error.message);
     throw error;
@@ -142,5 +136,6 @@ export function lessonHostDeps(
   return {
     lessonStart: (request) => lessons.start(request).catch(toIpc),
     lessonStop: (request) => lessons.stopLesson(request.lessonId).catch(toIpc),
+    lessonCheck: (request) => lessons.check(request).catch(toIpc),
   };
 }

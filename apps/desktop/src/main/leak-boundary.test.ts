@@ -2,8 +2,8 @@
 //
 // Proves that micro-task secrets (expected numeric answer, 25% of it, choice option id, hint
 // sentence, rubric sentence) never reach pushed IPC payloads (`agent:event`, `agent:turn`,
-// `app:event`, `lesson:verdict`, `board:command`), `lesson:start` / `lesson:stop` responses, the
-// file logger, stderr, or MCP tool results.
+// `app:event`, `lesson:verdict`, `board:command`), `lesson:start` / `lesson:check` / `lesson:stop`
+// answers, the file logger, stderr, or MCP tool results.
 //
 // Cross-platform: uses `BoardIpcServer`'s native local socket (Unix domain socket on POSIX, named
 // pipe on Windows), `node:path`/`node:os` temp paths, and CRLF-safe assertions. No Electron window,
@@ -21,11 +21,13 @@ import {
   type AgentSessionEvent,
   type AgentTurnPayload,
   type AppEvent,
+  type BoardCommandOutput,
   type BoardCommandPushPayload,
   type BoardCommandResult,
-  type IpcInvokeChannelName,
   type IpcRequest,
   type IpcResponse,
+  type PromptContentBlock,
+  type PromptResult,
   type SessionEventListener,
 } from '@tutor/contracts';
 import { DEFAULT_PROMPTS_DIR, DEFAULT_TEMPLATES_DIR } from '@tutor/lesson';
@@ -54,6 +56,8 @@ import {
   sanitizeAgentEventPayload,
   ServiceHost,
 } from './service-host.js';
+
+import { unwiredChannels } from './test-support.js';
 
 const { capturedStdioOptions } = vi.hoisted(() => ({
   capturedStdioOptions: [] as StartStdioServerOptions[],
@@ -84,6 +88,8 @@ const FORBIDDEN_SUBSTRINGS = [
   RUBRIC_SECRET,
 ] as const;
 
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB';
+
 const LEAKY_TEXT = FORBIDDEN_SUBSTRINGS.join(' | ');
 
 const SECRET_INPUT_DUMP = {
@@ -109,10 +115,12 @@ function expectNoLeak(label: string, value: unknown): void {
 
 class FakeSession implements AgentSession {
   readonly providerId = 'antigravity' as const;
-  readonly capabilities = {} as AgentSession['capabilities'];
+  capabilities = {} as AgentSession['capabilities'];
   readonly listeners = new Set<SessionEventListener>();
   constructor(readonly sessionId: string) {}
-  prompt = vi.fn(() => Promise.resolve({ stopReason: 'end_turn' as const }));
+  prompt = vi.fn((_blocks: readonly PromptContentBlock[]): Promise<PromptResult> =>
+    Promise.resolve({ stopReason: 'end_turn' }),
+  );
   cancel = vi.fn(() => Promise.resolve());
   kill = vi.fn(() => Promise.resolve());
   onEvent(listener: SessionEventListener): () => void {
@@ -859,7 +867,8 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
     assertLogsAndStderrClean();
   });
 
-  it('lesson:start, the `tool` socket message and lesson:stop stay clean', async () => {
+  /** The same path as in the app: MCP process code -> socket -> LessonHost, and IPC -> LessonHost. */
+  async function startLessonPipeline() {
     const pushed: Array<{ channel: string; payload: unknown }> = [];
     const broker = new BoardCommandBroker({
       logError: (line) => env.logger.error('board-command', line),
@@ -870,13 +879,19 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
       send: (channel, payload) => {
         pushed.push({ channel, payload });
         if (channel !== 'board:command') return;
-        const { requestId } = payload as BoardCommandPushPayload;
-        queueMicrotask(() =>
-          broker.handleResult(requestId, {
-            ok: true,
-            data: { method: 'add', output: { id: 'elem-1' } },
-          }),
-        );
+        const { requestId, command } = payload as BoardCommandPushPayload;
+        const data: BoardCommandOutput =
+          command.method === 'snapshotFrame'
+            ? {
+                method: 'snapshotFrame',
+                output: {
+                  frameId: command.input.frameId,
+                  image: { mimeType: 'image/png', data: PNG },
+                  answer: null,
+                },
+              }
+            : { method: 'add', output: { id: 'elem-1' } };
+        queueMicrotask(() => broker.handleResult(requestId, { ok: true, data }));
       },
     };
     const server: BoardIpcServer = new BoardIpcServer({
@@ -887,10 +902,15 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
     servers.push(server);
 
     const session = new FakeSession('session-lesson');
-    let endTurn!: () => void;
-    session.prompt.mockImplementation(
-      () => new Promise((resolve) => (endTurn = () => resolve({ stopReason: 'end_turn' }))),
-    );
+    session.capabilities = { imagePrompts: true } as AgentSession['capabilities'];
+    let endTurn: () => void = () => undefined;
+    const prompts: string[] = [];
+    session.prompt.mockImplementation((blocks) => {
+      prompts.push(JSON.stringify(blocks));
+      return new Promise((resolve) => (endTurn = () => resolve({ stopReason: 'end_turn' })));
+    });
+    const bus = new EventBus({ logError: (line) => env.logger.error('event-bus', line) });
+    bus.attachPushTarget(target);
     let mcpEnv: Record<string, string | undefined> = {};
     const host: ServiceHost = new ServiceHost({
       userDataDir: env.tempDir,
@@ -922,6 +942,7 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
       templatesDir: DEFAULT_TEMPLATES_DIR,
       promptsDir: DEFAULT_PROMPTS_DIR,
       drawOnBoard: createBrokerCommandHandler(broker, () => target, env.logger),
+      emitEvent: (event) => void bus.emit(event),
       logger: env.logger,
     });
     const ipc = makeFakeIpcMain();
@@ -930,6 +951,7 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
       createAppHandlers({
         configStore: makeConfigStore(env.tempDir),
         boardCommands: broker,
+        ...unwiredChannels,
         getActiveSessionId: () => host.activeSessionId(),
         ...lessonHostDeps(lessons),
       }),
@@ -943,16 +965,30 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
     })) as IpcResponse<'lesson:start'>;
     expectNoLeak('lesson:start response', started);
 
-    // The same path as in the app: MCP process code -> socket -> LessonHost -> runner.
     const logError = (line: string) => void process.stderr.write(`[tutor-mcp] ${line}\n`);
     const mcp = await startMcpHost(mcpEnv, { logError });
     hostHandles.push(mcp);
-    expect(capturedStdioOptions.at(-1)?.hostToolBridge).toBe(mcp.hostToolBridge);
     const dispatcher = createToolDispatcher({
       bridge: mcp.bridge,
       hostToolBridge: mcp.hostToolBridge,
       logError,
     });
+    return {
+      pushed,
+      host,
+      session,
+      prompts,
+      ipc,
+      started,
+      dispatcher,
+      mcp,
+      endTurn: () => endTurn(),
+    };
+  }
+
+  it('lesson:start, a code-graded lesson:check, the `tool` socket message and lesson:stop stay clean', async () => {
+    const { pushed, host, ipc, started, dispatcher, mcp, endTurn } = await startLessonPipeline();
+    expect(capturedStdioOptions.at(-1)?.hostToolBridge).toBe(mcp.hostToolBridge);
     const task = {
       id: 'task-choice-1',
       conceptId: 'supply-demand',
@@ -1002,6 +1038,30 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
         payload: { state: 'finished', taskReady: true },
       }),
     );
+
+    const check = (value: number, frameId = 'elem-1') =>
+      ipc
+        .call('lesson:check', {
+          ...{ lessonId: started.lessonId, taskId: 'task-num-1', frameId, confidence: 'confident' },
+          answer: { check: 'number', value, unit: 'UAH' },
+        })
+        .catch((error: unknown) => (error as Error).message);
+    const wrong = await check(12);
+    expect(wrong).toMatchObject({ verdict: { status: 'wrong', checkedBy: 'code' } });
+    const foreign = await check(12, 'elem-2');
+    expect(foreign).toContain('[frame_mismatch]');
+    // The student's own right answer may be echoed; hints and the rest may not.
+    const right = await check(SECRET_NUMBER);
+    expect(right).toMatchObject({ verdict: { status: 'correct' } });
+    expectNoLeak('lesson:check responses', [wrong, foreign]);
+    expect(JSON.stringify(right)).not.toContain(HINT_SECRET);
+    expect(
+      pushed
+        .filter((p) => p.channel === 'app:event')
+        .map((p) => p.payload as AppEvent)
+        .map((e) => e.type),
+    ).toEqual(['task_wrong', 'task_correct']);
+
     const again = await ipc.call('lesson:start', { courseId: 'macro-1' }).catch((e: unknown) => e);
     expect(again).toMatchObject({ code: 'lesson_active' });
     const stopped = await ipc.call('lesson:stop', { lessonId: started.lessonId });
@@ -1012,57 +1072,69 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
     await host.shutdown();
   });
 
-  // `lesson:check` is still a stub; SHELL-09 replaces it with a wired case.
-  type LessonInvokeChannel = Extract<IpcInvokeChannelName, `lesson:${string}`>;
-  type LessonInvokeCase = {
-    [C in LessonInvokeChannel]: {
-      readonly channel: C;
-      readonly request: IpcRequest<C>;
+  it('a freehand lesson:check stays clean: the rubric goes only into the prompt', async () => {
+    const { pushed, host, session, prompts, ipc, started, dispatcher, endTurn } =
+      await startLessonPipeline();
+    const task = {
+      ...{ id: 'task-free-1', conceptId: 'supply-demand', prompt: 'Sketch the shift.' },
+      ...{ check: 'freehand', rubric: `${RUBRIC_SECRET} ${LEAKY_TEXT}` },
+      hints: [{ level: 'hint', text: HINT_SECRET }],
     };
-  }[LessonInvokeChannel];
+    const element = { answer: 'task-free-1', check: 'freehand' };
+    await dispatcher.call('lesson_set_micro_task', { task });
+    await dispatcher.call('board_add_answer_frame', { frameId: 'elem-1', element });
+    endTurn();
 
-  const LESSON_INVOKE_CASES: readonly LessonInvokeCase[] = [
-    {
-      channel: 'lesson:check',
-      request: {
-        lessonId: 'lesson-1',
-        taskId: 'task-num-1',
-        frameId: 'answer-1',
-        confidence: 'confident',
-        answer: { check: 'number', value: 12 },
-      },
-    },
-  ];
+    const check = () =>
+      ipc
+        .call('lesson:check', {
+          ...{ lessonId: started.lessonId, taskId: 'task-free-1', frameId: 'elem-1' },
+          ...{ confidence: 'guessing', answer: null },
+        })
+        .catch((error: unknown) => error);
+    const answers: unknown[] = [];
 
-  it.each(LESSON_INVOKE_CASES)(
-    'lesson invoke channel $channel stays clean while stubbed',
-    async ({ channel, request }) => {
-      const ipc = makeFakeIpcMain();
-      const broker = new BoardCommandBroker({
-        logError: (line) => env.logger.error('board-command', line),
-      });
-      brokers.push(broker);
-      const dispose = registerIpcHandlers(
-        ipc,
-        createAppHandlers({
-          configStore: makeConfigStore(env.tempDir),
-          boardCommands: broker,
-          getActiveSessionId: () => null,
-        }),
-        () => true,
-        { logError: (line) => env.logger.error('ipc', line) },
-      );
-      try {
-        const error = await ipc.call(channel, request).catch((caught: unknown) => caught);
-        expect(error).toBeInstanceOf(IpcError);
-        expect((error as IpcError).code).toBe('not_implemented');
-        expectNoLeak(`${channel} error`, (error as Error).message);
-      } finally {
-        dispose();
-      }
-      assertLogsAndStderrClean();
-    },
-  );
+    // The turn fails with an error that quotes the prompt.
+    const waitForStage = () =>
+      expect(pushed.filter((p) => p.channel === 'agent:turn')).toHaveLength(2);
+    await vi.waitFor(waitForStage);
+    session.prompt.mockRejectedValueOnce(new Error(`failed: ${LEAKY_TEXT}`));
+    const failed = await check();
+    expect(failed).toMatchObject({ code: 'check_failed' });
+    answers.push((failed as Error).message);
+
+    const pending = check();
+    await vi.waitFor(() => expect(prompts).toHaveLength(2));
+    expect(prompts[1]).toContain(RUBRIC_SECRET);
+    const verdict = { taskId: 'task-free-1', status: 'wrong', summary: 'Look at the direction.' };
+    // Refused calls quote the secrets back to us.
+    for (const bad of [
+      { ...verdict, taskId: 'other', summary: LEAKY_TEXT },
+      { ...verdict, status: LEAKY_TEXT },
+    ]) {
+      const refused = await dispatcher.call('submit_verdict', bad);
+      expect(refused.isError).toBe(true);
+      answers.push(refused);
+    }
+    const accepted = await dispatcher.call('submit_verdict', verdict);
+    expect(accepted.isError).toBeFalsy();
+    const response = await pending;
+    expect(response).toMatchObject({ verdict: { status: 'wrong', checkedBy: 'model' } });
+    answers.push(accepted, response);
+    endTurn();
+
+    expect(pushed.filter((p) => p.channel === 'app:event')).toMatchObject([
+      { payload: { type: 'task_wrong', attempt: 1, confidence: 'guessing' } },
+    ]);
+    expectNoLeak('tool results and lesson:check answers', answers);
+    expectNoLeak('pushed IPC payloads', pushed);
+    const logs = env.readAllLogs() + env.stderrText();
+    expect(logs).not.toContain('Sketch the shift.');
+    expect(logs).not.toContain(verdict.summary);
+    expect(logs).not.toContain(PNG);
+    assertLogsAndStderrClean();
+    await host.shutdown();
+  });
 
   it('lesson:verdict push validates payload and rejects extra secret fields', () => {
     const pushed: Array<{ channel: string; payload: unknown }> = [];

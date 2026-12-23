@@ -18,6 +18,7 @@ import {
   type IpcResponse,
 } from '@tutor/contracts';
 import type { z } from 'zod';
+import type { LessonHostErrorCode } from './lesson-errors.js';
 import { errorSummary } from './logger.js';
 
 export type InvokeHandlers = {
@@ -43,14 +44,8 @@ export type IpcErrorCode =
   | 'invalid_session'
   | 'invalid_path'
   | 'config_error'
-  | 'not_implemented'
-  // Lesson flow (SHELL-08):
-  | 'lesson_active'
-  | 'no_lesson'
-  | 'unknown_course'
-  | 'template_error'
-  | 'start_cancelled'
-  | 'session_failed'
+  // Lesson flow (SHELL-08, SHELL-09):
+  | LessonHostErrorCode
   | 'internal';
 
 export type RegisterIpcOptions = {
@@ -146,11 +141,4 @@ export function sendPush<C extends IpcPushChannelName>(
   if (target.isDestroyed()) return false;
   target.send(channel, parsed.data);
   return true;
-}
-
-/** Handler for channels whose logic lands in a later task. */
-export function notImplemented(task: string): () => never {
-  return () => {
-    throw new IpcError('not_implemented', `implemented in ${task}`);
-  };
 }

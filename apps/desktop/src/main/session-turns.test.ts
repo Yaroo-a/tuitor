@@ -284,6 +284,34 @@ describe('SessionTurns', () => {
     expect(session.cancel).toHaveBeenCalledTimes(1);
   });
 
+  it('a handle knows its own running turn and takes back only a waiting one', async () => {
+    const { session, turns, states } = setup();
+    const first = turns.enqueue({ kind: 'check', blocks: text('a') });
+    const second = turns.enqueue({ kind: 'check', blocks: text('b') });
+    const third = turns.enqueue({ kind: 'chat', blocks: text('c') });
+    expect([first, second, third].map((t) => t.turnId)).toEqual(['t1', 't2', 't3']);
+    expect([first.isRunning(), second.isRunning()]).toEqual([true, false]);
+
+    expect(first.withdraw()).toBe(false);
+    expect(second.withdraw()).toBe(true);
+    expect(second.withdraw()).toBe(false);
+    await expect(second.result).rejects.toMatchObject({
+      name: 'TurnNotStartedError',
+      code: 'withdrawn',
+    });
+
+    session.cancel.mockResolvedValueOnce(undefined); // the agent needs time to stop
+    await turns.cancelCurrent();
+    expect(turns.current?.turnId).toBe('t1');
+    expect(first.isRunning()).toBe(false);
+    await session.end({ stopReason: 'cancelled' });
+    await expect(first.result).resolves.toEqual({ stopReason: 'cancelled' });
+    expect(third.isRunning()).toBe(true);
+    await session.end();
+    expect(session.received).toEqual(['a', 'c']);
+    expect(states().filter((s) => s.startsWith('t2'))).toEqual([]);
+  });
+
   it('a failing push does not break the turn', async () => {
     const { session, turns, logger } = setup(() => {
       throw new Error('secret payload');

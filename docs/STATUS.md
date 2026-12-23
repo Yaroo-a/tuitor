@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **50 / 114**
+Готово: **51 / 114**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -39,7 +39,7 @@
 | BOARD-06 | Answer frame + confidence + frame snapshot | board-engine | M1 | M | BOARD-02, BOARD-04, CONTRACT-05 | done | tuitor#6 |
 | BOARD-07 | Verdict overlay | board-engine | M1 | S | BOARD-06 | done | tuitor#13 (Antigravity) |
 | BOARD-13 | Verdict knows the answer changed | board-engine | M1 | S | BOARD-07 | done | tuitor#19 (Antigravity) |
-| BOARD-14 | Pen on start, answer frame in view | board-engine | M1 | S | BOARD-13 | review | tuitor#27 (Antigravity + board-engine) |
+| BOARD-14 | Pen on start, answer frame in view | board-engine | M1 | S | BOARD-13 | done | tuitor#27 |
 | AGENT-01 | ACP client core + chat stream | agent-bridge | M1 | M | SPIKE-02, CONTRACT-04 | done | PR #11 |
 | AGENT-02 | Providers: antigravity, claude-code | agent-bridge | M1 | S | AGENT-01, SPIKE-03 | done | PR #17 |
 | AGENT-03 | MCP server skeleton + renderer bridge | agent-bridge | M1 | M | CONTRACT-04, CONTRACT-02 | done | PR #20 (Antigravity) |
@@ -57,7 +57,7 @@
 | UI-13 | Board bridge: expired commands, curve ids | ui-pet | M1 | S | CONTRACT-09, UI-12 | done | tuitor#20 (Antigravity) |
 | UI-14 | Lesson wiring in the renderer | ui-pet | M1 | M | CONTRACT-09, BOARD-13, UI-13, SHELL-09 | done | tuitor#26 |
 | QA-01 | Testkit: fake ACP agent + e2e harness | qa | M1 | M | CONTRACT-04, SHELL-01 | done | PR #23 |
-| QA-02 | M1 vertical slice e2e | qa | M1 | S | AGENT-05, UI-02, LESSON-01, SHELL-03, UI-12, SHELL-06, SHELL-09, UI-14, BOARD-14 | todo |  |
+| QA-02 | M1 vertical slice e2e | qa | M1 | S | AGENT-05, UI-02, LESSON-01, SHELL-03, UI-12, SHELL-06, SHELL-09, UI-14, BOARD-14 | in-progress | qa → task/QA-02-m1-e2e |
 | CONTRACT-10 | Lesson screen contracts | architect | M2 | S | CONTRACT-09 | todo |  |
 | CONTRACT-11 | Courses and sources | architect | M2 | M | CONTRACT-09 | todo |  |
 | CONTRACT-12 | Chat outside a lesson | architect | M2 | S | CONTRACT-10 | todo |  |

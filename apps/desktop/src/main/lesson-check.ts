@@ -5,7 +5,8 @@
 //   `submit_verdict`. The verdict is returned at once, not at the end of the turn.
 //
 // Invariants:
-// - One check at a time; `check()` always settles: every wait ends with the lesson.
+// - One check at a time; `check()` always settles: every wait ends with the lesson or with "Stop".
+// - "Stop" ends the check in any phase; a turn that has not started never reaches the model.
 // - However a check ends, the runner is not left in `needs_model`.
 // - `submit_verdict` counts only while the turn of the current check runs, so a late verdict of an
 //   earlier or cancelled check cannot grade a newer one.
@@ -58,7 +59,8 @@ const LOG = 'lesson-check';
 
 export class LessonChecks {
   readonly #deps: LessonChecksDeps;
-  #busy = false;
+  /** Aborted by "Stop"; `null` when no check is in progress. */
+  #cancel: AbortController | null = null;
   /** Turn of the latest model check; it may still run after its verdict was returned. */
   #turn: TurnHandle | null = null;
   #onVerdict: (verdict: Verdict) => void = () => undefined;
@@ -69,10 +71,10 @@ export class LessonChecks {
 
   /** Rejects with a `LessonHostError` only. */
   async check(request: LessonCheckRequest): Promise<LessonCheckResponse> {
-    if (this.#busy) {
+    if (this.#cancel) {
       throw new LessonHostError('check_in_progress', 'another check is in progress');
     }
-    this.#busy = true;
+    this.#cancel = new AbortController();
     const { runner, logger } = this.#deps;
     try {
       const verdict = await this.#run(request);
@@ -86,8 +88,16 @@ export class LessonChecks {
       // Both do nothing after a verdict.
       this.#turn?.withdraw();
       runner.cancelActiveCheck();
-      this.#busy = false;
+      this.#cancel = null;
     }
+  }
+
+  /** "Stop" of the student: the check in progress, if any, ends with `check_cancelled`. */
+  cancel(): void {
+    if (!this.#cancel) return;
+    this.#cancel.abort(new LessonHostError('check_cancelled', 'the check was cancelled'));
+    // Now, not when `check()` settles: the running turn may end first and let this one start.
+    this.#turn?.withdraw();
   }
 
   /** `submit_verdict` of the model; `input` is not validated yet. */
@@ -124,11 +134,11 @@ export class LessonChecks {
       this.#assertCanAskModel();
       // At once: the student may go on drawing while the check waits for its turn.
       const image = await this.#snapshot(request.frameId);
-      await this.#untilLessonEnds(stageEnded);
+      await this.#untilStopped(stageEnded);
       this.#ownTask(request);
       verdict = await this.#askModel(request, task, image);
     } else {
-      await this.#untilLessonEnds(stageEnded);
+      await this.#untilStopped(stageEnded);
       this.#ownTask(request);
       const result = runner.submitAnswer(request.answer);
       if (result.kind !== 'verdict') throw new Error('a code check returned no verdict');
@@ -164,7 +174,7 @@ export class LessonChecks {
   }
 
   async #snapshot(frameId: string): Promise<ImageBlock> {
-    const result = await this.#untilLessonEnds(
+    const result = await this.#untilStopped(
       this.#deps.board({ method: 'snapshotFrame', input: { frameId } }),
     );
     if (!result.ok && result.error.code === 'timeout') {
@@ -196,7 +206,7 @@ export class LessonChecks {
     const submitted = new Promise<Verdict>((resolve) => (this.#onVerdict = resolve));
     const turn = host.queueTurn(sessionId, [{ type: 'text', text }, image], 'check');
     this.#turn = turn;
-    const outcome = await this.#untilLessonEnds(
+    const outcome = await this.#untilStopped(
       Promise.race([
         submitted.then((verdict) => ({ verdict })),
         turn.result.then(({ stopReason }) => ({ stopReason })),
@@ -223,7 +233,7 @@ export class LessonChecks {
       case 'error':
         // A dying CLI can fail its turn slightly before its exit is reported.
         if (this.#sessionAlive()) {
-          await this.#untilLessonEnds(new Promise((r) => setTimeout(r, DEFAULT_FAILURE_PAUSE_MS)));
+          await this.#untilStopped(new Promise((r) => setTimeout(r, DEFAULT_FAILURE_PAUSE_MS)));
         }
         return this.#sessionAlive()
           ? new LessonHostError('check_failed', 'the agent failed to check the answer')
@@ -252,23 +262,35 @@ export class LessonChecks {
     return this.#deps.host.activeSessionId() === this.#deps.sessionId;
   }
 
-  /** Waits for `promise`, but not longer than the lesson lives. */
-  async #untilLessonEnds<T>(promise: Promise<T>): Promise<T> {
-    const { lessonEnded } = this.#deps;
+  /** Why the check must not go on: the lesson has ended or the student pressed "Stop". */
+  #stopReason(): LessonHostError | null {
+    for (const signal of [this.#deps.lessonEnded, this.#cancel?.signal]) {
+      if (signal?.aborted) return signal.reason as LessonHostError;
+    }
+    return null;
+  }
+
+  /** Waits for `promise`, but not longer than the lesson lives and the check is wanted. */
+  async #untilStopped<T>(promise: Promise<T>): Promise<T> {
+    const signals = [this.#deps.lessonEnded, this.#cancel?.signal];
     let onEnd: () => void = () => undefined;
     const ended = new Promise<void>((resolve) => (onEnd = resolve));
-    lessonEnded.addEventListener('abort', onEnd, { once: true });
+    for (const signal of signals) signal?.addEventListener('abort', onEnd, { once: true });
     try {
-      if (!lessonEnded.aborted) await Promise.race([promise, ended]);
+      if (!this.#stopReason()) await Promise.race([promise, ended]);
       else promise.catch(() => undefined);
-      lessonEnded.throwIfAborted();
+      const reason = this.#stopReason();
+      if (reason) throw reason;
       return await promise;
     } finally {
-      lessonEnded.removeEventListener('abort', onEnd);
+      for (const signal of signals) signal?.removeEventListener('abort', onEnd);
     }
   }
 
   #toLessonError(error: unknown): LessonHostError {
+    // First: a withdrawn turn or a killed session is only the effect of it.
+    const stopped = this.#stopReason();
+    if (stopped) return stopped;
     if (error instanceof LessonHostError) return error;
     if (error instanceof LessonRunnerError) {
       return error.code === 'cannot_submit'

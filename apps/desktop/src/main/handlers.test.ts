@@ -63,7 +63,7 @@ function handlersWith(host: Parameters<typeof serviceHostAgentDeps>[0]) {
     configStore,
     boardCommands: new BoardCommandBroker({ logError: () => undefined }),
     ...unwiredChannels,
-    ...serviceHostAgentDeps(host),
+    ...serviceHostAgentDeps(host, { cancelCheck: () => undefined }),
   });
   return { handlers, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }

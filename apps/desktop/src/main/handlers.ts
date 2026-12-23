@@ -102,9 +102,10 @@ function toIpcHostError(error: unknown): unknown {
   return error;
 }
 
-/** `agent:*` handler deps backed by the service host. */
+/** `agent:*` handler deps backed by the service host. "Stop" also ends a waiting check. */
 export function serviceHostAgentDeps(
   host: Pick<ServiceHost, 'activeSessionId' | 'prompt' | 'cancel'>,
+  lessons: Pick<LessonHost, 'cancelCheck'>,
 ): Pick<AppHandlerDeps, 'getActiveSessionId' | 'agentPrompt' | 'agentCancel'> {
   return {
     getActiveSessionId: () => host.activeSessionId(),
@@ -117,6 +118,7 @@ export function serviceHostAgentDeps(
     },
     agentCancel: async (request) => {
       try {
+        lessons.cancelCheck(request.sessionId);
         return await host.cancel(request.sessionId);
       } catch (error) {
         throw toIpcHostError(error);

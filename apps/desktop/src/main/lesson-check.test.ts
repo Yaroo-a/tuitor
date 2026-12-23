@@ -9,6 +9,7 @@ import type {
 } from '@tutor/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardCommandHandler } from './board-ipc-server.js';
+import { serviceHostAgentDeps } from './handlers.js';
 import type { LessonHostDeps } from './lesson-host.js';
 import {
   added,
@@ -16,6 +17,7 @@ import {
   blocks,
   COURSE,
   createLessons,
+  frame,
   setTask,
   type FakeSession,
 } from './lesson-test-support.js';
@@ -95,7 +97,10 @@ async function readyLesson(
       ...{ taskId: 'task-1', frameId: 't1', status, summary: 'Подивись на напрямок.' },
       ...extra,
     });
-  return { ...made, lesson, session, board, check, submit };
+  /** "Stop" in the chat: the `agent:cancel` handler. */
+  const stop = async () =>
+    serviceHostAgentDeps(made.host, lessons).agentCancel({ sessionId: session.sessionId });
+  return { ...made, lesson, session, board, check, submit, stop };
 }
 const choose = (optionId: string) => ({ answer: { check: 'choice' as const, optionId } });
 const prompted = (session: FakeSession, count: number) =>
@@ -275,6 +280,44 @@ describe('lesson:check by the model', () => {
     expect(events).toEqual([]);
   });
 
+  it('a verdict of a cancelled check behind a slow drawing does not grade the next check', async () => {
+    const { lessons, check, submit, stop, session, board, events } = await readyLesson('freehand');
+    const first = expect(check()).rejects.toMatchObject(code('check_cancelled'));
+    await prompted(session, 2);
+    let finishDrawing!: (result: BoardCommandResult) => void;
+    board.draw.mockReturnValueOnce(new Promise((resolve) => (finishDrawing = resolve)));
+    const drawing = lessons.handleBoardCommand(frame);
+    await vi.waitFor(() => expect(board.draw).toHaveBeenCalledTimes(2));
+    session.cancel.mockResolvedValueOnce(undefined); // the agent needs time to stop
+    await stop();
+    await first;
+    const late = submit('correct', { summary: 'Вердикт першого ходу.' });
+
+    const second = check();
+    session.end('cancelled');
+    await prompted(session, 3);
+    finishDrawing(added('t9'));
+    await drawing;
+    await expect(late).resolves.toMatchObject(refused('no_active_check'));
+    expect(events).toEqual([]);
+    await submit('wrong', { summary: 'Вердикт другого ходу.' });
+    await expect(second).resolves.toMatchObject({
+      verdict: { status: 'wrong', summary: 'Вердикт другого ходу.' },
+    });
+    expect(events).toMatchObject([{ type: 'task_wrong', attempt: 1 }]);
+  });
+
+  it('a verdict does not wait for a slow drawing of the same turn', async () => {
+    const { lessons, check, submit, session, board, events } = await readyLesson('freehand');
+    const pending = check();
+    await prompted(session, 2);
+    board.draw.mockReturnValueOnce(new Promise(() => undefined));
+    void lessons.handleBoardCommand(frame);
+    await expect(submit('correct')).resolves.toMatchObject({ ok: true });
+    await expect(pending).resolves.toMatchObject({ verdict: { status: 'correct' } });
+    expect(events).toHaveLength(1);
+  });
+
   it('accepts a verdict neither from a chat turn nor for another task or frame', async () => {
     const { check, submit, session, host } = await readyLesson('freehand');
     const chat = host.prompt('s1', blocks('chat'));
@@ -389,6 +432,57 @@ describe('lesson:check by the model', () => {
     killed.session.end('killed');
     await gone;
     for (const { events } of [before, snapshot, turn, killed]) expect(events).toEqual([]);
+  });
+
+  it('"Stop" ends a check that waits for the stage, by code or by the model', async () => {
+    for (const kind of ['choice', 'freehand'] as const) {
+      const { check, stop, session, events, logger } = await readyLesson(kind, { endStage: false });
+      const pending = expect(check()).rejects.toMatchObject(code('check_cancelled'));
+      await new Promise((r) => setTimeout(r, 5));
+      await stop();
+      await pending;
+      await vi.waitFor(() => expect(logger.lines.join('\n')).toContain('stage ended'));
+      await new Promise((r) => setTimeout(r, 5));
+      expect(session.prompts).toHaveLength(1);
+      expect(events).toEqual([]);
+    }
+  });
+
+  it('"Stop" during the snapshot starts no turn; the next check is the first attempt', async () => {
+    const { check, stop, submit, session, board, events } = await readyLesson('freehand');
+    let finish!: (result: BoardCommandResult) => void;
+    board.snapshot.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    const pending = expect(check()).rejects.toMatchObject(code('check_cancelled'));
+    await vi.waitFor(() => expect(board.snapshot).toHaveBeenCalled());
+    await stop();
+    await pending;
+    finish(snapshotOf('t1'));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(session.prompts).toHaveLength(1);
+
+    const next = check();
+    await prompted(session, 2);
+    await submit('wrong');
+    await next;
+    expect(events).toMatchObject([{ type: 'task_wrong', attempt: 1 }]);
+  });
+
+  it('"Stop" takes a queued check back with the running turn; a queued chat turn still runs', async () => {
+    const { check, stop, session, board, host, events, turns } = await readyLesson('freehand');
+    const running = host.prompt('s1', blocks('first chat'));
+    const pending = expect(check()).rejects.toMatchObject(code('check_cancelled'));
+    await vi.waitFor(() => expect(board.snapshot).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 5));
+    const waiting = host.prompt('s1', blocks('second chat'));
+    await stop();
+    await pending;
+    await expect(running).resolves.toMatchObject({ stopReason: 'cancelled' });
+    await prompted(session, 3);
+    expect(session.prompts[2]).toBe('second chat');
+    session.end();
+    await expect(waiting).resolves.toMatchObject({ stopReason: 'end_turn' });
+    expect(turns.some((turn) => turn.kind === 'check')).toBe(false);
+    expect(events).toEqual([]);
   });
 
   it('the end of the lesson settles a check in every phase and starts no turn', async () => {

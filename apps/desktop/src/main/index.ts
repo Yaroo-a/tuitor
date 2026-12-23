@@ -188,7 +188,7 @@ if (!app.requestSingleInstanceLock()) {
       createAppHandlers({
         configStore,
         boardCommands,
-        ...serviceHostAgentDeps(host),
+        ...serviceHostAgentDeps(host, lessons),
         ...lessonHostDeps(lessons),
       }),
       (event) => isTrustedIpcSender(event, paths, policy),

@@ -1,7 +1,8 @@
 // The one active lesson of the app (SHELL-08, ADR 0015): owns its `LessonRunner`, starts and stops
 // it with the agent session, and executes the tool calls that arrive from our MCP process.
 //
-// Tool calls of a lesson run strictly one after another, each as one operation:
+// Tool calls of a lesson (all but `submit_verdict`) run strictly one after another, each as one
+// operation:
 //   preflight in the runner -> draw through the broker -> report to the runner.
 // - A call can be refused only before drawing; then nothing appears on the board.
 // - After drawing the model always gets success, even if the runner rejects the report.
@@ -228,6 +229,15 @@ export class LessonHost {
     return lesson.running.checks.check(request);
   }
 
+  /**
+   * "Stop" of the student (`agent:cancel`): ends a check that still waits, before its turn exists
+   * too. The running turn is cancelled by `ServiceHost.cancel`; queued chat turns stay.
+   */
+  cancelCheck(sessionId: string): void {
+    const running = this.#lesson?.running;
+    if (running?.sessionId === sessionId) running.checks.cancel();
+  }
+
   /** A board command from the MCP process. */
   handleBoardCommand(command: BoardCommand): Promise<BoardCommandResult> {
     return this.#enqueue<BoardCommandResult>(
@@ -240,14 +250,22 @@ export class LessonHost {
 
   /** A host tool call from the MCP process; `input` is not validated yet. */
   handleTool(toolName: HostToolName, input: unknown): Promise<HostToolResult> {
+    if (toolName === 'submit_verdict') return Promise.resolve(this.#submitVerdict(input));
     return this.#enqueue<HostToolResult>(
-      (lesson) =>
-        toolName === 'submit_verdict'
-          ? lesson.checks.submitVerdict(input)
-          : this.#setMicroTask(lesson, input),
+      (lesson) => this.#setMicroTask(lesson, input),
       (refusal) => toolRefusal(refusal),
       toolRefusal({ code: 'timeout', message: 'The app did not run the call in time.' }),
     );
+  }
+
+  /**
+   * Not queued behind drawings: a verdict belongs to the turn that runs when the call arrives, and
+   * behind a slow drawing it could wait until the turn of a newer check.
+   */
+  #submitVerdict(input: unknown): HostToolResult {
+    const lesson = this.#lesson;
+    if (!lesson?.running || this.#hasDeadSession(lesson)) return toolRefusal(NO_LESSON);
+    return lesson.running.checks.submitVerdict(input);
   }
 
   /** The agent process is gone; only code-checked answers still work in such a lesson. */

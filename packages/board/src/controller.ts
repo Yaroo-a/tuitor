@@ -58,10 +58,10 @@ import {
   type Point2D,
 } from './curves';
 import { BoardApiError, isBoardApiError } from './errors';
-import type { Rect } from './layout';
+import { computeScrollToShow, resolveLayoutWidth, type Rect, type ScrollViewport } from './layout';
 import { TutorDocument } from './tutor/document';
 import { guardTutor, isTutor } from './tutor/guard';
-import { buildTutorScene, type TutorSceneSpec } from './tutor/scene';
+import { ORIGIN, buildTutorScene, type TutorSceneSpec } from './tutor/scene';
 import {
   computeAnswerFingerprint,
   parseVerdictInput,
@@ -119,6 +119,12 @@ export interface BoardControllerOptions {
   readonly scheduler?: AnimationScheduler | undefined;
   /** Default shift animation duration in ms. */
   readonly animationDurationMs?: number | undefined;
+  /**
+   * Optional container size reader (CSS px). Preferred over `appState.width/height` so resizes
+   * are seen immediately before Excalidraw's own ResizeObserver fires.
+   */
+  readonly getContainerSize?:
+    (() => { readonly width: number; readonly height: number } | undefined) | undefined;
 }
 
 function sameShift(a: CurveShift | null, b: CurveShift | null): boolean {
@@ -193,6 +199,15 @@ export class BoardController {
   /** Frames submitted and not touched since. */
   private readonly sentAnswerFrames = new Set<string>();
   private checkPending = false;
+  private readonly getContainerSize:
+    (() => { readonly width: number; readonly height: number } | undefined) | undefined;
+  /** Layout viewport width frozen on the first non-empty sync until the document becomes empty. */
+  private frozenLayoutWidth: number | null = null;
+  /** Latest newly added frame waiting to be scrolled into view once the student is idle. */
+  private pendingScroll: { readonly primaryId: string; readonly contextId: string | null } | null =
+    null;
+  private pointerDown = false;
+  private disposed = false;
 
   constructor(
     readonly host: ExcalidrawHost,
@@ -200,6 +215,7 @@ export class BoardController {
   ) {
     this.catalog = options?.catalog ?? defaultCurveCatalog;
     this.animationDurationMs = options?.animationDurationMs ?? DEFAULT_CURVE_ANIMATION_MS;
+    this.getContainerSize = options?.getContainerSize;
     this.animator = new CurveAnimator(
       { onFrame: (curveId, shift) => this.setCurveShift(curveId, shift) },
       options?.scheduler,
@@ -246,8 +262,16 @@ export class BoardController {
       }
     }
 
-    // Validate and build the scene first so errors (e.g. `unknown_curve`) leave animator state intact.
-    const spec = buildTutorScene(docList, { catalog: this.catalog, shifts: nextShifts });
+    const layoutWidth =
+      docList.length === 0 ? null : (this.frozenLayoutWidth ?? this.measureLayoutWidth());
+
+    // Validate and build the scene first so errors (e.g. `unknown_curve`) leave animator state
+    // and frozen layout width intact.
+    const spec = buildTutorScene(docList, {
+      catalog: this.catalog,
+      shifts: nextShifts,
+      ...(layoutWidth !== null ? { viewportWidth: layoutWidth } : {}),
+    });
     const built = convertToExcalidrawElements(spec.skeletons, { regenerateIds: false }).map(
       (e) => ({ ...e, locked: true }),
     );
@@ -270,6 +294,34 @@ export class BoardController {
     this.host.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
     this.last = spec;
 
+    if (docList.length === 0) {
+      this.frozenLayoutWidth = null;
+      this.pendingScroll = null;
+    } else if (this.frozenLayoutWidth === null && layoutWidth !== null) {
+      this.frozenLayoutWidth = layoutWidth;
+    }
+
+    // Track only frames/answer frames newly added by this sync (never updates, shifts, verdicts,
+    // removals, or unchanged re-syncs).
+    let addedTarget: {
+      readonly primaryId: string;
+      readonly contextId: string | null;
+    } | null = null;
+    for (const el of docList) {
+      const isTutorFrame = 'frame' in el.primitive;
+      const isAnswerFrame = 'answer' in el.primitive;
+      if (!isTutorFrame && !isAnswerFrame) continue;
+      if (prevFrames && Object.hasOwn(prevFrames, el.id)) continue;
+      if (!Object.hasOwn(spec.frames, el.id)) continue;
+      addedTarget = {
+        primaryId: el.id,
+        contextId: isAnswerFrame ? el.parentId : null,
+      };
+    }
+    if (addedTarget) {
+      this.pendingScroll = addedTarget;
+    }
+
     for (const id of toForget) {
       this.animator.forget(id);
     }
@@ -283,6 +335,10 @@ export class BoardController {
     this.refreshCanonical();
 
     this.reconcileAnswers(docList, prevFrames);
+
+    if (addedTarget) {
+      this.flushPendingScroll();
+    }
 
     for (const item of toPlay) {
       this.animator.play(item.id, item.shift.from, item.shift.to, this.animationDurationMs);
@@ -528,12 +584,118 @@ export class BoardController {
     return this.shifts.get(curveId);
   }
 
-  /** Stop all animations and release resources. */
+  /** Frozen layout viewport width for the active document, or `null` when empty/not synced. */
+  layoutWidth(): number | null {
+    return this.frozenLayoutWidth;
+  }
+
+  /** Whether a scroll to a newly added frame is waiting for the student to finish interacting. */
+  hasPendingScroll(): boolean {
+    return this.pendingScroll !== null;
+  }
+
+  /** Update pointer-down state from window listeners; flushes a postponed scroll on release. */
+  setPointerDown(down: boolean): void {
+    if (this.pointerDown === down) return;
+    this.pointerDown = down;
+    if (!down) {
+      this.flushPendingScroll();
+    }
+  }
+
+  /**
+   * Apply a postponed scroll to the latest newly added frame once the student is no longer
+   * drawing, dragging, or editing text. Instant update with `captureUpdate: NEVER` (preserves
+   * zoom, stays out of undo history, and respects `prefers-reduced-motion`).
+   */
+  flushPendingScroll(appState: Partial<AppState> = this.host.getAppState()): boolean {
+    if (this.disposed || !this.pendingScroll) return false;
+    if (this.isUserBusy(appState)) return false;
+    const target = this.pendingScroll;
+    this.pendingScroll = null;
+    const frames = this.last?.frames;
+    const primary = frames?.[target.primaryId];
+    if (!primary) return false;
+    const context = target.contextId !== null ? frames?.[target.contextId] : undefined;
+    const viewport = this.readScrollViewport(appState);
+    if (!viewport) return false;
+    const next = computeScrollToShow(viewport, { primary, context });
+    if (!next) return false;
+    this.host.updateScene({
+      appState: { scrollX: next.scrollX, scrollY: next.scrollY },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+    return true;
+  }
+
+  private measureLayoutWidth(): number {
+    const appState: Partial<AppState> = this.host.getAppState();
+    const container = this.getContainerSize?.();
+    const width = container && container.width > 0 ? container.width : appState.width;
+    const zoom = appState.zoom?.value;
+    return resolveLayoutWidth(width, zoom, ORIGIN.x);
+  }
+
+  private readScrollViewport(appState: Partial<AppState>): ScrollViewport | null {
+    const container = this.getContainerSize?.();
+    const width = container && container.width > 0 ? container.width : appState.width;
+    const height = container && container.height > 0 ? container.height : appState.height;
+    const zoom = appState.zoom?.value;
+    const scrollX = appState.scrollX;
+    const scrollY = appState.scrollY;
+    if (
+      width === undefined ||
+      height === undefined ||
+      zoom === undefined ||
+      scrollX === undefined ||
+      scrollY === undefined ||
+      !Number.isFinite(width) ||
+      !Number.isFinite(height) ||
+      !Number.isFinite(zoom) ||
+      !Number.isFinite(scrollX) ||
+      !Number.isFinite(scrollY) ||
+      width <= 0 ||
+      height <= 0 ||
+      zoom <= 0
+    ) {
+      return null;
+    }
+    return { scrollX, scrollY, zoom, width, height };
+  }
+
+  private isUserBusy(appState: Partial<AppState>): boolean {
+    return (
+      this.pointerDown ||
+      Boolean(appState.newElement) ||
+      Boolean(appState.editingTextElement) ||
+      Boolean(appState.selectionElement) ||
+      Boolean(appState.isResizing) ||
+      Boolean(appState.isRotating) ||
+      Boolean(appState.selectedElementsAreBeingDragged) ||
+      Boolean(appState.multiElement)
+    );
+  }
+
+  /** Stop all animations and release resources (including any postponed scroll). */
   dispose(): void {
+    this.disposed = true;
+    this.pendingScroll = null;
+    this.pointerDown = false;
     for (const timer of this.voidCheckTimers) clearTimeout(timer);
     this.voidCheckTimers.clear();
     this.submittedFingerprints.clear();
     this.animator.dispose();
+  }
+
+  /** Restore any tutor SVG files missing from Excalidraw (e.g. after async scene reset). */
+  private ensureTutorFiles(): void {
+    const expected = this.last?.files;
+    if (!expected?.length) return;
+    const present = this.host.getFiles();
+    const missing = expected.filter((f) => !Object.hasOwn(present, f.id));
+    if (missing.length > 0) {
+      this.host.addFiles(missing);
+    }
   }
 
   /** Canonical copies are clones: Excalidraw mutates scene elements in place. */
@@ -555,6 +717,7 @@ export class BoardController {
     this.guardStats.adopted += r.adopted.length;
     if (!r.scene) return [];
     this.guardStats.restores += r.restored.length;
+    this.ensureTutorFiles();
     this.host.updateScene({ elements: r.scene, captureUpdate: CaptureUpdateAction.NEVER });
     this.refreshCanonical();
     return r.restored;

@@ -864,6 +864,18 @@ const rt = {
     H().excalidraw.updateScene({
       appState: { zoom: { value: value as AppState['zoom']['value'] } },
     }),
+  zoom: () => H().excalidraw.getAppState().zoom.value,
+  setScroll: (x: number, y: number) =>
+    H().excalidraw.updateScene({
+      appState: { scrollX: x, scrollY: y },
+    }),
+  sceneFrameRects: () => ({ ...H().controller.scene().frames }),
+  resetTutorDoc: () => {
+    H().controller.doc.clear();
+    H().controller.sync();
+  },
+  addTextToFrame: async (frameId: string, text: string) =>
+    (await H().api.add({ frameId, element: { text } })).id,
   focusElement: (selector: string) => document.querySelector<HTMLElement>(selector)?.focus(),
   /** Widget overlay vs its scene frame, and every scroll offset that could shift it. */
   overlayAlignment: (frameId: string) => {

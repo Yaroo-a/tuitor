@@ -8,6 +8,14 @@ export {
   shiftRect,
   unionRect,
 } from './geometry';
+export {
+  DEFAULT_SCROLL_MARGIN_PX,
+  computeScrollToShow,
+  resolveLayoutWidth,
+  type ScrollPosition,
+  type ScrollTarget,
+  type ScrollViewport,
+} from './scroll';
 export type {
   AnswerPlacement,
   LayoutAnswerFrameInput,

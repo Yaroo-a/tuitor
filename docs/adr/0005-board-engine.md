@@ -576,3 +576,51 @@ Excalidraw) p95 ≤ 8 мс і 0 long tasks, fps лише звітується. �
   `unknown`; `api.ts` мапить `SceneWarning` (`kind: 'latex_error'`) лише для елемента поточного
   виклику `add`/`update` у `BoardElementWarning` (`code: 'latex_invalid'`) із фіксованим безпечним
   повідомленням без сирого LaTeX і тексту парсера.
+
+### BOARD-14: перо на старті, заморожена ширина розкладки, авто-скрол
+
+- **Причина.**
+  1. У Excalidraw 0.18.1 `initializeScene` виконується асинхронно: очікує `props.initialData`,
+     викликає `restore(initialData)`, застосовує відновлений `appState` (зокрема `activeTool` зі
+     значенням за замовчуванням `selection`) і синхронізує порожні елементи, скидаючи store та
+     історію. Через це виклик `setActiveTool({ type: 'freedraw' })` в ефекті `Board.tsx`
+     перезаписувався.
+  2. `BoardController.sync()` викликав `buildTutorScene` без `viewportWidth` (завжди 1280, тож
+     фрейм відповіді ставав праворуч аж до `x = 1128` навіть у вікні 800 px з чатом, де ширина
+     дошки ≈ 530 px) і не прокручував сцену до нового фрейму.
+- **Рішення.**
+  - **Перо на старті.** Винесено стабільну модульну константу `INITIAL_BOARD_DATA`
+    (`src/initial-data.ts`) з `appState.activeTool` = `freedraw` і передано її в
+    `<Excalidraw initialData={INITIAL_BOARD_DATA} />`. Виклик `setActiveTool` з ефекту `Board.tsx`
+    прибрано, тож інструмент застосовується рівно один раз і ніколи не перебиває вибір студента
+    на ре-рендерах, зміні теми, StrictMode або ресайзі.
+  - **Захист до завершення `initializeScene`.** Елементи тютора, додані до завершення
+    `initializeScene`, уже зберігаються в `canonical` і відновлюються `guard()` у `onChange` з
+    `CaptureUpdateAction.NEVER`; додатково `ensureTutorFiles()` повертає файли MathJax SVG із
+    `last.files`, якщо їх не виявилося в `host.getFiles()`.
+  - **Ширина розкладки.** Чиста функція `resolveLayoutWidth(containerWidth, zoom, originX)`
+    (`src/layout/scroll.ts`) переводить ширину контейнера в одиниці сцени (`width / zoom`),
+    віднімає симетричний відступ `2 * ORIGIN.x`, обмежує знизу `DEFAULT_LAYOUT_OPTIONS.minFrameWidth`
+    (320) і зверху `DEFAULT_LAYOUT_OPTIONS.viewportWidth` (1280). За відсутньої/нульової/невалідної
+    ширини чи зуму береться 1280. Ширина береться при першому непорожньому `sync()` (після успішної
+    побудови сцени), заморожується на час життя документа і скидається лише коли документ стає
+    порожнім (`doc.clear()` + `sync()`).
+  - **Авто-скрол.** Чиста функція `computeScrollToShow(viewport, target, marginPx)`
+    (`src/layout/scroll.ts`) повертає нові `{ scrollX, scrollY }` без зміни зуму лише при додаванні
+    нового фрейму тютора або відповіді (оновлення, зсуви кривих, вердикти, видалення й повторні
+    синки не скролять). Якщо ціль уже видима — повертає `null`; якщо більша за viewport — вирівнює
+    лівий верхній кут із відступом; якщо фрейм тютора і новий фрейм відповіді вміщуються разом —
+    показує обидва. Скрол миттєвий (автоматично узгоджується з `prefers-reduced-motion`) через
+    `updateScene({ appState: { scrollX, scrollY }, captureUpdate: CaptureUpdateAction.NEVER })`,
+    тому не потрапляє в undo і тримає оверлеї синхронізованими через `onScrollChange`. Під час дії
+    студента (`pointerDown`, `newElement`, `editingTextElement`, `selectionElement`, `isResizing`,
+    `isRotating`, `selectedElementsAreBeingDragged`, `multiElement`) скрол відкладається до її
+    завершення і виконується один раз лише для останньої цілі; на `dispose()` відкладений скрол
+    скасовується.
+- **Межі.**
+  - Якщо `initializeScene` завершиться вже після додавання кількох екранів елементів, Excalidraw
+    скине `scrollX/scrollY` на `0, 0` (`guard()` відновлює елементи й файли, але не скролить
+    повторно, щоб не втручатися в «Очистити полотно»).
+  - Згортання/розгортання чату чи ресайз вікна не перебудовують уже намальований документ, доки
+    він не спорожніє.
+  - Скрол виконується миттєво без анімації переходу.

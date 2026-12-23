@@ -16,8 +16,11 @@ import {
 } from './answer';
 import { createBoardApi, type ExtendedBoardApi } from './api';
 import { BoardController } from './controller';
+import { INITIAL_BOARD_DATA } from './initial-data';
 import { installPenAddon, type PenAddon } from './pen/addon';
 import { VerdictOverlay, type PartialVerdictLabels } from './verdict';
+
+export { INITIAL_BOARD_DATA } from './initial-data';
 
 export type BoardTheme = 'light' | 'dark';
 
@@ -154,11 +157,16 @@ export function Board({
     // One controller and one onReady per Excalidraw instance: StrictMode re-runs effects, and
     // the tutor document must survive that. Only the window listeners of the pen are per-run.
     if (handle.current?.excalidraw !== excalidraw) {
-      const c = new BoardController(excalidraw);
+      const readContainerSize = () => {
+        const box = containerRef.current?.getBoundingClientRect();
+        return box && box.width > 0 && box.height > 0
+          ? { width: box.width, height: box.height }
+          : undefined;
+      };
+      const c = new BoardController(excalidraw, { getContainerSize: readContainerSize });
       controller.current = c;
       c.setCheckPending(pendingRef.current);
       c.sync();
-      excalidraw.setActiveTool({ type: 'freedraw' });
       const submitCheck = (frameId?: string) => c.submitCheck(frameId, onCheckRef.current);
       const showVerdict = (verdict: Verdict, frameId?: string) => c.showVerdict(verdict, frameId);
       const clearVerdict = (frameId: string) => c.clearVerdict(frameId);
@@ -185,6 +193,21 @@ export function Board({
     const onVisibilityChange = () => {
       controller.current?.pauseAnimationsIfHidden();
     };
+    const activePointers = new Set<number>();
+    const onPointerDown = (e: PointerEvent) => {
+      activePointers.add(e.pointerId);
+      controller.current?.setPointerDown(true);
+    };
+    const onPointerEnd = (e: PointerEvent) => {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size === 0) {
+        controller.current?.setPointerDown(false);
+      }
+    };
+    const onWindowBlur = () => {
+      activePointers.clear();
+      controller.current?.setPointerDown(false);
+    };
     const onResize = () => measureOffset();
     const resizeObserver =
       typeof ResizeObserver === 'function' && containerRef.current
@@ -193,11 +216,22 @@ export function Board({
     if (resizeObserver && containerRef.current) {
       resizeObserver.observe(containerRef.current);
     }
+    const captureOpts = { capture: true } as const;
+    window.addEventListener('pointerdown', onPointerDown, captureOpts);
+    window.addEventListener('pointerup', onPointerEnd, captureOpts);
+    window.addEventListener('pointercancel', onPointerEnd, captureOpts);
+    window.addEventListener('blur', onWindowBlur);
     window.addEventListener('resize', onResize);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('pointerdown', onPointerDown, captureOpts);
+      window.removeEventListener('pointerup', onPointerEnd, captureOpts);
+      window.removeEventListener('pointercancel', onPointerEnd, captureOpts);
+      window.removeEventListener('blur', onWindowBlur);
+      activePointers.clear();
+      controller.current?.setPointerDown(false);
       resizeObserver?.disconnect();
       controller.current?.cancelAllAnimations();
       pen.dispose();
@@ -208,6 +242,7 @@ export function Board({
     controller.current?.guard();
     controller.current?.deselectTutor(appState);
     controller.current?.notifyIfAnswerStrokesChanged();
+    controller.current?.flushPendingScroll(appState);
     setViewport((prev) =>
       prev.scrollX === appState.scrollX &&
       prev.scrollY === appState.scrollY &&
@@ -232,6 +267,7 @@ export function Board({
     >
       <Excalidraw
         excalidrawAPI={setExcalidraw}
+        initialData={INITIAL_BOARD_DATA}
         theme={effectiveTheme}
         langCode={langCode}
         aiEnabled={false}

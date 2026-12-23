@@ -34,7 +34,10 @@ export const MIN_H = DEFAULT_LAYOUT_OPTIONS.minFrameHeight;
 /** Widest item that fits into a frame. */
 export const CONTENT_W = FRAME_W - 2 * PAD;
 
-export function layoutBoard(frames: readonly FrameInput[]): Layout {
+export function layoutBoard(
+  frames: readonly FrameInput[],
+  viewportWidth: number = DEFAULT_LAYOUT_OPTIONS.viewportWidth,
+): Layout {
   const input: LayoutFrameInput[] = frames.map((f) => ({
     id: f.id,
     items: f.items.map((it) => ({
@@ -44,6 +47,6 @@ export function layoutBoard(frames: readonly FrameInput[]): Layout {
     })),
     answers: f.answerId ? [{ id: f.answerId, items: [] }] : [],
   }));
-  const res = layout(input, { viewportWidth: DEFAULT_LAYOUT_OPTIONS.viewportWidth });
+  const res = layout(input, { viewportWidth });
   return { frames: { ...res.frames }, items: { ...res.items } };
 }

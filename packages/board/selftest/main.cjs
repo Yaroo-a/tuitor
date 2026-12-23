@@ -213,6 +213,25 @@ async function runSelfTest(win) {
     const env = await B('env()');
     M.env = env;
 
+    // 0. Pen on start & wide (1280+) layout unchanged (BOARD-14).
+    const initialTool = await B('tool()');
+    const initialFrames = await B('sceneFrameRects()');
+    M.board14Start = { initialTool, initialFrames };
+    check('active tool is freedraw after initialisation completes', initialTool === 'freedraw', {
+      initialTool,
+    });
+    check(
+      'layout at 1280+ matches previous side-by-side positions',
+      initialFrames[ids.step] &&
+        initialFrames[ids.answer] &&
+        initialFrames[ids.step].x === 40 &&
+        initialFrames[ids.step].w === 560 &&
+        initialFrames[ids.answer].x === 648 &&
+        initialFrames[ids.answer].y === 40 &&
+        initialFrames[ids.answer].w === 480,
+      initialFrames,
+    );
+
     // 1. Tutor layer: added through BoardApi, locked, tagged.
     const t0 = await B('tutorSummary()');
     M.tutorInitial = t0;
@@ -1637,6 +1656,92 @@ async function runSelfTest(win) {
         changedUi.status === 'partial' &&
         changedUi.stale === true,
       M.board13VerdictChanged,
+    );
+
+    // 11j. Tool survival, resize stability, and narrow ~530 px layout + auto-scroll (BOARD-14).
+    const rectsBeforeResize = await B('sceneFrameRects()');
+    await B('setBoardWidth(530)');
+    await frames(wc, 6);
+    const rectsAfterResize = await B('sceneFrameRects()');
+    await B('setBoardWidth(null)');
+    await frames(wc, 6);
+    check(
+      'resize does not move existing elements',
+      JSON.stringify(rectsAfterResize) === JSON.stringify(rectsBeforeResize),
+      { beforeCount: Object.keys(rectsBeforeResize).length },
+    );
+
+    await B("setTool('hand')");
+    await frames(wc, 3);
+    await B(`addTutorFormula(${JSON.stringify('x + y = z')})`);
+    await frames(wc, 4);
+    const toolAfterSync = await B('tool()');
+    check('a tool chosen by the student survives a tutor sync', toolAfterSync === 'hand', {
+      toolAfterSync,
+    });
+
+    await B('resetTutorDoc()');
+    await B('setBoardWidth(530)');
+    await B('setZoom(1)');
+    await B('setScroll(0, 0)');
+    await frames(wc, 8);
+    await B(`addAnswerDemoFrame('freehand')`);
+    const narrowDemo = await B(`addAnswerDemoFrame('number')`);
+    await frames(wc, 6);
+    const narrowScene = await B('sceneFrameRects()');
+    const narrowTutor = narrowScene[narrowDemo.frameId];
+    const narrowAnswer = narrowScene[narrowDemo.answerId];
+    const narrowAnswerVp = await B(`rect(${JSON.stringify(narrowDemo.answerId)})`);
+    const narrowScroll = await B('scroll()');
+    const narrowZoom = await B('zoom()');
+    const narrowVp = await B('viewport()');
+    const narrowAlign = await B(`overlayAlignment(${JSON.stringify(narrowDemo.answerId)})`);
+    // Resize back to 1280 and trigger another sync: narrow elements must stay frozen.
+    await B('setBoardWidth(null)');
+    await frames(wc, 6);
+    await B(`addTextToFrame(${JSON.stringify(narrowDemo.frameId)}, 'Resize check')`);
+    await frames(wc, 4);
+    const afterWideSyncScene = await B('sceneFrameRects()');
+    const afterWideTutor = afterWideSyncScene[narrowDemo.frameId];
+    const afterWideAnswer = afterWideSyncScene[narrowDemo.answerId];
+    M.board14Narrow = {
+      narrowTutor,
+      narrowAnswer,
+      narrowAnswerVp,
+      narrowScroll,
+      narrowZoom,
+      narrowVp,
+      narrowAlign,
+      afterWideTutor,
+      afterWideAnswer,
+    };
+    check(
+      'at ~530 px width the new answer frame is stacked below and scrolled into view with aligned overlay; resize does not reflow it',
+      Boolean(
+        narrowTutor &&
+        narrowAnswer &&
+        narrowAnswerVp &&
+        narrowAnswer.x === narrowTutor.x &&
+        narrowAnswer.y > narrowTutor.y + narrowTutor.h &&
+        narrowTutor.x + narrowTutor.w <= 530 &&
+        narrowAnswer.x + narrowAnswer.w <= 530 &&
+        narrowScroll.y < 0 &&
+        narrowZoom === 1 &&
+        narrowAnswerVp.x >= 0 &&
+        narrowAnswerVp.x + narrowAnswerVp.w <= 530 &&
+        narrowAnswerVp.y >= 0 &&
+        narrowAnswerVp.y + narrowAnswerVp.h <= narrowVp.h &&
+        Math.abs(narrowAlign.dx) <= 1 &&
+        Math.abs(narrowAlign.dy) <= 1 &&
+        narrowAlign.scrolled.length === 0 &&
+        afterWideTutor &&
+        afterWideAnswer &&
+        afterWideTutor.x === narrowTutor.x &&
+        afterWideTutor.w === narrowTutor.w &&
+        afterWideAnswer.x === narrowAnswer.x &&
+        afterWideAnswer.w === narrowAnswer.w,
+      ),
+      M.board14Narrow,
     );
 
     // 12. Offline: zero network, Xiaolai neither shipped nor requested.

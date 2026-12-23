@@ -110,6 +110,7 @@ const lessons = new LessonHost({
   templatesDir: join(__dirname, 'lesson', 'templates'),
   promptsDir: join(__dirname, 'lesson', 'prompts'),
   drawOnBoard: createBrokerCommandHandler(boardCommands, rendererTarget, logger),
+  emitEvent: (event) => void eventBus.emit(event),
   logger,
 });
 
@@ -187,7 +188,7 @@ if (!app.requestSingleInstanceLock()) {
       createAppHandlers({
         configStore,
         boardCommands,
-        ...serviceHostAgentDeps(host),
+        ...serviceHostAgentDeps(host, lessons),
         ...lessonHostDeps(lessons),
       }),
       (event) => isTrustedIpcSender(event, paths, policy),

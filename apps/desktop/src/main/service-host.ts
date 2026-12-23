@@ -32,7 +32,7 @@ import type {
 import { BOARD_IPC_ADDRESS_ENV, BOARD_IPC_TOKEN_ENV } from './board-ipc-protocol.js';
 import { sendPush, type PushTarget } from './ipc.js';
 import { errorSummary, errorText, type Logger } from './logger.js';
-import { SessionTurns } from './session-turns.js';
+import { SessionTurns, type TurnHandle } from './session-turns.js';
 
 /** Name of our MCP server in `session/new`; permission policy allows only its tools. */
 export const TUTOR_MCP_SERVER_NAME = 'tutor';
@@ -384,7 +384,19 @@ export class ServiceHost {
     blocks: readonly PromptContentBlock[],
     kind: 'chat' | 'check' = 'chat',
   ): Promise<PromptResult> {
-    return this.#activeFor(sessionId).turns.run({ kind, blocks });
+    return this.queueTurn(sessionId, blocks, kind).result;
+  }
+
+  /**
+   * `prompt` for a caller that must recognise its own turn or take it back while it waits. Throws
+   * if the turn cannot be queued.
+   */
+  queueTurn(
+    sessionId: string,
+    blocks: readonly PromptContentBlock[],
+    kind: 'chat' | 'check',
+  ): TurnHandle {
+    return this.#activeFor(sessionId).turns.enqueue({ kind, blocks });
   }
 
   /**
@@ -405,7 +417,7 @@ export class ServiceHost {
 
   /** Cancels the running turn of any kind; the queue goes on with the next one. */
   async cancel(sessionId: string): Promise<{ cancelled: boolean }> {
-    await this.#activeFor(sessionId).session.cancel();
+    await this.#activeFor(sessionId).turns.cancelCurrent();
     return { cancelled: true };
   }
 

@@ -74,7 +74,7 @@
 | `lesson:start`         | `invoke` | `{ courseId, templateId?, mode?, title? }`          | `LessonStartResponse`  | Старт уроку (M1)                                                         |
 | `lesson:stop`          | `invoke` | `{ lessonId }`                                      | `{ saved }`            | Зупинка й збереження уроку                                               |
 | `lesson:check`         | `invoke` | `{ lessonId, taskId, frameId, confidence, answer }` | `{ verdict: Verdict }` | «Перевір»: код для структурованих, snapshot у main для `freehand`        |
-| `lesson:verdict`       | `push`   | `{ lessonId, verdict: Verdict }`                    | `null`                 | Пуш вердикту на оверлей дошки (включно з MCP `submit_verdict`)           |
+| `lesson:verdict`       | `push`   | `{ lessonId, verdict: Verdict }`                    | `null`                 | У M1 не надсилається; вердикт у відповіді `lesson:check` (ADR 0015)      |
 
 Main володіє шиною подій: renderer не може напряму емітити доменні події (наприклад `concept_mastered` чи `sync_done`), а лише надсилає типізовані команди через `invoke`.
 

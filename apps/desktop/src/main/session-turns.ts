@@ -33,7 +33,7 @@ export const DEFAULT_TURN_SETTLE_MS = 1000;
  */
 export const DEFAULT_FAILURE_PAUSE_MS = 100;
 
-export type TurnNotStartedCode = 'session_ended' | 'images_not_supported';
+export type TurnNotStartedCode = 'session_ended' | 'images_not_supported' | 'withdrawn';
 
 /** The agent did not receive this turn; sending it again is safe. The message is safe to show. */
 export class TurnNotStartedError extends Error {
@@ -55,6 +55,18 @@ export type TurnRequest =
     }
   | { readonly kind: 'chat' | 'check'; readonly blocks: readonly PromptContentBlock[] };
 
+/** A queued turn as its owner sees it. */
+export interface TurnHandle {
+  /** The id of this turn in `agent:turn`. */
+  readonly turnId: string;
+  /** Resolves when the turn finishes; rejects only if it never reached the agent. */
+  readonly result: Promise<PromptResult>;
+  /** The agent works on this very turn now and nobody has asked to cancel it. */
+  isRunning(): boolean;
+  /** Takes the turn out of the queue; `false` (and no effect) once it has started. */
+  withdraw(): boolean;
+}
+
 export interface SessionTurnsDeps {
   readonly session: AgentSession;
   readonly pushTurn: (payload: AgentTurnPayload) => void;
@@ -70,6 +82,7 @@ interface QueuedTurn {
   readonly result: Promise<PromptResult>;
   readonly resolve: (result: PromptResult) => void;
   readonly reject: (error: TurnNotStartedError) => void;
+  cancelRequested: boolean;
 }
 
 const LOG = 'session-turns';
@@ -92,21 +105,49 @@ export class SessionTurns {
   }
 
   /** Queues a turn; resolves when it finishes, rejects only if it never reached the agent. */
-  run(request: TurnRequest): Promise<PromptResult> {
-    if (this.#closed) return Promise.reject(sessionEnded());
+  async run(request: TurnRequest): Promise<PromptResult> {
+    return this.enqueue(request).result;
+  }
+
+  /** Queues a turn and returns its handle; throws `TurnNotStartedError` if it cannot be queued. */
+  enqueue(request: TurnRequest): TurnHandle {
+    if (this.#closed) throw sessionEnded();
     if (
       request.blocks.some((block) => block.type === 'image') &&
       !this.#deps.session.capabilities.imagePrompts
     ) {
-      return Promise.reject(
-        new TurnNotStartedError('images_not_supported', 'the agent does not accept images'),
-      );
+      throw new TurnNotStartedError('images_not_supported', 'the agent does not accept images');
     }
     const turnId = (this.#deps.createTurnId ?? randomUUID)();
     const { promise, resolve, reject } = deferred<PromptResult>();
-    this.#queue.push({ turnId, request, result: promise, resolve, reject });
+    const turn: QueuedTurn = {
+      turnId,
+      request,
+      result: promise,
+      resolve,
+      reject,
+      cancelRequested: false,
+    };
+    this.#queue.push(turn);
     this.#pump();
-    return promise;
+    return {
+      turnId,
+      result: promise,
+      isRunning: () => this.#current === turn && !turn.cancelRequested,
+      withdraw: () => {
+        const index = this.#queue.indexOf(turn);
+        if (index === -1) return false;
+        this.#queue.splice(index, 1);
+        reject(new TurnNotStartedError('withdrawn', 'the turn was withdrawn before it started'));
+        return true;
+      },
+    };
+  }
+
+  /** Asks the agent to stop the running turn of any kind; the queue goes on with the next one. */
+  cancelCurrent(): Promise<void> {
+    if (this.#current) this.#current.cancelRequested = true;
+    return this.#deps.session.cancel();
   }
 
   /**

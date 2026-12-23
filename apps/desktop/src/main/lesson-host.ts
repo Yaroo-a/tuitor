@@ -1,7 +1,8 @@
 // The one active lesson of the app (SHELL-08, ADR 0015): owns its `LessonRunner`, starts and stops
 // it with the agent session, and executes the tool calls that arrive from our MCP process.
 //
-// Tool calls of a lesson run strictly one after another, each as one operation:
+// Tool calls of a lesson (all but `submit_verdict`) run strictly one after another, each as one
+// operation:
 //   preflight in the runner -> draw through the broker -> report to the runner.
 // - A call can be refused only before drawing; then nothing appears on the board.
 // - After drawing the model always gets success, even if the runner rejects the report.
@@ -9,9 +10,10 @@
 //   `agent_turn` before its turn leaves the queue, so its phase alone is not enough. A report is
 //   dropped when the turn that asked for the drawing is over.
 // - A call has one deadline from its arrival, waiting included, below the wait of the MCP side.
+//   With almost no time left nothing is drawn: the board would time out in an unknown state.
 //
-// A lesson outlives its CLI: after `process_exit` it stays until it is stopped or replaced by the
-// next start, so code-checked answers need no agent (SHELL-09).
+// A lesson outlives its CLI: after `process_exit` it stays until it is stopped or a new lesson has
+// really started, so code-checked answers need no agent. Checks live in `lesson-check.ts`.
 //
 // Leaks (ADR 0014): tool inputs carry the reference answer, hints and rubric. Logs and errors hold
 // codes and tool names only. No `electron` import: unit-tested with a fake session.
@@ -20,8 +22,11 @@ import {
   parseToolInput,
   primitiveKind,
   type AppConfig,
+  type AppEvent,
   type BoardCommand,
   type BoardCommandResult,
+  type LessonCheckRequest,
+  type LessonCheckResponse,
   type LessonStartRequest,
   type LessonStartResponse,
   type LessonStopResponse,
@@ -30,6 +35,7 @@ import {
   type ToolResultReport,
 } from '@tutor/contracts';
 import {
+  buildCheckPrompt,
   buildStagePrompt,
   buildSystemPrompt,
   LessonRunner,
@@ -43,41 +49,34 @@ import {
 import type { HostToolName, HostToolResult } from '@tutor/mcp-server';
 import { DEFAULT_BOARD_COMMAND_TIMEOUT_MS } from './board-command-broker.js';
 import { BOARD_TIMEOUT_TEXT, type BoardCommandHandler } from './board-ipc-server.js';
+import { LessonChecks } from './lesson-check.js';
+import { invalidInput, LessonHostError, toolRefusal, type Refusal } from './lesson-errors.js';
 import { errorSummary, type Logger } from './logger.js';
 import { ServiceHostError, TUTOR_MCP_SERVER_NAME, type ServiceHost } from './service-host.js';
 
 /** Template used when `lesson:start` names none: `<templatesDir>/default.json`. */
 export const DEFAULT_LESSON_TEMPLATE_ID = 'default';
 
-export type LessonHostErrorCode =
-  | 'lesson_active'
-  | 'no_lesson'
-  | 'unknown_course'
-  | 'template_error'
-  | 'start_cancelled'
-  | 'session_failed';
-
-/** Safe-to-show error (no paths, no lesson content). */
-export class LessonHostError extends Error {
-  constructor(
-    readonly code: LessonHostErrorCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'LessonHostError';
-  }
-}
+/** Below this share of the time limit a board command is not sent any more. */
+const MIN_DRAW_TIME_SHARE = 0.1;
 
 export interface LessonHostDeps {
   readonly host: Pick<
     ServiceHost,
-    'startSession' | 'stopSession' | 'stageSession' | 'currentTurn' | 'activeSessionId'
+    | 'startSession'
+    | 'stopSession'
+    | 'stageSession'
+    | 'queueTurn'
+    | 'currentTurn'
+    | 'activeSessionId'
   >;
   readonly getConfig: () => AppConfig;
   readonly templatesDir: string;
   readonly promptsDir: string;
   /** Draws on the board (in production: broker -> renderer). */
   readonly drawOnBoard: BoardCommandHandler;
+  /** The event bus. */
+  readonly emitEvent: (event: AppEvent) => void;
   readonly logger: Logger;
   /** Limit of one tool call from its arrival. Default: the broker timeout. */
   readonly toolTimeoutMs?: number;
@@ -86,12 +85,13 @@ export interface LessonHostDeps {
 interface RunningLesson {
   readonly sessionId: string;
   readonly runner: LessonRunner;
+  readonly checks: LessonChecks;
 }
 
-/** Exists from the start request on, so a second start is refused at once. */
 interface Lesson {
   readonly id: string;
-  stopped: boolean;
+  /** Aborted when the lesson ends; the reason is a `LessonHostError`. */
+  readonly end: AbortController;
   running: RunningLesson | null;
   /** End of the last queued tool call. */
   tail: Promise<unknown>;
@@ -103,12 +103,15 @@ interface LessonMaterial {
   readonly prompts: TutorPromptTexts;
 }
 
-interface Refusal {
-  readonly code: string;
-  readonly message: string;
-}
-
 const LOG = 'lesson-host';
+
+/** Only to prove at the start that the check prompt can be filled in. */
+const SAMPLE_CHECK: Parameters<typeof buildCheckPrompt>[1] = {
+  taskId: 'task',
+  frameId: 'frame',
+  taskPrompt: 'task',
+  confidence: 'unsure',
+};
 
 const NO_LESSON: Refusal = { code: 'no_active_lesson', message: 'No lesson is active.' };
 const NO_STAGE_TURN: Refusal = {
@@ -119,8 +122,11 @@ const NO_STAGE_TURN: Refusal = {
 
 export class LessonHost {
   readonly #deps: LessonHostDeps;
+  /** The lesson that has started; its agent session may be dead. */
   #lesson: Lesson | null = null;
-  #stopping: { readonly lessonId: string; readonly done: Promise<void> } | null = null;
+  /** Exists from the start request on, so a second start is refused at once. */
+  #starting: Lesson | null = null;
+  #stopping: { readonly lessonId: string | undefined; readonly done: Promise<void> } | null = null;
 
   constructor(deps: LessonHostDeps) {
     this.#deps = deps;
@@ -129,9 +135,10 @@ export class LessonHost {
   /**
    * Checks the course, template and prompts, then starts the agent session and the practical
    * stage. Resolves when the stage turn is queued, not when it ends: progress is in `agent:turn`.
+   * A lesson whose CLI died is replaced only by a start that succeeds.
    */
   async start(request: LessonStartRequest): Promise<LessonStartResponse> {
-    if (this.#lesson && !this.#hasDeadSession(this.#lesson)) {
+    if (this.#starting || (this.#lesson && !this.#hasDeadSession(this.#lesson))) {
       throw new LessonHostError('lesson_active', 'a lesson is already active');
     }
     const course = this.#deps.getConfig().courses.find((c) => c.id === request.courseId);
@@ -139,11 +146,11 @@ export class LessonHost {
 
     const lesson: Lesson = {
       id: randomUUID(),
-      stopped: false,
+      end: new AbortController(),
       running: null,
       tail: Promise.resolve(),
     };
-    this.#lesson = lesson;
+    this.#starting = lesson;
     try {
       const context: LessonPromptContext = {
         topic: request.title ?? course.title,
@@ -152,9 +159,19 @@ export class LessonHost {
       const material = await this.#loadMaterial(request, context);
       this.#assertNotStopped(lesson);
       const { sessionId, runner } = await this.#startSession(lesson, material, context);
-      const { template, stage } = material;
+      this.#assertNotStopped(lesson);
+      const { template, stage, prompts } = material;
+      this.#lesson?.end.abort(lessonStopped());
+      this.#lesson = lesson;
       this.#deps.logger.info(LOG, `lesson ${lesson.id} started (template ${template.id})`);
-      this.#runStage(lesson, runner, stage.id);
+      const { host, drawOnBoard, emitEvent, logger } = this.#deps;
+      const checks = new LessonChecks({
+        ...{ lessonId: lesson.id, courseId: course.id, sessionId, runner, prompts },
+        ...{ host, board: drawOnBoard, emitEvent, logger },
+        stageEnded: this.#runStage(lesson, runner, stage.id),
+        lessonEnded: lesson.end.signal,
+      });
+      lesson.running = { sessionId, runner, checks };
       return {
         lessonId: lesson.id,
         sessionId,
@@ -165,15 +182,19 @@ export class LessonHost {
         stageIndex: template.stages.indexOf(stage),
         stageCount: template.stages.length,
       };
-    } catch (error) {
-      if (this.#lesson === lesson) this.#lesson = null;
-      throw error;
+    } finally {
+      if (this.#starting === lesson) this.#starting = null;
     }
   }
 
   /** `lesson:stop`. Resolves when the CLI is gone; repeating it while it stops is fine. */
   async stopLesson(lessonId: string): Promise<LessonStopResponse> {
-    if (this.#lesson?.id === lessonId) await this.stop();
+    const lesson = this.#lesson;
+    if (lesson?.id === lessonId && this.#starting) {
+      // The session belongs to the lesson that is starting; the old one has none.
+      lesson.end.abort(lessonStopped());
+      this.#lesson = null;
+    } else if (lesson?.id === lessonId) await this.stop();
     else if (this.#stopping?.lessonId === lessonId) await this.#stopping.done;
     else throw new LessonHostError('no_lesson', 'no such active lesson');
     // Saving a lesson is LESSON-04.
@@ -183,18 +204,38 @@ export class LessonHost {
   /** Ends the lesson in any state (starting too); used when the window closes or reloads. */
   stop(): Promise<void> {
     const lesson = this.#lesson;
-    if (!lesson) return this.#stopping?.done ?? Promise.resolve();
-    lesson.stopped = true;
+    const starting = this.#starting;
+    if (!lesson && !starting) return this.#stopping?.done ?? Promise.resolve();
     this.#lesson = null;
+    this.#starting = null;
+    for (const ended of [lesson, starting]) ended?.end.abort(lessonStopped());
     const stopping = {
-      lessonId: lesson.id,
+      lessonId: lesson?.id,
       done: this.#deps.host.stopSession().finally(() => {
         if (this.#stopping === stopping) this.#stopping = null;
       }),
     };
     this.#stopping = stopping;
-    this.#deps.logger.info(LOG, `lesson ${lesson.id} stopping`);
+    this.#deps.logger.info(LOG, `lesson ${(lesson ?? starting)?.id} stopping`);
     return stopping.done;
+  }
+
+  /** `lesson:check`; rejects with a `LessonHostError` only and never hangs. */
+  async check(request: LessonCheckRequest): Promise<LessonCheckResponse> {
+    const lesson = this.#lesson;
+    if (!lesson?.running || lesson.id !== request.lessonId) {
+      throw new LessonHostError('no_lesson', 'no such active lesson');
+    }
+    return lesson.running.checks.check(request);
+  }
+
+  /**
+   * "Stop" of the student (`agent:cancel`): ends a check that still waits, before its turn exists
+   * too. The running turn is cancelled by `ServiceHost.cancel`; queued chat turns stay.
+   */
+  cancelCheck(sessionId: string): void {
+    const running = this.#lesson?.running;
+    if (running?.sessionId === sessionId) running.checks.cancel();
   }
 
   /** A board command from the MCP process. */
@@ -203,24 +244,28 @@ export class LessonHost {
       (lesson, remainingMs) => this.#draw(lesson, command, remainingMs),
       (refusal) => boardRefusal(refusal),
       { ok: false, error: { code: 'timeout', message: BOARD_TIMEOUT_TEXT } },
+      MIN_DRAW_TIME_SHARE,
     );
   }
 
   /** A host tool call from the MCP process; `input` is not validated yet. */
   handleTool(toolName: HostToolName, input: unknown): Promise<HostToolResult> {
-    if (toolName === 'submit_verdict') {
-      return Promise.resolve(
-        toolRefusal({
-          code: 'not_implemented',
-          message: 'Checking student answers is not available yet. Do not repeat this call.',
-        }),
-      );
-    }
+    if (toolName === 'submit_verdict') return Promise.resolve(this.#submitVerdict(input));
     return this.#enqueue<HostToolResult>(
       (lesson) => this.#setMicroTask(lesson, input),
       (refusal) => toolRefusal(refusal),
       toolRefusal({ code: 'timeout', message: 'The app did not run the call in time.' }),
     );
+  }
+
+  /**
+   * Not queued behind drawings: a verdict belongs to the turn that runs when the call arrives, and
+   * behind a slow drawing it could wait until the turn of a newer check.
+   */
+  #submitVerdict(input: unknown): HostToolResult {
+    const lesson = this.#lesson;
+    if (!lesson?.running || this.#hasDeadSession(lesson)) return toolRefusal(NO_LESSON);
+    return lesson.running.checks.submitVerdict(input);
   }
 
   /** The agent process is gone; only code-checked answers still work in such a lesson. */
@@ -244,6 +289,7 @@ export class LessonHost {
       // A broken prompt file must fail here, before the CLI starts.
       buildSystemPrompt(prompts, template, context);
       buildStagePrompt(prompts, template, stage);
+      buildCheckPrompt(prompts, SAMPLE_CHECK);
       if (request.mode !== undefined && request.mode !== template.mode) {
         throw new LessonHostError('template_error', 'the lesson template is for another mode');
       }
@@ -261,7 +307,7 @@ export class LessonHost {
     lesson: Lesson,
     { template, prompts }: LessonMaterial,
     context: LessonPromptContext,
-  ): Promise<RunningLesson> {
+  ): Promise<Pick<RunningLesson, 'sessionId' | 'runner'>> {
     const { host } = this.#deps;
     try {
       const sessionId = await host.startSession();
@@ -276,8 +322,7 @@ export class LessonHost {
         mcpServerName: TUTOR_MCP_SERVER_NAME,
         lessonId: lesson.id,
       });
-      lesson.running = { sessionId, runner };
-      return lesson.running;
+      return { sessionId, runner };
     } catch (error) {
       if (error instanceof LessonHostError) throw error;
       if (error instanceof ServiceHostError && error.code === 'start_cancelled') {
@@ -289,12 +334,12 @@ export class LessonHost {
   }
 
   #assertNotStopped(lesson: Lesson): void {
-    if (lesson.stopped) throw startCancelled();
+    if (lesson.end.signal.aborted) throw startCancelled();
   }
 
-  #runStage(lesson: Lesson, runner: LessonRunner, stageId: string): void {
+  #runStage(lesson: Lesson, runner: LessonRunner, stageId: string): Promise<void> {
     const { logger } = this.#deps;
-    runner.runStage(stageId).then(
+    return runner.runStage(stageId).then(
       ({ phase, stallReason }) => {
         const reason = stallReason === null ? '' : ` (${stallReason})`;
         logger.info(LOG, `lesson ${lesson.id}: stage ended as ${phase}${reason}`);
@@ -307,23 +352,26 @@ export class LessonHost {
 
   /**
    * Runs `operation` after the lesson's earlier tool calls. `late` is the answer when the time was
-   * used up by waiting: the operation then never starts.
+   * used up by waiting: the operation then never starts. `minTimeShare` is the part of the limit it
+   * needs at least.
    */
   #enqueue<T>(
     operation: (lesson: RunningLesson, remainingMs: number) => Promise<T> | T,
     refuse: (refusal: Refusal) => T,
     late: T,
+    minTimeShare = 0,
   ): Promise<T> {
     const lesson = this.#lesson;
     if (!lesson) return Promise.resolve(refuse(NO_LESSON));
-    const deadline = Date.now() + (this.#deps.toolTimeoutMs ?? DEFAULT_BOARD_COMMAND_TIMEOUT_MS);
+    const limitMs = this.#deps.toolTimeoutMs ?? DEFAULT_BOARD_COMMAND_TIMEOUT_MS;
+    const deadline = Date.now() + limitMs;
     const result = lesson.tail.then(() => {
       const { running } = lesson;
       if (this.#lesson !== lesson || !running || this.#hasDeadSession(lesson)) {
         return refuse(NO_LESSON);
       }
       const remainingMs = deadline - Date.now();
-      return remainingMs > 0 ? operation(running, remainingMs) : late;
+      return remainingMs > limitMs * minTimeShare ? operation(running, remainingMs) : late;
     });
     lesson.tail = result.catch(() => undefined);
     return result;
@@ -427,17 +475,13 @@ function refusalOf(
   return outcome.accepted ? null : { code: outcome.code, message: outcome.message };
 }
 
-function invalidInput(toolName: string): Refusal {
-  return { code: 'invalid_input', message: `Invalid input for ${toolName}.` };
-}
-
 /** The board contract has a closed list of codes, so the exact one goes into the text. */
 function boardRefusal({ code, message }: Refusal): BoardCommandResult {
   return { ok: false, error: { code: 'invalid_input', message: `${message} (${code})` } };
 }
 
-function toolRefusal({ code, message }: Refusal): HostToolResult {
-  return { ok: false, error: { code, message } };
+function lessonStopped(): LessonHostError {
+  return new LessonHostError('lesson_stopped', 'the lesson has ended');
 }
 
 function startCancelled(): LessonHostError {

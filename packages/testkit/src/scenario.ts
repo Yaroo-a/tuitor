@@ -28,6 +28,10 @@ const Tool = z.strictObject({
   /** MCP server name as passed in `session/new` (config, never hardcoded in the agent). */
   server: Name.default('tutor'),
   name: Name,
+  /**
+   * Arguments of the call. A value `{ "$from": "board_add_frame.id" }` is replaced by that field
+   * of the latest result of that tool in this agent process (the app numbers board elements).
+   */
   input: z.record(z.string(), z.unknown()).default({}),
   /** Ask the client for permission first (`session/request_permission`). */
   permission: z.boolean().default(true),
@@ -115,25 +119,39 @@ export const Turn = z.strictObject({
 });
 export type Turn = z.infer<typeof Turn>;
 
-export const SessionScenario = z.strictObject({
-  /** Never answer `initialize`. */
-  hangOnInitialize: z.boolean().default(false),
-  /** Advertise image prompts (`promptCapabilities.image`). */
-  imagePrompts: z.boolean().default(true),
-  /** `session/new` fails this many times (all times if omitted), then succeeds. */
-  newError: z
-    .strictObject({
-      code: z.int(),
-      message: z.string().max(2000),
-      data: z.unknown().optional(),
-      times: z.int().min(1).optional(),
-    })
-    .optional(),
-  /** Mode reported by `session/new`; `null` = the agent reports no modes at all. */
-  startMode: z.enum(['default', 'auto']).nullable().default('default'),
-  /** Quota meters pushed right after `session/new` (Claude does this unasked). */
-  quotaOnStart: z.array(z.record(z.string(), z.unknown())).max(10).optional(),
-});
+export const SessionMode = z.enum(['default', 'auto', 'plan']);
+
+export const SessionScenario = z
+  .strictObject({
+    /** Never answer `initialize`. */
+    hangOnInitialize: z.boolean().default(false),
+    /** Advertise image prompts (`promptCapabilities.image`). */
+    imagePrompts: z.boolean().default(true),
+    /** `session/new` fails this many times (all times if omitted), then succeeds. */
+    newError: z
+      .strictObject({
+        code: z.int(),
+        message: z.string().max(2000),
+        data: z.unknown().optional(),
+        times: z.int().min(1).optional(),
+      })
+      .optional(),
+    /** Mode reported by `session/new`; `null` = the agent reports no modes at all. */
+    startMode: SessionMode.nullable().default('default'),
+    /** Modes the agent offers. `["auto"]` = an agent that cannot be switched to `default`. */
+    modes: z.array(SessionMode).min(1).default(['default', 'auto', 'plan']),
+    /**
+     * Start a helper process that ignores SIGTERM (like a helper of a real agent CLI) and log its
+     * pid, so a test can check that the whole process tree is gone.
+     */
+    grandchild: z.boolean().default(false),
+    /** Quota meters pushed right after `session/new` (Claude does this unasked). */
+    quotaOnStart: z.array(z.record(z.string(), z.unknown())).max(10).optional(),
+  })
+  .refine((s) => s.startMode === null || s.modes.includes(s.startMode), {
+    message: 'startMode must be one of modes',
+    path: ['startMode'],
+  });
 export type SessionScenario = z.infer<typeof SessionScenario>;
 
 export const Scenario = z.strictObject({

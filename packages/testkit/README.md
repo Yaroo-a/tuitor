@@ -53,17 +53,22 @@ in-memory `AgentSession` для юніт-тестів; мок MCP-сервера
 | `crash` | `exitCode`                                                                      | процес агента вмирає                                                                                                    |
 
 `tool`: `permission: false` — без запиту дозволу; `call: "emulate"` — лише події, без MCP (потрібен `output`);
+Значення `{ "$from": "board_add_frame.id" }` в `input` замінюється на поле останнього результату цього інструмента
+(id елементів дошки видає застосунок); невідоме посилання — невдалий виклик.
 `foreign: true` — чужий інструмент, чия назва в заголовку підробляє нашу (дозвіл має бути відхилений).
 Відхилений дозвіл дає `tool_call_update` зі статусом `failed`, MCP не викликається.
 
 ### Сесія (`session`)
 
 `hangOnInitialize`, `imagePrompts` (=true), `newError { code, message, data, times }` (збій `session/new`, `times` разів
-або завжди), `startMode` (`default` | `auto` | `null` — без режимів), `quotaOnStart`. `identity`: `agy` або `claude`
+або завжди), `startMode` (`default` | `auto` | `plan` | `null` — без режимів), `modes` (які режими агент пропонує;
+`["auto"]` — переключити на `default` неможливо), `grandchild` (помічник, що ігнорує SIGTERM; його pid у лозі
+`grandchild`), `quotaOnStart`. Кожен успішний `session/new` отримує новий `sessionId` (`fake-session-1`, `-2`, …), також
+у новому процесі того самого сценарію; ходи (`turns`) у новому процесі починаються спочатку. `identity`: `agy` або `claude`
 (формат ідентичності інструмента: `mcp(server/tool)` у заголовку чи `_meta.claudeCode.toolName`).
 
 Готові приклади: `scenarios/` (`lesson-basic`, `rate-limit`, `auth-required`, `hang-then-cancel`, `crash`,
-`foreign-tool`).
+`foreign-tool`, `claude-auto`, `grandchild`).
 
 ## Використання
 

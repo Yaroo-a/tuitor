@@ -29,9 +29,11 @@ export function startClient(
     permission?: 'allow' | 'reject';
     tools?: string[];
     mcpEnv?: acp.EnvVariable[];
+    /** Run the command of an existing agent again (a second process of one scenario). */
+    agent?: FakeAgent;
   } = {},
 ): TestClient {
-  const agent = createFakeAgent(scenario);
+  const agent = options.agent ?? createFakeAgent(scenario);
   const proc = spawn(agent.command.command, agent.command.args, {
     stdio: ['pipe', 'pipe', 'inherit'],
   });

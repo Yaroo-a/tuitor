@@ -1,0 +1,5 @@
+{
+  "description": "The agent starts a helper that ignores SIGTERM and then never answers: stopping the session must remove the whole process tree.",
+  "session": { "grandchild": true },
+  "turns": [{ "steps": [{ "do": "say", "text": "Думаю…" }, { "do": "hang" }] }]
+}

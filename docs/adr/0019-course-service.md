@@ -21,3 +21,8 @@ ADR 0017 описує канали й дані курсів. Лишалось в
 - INGEST-02…06 реєструють адаптери; доти жодне джерело не синхронізується.
 - SQL по `material_files`, `material_sources`, `source_state` лежить у main (`courses/material-store.ts`); STORE може забрати його в репозиторії.
 - `material:update` пише лише `material_files`: пошук (STORE-02) має враховувати `hidden` і `kind_override` звідти.
+
+## Доповнення (SHELL-13)
+
+- `courses` прибрано з `AppConfigPatch`: `config:update` замінював увесь список, тож стара копія в renderer могла прибрати курс. Курси змінюють лише `course:*` і `source:*`.
+- Додано код `sync_not_supported`: `source:sync` відмовляє ним, коли названий вид джерела синхронізувати нічим, замість `accepted: false`, який не відрізнити від «нема чого синхронізувати».

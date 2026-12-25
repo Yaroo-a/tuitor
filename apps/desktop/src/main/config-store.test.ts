@@ -11,7 +11,6 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  AppConfig,
   ConfigLoadErrorState,
   DEFAULT_APP_CONFIG,
   RedactedAppConfig,
@@ -164,28 +163,15 @@ describe('ConfigStore update & atomic persistence', () => {
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps sources, colour and archive flag when the renderer patches courses', () => {
+  it('refuses courses in a patch: a stale list cannot remove a course', () => {
     const file = makeConfigPath();
-    const sources = [{ id: 'f', kind: 'folder', path: '/home/s/course', autosync: false }];
-    const course = { id: 'c1', title: 'One', moodleCourseId: '7', color: '#112233', sources };
-    writeFileSync(file, JSON.stringify({ courses: [{ ...course, archived: true }] }));
+    const content = JSON.stringify({ courses: [{ id: 'c1', title: 'One' }] });
+    writeFileSync(file, content);
     const store = new ConfigStore(file, { logError: vi.fn() });
     store.load();
-    const echoed = store.getRedactedConfig().courses.map((c) => ({ ...c, title: 'Two' }));
-    expect(store.update({ courses: echoed }).courses[0]).toMatchObject({
-      title: 'Two',
-      color: '#112233',
-      archived: true,
-    });
-    // The old field is written as a source, next to those the course had.
-    const moved = [
-      { id: 'moodle', kind: 'moodle', moodleCourseId: '7', autosync: false },
-      ...sources,
-    ];
-    const written = AppConfig.parse(JSON.parse(readFileSync(file, 'utf8')));
-    expect(written.courses[0]?.sources).toEqual(moved);
-    expect(written.courses[0]).not.toHaveProperty('moodleCourseId');
-    expect(() => store.update({ courses: [{ ...echoed[0], sources }] })).toThrow(ConfigError);
+    expect(() => store.update({ courses: [] })).toThrow(ConfigError);
+    expect(store.getConfig().courses).toHaveLength(1);
+    expect(readFileSync(file, 'utf8')).toBe(content);
   });
 
   it('keeps penless across a patch of another field', () => {

@@ -459,6 +459,7 @@ e2e за критерієм M1 + чекліст ручного прогону з
 **CONTRACT-14 · Moodle connection channels** — architect · M2 · S · CONTRACT-11, INGEST-02
 (ревʼю CONTRACT-11) Перший вхід у Moodle і вибір курсу Moodle під час створення курсу; без паролів і cookie в renderer. Окремий `contract-change`.
 - [ ] стан входу й список курсів доступні майстру нового курсу; помилка входу має код
+- [ ] (CONTRACT-11) `MoodleUrl` у `config.ts` не пропускає логін і пароль у формах на кшталт `https:///user:pass@host`
 
 **SHELL-04 · Hotkeys + external tools detection** — architect · M2 · S · SHELL-02
 Хоткеї з конфігу («Перевір», undo, згорнути чат); детекція yt-dlp, LibreOffice, Playwright-браузера, CLI агентів → статус у UI.
@@ -482,6 +483,7 @@ e2e за критерієм M1 + чекліст ручного прогону з
 (ревʼю CONTRACT-10) `LessonHost` надсилає `lesson:state` зі стану раннера; доповнити ADR 0016: підписка до `lesson:start`, очищення після `lesson:stop`, фільтр за `lessonId`.
 - [ ] стан оновлюється після кожного етапу, кроку, задачі й підказки
 - [ ] тест: у надісланому стані немає відповіді під жодною назвою поля; зрозуміло, що задачу вже здано
+- [ ] (CONTRACT-13) справжній обробник `lesson:hint` замість заглушки, текст і рівень із раннера
 
 **BOARD-15 · Board chrome for the lesson mockup** — board-engine · M2 · M · BOARD-14, CONTRACT-10
 (макет v7; п.26, 32) «Перевір» і впевненість виходять із фрейму відповіді, відправку викликає хост; панель властивостей пера лишається розгорнутою ліворуч, меню Excalidraw виходить із дошки (п.32); місце під компактну кнопку «План уроку» у верхній смузі.
@@ -527,6 +529,7 @@ Usage-індикатор, якщо провайдер віддає; детекц
 - [ ] (ревʼю SHELL-09) `limit_reached` під час етапу чи перевірки дає подію в шину; опис `lesson:verdict` у `packages/contracts/src/ipc.ts` оновлено (окремий `contract-change`)
 - [ ] (QA-02) після помилки ходу й до події `process_exit` новий урок не відхиляється з `lesson_active`: зараз є коротке вікно (`apps/desktop/src/main/lesson-host.ts`, `packages/agent-bridge/src/session.ts`); частина в main — architect
 - [ ] (QA-02) тести `agent-bridge` не падають на Windows з `EBUSY` під час прибирання тимчасової теки (`test/helpers.ts`)
+- [ ] (UI-15) невдалий `lesson:start` повертає причину (потрібен вхід, ліміт, немає CLI), щоб меню «Я» і чат її показали
 
 **STORE-02 · FTS index + search API** — data-ingest · M2 · M · STORE-01, INGEST-01
 Індексація тексту слайдів (по сторінках), транскриптів, нотаток, завдань; інкрементальна переіндексація; API пошуку з посиланням на файл/сторінку.

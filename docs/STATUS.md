@@ -60,9 +60,9 @@
 | QA-01 | Testkit: fake ACP agent + e2e harness | qa | M1 | M | CONTRACT-04, SHELL-01 | done | PR #23 |
 | QA-02 | M1 vertical slice e2e | qa | M1 | S | AGENT-05, UI-02, LESSON-01, SHELL-03, UI-12, SHELL-06, SHELL-09, UI-14, BOARD-14 | review | tuitor#28 змерджено; лишився ручний урок людини (docs/qa/m1-manual.md) |
 | CONTRACT-10 | Lesson screen contracts | architect | M2 | S | CONTRACT-09 | done | tuitor#32 |
-| CONTRACT-11 | Courses and sources | architect | M2 | M | CONTRACT-09 | in-progress | tuitor#36: виправлення після ревʼю |
-| CONTRACT-12 | Chat outside a lesson | architect | M2 | S | CONTRACT-10 | in-progress | architect |
-| CONTRACT-13 | Hint request | architect | M2 | S | CONTRACT-10 | in-progress | architect, після CONTRACT-11 |
+| CONTRACT-11 | Courses and sources | architect | M2 | M | CONTRACT-09 | review | tuitor#36: повторне ревʼю |
+| CONTRACT-12 | Chat outside a lesson | architect | M2 | S | CONTRACT-10 | review | tuitor#37 |
+| CONTRACT-13 | Hint request | architect | M2 | S | CONTRACT-10 | review | tuitor#38 |
 | CONTRACT-14 | Moodle connection channels | architect | M2 | S | CONTRACT-11, INGEST-02 | todo |  |
 | SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | todo |  |
 | SHELL-10 | Course and source service | architect | M2 | M | CONTRACT-11, SHELL-03 | todo |  |

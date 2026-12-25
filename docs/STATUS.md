@@ -68,7 +68,7 @@
 | CONTRACT-16 | Tool identity of agy 1.6 | architect | M1 | S | CONTRACT-15 | in-progress | agy 1.6 permission format |
 | SHELL-14 | Window size with enlarged text | architect | M1 | S | SHELL-13 | todo |  |
 | SHELL-15 | Tutor language in lessons | architect | M2 | S | LESSON-11, SHELL-14 | todo |  |
-| CONTRACT-17 | Contracts for the approved design | architect | M2 | M | CONTRACT-15, SHELL-13 | todo |  |
+| CONTRACT-17 | Contracts for the approved design | architect | M2 | M | CONTRACT-15, SHELL-13 | in-progress | Antigravity |
 | CONTRACT-18 | Experience contracts | architect | M2 | S | CONTRACT-17 | todo |  |
 | CONTRACT-19 | Pet character, approach and voice | architect | M2 | S | CONTRACT-17 | todo |  |
 | SHELL-16 | Delete a course | architect | M2 | S | CONTRACT-17 | todo |  |
@@ -108,7 +108,7 @@
 | UI-06 | Materials & lesson history | ui-pet | M2 | M | UI-16, STORE-02, LESSON-04 | todo |  |
 | UI-15 | App shell and navigation | ui-pet | M2 | M | UI-14 | done | tuitor#33 |
 | UI-20 | Design foundation | ui-pet | M2 | M | UI-15 | done | tuitor#39 |
-| UI-21 | Interface in Ukrainian and English | ui-pet | M2 | M | UI-20, CONTRACT-15 | todo |  |
+| UI-21 | Interface in Ukrainian and English | ui-pet | M2 | M | UI-20, CONTRACT-15 | in-progress |  |
 | UI-22 | Landscape and course cards | ui-pet | M2 | M | UI-20, CONTRACT-17 | todo |  |
 | UI-23 | Experience bar and rules | ui-pet | M2 | S | UI-22, LEARN-08 | todo |  |
 | UI-16 | Course page | ui-pet | M2 | S | UI-04, SHELL-16 | todo |  |

@@ -15,7 +15,7 @@ export const SAVED_BOARD_VERSION = 1;
 
 // --- Student elements -------------------------------------------------------------------------
 // Loose objects: fields we do not check are kept. Checked is what Excalidraw reads without a
-// fallback. Points are checked by hand: a lesson has hundreds of thousands of numbers.
+// fallback, except the bookkeeping it renews on every load (`RENEWED_FIELDS` in layers.ts). Points are checked by hand: a lesson has hundreds of thousands of numbers.
 
 const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isPoint = (v: unknown) =>
@@ -48,9 +48,6 @@ const base = {
   opacity: z.number(),
   roundness: z.looseObject({ type: z.number(), value: z.number().optional() }).nullable(),
   seed: z.number(),
-  version: z.number(),
-  versionNonce: z.number(),
-  updated: z.number(),
   isDeleted: z.literal(false),
   locked: z.boolean(),
   groupIds: z.array(z.string()),

@@ -327,13 +327,16 @@ async function errorCode(p: Promise<unknown>) {
   }
 }
 
-/** Both layers bottom to top: tutor by meaning, student field by field (without `index`). */
+/**
+ * Both layers bottom to top: tutor by meaning, student field by field, without the bookkeeping
+ * Excalidraw renews when it loads a scene.
+ */
 const layers = () =>
   H()
     .excalidraw.getSceneElements()
     .map((e) => {
       if (e.customData?.author === 'tutor') return semanticKey(e);
-      const { index: _, ...rest } = e;
+      const { index: _i, version: _v, versionNonce: _n, updated: _u, ...rest } = e;
       return JSON.stringify(rest, Object.keys(rest).sort());
     });
 
@@ -351,13 +354,12 @@ const rt = {
   unsaved: () => H().hasUnsavedChanges(),
   /** Leave the save for the next load of the page. */
   saveForRestart: () => {
-    const { board, skipped, revision } = H().serialize();
-    const json = JSON.stringify(board);
+    const { json, skipped, revision } = H().serialize();
     sessionStorage.setItem(SAVE_KEY, json);
     H().markSaved(revision);
     return { json, skipped };
   },
-  saveJson: () => JSON.stringify(H().serialize().board),
+  saveJson: () => H().serialize().json,
   restoreError: async (json: string) => {
     try {
       await H().restore(json);
@@ -431,9 +433,12 @@ const rt = {
     await nextFrames(3);
     const before = layers();
     const t0 = performance.now();
-    const { board } = H().serialize();
+    const { json } = H().serialize();
     const t1 = performance.now();
-    const json = JSON.stringify(board);
+    // The next autosave after a tutor command, which copies every element.
+    await api.add({ element: { frame: 'Далі' } });
+    const t1b = performance.now();
+    H().serialize();
     const t2 = performance.now();
     for (let i = 0; i < 20; i++) H().controller.trackChanges();
     const t3 = performance.now();
@@ -447,8 +452,8 @@ const rt = {
       strokes,
       pointsPerStroke,
       megabytes: Math.round((new Blob([json]).size / 1e6) * 100) / 100,
-      serializeMs: round(t1 - t0),
-      stringifyMs: round(t2 - t1),
+      firstSerializeMs: round(t1 - t0),
+      nextSerializeMs: round(t2 - t1b),
       trackChangesMs: Math.round(((t3 - t2) / 20) * 1000) / 1000,
       restoreMs: round(t4 - t3),
       firstFramesMs: round(t5 - t4),

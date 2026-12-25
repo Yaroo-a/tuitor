@@ -285,11 +285,11 @@ const picture = (b: Pick<Mounted, 'scene'>) =>
     .filter((e) => !e.isDeleted)
     .map((e) => {
       if (e.customData?.author === 'tutor') return semanticKey(e);
-      const { index: _, ...rest } = e;
+      const { index: _i, version: _v, versionNonce: _n, updated: _u, ...rest } = e;
       return rest;
     });
 
-const toDisk = (b: Mounted) => JSON.stringify(b.controller.serialize().board);
+const toDisk = (b: Mounted) => b.controller.serialize().json;
 
 async function reopened(json: string) {
   const b = mount();
@@ -344,11 +344,12 @@ describe('board save and restore', () => {
     expect(content(controller)).not.toContain('ink-old-question');
   });
 
-  it('a second save is byte-identical to the first', async () => {
+  it('saving a restored board gives the same data, twice', async () => {
     const first = toDisk(await lesson());
     const second = toDisk(await reopened(first));
-    expect(second).toBe(first);
-    expect(toDisk(await reopened(second))).toBe(first);
+    const third = toDisk(await reopened(second));
+    expect(JSON.parse(second)).toEqual(JSON.parse(first));
+    expect(third).toBe(second);
   });
 
   it('keeps reading the committed version 1 save', async () => {
@@ -359,12 +360,13 @@ describe('board save and restore', () => {
   });
 
   it('does not store what is rebuilt: no tutor scene elements or formula files', async () => {
-    const { board, skipped } = (await lesson()).controller.serialize();
+    const { json, skipped } = (await lesson()).controller.serialize();
+    const board = parseSavedBoard(json);
     expect(skipped).toEqual([]);
     expect(board.student.files).toEqual([PHOTO]);
     expect(board.student.elements.some((e) => e.customData?.author === 'tutor')).toBe(false);
     expect(board.student.elements.some((e) => e.id === 'ink-deleted')).toBe(false);
-    expect(JSON.stringify(board)).not.toContain('svg');
+    expect(json).not.toContain('svg');
   });
 
   it('shows curves at their final position without playing, and can replay them', async () => {
@@ -439,12 +441,12 @@ describe('board save and restore', () => {
   });
 
   it('replaces whatever the board had before and does not touch the caller’s object', async () => {
-    const save = (await lesson()).controller.serialize().board;
+    const save = JSON.parse(toDisk(await lesson())) as SavedBoard;
     const copy = structuredClone(save);
     const other = await lesson();
     other.draw(stroke('ink-of-another-lesson'));
     await other.controller.restore(save);
-    expect(JSON.parse(toDisk(other))).toEqual(JSON.parse(JSON.stringify(copy)));
+    expect(JSON.parse(toDisk(other))).toEqual(copy);
     (other.scene()[0] as unknown as { points: number[][] }).points[0]![0] = 999;
     expect(save).toEqual(copy);
   });
@@ -520,10 +522,37 @@ describe('unusable saves', () => {
       { ...baseElement('embed', 'embeddable') },
       stroke('fine'),
     );
-    const { board, skipped } = b.controller.serialize();
+    const { json, skipped } = b.controller.serialize();
     expect(skipped).toEqual(['nan', 'embed']);
-    const restored = parseSavedBoard(JSON.stringify(board));
+    const restored = parseSavedBoard(json);
     expect(restored.student.elements.at(-1)?.id).toBe('fine');
+  });
+});
+
+describe('repeated saves', () => {
+  it('unchanged ink is not written again, edited ink always is', async () => {
+    const b = await lesson();
+    b.controller.serialize();
+    const stringify = vi.spyOn(JSON, 'stringify');
+    await b.api.add({ element: { frame: 'Крок 3' } });
+    stringify.mockClear();
+    const { json } = b.controller.serialize();
+    const lists = stringify.mock.calls.filter(([v]) => Array.isArray(v));
+    stringify.mockRestore();
+    expect(lists).toEqual([]);
+    expect(picture(await reopened(json))).toEqual(picture(b));
+
+    // As Excalidraw does it: the same object, new values, a higher version.
+    const ink = b.scene().find((e) => e.id === 'ink-answer') as unknown as El;
+    Object.assign(ink, {
+      points: [
+        [0, 0],
+        [9, 9],
+      ],
+      pressures: [0.3, 0.4],
+      version: 99,
+    });
+    expect(picture(await reopened(toDisk(b)))).toEqual(picture(b));
   });
 });
 
@@ -548,7 +577,7 @@ describe('restore while Excalidraw is starting', () => {
     b.setAppState({ isLoading: false, scrollX: 0, scrollY: 0 });
     expect(b.controller.flushPendingRestore()).toBe(true);
     await restoring;
-    expect(toDisk(b)).toBe(json);
+    expect(JSON.parse(toDisk(b))).toEqual(JSON.parse(json));
   });
 
   it('is rejected if the board is disposed first', async () => {

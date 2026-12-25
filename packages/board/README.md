@@ -32,6 +32,17 @@
 - `parentId` фрейму відповіді = id фрейму тютора, біля якого він стоїть (CONTRACT-06).
 - `snapshotFrame` — PNG рівно одного фрейму, світла палітра незалежно від теми, ×2.
 
+## Збереження (BOARD-12)
+
+```ts
+const { json, revision } = handle.serialize(); // текст JSON, пишеться у файл як є
+handle.markSaved(revision); // після успішного запису
+await handle.restore(textFromFile); // можна одразу з onReady; BoardSaveError, якщо файл непридатний
+handle.subscribeChanges(() => restartPauseTimer()); // разом із handle.hasUnsavedChanges()
+```
+
+Пакет файлів не пише й таймерів не має. Формат, межі й обовʼязки хоста — ADR 0005, «BOARD-12».
+
 ## Офлайн (QUESTIONS п.19)
 
 - Меню — власний `MainMenu` лише з «Очистити полотно» і фоном полотна; без бібліотеки, експорту,

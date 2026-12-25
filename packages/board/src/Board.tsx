@@ -62,8 +62,8 @@ export interface BoardHandle {
   /** Remove any verdict overlay displayed for an answer frame. */
   clearVerdict: (frameId: string) => boolean;
   /**
-   * The whole board as versioned JSON data. The package writes no files and has no save timer:
-   * write `board`, then call `markSaved(revision)`. Throws `BoardSaveError('not_ready')` while a
+   * The whole board as versioned JSON text. The package writes no files and has no save timer:
+   * write `json`, then call `markSaved(revision)`. Throws `BoardSaveError('not_ready')` while a
    * restore is pending.
    */
   serialize: () => BoardSave;

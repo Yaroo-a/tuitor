@@ -85,8 +85,9 @@ import {
   ChangeTracker,
   mergeLayers,
   parseSavedBoard,
+  StudentLayerWriter,
+  reviveStudent,
   sceneStamp,
-  splitLayers,
   type SavedAnswer,
   type SavedBoard,
 } from './persistence';
@@ -147,8 +148,8 @@ export type ExcalidrawHost = Pick<
 
 /** Result of `BoardController.serialize()`. */
 export interface BoardSave {
-  /** Plain JSON data, independent of the live board. */
-  readonly board: SavedBoard;
+  /** JSON text of a `SavedBoard`: write it to the file as it is. */
+  readonly json: string;
   /** Pass to `markSaved` once the data is written. */
   readonly revision: number;
   /** Ids of student elements left out because they could not be read back (normally none). */
@@ -263,9 +264,20 @@ const isDefaultAnswer = (a: SavedAnswer): boolean =>
   a.excluded === undefined &&
   !a.sent;
 
+/**
+ * Rough.js draws even straight tutor lines with a trace of randomness: a seed that follows from the
+ * id makes a rebuilt layer the same picture, pixel by pixel.
+ */
+const seedOf = (id: string): number => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193);
+  return (h >>> 1) + 1;
+};
+
 const tutorElementsOf = (spec: TutorSceneSpec) =>
   convertToExcalidrawElements(spec.skeletons, { regenerateIds: false }).map((e) => ({
     ...e,
+    seed: seedOf(e.id),
     locked: true,
   }));
 
@@ -347,6 +359,9 @@ export class BoardController {
   private pointerDown = false;
   private disposed = false;
   private readonly changes = new ChangeTracker();
+  private readonly studentWriter = new StudentLayerWriter();
+  /** Tutor document as `trackChanges` last saw it (its elements are replaced, never edited). */
+  private seenDoc: readonly BoardElement[] = [];
   /** Scene and view as `trackChanges` last saw them; `null` until the board has loaded. */
   private seen: {
     readonly scene: number;
@@ -1754,7 +1769,7 @@ export class BoardController {
   // --- Saving and restoring (BOARD-12) ---------------------------------------------------------
 
   /**
-   * The whole board as plain JSON data: the tutor document (its scene is rebuilt from it), the
+   * The whole board as JSON text: the tutor document (its scene is rebuilt from it), the
    * student layer as it is, answers, verdicts and the view. Writing it somewhere is up to the
    * host. Throws `not_ready` while a restore is pending, so an empty board never overwrites the
    * save it is being restored from.
@@ -1764,40 +1779,43 @@ export class BoardController {
       throw new BoardSaveError('not_ready', 'the saved board is still being restored');
     }
     this.trackChanges();
-    const { student, order, skipped } = splitLayers(
+    const { studentJson, studentIds, order, skipped } = this.studentWriter.write(
       this.host.getSceneElementsIncludingDeleted(),
       this.host.getFiles(),
       new Set(this.canonical.keys()),
     );
     const appState: Partial<AppState> = this.host.getAppState();
-    const present = new Set(student.elements.map((e) => e.id));
+    const rest: Omit<SavedBoard, 'student'> = {
+      format: SAVED_BOARD_FORMAT,
+      version: SAVED_BOARD_VERSION,
+      tutor: {
+        elements: [...this.doc.list()],
+        seq: this.doc.lastSeq,
+        layoutWidth: this.frozenLayoutWidth,
+      },
+      order,
+      answers: this.savedAnswers().flatMap(({ excluded, ...answer }) => {
+        const left = excluded?.filter((id) => studentIds.has(id)) ?? [];
+        const saved = { ...answer, ...(left.length > 0 ? { excluded: left } : {}) };
+        return isDefaultAnswer(saved) ? [] : [saved];
+      }),
+      activeAnswer: this.activeAnswerFrameId,
+      verdicts: [...this.verdicts].map(([frameId, { verdict, stale }]) => ({
+        frameId,
+        verdict,
+        stale,
+      })),
+      view: {
+        scrollX: appState.scrollX ?? 0,
+        scrollY: appState.scrollY ?? 0,
+        zoom: appState.zoom?.value ?? 1,
+        background: appState.viewBackgroundColor || DEFAULT_CANVAS_BACKGROUND,
+      },
+    };
     return {
+      json: `${JSON.stringify(rest).slice(0, -1)},"student":${studentJson}}`,
       revision: this.changes.revision,
       skipped,
-      board: {
-        format: SAVED_BOARD_FORMAT,
-        version: SAVED_BOARD_VERSION,
-        tutor: {
-          elements: structuredClone([...this.doc.list()]),
-          seq: this.doc.lastSeq,
-          layoutWidth: this.frozenLayoutWidth,
-        },
-        student,
-        order,
-        answers: this.savedAnswers().flatMap(({ excluded, ...answer }) => {
-          const left = excluded?.filter((id) => present.has(id)) ?? [];
-          const saved = { ...answer, ...(left.length > 0 ? { excluded: left } : {}) };
-          return isDefaultAnswer(saved) ? [] : [structuredClone(saved)];
-        }),
-        activeAnswer: this.activeAnswerFrameId,
-        verdicts: this.savedVerdicts(),
-        view: {
-          scrollX: appState.scrollX ?? 0,
-          scrollY: appState.scrollY ?? 0,
-          zoom: appState.zoom?.value ?? 1,
-          background: appState.viewBackgroundColor || DEFAULT_CANVAS_BACKGROUND,
-        },
-      },
     };
   }
 
@@ -1863,12 +1881,16 @@ export class BoardController {
       });
       const tutor: SceneElement[] = tutorElementsOf(spec);
       const tutorIds = new Set(tutor.map((e) => e.id));
-      const student = board.student.elements as unknown as SceneElement[];
+      const student = reviveStudent(board.student.elements) as unknown as SceneElement[];
       const clash = student.find((e) => tutorIds.has(e.id));
       if (clash) {
         throw new BoardSaveError('corrupt', `student element "${clash.id}" has a tutor id`);
       }
-      const elements = mergeLayers(tutor, student, board.order).map((e) => ({ ...e, index: null }));
+      const elements = mergeLayers<SceneElement>(
+        tutor.map((e) => ({ ...e, index: null })),
+        student,
+        board.order,
+      );
       return { board, spec, shifts, elements };
     } catch (error) {
       if (!isBoardApiError(error)) throw error;
@@ -1952,6 +1974,7 @@ export class BoardController {
       view: { scrollX: board.view.scrollX, scrollY: board.view.scrollY, zoom: board.view.zoom },
       background: board.view.background,
     };
+    this.seenDoc = [...this.doc.list()];
     this.seenAnswers = this.answersKey();
     this.changes.reset();
     this.notifyAnswers();
@@ -1995,14 +2018,6 @@ export class BoardController {
     });
   }
 
-  private savedVerdicts(): SavedBoard['verdicts'] {
-    return [...this.verdicts].map(([frameId, { verdict, stale }]) => ({
-      frameId,
-      verdict: structuredClone(verdict),
-      stale,
-    }));
-  }
-
   private answersKey(): string {
     const answers = this.savedAnswers().filter((a) => !isDefaultAnswer(a));
     return JSON.stringify([answers, this.activeAnswerFrameId, [...this.verdicts]]);
@@ -2018,6 +2033,11 @@ export class BoardController {
   /** `onChange` hook: notice edits of either layer, the order, the view and the background. */
   trackChanges(): void {
     if (this.pendingRestore || this.isHostLoading()) return;
+    const doc = this.doc.list();
+    if (doc.length !== this.seenDoc.length || doc.some((e, i) => e !== this.seenDoc[i])) {
+      this.seenDoc = [...doc];
+      this.changes.touch();
+    }
     const elements = this.host.getSceneElementsIncludingDeleted();
     const appState: Partial<AppState> = this.host.getAppState();
     const prev = this.seen;

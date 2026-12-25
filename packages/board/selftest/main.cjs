@@ -2451,9 +2451,24 @@ async function runSelfTest(win) {
     await B('setBoardHeight(null)');
     await frames(wc, 6);
 
-    // 11b. Saving (BOARD-12): save → restart (a real page load) → the same board.
+    // 11q. Saving (BOARD-12): save → restart (a real page load) → the same board.
     await B(`addCurveTo(${JSON.stringify(lesson.frameId)}, 'demand', { from: 0, to: 20 })`);
     await B('addStudentVariety()');
+    // The curve has moved the answer frame: draw the answer where it is now.
+    const strokeInAnswer = async (yFrac) => {
+      await B(`focus(${JSON.stringify(lesson.answerId)})`);
+      await B("setTool('freedraw')");
+      await frames(wc, 8);
+      const r = await B(`rect(${JSON.stringify(lesson.answerId)})`);
+      return drawNewStroke(() =>
+        penStroke(
+          wc,
+          wave({ x: r.x + r.w * 0.1, y: r.y, w: r.w * 0.8, h: r.h }, 30, yFrac, 0.05),
+          (i) => 0.2 + i / 60,
+        ),
+      );
+    };
+    const answerInk = await strokeInAnswer(0.15);
     await B(
       `showVerdict(${JSON.stringify({
         taskId: 'mt-freehand',
@@ -2515,7 +2530,7 @@ async function runSelfTest(win) {
     save(outDir, 'board12-answer-after.png', Buffer.from(afterRestart.answer, 'base64'));
     check(
       'save: PNG of the tutor frame and of the answer frame are byte-identical after a restart',
-      same('frame') && same('answer'),
+      answerInk.frameId === lesson.answerId && same('frame') && same('answer'),
       { frame: beforeRestart.frame.length, answer: beforeRestart.answer.length },
     );
     check(
@@ -2554,17 +2569,7 @@ async function runSelfTest(win) {
         themes.dark.samePng,
       themes,
     );
-    await B(`focus(${JSON.stringify(lesson.answerId)})`);
-    await B("setTool('freedraw')");
-    await frames(wc, 6);
-    const restoredRect = await B(`rect(${JSON.stringify(lesson.answerId)})`);
-    const known = (await B('strokes()')).length;
-    await penStroke(
-      wc,
-      wave({ x: restoredRect.x + 60, y: restoredRect.y + 80, w: restoredRect.w / 2, h: 60 }, 30),
-      (i) => 0.2 + i / 60,
-    );
-    const drawn = await B('strokes()');
+    const newInk = await strokeInAnswer(0.35);
     const staleNow = (await B(`verdictUi(${JSON.stringify(lesson.answerId)})`)).stale;
     const unsavedAfterStroke = await B('unsaved()');
     await undo(wc);
@@ -2573,14 +2578,13 @@ async function runSelfTest(win) {
     const oldIds = JSON.parse(saved.json).tutor.elements.map((e) => e.id);
     check(
       'save: the lesson goes on — a pen stroke with pressure, undo of only that stroke, new tutor ids',
-      drawn.length === known + 1 &&
-        !drawn.at(-1).simulatePressure &&
-        drawn.at(-1).pressures.distinct >= 5 &&
+      !newInk.simulatePressure &&
+        newInk.pressures.distinct >= 5 &&
         staleNow &&
         unsavedAfterStroke &&
         JSON.stringify(undone) === JSON.stringify(beforeRestart.layers) &&
         !oldIds.includes(nextId),
-      { stroke: drawn.at(-1), staleNow, unsavedAfterStroke, nextId },
+      { stroke: newInk, staleNow, unsavedAfterStroke, nextId },
     );
     const json = await B('saveJson()');
     const refusals = {

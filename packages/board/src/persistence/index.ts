@@ -12,4 +12,4 @@ export {
   type SavedAnswer,
   type SavedBoard,
 } from './format';
-export { mergeLayers, sceneStamp, splitLayers } from './layers';
+export { StudentLayerWriter, mergeLayers, reviveStudent, sceneStamp } from './layers';

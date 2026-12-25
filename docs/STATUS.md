@@ -78,7 +78,7 @@
 | AGENT-07 | Context economy | agent-bridge | M2 | M | AGENT-01, LESSON-02 | todo |  |
 | AGENT-08 | Usage, limits, resume, Codex | agent-bridge | M2 | M | AGENT-02, BOARD-12, LESSON-04 | todo |  |
 | STORE-02 | FTS index + search API | data-ingest | M2 | M | STORE-01, INGEST-01 | todo |  |
-| INGEST-01 | PDF & pptx processing | data-ingest | M2 | M | STORE-01 | review | tuitor#34: повторне ревʼю |
+| INGEST-01 | PDF & pptx processing | data-ingest | M2 | M | STORE-01 | review | tuitor#34: APPROVE, чекає мерджу |
 | INGEST-02 | Moodle session | data-ingest | M2 | M | STORE-01, SHELL-04 | todo |  |
 | INGEST-03 | Moodle incremental sync: files & links | data-ingest | M2 | M | INGEST-02 | todo |  |
 | INGEST-04 | Moodle assignments & exam dates | data-ingest | M2 | S | INGEST-03 | todo |  |

@@ -590,6 +590,7 @@ yt-dlp лише субтитри (ручні, інакше авто) → `transc
 - [ ] (INGEST-01) для pptx задається `pdfOutputPath` (потрібен BOARD-09); помилка одного файлу (`DocumentError`) не зупиняє решту
 - [ ] (ревʼю CONTRACT-11) посилання на приватні адреси блокуються і після DNS та перенаправлень
 - [ ] (ревʼю CONTRACT-11) імена в бібліотеці лише через `placeMaterial`
+- [ ] (ревʼю INGEST-01) PDF обробляються по одному; уже скасований виклик не чекає черги LibreOffice; збій прибирання дає `output_failed`
 
 **DATA-01 · External data: World Bank, FRED, NBU, Wikimedia** — data-ingest · M2 · M · STORE-01
 Адаптери з єдиною схемою серії, каталог аліасів (`inflation` → коди джерел), кеш у SQLite; пошук зображень Wikimedia Commons з фільтром вільних ліцензій і атрибуцією.

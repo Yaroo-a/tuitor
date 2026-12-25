@@ -28,15 +28,21 @@ export interface SavedLayers {
   readonly skipped: string[];
 }
 
+type Fields = Record<string, unknown>;
+
+/** Excalidraw replaces the points and other nested values of an element, it does not edit them. */
+function sameFields(a: Fields, b: Fields): boolean {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => Object.is(a[k], b[k]));
+}
+
 /**
  * Writes the student layer as JSON text. A save runs on the drawing thread every few seconds, so
- * the text of everything that has not changed is kept: per element (an edit bumps its version) and
- * per point list, because the board copies all elements, but not their points, on every tutor
- * command. A lesson of 2000 strokes is saved in a few milliseconds instead of half a second.
+ * the text of every element that has not changed is kept. It is found by id and compared by value:
+ * the board copies all elements and bumps their versions on every tutor command.
  */
 export class StudentLayerWriter {
-  private readonly elements = new WeakMap<object, { version: number; json: string | null }>();
-  private readonly lists = new WeakMap<object, { length: number; json: string }>();
+  private known = new Map<string, { fields: Fields; json: string | null }>();
   private readonly files = new WeakMap<object, string | null>();
 
   /** Deleted elements are dropped: they only matter to the undo history, which is not saved. */
@@ -50,13 +56,16 @@ export class StudentLayerWriter {
     const savedFiles = new Map<string, string>();
     const order: (string | number)[] = [];
     const skipped: string[] = [];
+    const written: typeof this.known = new Map();
     for (const e of scene) {
       if (e.isDeleted) continue;
       if (isTutor(e)) {
         if (tutorIds.has(e.id)) order.push(e.id);
         continue;
       }
-      const json = this.elementJson(e);
+      const entry = this.entryOf(e);
+      written.set(e.id, entry);
+      const { json } = entry;
       if (json === null) {
         skipped.push(e.id);
         continue;
@@ -71,6 +80,7 @@ export class StudentLayerWriter {
         if (file !== null) savedFiles.set(e.fileId, file);
       }
     }
+    this.known = written;
     return {
       studentJson: `{"elements":[${elements.join(',')}],"files":[${[...savedFiles.values()].join(',')}]}`,
       order,
@@ -79,32 +89,12 @@ export class StudentLayerWriter {
     };
   }
 
-  private elementJson(e: SceneElementLike): string | null {
-    const known = this.elements.get(e);
-    if (known?.version === e.version) return known.json;
-    let json: string | null = null;
-    if (StudentElement.safeParse(e).success) {
-      const rest: Record<string, unknown> = { ...e };
-      for (const field of Object.keys(RENEWED_FIELDS)) delete rest[field];
-      let lists = '';
-      for (const field of ['points', 'pressures']) {
-        const list = rest[field];
-        if (!Array.isArray(list)) continue;
-        delete rest[field];
-        lists += `,"${field}":${this.listJson(list)}`;
-      }
-      json = `${JSON.stringify(rest).slice(0, -1)}${lists}}`;
-    }
-    this.elements.set(e, { version: e.version, json });
-    return json;
-  }
-
-  private listJson(list: readonly unknown[]): string {
-    const known = this.lists.get(list);
-    if (known?.length === list.length) return known.json;
-    const json = JSON.stringify(list);
-    this.lists.set(list, { length: list.length, json });
-    return json;
+  private entryOf(e: SceneElementLike): { fields: Fields; json: string | null } {
+    const fields: Fields = { ...e };
+    for (const field of Object.keys(RENEWED_FIELDS)) delete fields[field];
+    const known = this.known.get(e.id);
+    if (known && sameFields(known.fields, fields)) return known;
+    return { fields, json: StudentElement.safeParse(e).success ? JSON.stringify(fields) : null };
   }
 
   private fileJson(file: unknown): string | null {

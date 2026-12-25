@@ -537,14 +537,14 @@ describe('repeated saves', () => {
     await b.api.add({ element: { frame: 'Крок 3' } });
     stringify.mockClear();
     const { json } = b.controller.serialize();
-    const lists = stringify.mock.calls.filter(([v]) => Array.isArray(v));
+    const ink = stringify.mock.calls.filter(([v]) => (v as El | null)?.type === 'freedraw');
     stringify.mockRestore();
-    expect(lists).toEqual([]);
+    expect(ink).toEqual([]);
     expect(picture(await reopened(json))).toEqual(picture(b));
 
     // As Excalidraw does it: the same object, new values, a higher version.
-    const ink = b.scene().find((e) => e.id === 'ink-answer') as unknown as El;
-    Object.assign(ink, {
+    const edited = b.scene().find((e) => e.id === 'ink-answer') as unknown as El;
+    Object.assign(edited, {
       points: [
         [0, 0],
         [9, 9],

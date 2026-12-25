@@ -109,7 +109,7 @@
 | QA-03 | M2 e2e + fixtures | qa | M2 | M | AGENT-06, AGENT-08, LESSON-04, INGEST-05, UI-03, UI-05, UI-06, UI-17, UI-18, UI-19, BOARD-16, LESSON-10, LESSON-11 | todo |  |
 | LEARN-01 | Concept graph core | learning-engine | M3 | S | CONTRACT-05, STORE-01 | done | tuitor#45 |
 | LEARN-02 | Build concept graph (explicit action) | learning-engine | M3 | M | LEARN-01, AGENT-09, STORE-02 | todo |  |
-| PLAN-01 | Course plan storage & ops | learning-engine | M3 | S | CONTRACT-05, STORE-01 | review | tuitor#50 |
+| PLAN-01 | Course plan storage & ops | learning-engine | M3 | S | CONTRACT-05, STORE-01 | in-progress | review fixes, tuitor#50 |
 | PLAN-02 | Generate course plan | learning-engine | M3 | M | PLAN-01, LEARN-02, INGEST-04, AGENT-09 | todo |  |
 | PLAN-03 | Update plan after sync | learning-engine | M3 | M | PLAN-02, INGEST-03 | todo |  |
 | AGENT-09 | Learning MCP tools | agent-bridge | M3 | S | AGENT-03, LEARN-01, PLAN-01 | todo |  |

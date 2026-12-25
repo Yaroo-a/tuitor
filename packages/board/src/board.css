@@ -8,8 +8,6 @@
   width: 100%;
   height: 100%;
   overflow: clip;
-  container-name: tutor-board;
-  container-type: inline-size;
 
   /* Light palette (BOARD-15): green tutor, blue student. Host may override any token. */
   --tutor-accent: #2d5047;
@@ -78,8 +76,11 @@
 /*
  * Excalidraw 0.18.1 theme variable overrides (BOARD-15).
  * Excalidraw defines these on `.excalidraw` (0,1,0) and `.excalidraw.theme--dark` (0,2,0).
- * These rules win specificity in both themes and also cover portalled modals/popovers rendered
- * under `.excalidraw.excalidraw-modal-container` outside `.tutor-board`.
+ * These rules are the package's fallback: they stay at (0,2,0) (hence `:where`), which beats
+ * Excalidraw's own blocks by source order (board.css is imported after its stylesheet) and lets a
+ * host override any of the variables with a rule such as `:root .excalidraw.excalidraw` (0,3,0).
+ * They also cover portalled modals/popovers rendered under
+ * `.excalidraw.excalidraw-modal-container` outside `.tutor-board`.
  */
 .tutor-board .excalidraw,
 .excalidraw.excalidraw-modal-container {
@@ -93,6 +94,11 @@
   --color-surface-primary-container: var(--tutor-leaf, #cfe2ae);
   --color-on-primary-container: var(--tutor-leaf-text, #24413f);
   --color-surface-high: var(--tutor-island-hover, #eef2e6);
+  --color-brand-hover: var(--tutor-accent-hover, #24413f);
+  --color-brand-active: var(--tutor-accent, #2d5047);
+  --color-surface-low: var(--tutor-island-hover, #eef2e6);
+  --color-surface-mid: var(--tutor-island-hover, #eef2e6);
+  --color-logo-text: var(--tutor-text, #1b2a28);
   --button-hover-bg: var(--tutor-island-hover, #eef2e6);
   --button-active-border: var(--tutor-accent, #2d5047);
   --island-bg-color: var(--tutor-island-bg, #ffffff);
@@ -113,9 +119,8 @@
   );
 }
 
-.tutor-board[data-theme='dark'] .excalidraw,
-.tutor-board .excalidraw.theme--dark,
-.excalidraw.excalidraw-modal-container.theme--dark {
+:where(.tutor-board) .excalidraw.theme--dark,
+:where(.excalidraw-modal-container).excalidraw.theme--dark {
   --color-primary: var(--tutor-accent, #aaca82);
   --color-primary-darker: var(--tutor-accent, #aaca82);
   --color-primary-darkest: var(--tutor-accent-hover, #bcd997);
@@ -126,6 +131,11 @@
   --color-surface-primary-container: var(--tutor-leaf, #3a5240);
   --color-on-primary-container: var(--tutor-leaf-text, #e3eebd);
   --color-surface-high: var(--tutor-island-hover, #2f3d38);
+  --color-brand-hover: var(--tutor-accent-hover, #bcd997);
+  --color-brand-active: var(--tutor-accent, #aaca82);
+  --color-surface-low: var(--tutor-island-hover, #2f3d38);
+  --color-surface-mid: var(--tutor-island-hover, #2f3d38);
+  --color-logo-text: var(--tutor-text, #e7ecdd);
   --button-hover-bg: var(--tutor-island-hover, #2f3d38);
   --button-active-border: var(--tutor-accent, #aaca82);
   --island-bg-color: var(--tutor-island-bg, #222d2a);
@@ -144,6 +154,12 @@
     0 1px 2px rgba(27, 42, 40, 0.1),
     0 8px 24px rgba(27, 42, 40, 0.12)
   );
+}
+
+/* Excalidraw sets a purple hover on the dark properties panel with a more specific selector. */
+.tutor-board .excalidraw.theme--dark.excalidraw .App-menu__left,
+.tutor-board .excalidraw.theme--dark.excalidraw .App-mobile-menu {
+  --button-hover-bg: var(--color-surface-high);
 }
 
 /*
@@ -211,6 +227,15 @@
 /* Keep the expanded pen properties panel clearly below the ~44 px top-left slot. */
 .tutor-board[data-has-top-left='true'] .App-menu_top__left {
   padding-top: var(--tutor-top-left-clearance, 56px);
+}
+
+/*
+ * The query container exists only together with the slot, so a board without one is laid out as
+ * before.
+ */
+.tutor-board[data-has-top-left='true'] {
+  container-name: tutor-board;
+  container-type: inline-size;
 }
 
 /*

@@ -53,14 +53,15 @@ describe('measureInsets (BOARD-14)', () => {
 
   it('accounts for the top-left slot alongside the properties panel and toolbar (BOARD-15)', () => {
     const topLeft = '.tutor-board-top-left-inner';
-    expect(PANEL_SELECTORS.left).toContain(topLeft);
+    // A 44 px button must not reserve a whole column: it only reaches in from the top.
+    expect(PANEL_SELECTORS.left).not.toContain(topLeft);
     expect(PANEL_SELECTORS.top).toContain(topLeft);
 
     // Slot alone (e.g. mobile layout without properties panel or top toolbar).
     const slotOnly = measureInsets(board({ [topLeft]: box(316, 116, 140, 44) }));
-    expect(slotOnly).toEqual({ left: 156, top: 60, right: 0, bottom: 0 });
+    expect(slotOnly).toEqual({ left: 0, top: 60, right: 0, bottom: 0 });
 
-    // Slot + wider properties panel: max wins on left, slot/toolbar on top.
+    // Slot + properties panel: the panel sets the left inset, the slot the top one.
     const slotAndPanel = measureInsets(
       board({
         [topLeft]: box(316, 116, 140, 44),

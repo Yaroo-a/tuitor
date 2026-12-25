@@ -130,12 +130,25 @@ describe('BOARD-15 board.css palette, contrast, Excalidraw overrides, and layout
     }
   });
 
-  it('overrides Excalidraw variables with winning specificity in both themes and portalled modals', () => {
-    expect(css).toContain('.tutor-board .excalidraw');
-    expect(css).toContain(".tutor-board[data-theme='dark'] .excalidraw");
-    expect(css).toContain('.tutor-board .excalidraw.theme--dark');
+  it('overrides Excalidraw variables in both themes and portals, weakly enough for a host', () => {
+    expect(css).toContain('.tutor-board .excalidraw,');
+    expect(css).toContain(':where(.tutor-board) .excalidraw.theme--dark');
     expect(css).toContain('.excalidraw.excalidraw-modal-container');
-    expect(css).toContain('.excalidraw.excalidraw-modal-container.theme--dark');
+    expect(css).toContain(':where(.excalidraw-modal-container).excalidraw.theme--dark');
+
+    // A host rule such as `:root .excalidraw.excalidraw` (0,3,0) must win over every block that
+    // sets the palette variables, so none of those selectors may exceed two classes.
+    const palette = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) =>
+      /--color-primary\s*:/.test(m[2] ?? ''),
+    );
+    expect(palette).toHaveLength(2);
+    for (const block of palette) {
+      for (const selector of (block[1] ?? '').split(',')) {
+        const counted = selector.replace(/:where\([^)]*\)/g, '');
+        const classes = counted.match(/\.[a-z_-][\w-]*|\[[^\]]*\]|:(?!:)[a-z-]+/gi) ?? [];
+        expect(classes.length, selector.trim()).toBeLessThanOrEqual(2);
+      }
+    }
 
     const requiredVars = [
       '--color-primary',

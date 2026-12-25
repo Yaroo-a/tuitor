@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **66 / 138**
+Готово: **67 / 138**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -74,7 +74,7 @@
 | SHELL-16 | Delete a course | architect | M2 | S | CONTRACT-17 | todo |  |
 | SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | todo |  |
 | SHELL-10 | Course and source service | architect | M2 | M | CONTRACT-11, SHELL-03 | done | tuitor#42 |
-| SHELL-13 | Course service follow-ups | architect | M2 | S | SHELL-10 | review | tuitor#49 (contract #48 merged) |
+| SHELL-13 | Course service follow-ups | architect | M2 | S | SHELL-10 | done | tuitor#48, tuitor#49 |
 | SHELL-11 | Course chat host | architect | M2 | M | CONTRACT-12, AGENT-06 | todo |  |
 | SHELL-12 | Lesson state push | architect | M2 | S | CONTRACT-10, LESSON-02, LESSON-03 | todo |  |
 | BOARD-15 | Board chrome for the lesson mockup | board-engine | M2 | M | BOARD-14, CONTRACT-10 | done | tuitor#47 |

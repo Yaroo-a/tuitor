@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **51 / 114**
+Готово: **51 / 115**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -40,6 +40,7 @@
 | BOARD-07 | Verdict overlay | board-engine | M1 | S | BOARD-06 | done | tuitor#13 (Antigravity) |
 | BOARD-13 | Verdict knows the answer changed | board-engine | M1 | S | BOARD-07 | done | tuitor#19 (Antigravity) |
 | BOARD-14 | Pen on start, answer frame in view | board-engine | M1 | S | BOARD-13 | done | tuitor#27 |
+| BOARD-17 | Verdict in view | board-engine | M1 | S | BOARD-14 | in-progress | Antigravity |
 | AGENT-01 | ACP client core + chat stream | agent-bridge | M1 | M | SPIKE-02, CONTRACT-04 | done | PR #11 |
 | AGENT-02 | Providers: antigravity, claude-code | agent-bridge | M1 | S | AGENT-01, SPIKE-03 | done | PR #17 |
 | AGENT-03 | MCP server skeleton + renderer bridge | agent-bridge | M1 | M | CONTRACT-04, CONTRACT-02 | done | PR #20 (Antigravity) |

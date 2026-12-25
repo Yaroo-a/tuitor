@@ -65,10 +65,10 @@
 | CONTRACT-13 | Hint request | architect | M2 | S | CONTRACT-10 | review | tuitor#38: APPROVE, чекає мерджу |
 | CONTRACT-14 | Moodle connection channels | architect | M2 | S | CONTRACT-11, INGEST-02 | todo |  |
 | SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | todo |  |
-| SHELL-10 | Course and source service | architect | M2 | M | CONTRACT-11, SHELL-03 | todo |  |
+| SHELL-10 | Course and source service | architect | M2 | M | CONTRACT-11, SHELL-03 | in-progress | architect → task/SHELL-10-course-service |
 | SHELL-11 | Course chat host | architect | M2 | M | CONTRACT-12, AGENT-06 | todo |  |
 | SHELL-12 | Lesson state push | architect | M2 | S | CONTRACT-10, LESSON-02, LESSON-03 | todo |  |
-| BOARD-15 | Board chrome for the lesson mockup | board-engine | M2 | M | BOARD-14, CONTRACT-10 | todo |  |
+| BOARD-15 | Board chrome for the lesson mockup | board-engine | M2 | M | BOARD-14, CONTRACT-10 | in-progress | Antigravity |
 | BOARD-08 | Real data series primitive | board-engine | M2 | M | BOARD-03, DATA-01 | todo |  |
 | BOARD-09 | Slide with annotations | board-engine | M2 | M | BOARD-03, INGEST-01 | todo |  |
 | BOARD-10 | Image + Annotation primitives | board-engine | M2 | M | BOARD-03, DATA-01 | todo |  |
@@ -77,7 +77,7 @@
 | AGENT-06 | MCP tools (M2): board rest + materials | agent-bridge | M2 | M | AGENT-03, BOARD-08, BOARD-09, BOARD-10, BOARD-11, STORE-02 | todo |  |
 | AGENT-07 | Context economy | agent-bridge | M2 | M | AGENT-01, LESSON-02 | todo |  |
 | AGENT-08 | Usage, limits, resume, Codex | agent-bridge | M2 | M | AGENT-02, BOARD-12, LESSON-04 | todo |  |
-| STORE-02 | FTS index + search API | data-ingest | M2 | M | STORE-01, INGEST-01 | todo |  |
+| STORE-02 | FTS index + search API | data-ingest | M2 | M | STORE-01, INGEST-01 | in-progress | data-ingest → task/STORE-02-search |
 | INGEST-01 | PDF & pptx processing | data-ingest | M2 | M | STORE-01 | done | tuitor#34 |
 | INGEST-02 | Moodle session | data-ingest | M2 | M | STORE-01, SHELL-04 | todo |  |
 | INGEST-03 | Moodle incremental sync: files & links | data-ingest | M2 | M | INGEST-02 | todo |  |

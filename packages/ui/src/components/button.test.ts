@@ -9,7 +9,7 @@ describe('cn with the font sizes of the theme', () => {
     expect(classes).not.toContain('text-body');
   });
 
-  it.each(['text-body', 'text-small', 'text-path', 'text-title'])(
+  it.each(['text-body', 'text-small', 'text-chat', 'text-brand', 'text-heading', 'text-title'])(
     '%s stands next to a colour',
     (size) => {
       expect(cn(size, 'text-fg-muted')).toBe(`${size} text-fg-muted`);

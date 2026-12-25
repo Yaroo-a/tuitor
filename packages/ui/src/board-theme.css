@@ -1,0 +1,44 @@
+/*
+ * Colours the board takes from its host. Excalidraw and the answer frames expose CSS variables,
+ * so the chrome around the sheet follows our themes without touching packages/board; the content
+ * of the canvas and the rest of the board's look are BOARD-15. Unlayered and more specific than
+ * `.excalidraw.theme--dark` and `.tutor-board[data-theme='dark']`.
+ */
+:root .excalidraw.excalidraw {
+  --ui-font: var(--tt-font-sans);
+  --color-primary: var(--tt-accent);
+  --color-primary-darker: var(--tt-accent);
+  --color-primary-darkest: var(--tt-accent-hover);
+  --color-primary-hover: var(--tt-accent-hover);
+  --color-primary-light: var(--tt-leaf);
+  --color-primary-light-darker: var(--tt-leaf);
+  --color-brand-hover: var(--tt-accent-hover);
+  --color-brand-active: var(--tt-accent-hover);
+  --color-surface-primary-container: var(--tt-leaf);
+  --color-on-primary-container: var(--tt-leaf-fg);
+  --color-surface-high: var(--tt-island-hover);
+  --color-surface-mid: var(--tt-island-hover);
+  --color-surface-low: var(--tt-island-hover);
+  --color-on-surface: var(--tt-fg);
+  --button-hover-bg: var(--tt-island-hover);
+  --default-border-color: var(--tt-line);
+  --island-bg-color: var(--tt-island);
+  --popup-bg-color: var(--tt-island);
+  --color-slider-track: var(--tt-leaf);
+  --color-slider-thumb: var(--tt-accent);
+  --focus-highlight-color: var(--tt-ring);
+  --shadow-island: var(--tt-shadow-float);
+}
+
+:root .tutor-board.tutor-board {
+  --tutor-answer-font: var(--tt-font-sans);
+  --tutor-answer-bg: color-mix(in srgb, var(--tt-island) 94%, transparent);
+  --tutor-answer-fg: var(--tt-fg);
+  --tutor-answer-muted: var(--tt-fg-muted);
+  --tutor-answer-border: var(--tt-line);
+  --tutor-answer-border-active: var(--tt-fg-muted);
+  --tutor-answer-surface: var(--tt-island);
+  --tutor-answer-surface-active: var(--tt-leaf);
+  --tutor-answer-error: var(--tt-danger);
+  --tutor-answer-focus: var(--tt-ring);
+}

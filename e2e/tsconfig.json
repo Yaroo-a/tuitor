@@ -11,6 +11,7 @@
     "lib": ["ES2023", "DOM"],
     "paths": {
       "@tutor/testkit/electron": ["../packages/testkit/src/electron.ts"],
+      "@tutor/testkit": ["../packages/testkit/src/index.ts"],
       "@tutor/contracts": ["../packages/contracts/src/index.ts"]
     }
   },

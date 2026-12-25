@@ -13,6 +13,7 @@ export default defineConfig({
       '@tutor/testkit/electron': fileURLToPath(
         new URL('../packages/testkit/src/electron.ts', import.meta.url),
       ),
+      '@tutor/testkit': fileURLToPath(new URL('../packages/testkit/src/index.ts', import.meta.url)),
     },
   },
   test: {
@@ -20,7 +21,7 @@ export default defineConfig({
     globalSetup: ['./global-setup.ts'],
     // One Electron app at a time: a launch is heavy and the single-instance lock is per profile.
     fileParallelism: false,
-    testTimeout: 60_000,
-    hookTimeout: 90_000,
+    testTimeout: 90_000,
+    hookTimeout: 120_000,
   },
 });

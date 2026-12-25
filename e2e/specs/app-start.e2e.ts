@@ -1,5 +1,6 @@
 // Base e2e: the app starts headless with the fake agent configured as provider, the sandboxed
 // renderer has no Node, and the preload bridge answers typed IPC. Full lesson flow — QA-02.
+import { realpathSync } from 'node:fs';
 import { RedactedAppConfig } from '@tutor/contracts';
 import { launchTutorApp, type TutorApp } from '@tutor/testkit/electron';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -53,7 +54,9 @@ describe('app start', () => {
       );
       expect(ozone).toBe('headless');
     }
-    expect(await tutor.app.evaluate(({ app }) => app.getPath('userData'))).toBe(tutor.userData);
+    const userData = await tutor.app.evaluate(({ app }) => app.getPath('userData'));
+    // Real paths: on macOS the temp dir is behind the `/var` -> `/private/var` link.
+    expect(realpathSync(userData)).toBe(realpathSync(tutor.userData));
   });
 
   it('has not started the agent or sent a prompt on its own (no background model calls)', () => {

@@ -23,7 +23,10 @@ export type AgentLogEntry =
       readonly params: unknown;
       readonly mcpServers: readonly string[];
       readonly attempt: number;
+      /** Id given to the client; absent when the scenario failed the request. */
+      readonly sessionId?: string;
     }
+  | { readonly event: 'grandchild'; readonly agent: number; readonly pid: number }
   | {
       readonly event: 'prompt';
       readonly turn: number;

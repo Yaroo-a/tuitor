@@ -15,6 +15,7 @@ import {
   REDACTED,
   type ScenarioInput,
 } from '../src/index.ts';
+import * as acp from '@agentclientprotocol/sdk/unstable';
 import { startClient, text, type TestClient } from './helpers.ts';
 
 const scenarioPath = (name: string): string =>
@@ -136,6 +137,105 @@ describe('fake ACP agent', () => {
     await client.start();
     void client.prompt(text('a')).catch(() => {});
     expect(await client.exited()).toBe(3);
+  });
+
+  it('gives a new sessionId to every session/new, also in a new process', async () => {
+    const scenario = scenarioData('lesson-basic');
+    client = startClient(scenario);
+    expect((await client.start()).sessionId).toBe('fake-session-1');
+    const again = await client.connection.agent.request(acp.methods.agent.session.new, {
+      cwd: client.agent.dir,
+      mcpServers: [],
+    });
+    expect(again.sessionId).toBe('fake-session-2');
+
+    // What the app does on the next lesson: the same command, a new process.
+    const next = startClient(scenario, { agent: client.agent });
+    try {
+      expect((await next.start()).sessionId).toBe('fake-session-3');
+    } finally {
+      next.proc.kill();
+    }
+    expect(logEntries(client.agent.log(), 'session/new').map((e) => e.sessionId)).toEqual([
+      'fake-session-1',
+      'fake-session-2',
+      'fake-session-3',
+    ]);
+  });
+
+  it('starts Claude in `auto`; set_mode switches to `default` only if the agent offers it', async () => {
+    client = startClient(scenarioData('claude-auto'));
+    const created = await client.start();
+    expect(created.modes?.currentModeId).toBe('auto');
+    const setDefault = () =>
+      client!.connection.agent.request(acp.methods.agent.session.setMode, {
+        sessionId: created.sessionId,
+        modeId: 'default',
+      });
+    await setDefault();
+    await expect
+      .poll(() => client!.updates)
+      .toContainEqual({ sessionUpdate: 'current_mode_update', currentModeId: 'default' });
+    client.close();
+
+    client = startClient({ identity: 'claude', session: { startMode: 'auto', modes: ['auto'] } });
+    const stuck = await client.start();
+    expect(stuck.modes?.availableModes.map((m) => m.id)).toEqual(['auto']);
+    await expect(setDefault()).rejects.toMatchObject({ code: -32602 });
+  });
+
+  it('starts a grandchild that ignores SIGTERM and logs its pid', async () => {
+    client = startClient(scenarioData('grandchild'));
+    await client.start();
+    const [helper] = logEntries(client.agent.log(), 'grandchild');
+    expect(helper?.agent).toBe(client.proc.pid);
+    const alive = () => {
+      try {
+        process.kill(helper!.pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    try {
+      expect(alive()).toBe(true);
+      if (process.platform !== 'win32') {
+        process.kill(helper!.pid, 'SIGTERM');
+        await new Promise((r) => setTimeout(r, 300));
+        expect(alive()).toBe(true);
+      }
+    } finally {
+      process.kill(helper!.pid, 'SIGKILL');
+    }
+    await expect.poll(alive).toBe(false);
+  });
+
+  it('puts a field of an earlier tool result into a later input (`$from`)', async () => {
+    const add = (input: Record<string, unknown>) =>
+      ({ do: 'tool', name: 'board_add_text', input }) as const;
+    client = startClient({
+      turns: [
+        {
+          steps: [
+            add({ frameId: 'f1' }),
+            add({ frameId: { $from: 'board_add_text.ok' } }),
+            add({ frameId: { $from: 'board_add_frame.id' } }),
+          ],
+        },
+      ],
+    });
+    await client.start();
+    await client.prompt(text('a'));
+    expect(readMockMcpCalls(client.mcpRecord).map((c) => c.input)).toEqual([
+      { frameId: 'f1' },
+      { frameId: true },
+    ]);
+    // An unknown reference is a failed call, never a call with a placeholder.
+    expect(logEntries(client.agent.log(), 'mcp_call').map((e) => e.isError)).toEqual([
+      false,
+      false,
+      true,
+    ]);
   });
 
   it('emits a foreign tool whose title spoofs ours (claude identity)', async () => {

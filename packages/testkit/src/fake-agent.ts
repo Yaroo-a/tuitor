@@ -8,12 +8,13 @@
 //
 // Node runs this file directly (type stripping): erasable TypeScript only, relative imports
 // with `.ts`, and no `@tutor/contracts` import.
+import { spawn } from 'node:child_process';
 import { Readable, Writable } from 'node:stream';
 import { parseArgs } from 'node:util';
 import * as acp from '@agentclientprotocol/sdk/unstable';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { appendAgentLog } from './agent-log.ts';
+import { appendAgentLog, readAgentLog } from './agent-log.ts';
 import { loadScenario, matchTurn, promptText } from './scenario.ts';
 import type { Scenario, Step } from './scenario.ts';
 
@@ -36,7 +37,6 @@ try {
   process.exit(2);
 }
 const claude = scenario.identity === 'claude';
-const SESSION_ID = 'fake-session-1';
 const SCENARIO_MISMATCH_CODE = -32099;
 
 const log = (entry: Parameters<typeof appendAgentLog>[1]): void =>
@@ -45,6 +45,26 @@ const log = (entry: Parameters<typeof appendAgentLog>[1]): void =>
 if (scenario.turns.some((t) => t.steps.some((s) => s.do === 'hang' && s.ignoreSigterm))) {
   // The client must fall through to SIGKILL (POSIX only).
   process.on('SIGTERM', () => {});
+}
+
+if (scenario.session.grandchild) {
+  const helper = spawn(
+    process.execPath,
+    [
+      '-e',
+      "process.on('SIGTERM', () => {}); process.stdout.write('ready'); setInterval(() => {}, 1000);",
+    ],
+    { stdio: ['ignore', 'pipe', 'ignore'] },
+  );
+  // Logged only when the handler is installed: an earlier SIGTERM would still kill it.
+  await new Promise<void>((resolve, reject) => {
+    helper.stdout.once('data', () => resolve());
+    helper.once('error', reject);
+    helper.once('exit', () => reject(new Error('the grandchild exited before it was ready')));
+  });
+  helper.stdout.destroy();
+  helper.unref();
+  if (helper.pid !== undefined) log({ event: 'grandchild', agent: process.pid, pid: helper.pid });
 }
 
 // --- MCP servers handed to us in `session/new` ------------------------------------------------
@@ -90,9 +110,39 @@ async function closeMcp(): Promise<void> {
 // --- Session state ------------------------------------------------------------------------------
 
 let sessionNewAttempts = 0;
+let sessionsGiven = 0;
+let sessionId = '';
+/** Latest structured result of each MCP tool, for `$from` references in later inputs. */
+const toolResults = new Map<string, unknown>();
 let turnIndex = 0;
 let cancelTurn: (() => void) | undefined;
-let currentModeId = scenario.session.startMode ?? 'default';
+let currentModeId: string = scenario.session.startMode ?? 'default';
+
+/**
+ * A new id for every successful `session/new`, also across processes of one scenario: the app
+ * starts a new agent process per lesson, so earlier sessions are counted in the record file.
+ */
+function nextSessionId(): string {
+  sessionsGiven += 1;
+  const recorded = opts.record
+    ? readAgentLog(opts.record).filter((e) => e.event === 'session/new' && e.sessionId).length
+    : 0;
+  return `fake-session-${Math.max(sessionsGiven, recorded + 1)}`;
+}
+
+/** Replaces `{ "$from": "<tool>.<field>" }` by a field of an earlier result of that tool. */
+function resolveRefs(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(resolveRefs);
+  if (value === null || typeof value !== 'object') return value;
+  const ref = (value as { $from?: unknown }).$from;
+  if (typeof ref !== 'string') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolveRefs(v)]));
+  }
+  const [tool = '', field = ''] = ref.split('.');
+  const result = toolResults.get(tool) as Record<string, unknown> | undefined;
+  if (result?.[field] === undefined) throw new Error(`no result field "${ref}" to refer to`);
+  return result[field];
+}
 
 const sleep = (ms: number, aborted: Promise<void>): Promise<void> =>
   Promise.race([new Promise<void>((r) => setTimeout(r, ms)), aborted]);
@@ -141,7 +191,7 @@ async function playTurn(
 ): Promise<{ stopReason: acp.StopReason }> {
   const update = (sessionUpdate: string, fields: Record<string, unknown>): Promise<void> =>
     ctx.client.notify(acp.methods.client.session.update, {
-      sessionId: SESSION_ID,
+      sessionId,
       update: { sessionUpdate, ...fields },
     } as never);
   let toolCounter = 0;
@@ -194,7 +244,7 @@ async function playTurn(
         let allowed = true;
         if (step.permission) {
           const response = await ctx.client.request(acp.methods.client.session.requestPermission, {
-            sessionId: SESSION_ID,
+            sessionId,
             toolCall: { ...fields, status: undefined },
             options: [
               { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
@@ -226,15 +276,18 @@ async function playTurn(
           });
           break;
         }
+        let input: Record<string, unknown> = step.input;
         try {
+          input = resolveRefs(step.input) as Record<string, unknown>;
           const client = await mcpClient(step.server);
-          const result = await client.callTool({ name: step.name, arguments: step.input });
+          const result = await client.callTool({ name: step.name, arguments: input });
           const isError = result.isError === true;
+          if (!isError) toolResults.set(step.name, result.structuredContent);
           log({
             event: 'mcp_call',
             server: step.server,
             tool: step.name,
-            input: step.input,
+            input,
             isError,
             result: result.structuredContent ?? result.content,
           });
@@ -249,7 +302,7 @@ async function playTurn(
             event: 'mcp_call',
             server: step.server,
             tool: step.name,
-            input: step.input,
+            input,
             isError: true,
             result: message,
           });
@@ -319,14 +372,17 @@ const app = acp
         });
       }
     }
+    const fail = scenario.session.newError;
+    const failing = fail && (fail.times === undefined || sessionNewAttempts <= fail.times);
+    if (!failing) sessionId = nextSessionId();
     log({
       event: 'session/new',
       params: ctx.params,
       mcpServers: servers.map((s) => s.name ?? '?'),
       attempt: sessionNewAttempts,
+      ...(failing ? {} : { sessionId }),
     });
-    const fail = scenario.session.newError;
-    if (fail && (fail.times === undefined || sessionNewAttempts <= fail.times)) {
+    if (failing) {
       throw new acp.RequestError(fail.code, fail.message, fail.data);
     }
     if (scenario.session.quotaOnStart) {
@@ -336,17 +392,16 @@ const app = acp
     }
     const mode = scenario.session.startMode;
     return {
-      sessionId: SESSION_ID,
+      sessionId,
       ...(mode === null
         ? {}
         : {
             modes: {
               currentModeId: mode,
-              availableModes: [
-                { id: 'default', name: 'Default' },
-                { id: 'auto', name: 'Auto' },
-                { id: 'plan', name: 'Plan' },
-              ],
+              availableModes: scenario.session.modes.map((id) => ({
+                id,
+                name: id[0]!.toUpperCase() + id.slice(1),
+              })),
             },
           }),
       configOptions: [
@@ -365,9 +420,13 @@ const app = acp
   })
   .onRequest(acp.methods.agent.session.setMode, (ctx) => {
     log({ event: 'set_mode', params: ctx.params });
-    currentModeId = (ctx.params as { modeId: 'default' | 'auto' }).modeId;
+    const { modeId } = ctx.params as { modeId: string };
+    if (!(scenario.session.modes as readonly string[]).includes(modeId)) {
+      throw new acp.RequestError(-32602, `Unknown mode: ${modeId}`);
+    }
+    currentModeId = modeId;
     void ctx.client.notify(acp.methods.client.session.update, {
-      sessionId: SESSION_ID,
+      sessionId,
       update: { sessionUpdate: 'current_mode_update', currentModeId },
     } as never);
     return {};

@@ -1,0 +1,6 @@
+{
+  "description": "Claude Code starts in `auto` mode: the client must switch it to `default` before the first prompt. With `modes: [\"auto\"]` it cannot, and the client must refuse the session.",
+  "identity": "claude",
+  "session": { "startMode": "auto", "modes": ["default", "auto"] },
+  "turns": [{ "steps": [{ "do": "say", "text": "Готово." }] }]
+}

@@ -24,7 +24,11 @@ export async function fetchWorldBank(
   deps: HttpDeps,
   signal?: AbortSignal,
 ): Promise<SeriesPoint[]> {
-  const iso3 = COUNTRIES[country]!.worldbank;
+  const countryInfo = Object.hasOwn(COUNTRIES, country) ? COUNTRIES[country] : undefined;
+  if (!countryInfo) {
+    throw new DataSourceError('unsupported_country', `Unsupported country: ${country}.`);
+  }
+  const iso3 = countryInfo.worldbank;
   const url = new URL(
     `https://api.worldbank.org/v2/country/${iso3}/indicator/${encodeURIComponent(code)}`,
   );

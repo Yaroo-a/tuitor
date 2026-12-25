@@ -17,6 +17,8 @@ export const COUNTRIES: Readonly<Record<string, CountryInfo>> = {
 
 interface BindingBase {
   countries: readonly string[];
+  /** Overrides the indicator title when this binding quotes a different instrument. */
+  title?: Localized;
   unit: Localized;
   note: Localized;
 }
@@ -230,6 +232,7 @@ export const INDICATORS: readonly Indicator[] = [
         code: 'DEXUSEU',
         units: 'lin',
         countries: ['EU'],
+        title: { uk: 'Курс євро (дол. США за 1 євро)', en: 'Euro exchange rate (USD per 1 EUR)' },
         unit: { uk: 'дол. США за 1 євро', en: 'USD per 1 EUR' },
         note: {
           uk: 'Курс євро (єврозона), середнє за рік. Напрямок котирування: долари за євро.',

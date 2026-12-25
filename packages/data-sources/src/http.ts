@@ -131,7 +131,12 @@ async function attempt(request: HttpRequest, deps: HttpDeps): Promise<Attempt> {
         if (!location || hop >= MAX_REDIRECTS) {
           return { error: new DataSourceError('upstream_error', 'Bad redirect from the server.') };
         }
-        url = new URL(location, url);
+        const next = new URL(location, url);
+        assertAllowedUrl(next);
+        if (next.hostname !== request.url.hostname) {
+          throw new DataSourceError('upstream_error', 'Unexpected cross-host redirect.');
+        }
+        url = next;
         continue;
       }
       if (status === 429) {

@@ -39,10 +39,12 @@ import {
   AppConfigPatch,
   DEFAULT_APP_CONFIG,
   DEFAULT_SESSION_TIMEOUTS,
+  migrateCourseConfig,
   buildAntigravityProviderConfig,
   buildClaudeCodeProviderConfig,
   redactConfigSecrets,
   type ConfigLoadErrorState,
+  type CourseConfig,
   type ProvidersConfig,
   type RedactedAppConfig,
   type SessionTimeouts,
@@ -596,7 +598,28 @@ export class ConfigStore {
         paths,
       );
     }
-    const nextConfig = parsedConfig.data;
+    const changedKeys = (Object.keys(patch) as (keyof AppConfigPatch)[]).filter(
+      (key) => patch[key] !== undefined,
+    );
+    return this.#persist(parsedConfig.data, changedKeys);
+  }
+
+  /**
+   * Changes the course list, sources included, in one synchronous step: `change` sees the courses
+   * as they are now. What it throws goes through and nothing is written.
+   */
+  updateCourses(change: (courses: readonly CourseConfig[]) => readonly CourseConfig[]): AppConfig {
+    const parsed = AppConfig.safeParse({ ...this.config, courses: change(this.config.courses) });
+    if (!parsed.success) {
+      const paths = issuePaths(parsed.error.issues);
+      throw new ConfigError('invalid_patch', `invalid courses at ${paths.join(', ')}`, paths);
+    }
+    return this.#persist(parsed.data, ['courses']);
+  }
+
+  /** Backup of a broken file, atomic write, listeners. Courses are written in their new form. */
+  #persist(config: AppConfig, changedKeys: readonly (keyof AppConfigPatch)[]): AppConfig {
+    const nextConfig = { ...config, courses: config.courses.map(migrateCourseConfig) };
 
     let backupPath: string | null = null;
     if (this.loadError !== null && fileExists(this.filePath)) {
@@ -623,9 +646,6 @@ export class ConfigStore {
     if (backupPath !== null) this.lastBackupPath = backupPath;
 
     const redacted = redactConfigSecrets(nextConfig);
-    const changedKeys = (Object.keys(patch) as (keyof AppConfigPatch)[]).filter(
-      (key) => patch[key] !== undefined,
-    );
     const event: ConfigChangeEvent = { config: redacted, changedKeys, backupPath };
     for (const listener of this.listeners) {
       try {

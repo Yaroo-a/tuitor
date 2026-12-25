@@ -1,7 +1,7 @@
 // Electron wiring of the security policy (`security.ts`) and the single main window.
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BrowserWindow, net, type Session, type WebContents } from 'electron';
+import { BrowserWindow, net, screen, type Session, type WebContents } from 'electron';
 import {
   CONTENT_SECURITY_POLICY,
   contentSecurityPolicyForUrl,
@@ -14,6 +14,7 @@ import {
   type DevCspNonceSource,
   type RequestPolicy,
 } from './security.js';
+import { windowSize } from './window-size.js';
 
 export type ShellPaths = {
   /** Built renderer directory (`out/renderer`); the only `file:` tree the renderer may read. */
@@ -137,10 +138,7 @@ export type MainWindowOptions = {
 
 export function createMainWindow(options: MainWindowOptions): BrowserWindow {
   const win = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    minWidth: 800,
-    minHeight: 600,
+    ...windowSize(screen.getPrimaryDisplay().workAreaSize),
     show: false,
     webPreferences: {
       preload: options.paths.preload,

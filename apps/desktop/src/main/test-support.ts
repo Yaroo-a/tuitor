@@ -5,8 +5,21 @@ const unwired = (): never => {
   throw new Error('this test does not wire the channel');
 };
 
-/** `AppHandlerDeps` of the agent and lesson channels for tests that do not use them. */
+/** `AppHandlerDeps` of the agent, lesson and course channels for tests that do not use them. */
 export const unwiredChannels = {
+  courses: {
+    'course:list': unwired,
+    'course:create': unwired,
+    'course:update': unwired,
+    'course:archive': unwired,
+    'source:pick': unwired,
+    'source:add': unwired,
+    'source:update': unwired,
+    'source:remove': unwired,
+    'source:sync': unwired,
+    'material:list': unwired,
+    'material:update': unwired,
+  },
   getActiveSessionId: () => null,
   agentPrompt: unwired,
   agentCancel: unwired,

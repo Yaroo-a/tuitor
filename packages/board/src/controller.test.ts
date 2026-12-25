@@ -4077,6 +4077,26 @@ describe('BOARD-15 host check, answerStatus stability, and menu handle actions',
     expect(controller.answerStatus()?.frameId).toBe(a2.id);
   });
 
+  it('notifies subscribers when focus alone moves the active answer frame', () => {
+    const fake = createBoard15Host();
+    const controller = new BoardController(fake.host);
+    const f1 = controller.doc.add({ element: { frame: 'Крок 1' } });
+    const f2 = controller.doc.add({ element: { frame: 'Крок 2' } });
+    const a1 = controller.doc.add({ frameId: f1.id, element: { answer: 't1', check: 'number' } });
+    const a2 = controller.doc.add({ frameId: f2.id, element: { answer: 't2', check: 'number' } });
+    controller.sync();
+    controller.markInteraction(a1.id);
+
+    const listener = vi.fn();
+    controller.subscribeAnswers(listener);
+    controller.markInteraction(a2.id);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(controller.answerStatus()?.frameId).toBe(a2.id);
+    controller.markInteraction(a2.id);
+    expect(listener).toHaveBeenCalledTimes(1);
+    controller.dispose();
+  });
+
   it('clears the student layer undoably while keeping tutor elements intact, and updates canvas background', () => {
     const fake = createBoard15Host();
     const controller = new BoardController(fake.host);

@@ -1216,7 +1216,7 @@ export class BoardController {
     const prev = this.answerStates.get(frameId) ?? createEmptyAnswerState();
     if (prev.confidence === confidence) return;
     this.answerStates.set(frameId, { ...prev, confidence });
-    this.markInteraction(frameId);
+    this.setActiveAnswerFrame(frameId);
     this.notifyAnswers();
   }
 
@@ -1237,7 +1237,7 @@ export class BoardController {
       value,
     });
     if (prev.rawNumber !== raw) this.markVerdictStale(frameId);
-    this.markInteraction(frameId);
+    this.setActiveAnswerFrame(frameId);
     this.notifyAnswers();
   }
 
@@ -1264,7 +1264,7 @@ export class BoardController {
     if (prevDir !== value || (prev.value !== null && prev.value.check !== 'direction')) {
       this.markVerdictStale(frameId);
     }
-    this.markInteraction(frameId);
+    this.setActiveAnswerFrame(frameId);
     this.notifyAnswers();
   }
 
@@ -1291,7 +1291,7 @@ export class BoardController {
     if (prevOpt !== optionId || (prev.value !== null && prev.value.check !== 'choice')) {
       this.markVerdictStale(frameId);
     }
-    this.markInteraction(frameId);
+    this.setActiveAnswerFrame(frameId);
     this.notifyAnswers();
   }
 
@@ -1328,7 +1328,7 @@ export class BoardController {
             },
       );
       this.markVerdictStale(frameId);
-      this.markInteraction(frameId);
+      this.setActiveAnswerFrame(frameId);
     }
     this.notifyAnswers();
   }
@@ -1342,9 +1342,17 @@ export class BoardController {
    * becomes the frame `submitCheck()` sends without an explicit id.
    */
   markInteraction(frameId: string): void {
-    if (!asAnswerPrimitive(this.doc.get(frameId))) return;
+    // Focus alone moves the target of `answerStatus()`, so host subscribers must hear about it.
+    if (this.setActiveAnswerFrame(frameId)) this.notifyAnswers();
+  }
+
+  /** `markInteraction` without the notification; returns whether the active frame changed. */
+  private setActiveAnswerFrame(frameId: string): boolean {
+    if (!asAnswerPrimitive(this.doc.get(frameId))) return false;
+    const changed = this.activeAnswerFrameId !== frameId;
     this.activeAnswerFrameId = frameId;
     this.sentAnswerFrames.delete(frameId);
+    return changed;
   }
 
   /**
@@ -1363,7 +1371,7 @@ export class BoardController {
     if (last !== undefined) {
       // A mark may cross several frames: keep the current one if it is among them.
       const active = this.activeAnswerFrameId;
-      this.markInteraction(active !== null && touched.includes(active) ? active : last);
+      this.setActiveAnswerFrame(active !== null && touched.includes(active) ? active : last);
     }
     if (this.verdicts.size > 0) {
       for (const id of touched) this.markVerdictStale(id);

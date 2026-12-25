@@ -27,8 +27,37 @@ import {
   UpdateElementInput,
   UpdateElementResult,
 } from './board.js';
+import {
+  ChatCancelResponse,
+  ChatConversationRequest,
+  ChatEventPayload,
+  ChatResetResponse,
+  ChatSendRequest,
+  ChatSendResponse,
+} from './chat.js';
 import { AppConfigPatch, RedactedAppConfig } from './config.js';
+import {
+  CourseArchiveRequest,
+  CourseCreateRequest,
+  CourseListRequest,
+  CourseListResponse,
+  CourseResponse,
+  CourseUpdateRequest,
+  MaterialListRequest,
+  MaterialListResponse,
+  MaterialResponse,
+  MaterialUpdateRequest,
+  SourceAddRequest,
+  SourcePickRequest,
+  SourcePickResponse,
+  SourceRemoveRequest,
+  SourceStatePayload,
+  SourceSyncRequest,
+  SourceSyncResponse,
+  SourceUpdateRequest,
+} from './course.js';
 import { AppEvent } from './events.js';
+import { LessonHintRequest, LessonHintResponse } from './hint.js';
 import { Confidence } from './learning.js';
 import { LessonId, LessonMode, LessonTemplateId, StageId, Verdict } from './lesson.js';
 import { LessonViewState } from './lesson-view.js';
@@ -367,6 +396,31 @@ export const ipcChannels = {
     request: BoardCommandResultRequest,
     response: BoardCommandResultResponse,
   },
+  'chat:send': {
+    kind: 'invoke',
+    description:
+      'Send a text message of the course chat outside a lesson; the first one opens the conversation.',
+    request: ChatSendRequest,
+    response: ChatSendResponse,
+  },
+  'chat:reset': {
+    kind: 'invoke',
+    description: 'Close a course chat conversation ("new conversation").',
+    request: ChatConversationRequest,
+    response: ChatResetResponse,
+  },
+  'chat:cancel': {
+    kind: 'invoke',
+    description: 'Stop the answer being written in a course chat conversation.',
+    request: ChatConversationRequest,
+    response: ChatCancelResponse,
+  },
+  'chat:event': {
+    kind: 'push',
+    description: 'Text, end of turn with file references, or closing of a course chat.',
+    request: ChatEventPayload,
+    response: null,
+  },
   'lesson:start': {
     kind: 'invoke',
     description: 'Start a lesson for a configured course and open its ACP session (M1).',
@@ -386,6 +440,13 @@ export const ipcChannels = {
     request: LessonCheckRequest,
     response: LessonCheckResponse,
   },
+  'lesson:hint': {
+    kind: 'invoke',
+    description:
+      'Open the next hint of the current task. Levels open one by one; no reference answer or rubric.',
+    request: LessonHintRequest,
+    response: LessonHintResponse,
+  },
   'lesson:state': {
     kind: 'push',
     description:
@@ -398,6 +459,78 @@ export const ipcChannels = {
     description: 'Push a grading verdict to the board overlay (including from MCP submit_verdict).',
     request: LessonVerdictPayload,
     response: null,
+  },
+  'course:list': {
+    kind: 'invoke',
+    description: 'List courses with sources, sync state and deadlines; no file system paths.',
+    request: CourseListRequest,
+    response: CourseListResponse,
+  },
+  'course:create': {
+    kind: 'invoke',
+    description: 'Create a course from its name; main makes the id.',
+    request: CourseCreateRequest,
+    response: CourseResponse,
+  },
+  'course:update': {
+    kind: 'invoke',
+    description: 'Change title, colour, syllabus or manual deadlines of a course.',
+    request: CourseUpdateRequest,
+    response: CourseResponse,
+  },
+  'course:archive': {
+    kind: 'invoke',
+    description: 'Archive a course or bring it back; data stays.',
+    request: CourseArchiveRequest,
+    response: CourseResponse,
+  },
+  'source:pick': {
+    kind: 'invoke',
+    description: 'Open the system dialog for a folder or files; returns grants, never paths.',
+    request: SourcePickRequest,
+    response: SourcePickResponse,
+  },
+  'source:add': {
+    kind: 'invoke',
+    description: 'Add a Moodle course, granted folder or files, or a link to a course.',
+    request: SourceAddRequest,
+    response: CourseResponse,
+  },
+  'source:update': {
+    kind: 'invoke',
+    description: 'Turn autosync of a source on or off.',
+    request: SourceUpdateRequest,
+    response: CourseResponse,
+  },
+  'source:remove': {
+    kind: 'invoke',
+    description: 'Disconnect a source and keep or delete its copies in the library.',
+    request: SourceRemoveRequest,
+    response: CourseResponse,
+  },
+  'source:sync': {
+    kind: 'invoke',
+    description: 'Queue a sync of some or all sources of a course. Never calls the model.',
+    request: SourceSyncRequest,
+    response: SourceSyncResponse,
+  },
+  'source:state': {
+    kind: 'push',
+    description: 'Sync state and report of one source.',
+    request: SourceStatePayload,
+    response: null,
+  },
+  'material:list': {
+    kind: 'invoke',
+    description: 'List the materials of a course with kind and hidden flag.',
+    request: MaterialListRequest,
+    response: MaterialListResponse,
+  },
+  'material:update': {
+    kind: 'invoke',
+    description: 'Change the kind of a material or hide it.',
+    request: MaterialUpdateRequest,
+    response: MaterialResponse,
   },
 } as const satisfies Record<string, IpcChannelDefinition>;
 

@@ -402,6 +402,24 @@ function mergeProviders(current: AppConfig, patch: AppConfigPatch['providers']):
   return next;
 }
 
+/** A patch carries no sources: keep those of the course, and its colour and archive flag. */
+function mergeCourses(
+  current: AppConfig['courses'],
+  patch: NonNullable<AppConfigPatch['courses']>,
+): AppConfig['courses'] {
+  return patch.map((course) => {
+    const old = current.find((c) => c.id === course.id);
+    if (!old) return course;
+    const { sources, color, archived } = old;
+    return {
+      ...(color === undefined ? {} : { color }),
+      ...(archived === undefined ? {} : { archived }),
+      ...course,
+      ...(sources === undefined ? {} : { sources }),
+    };
+  });
+}
+
 function mergeConfig(current: AppConfig, patch: AppConfigPatch): unknown {
   const libraryPath =
     patch.libraryPath === undefined
@@ -471,7 +489,7 @@ function mergeConfig(current: AppConfig, patch: AppConfigPatch): unknown {
     schemaVersion: 1 as const,
     ...(libraryPath !== undefined ? { libraryPath } : {}),
     ...(moodleUrl !== undefined ? { moodleUrl } : {}),
-    courses: patch.courses ?? current.courses,
+    courses: patch.courses ? mergeCourses(current.courses, patch.courses) : current.courses,
     provider: patch.provider ?? current.provider,
     providers,
     hotkeys,

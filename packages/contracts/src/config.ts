@@ -15,6 +15,7 @@
 // - No Node/DOM globals (`URL` etc.) so the package builds under `lib: ["ES2023"]` and `types: []`.
 import { z } from 'zod';
 import { EntityId } from './ids.js';
+import { CourseColor, CourseSource } from './source.js';
 import { PlanDeadlineKind } from './learning.js';
 import { CourseId, IsoDate, SafeMaterialPath } from './mcp.js';
 import {
@@ -86,29 +87,81 @@ export const ManualDeadlineConfig = z.strictObject({
 });
 export type ManualDeadlineConfig = z.infer<typeof ManualDeadlineConfig>;
 
+const courseShape = {
+  id: CourseId,
+  title: z.string().trim().min(1).max(200),
+  moodleCourseId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(128)
+    .optional()
+    .describe('Old single Moodle link; read as a source (see courseSources).'),
+  syllabusPath: SafeMaterialPath.optional(),
+  manualDeadlines: z.array(ManualDeadlineConfig).max(100).default([]),
+  color: CourseColor.optional(),
+  archived: z.boolean().optional().describe('Hidden from the course list; data stays.'),
+};
+
+function checkUnique(
+  items: readonly { id: string }[],
+  what: string,
+  field: string,
+  ctx: z.RefinementCtx,
+): void {
+  const ids = new Set<string>();
+  for (const [i, item] of items.entries()) {
+    if (ids.has(item.id)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `duplicate ${what} id "${item.id}"`,
+        path: [field, i, 'id'],
+      });
+    }
+    ids.add(item.id);
+  }
+}
+
 /** Student-configured course entry (never hardcoded in source or defaults). */
 export const CourseConfig = z
-  .strictObject({
-    id: CourseId,
-    title: z.string().trim().min(1).max(200),
-    moodleCourseId: z.string().trim().min(1).max(128).optional(),
-    syllabusPath: SafeMaterialPath.optional(),
-    manualDeadlines: z.array(ManualDeadlineConfig).max(100).default([]),
-  })
+  .strictObject({ ...courseShape, sources: z.array(CourseSource).max(50).optional() })
   .superRefine((course, ctx) => {
-    const deadlineIds = new Set<string>();
-    for (const [i, dl] of course.manualDeadlines.entries()) {
-      if (deadlineIds.has(dl.id)) {
-        ctx.addIssue({
-          code: 'custom',
-          message: `duplicate manual deadline id "${dl.id}"`,
-          path: ['manualDeadlines', i, 'id'],
-        });
-      }
-      deadlineIds.add(dl.id);
-    }
+    checkUnique(course.manualDeadlines, 'manual deadline', 'manualDeadlines', ctx);
+    checkUnique(course.sources ?? [], 'source', 'sources', ctx);
   });
 export type CourseConfig = z.infer<typeof CourseConfig>;
+
+/**
+ * A course without its sources, so without folder paths: what `config:get` returns and what
+ * `config:update` accepts. Sources change only through the `source:*` channels.
+ */
+export const PublicCourseConfig = z.strictObject(courseShape).superRefine((course, ctx) => {
+  checkUnique(course.manualDeadlines, 'manual deadline', 'manualDeadlines', ctx);
+});
+export type PublicCourseConfig = z.infer<typeof PublicCourseConfig>;
+
+/**
+ * All sources of a course: the stored ones plus, for the old `moodleCourseId` field, a Moodle
+ * source when the list has none. Read sources only through this function.
+ */
+export function courseSources(course: CourseConfig): CourseSource[] {
+  const sources = [...(course.sources ?? [])];
+  const { moodleCourseId } = course;
+  if (moodleCourseId === undefined || sources.some((s) => s.kind === 'moodle')) return sources;
+  let id = 'moodle';
+  for (let n = 2; sources.some((s) => s.id === id); n++) id = `moodle-${n}`;
+  return [{ id, kind: 'moodle', moodleCourseId, autosync: false }, ...sources];
+}
+
+/**
+ * Moves `moodleCourseId` into `sources`. Main writes courses in this form, so that removing the
+ * Moodle source later does not bring it back from the old field. Nothing else changes.
+ */
+export function migrateCourseConfig(course: CourseConfig): CourseConfig {
+  const sources = courseSources(course);
+  const { moodleCourseId: _, ...rest } = course;
+  return sources.length > 0 ? { ...rest, sources } : rest;
+}
 
 // ---------------------------------------------------------------------------
 // Providers map (reusing ProviderConfig and command presets from provider.ts)
@@ -515,7 +568,7 @@ export const RedactedAppConfig = z
     schemaVersion: z.literal(1),
     libraryPath: AbsolutePath.optional(),
     moodleUrl: MoodleUrl.optional(),
-    courses: z.array(CourseConfig).max(50),
+    courses: z.array(PublicCourseConfig).max(50),
     provider: ProviderId,
     providers: RedactedProvidersConfig,
     hotkeys: HotkeysConfig,
@@ -539,7 +592,7 @@ export function redactConfigSecrets(config: AppConfig): RedactedAppConfig {
     schemaVersion: config.schemaVersion,
     ...(config.libraryPath !== undefined ? { libraryPath: config.libraryPath } : {}),
     ...(config.moodleUrl !== undefined ? { moodleUrl: config.moodleUrl } : {}),
-    courses: config.courses,
+    courses: config.courses.map(({ sources: _, ...course }) => course),
     provider: config.provider,
     providers: redactProvidersConfig(config.providers),
     hotkeys: config.hotkeys,
@@ -665,7 +718,7 @@ export const AppConfigPatch = z
   .strictObject({
     libraryPath: AbsolutePath.nullable().optional(),
     moodleUrl: MoodleUrl.nullable().optional(),
-    courses: z.array(CourseConfig).max(50).optional(),
+    courses: z.array(PublicCourseConfig).max(50).optional(),
     provider: ProviderId.optional(),
     providers: ProvidersConfigPatch.optional(),
     hotkeys: HotkeysPatch.optional(),

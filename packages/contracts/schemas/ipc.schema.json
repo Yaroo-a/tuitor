@@ -45,6 +45,7 @@
                 "maxLength": 200
               },
               "moodleCourseId": {
+                "description": "Old single Moodle link; read as a source (see courseSources).",
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 128
@@ -95,6 +96,14 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "archived": {
+                "description": "Hidden from the course list; data stays.",
+                "type": "boolean"
               }
             },
             "required": [
@@ -590,6 +599,7 @@
                     "maxLength": 200
                   },
                   "moodleCourseId": {
+                    "description": "Old single Moodle link; read as a source (see courseSources).",
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 128
@@ -640,6 +650,14 @@
                       ],
                       "additionalProperties": false
                     }
+                  },
+                  "color": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "archived": {
+                    "description": "Hidden from the course list; data stays.",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -1007,6 +1025,7 @@
                 "maxLength": 200
               },
               "moodleCourseId": {
+                "description": "Old single Moodle link; read as a source (see courseSources).",
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 128
@@ -1057,6 +1076,14 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "archived": {
+                "description": "Hidden from the course list; data stays.",
+                "type": "boolean"
               }
             },
             "required": [
@@ -4138,6 +4165,251 @@
       "additionalProperties": false
     }
   },
+  "chat:send": {
+    "kind": "invoke",
+    "description": "Send a text message of the course chat outside a lesson; the first one opens the conversation.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Course id from the user configuration."
+        },
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of a course chat conversation."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32000
+        }
+      },
+      "required": [
+        "courseId",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of a course chat conversation."
+        }
+      },
+      "required": [
+        "conversationId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "chat:reset": {
+    "kind": "invoke",
+    "description": "Close a course chat conversation (\"new conversation\").",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of a course chat conversation."
+        }
+      },
+      "required": [
+        "conversationId"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "closed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "closed"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "chat:cancel": {
+    "kind": "invoke",
+    "description": "Stop the answer being written in a course chat conversation.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of a course chat conversation."
+        }
+      },
+      "required": [
+        "conversationId"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "cancelled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "cancelled"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "chat:event": {
+    "kind": "push",
+    "description": "Text, end of turn with file references, or closing of a course chat.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "conversationId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "description": "Id of a course chat conversation."
+            },
+            "courseId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "type": {
+              "type": "string",
+              "const": "text_delta"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "conversationId",
+            "courseId",
+            "type",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "conversationId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "description": "Id of a course chat conversation."
+            },
+            "courseId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "type": {
+              "type": "string",
+              "const": "finished"
+            },
+            "stopReason": {
+              "type": "string",
+              "enum": [
+                "end_turn",
+                "cancelled",
+                "max_tokens",
+                "limit_reached",
+                "timeout",
+                "killed",
+                "error"
+              ]
+            },
+            "references": {
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 260,
+                    "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                  },
+                  "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "conversationId",
+            "courseId",
+            "type",
+            "stopReason",
+            "references"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "conversationId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "description": "Id of a course chat conversation."
+            },
+            "courseId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "type": {
+              "type": "string",
+              "const": "closed"
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "new_conversation",
+                "lesson_started",
+                "session_ended"
+              ]
+            }
+          },
+          "required": [
+            "conversationId",
+            "courseId",
+            "type",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "response": null
+  },
   "lesson:start": {
     "kind": "invoke",
     "description": "Start a lesson for a configured course and open its ACP session (M1).",
@@ -4502,6 +4774,108 @@
       "additionalProperties": false
     }
   },
+  "lesson:hint": {
+    "kind": "invoke",
+    "description": "Open the next hint of the current task. Levels open one by one; no reference answer or rubric.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "lessonId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of a lesson instance."
+        },
+        "taskId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of the micro-task this answer frame belongs to."
+        },
+        "frameId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Id of a board element, as returned by the board when it was added."
+        },
+        "level": {
+          "type": "string",
+          "enum": [
+            "hint",
+            "direction",
+            "solved_step"
+          ],
+          "description": "The next closed level: `hints.levels[hints.opened]`."
+        }
+      },
+      "required": [
+        "lessonId",
+        "taskId",
+        "frameId",
+        "level"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of the micro-task this answer frame belongs to."
+        },
+        "level": {
+          "type": "string",
+          "enum": [
+            "hint",
+            "direction",
+            "solved_step"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "hints": {
+          "type": "object",
+          "properties": {
+            "levels": {
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "hint",
+                  "direction",
+                  "solved_step"
+                ]
+              },
+              "description": "Levels this task has, in ladder order. Empty when it has no hints."
+            },
+            "opened": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3,
+              "description": "How many of `levels` the student has opened."
+            }
+          },
+          "required": [
+            "levels",
+            "opened"
+          ],
+          "additionalProperties": false,
+          "description": "Position on the ladder after this hint."
+        }
+      },
+      "required": [
+        "taskId",
+        "level",
+        "text",
+        "hints"
+      ],
+      "additionalProperties": false
+    }
+  },
   "lesson:state": {
     "kind": "push",
     "description": "Full lesson screen snapshot: plan stages, step of the current stage, the task \"Check\" is about and its hint step. No reference answers, hint texts or rubrics.",
@@ -4788,5 +5162,3169 @@
       "additionalProperties": false
     },
     "response": null
+  },
+  "course:list": {
+    "kind": "invoke",
+    "description": "List courses with sources, sync state and deadlines; no file system paths.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "courses": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                "description": "Course id from the user configuration."
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "archived": {
+                "type": "boolean"
+              },
+              "syllabusPath": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 260,
+                "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+              },
+              "deadlines": {
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "assignment",
+                        "midterm",
+                        "final",
+                        "quiz",
+                        "other"
+                      ]
+                    },
+                    "dueDate": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                      "description": "ISO calendar date in YYYY-MM-DD format."
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "moodle",
+                        "manual"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "kind",
+                    "dueDate",
+                    "source"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "sources": {
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                      "description": "Id of a course source, unique within its course."
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "moodle",
+                        "folder",
+                        "files",
+                        "link"
+                      ]
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2048,
+                      "description": "Folder or file name, link URL or Moodle course id. Never a file system path."
+                    },
+                    "autosync": {
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "never",
+                        "syncing",
+                        "ok",
+                        "error"
+                      ]
+                    },
+                    "lastSyncedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                      "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                    },
+                    "errorCode": {
+                      "type": "string",
+                      "enum": [
+                        "needs_login",
+                        "not_found",
+                        "unreachable",
+                        "failed"
+                      ]
+                    },
+                    "report": {
+                      "type": "object",
+                      "properties": {
+                        "finishedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                          "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                        },
+                        "added": {
+                          "maxItems": 2000,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 260,
+                                "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "slide",
+                                  "transcript",
+                                  "assignment",
+                                  "note",
+                                  "syllabus",
+                                  "other"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "kind"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "updated": {
+                          "maxItems": 2000,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 260,
+                                "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "slide",
+                                  "transcript",
+                                  "assignment",
+                                  "note",
+                                  "syllabus",
+                                  "other"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "kind"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "removed": {
+                          "maxItems": 2000,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 260,
+                                "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "slide",
+                                  "transcript",
+                                  "assignment",
+                                  "note",
+                                  "syllabus",
+                                  "other"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "kind"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "skipped": {
+                          "maxItems": 2000,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 260,
+                                "description": "Name relative to the source, never an absolute path."
+                              },
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "unsupported_format",
+                                  "duplicate",
+                                  "unreadable",
+                                  "outside_source",
+                                  "download_failed",
+                                  "unsupported_name"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "reason"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "omitted": {
+                          "type": "object",
+                          "properties": {
+                            "added": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "updated": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "removed": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "skipped": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "added",
+                            "updated",
+                            "removed",
+                            "skipped"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "finishedAt",
+                        "added",
+                        "updated",
+                        "removed",
+                        "skipped",
+                        "omitted"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "label",
+                    "autosync",
+                    "status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "archived",
+              "deadlines",
+              "sources"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "courses"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "course:create": {
+    "kind": "invoke",
+    "description": "Create a course from its name; main makes the id.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "course": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "archived": {
+              "type": "boolean"
+            },
+            "syllabusPath": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 260,
+              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+            },
+            "deadlines": {
+              "maxItems": 200,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "assignment",
+                      "midterm",
+                      "final",
+                      "quiz",
+                      "other"
+                    ]
+                  },
+                  "dueDate": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "description": "ISO calendar date in YYYY-MM-DD format."
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "moodle",
+                      "manual"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "kind",
+                  "dueDate",
+                  "source"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "sources": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                    "description": "Id of a course source, unique within its course."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "moodle",
+                      "folder",
+                      "files",
+                      "link"
+                    ]
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "description": "Folder or file name, link URL or Moodle course id. Never a file system path."
+                  },
+                  "autosync": {
+                    "type": "boolean"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "never",
+                      "syncing",
+                      "ok",
+                      "error"
+                    ]
+                  },
+                  "lastSyncedAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                    "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                  },
+                  "errorCode": {
+                    "type": "string",
+                    "enum": [
+                      "needs_login",
+                      "not_found",
+                      "unreachable",
+                      "failed"
+                    ]
+                  },
+                  "report": {
+                    "type": "object",
+                    "properties": {
+                      "finishedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                        "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                      },
+                      "added": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "slide",
+                                "transcript",
+                                "assignment",
+                                "note",
+                                "syllabus",
+                                "other"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "updated": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "slide",
+                                "transcript",
+                                "assignment",
+                                "note",
+                                "syllabus",
+                                "other"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "removed": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "slide",
+                                "transcript",
+                                "assignment",
+                                "note",
+                                "syllabus",
+                                "other"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "skipped": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Name relative to the source, never an absolute path."
+                            },
+                            "reason": {
+                              "type": "string",
+                              "enum": [
+                                "unsupported_format",
+                                "duplicate",
+                                "unreadable",
+                                "outside_source",
+                                "download_failed",
+                                "unsupported_name"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "reason"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "omitted": {
+                        "type": "object",
+                        "properties": {
+                          "added": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "updated": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "removed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "skipped": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "added",
+                          "updated",
+                          "removed",
+                          "skipped"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "finishedAt",
+                      "added",
+                      "updated",
+                      "removed",
+                      "skipped",
+                      "omitted"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "label",
+                  "autosync",
+                  "status"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "archived",
+            "deadlines",
+            "sources"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "course"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "course:update": {
+    "kind": "invoke",
+    "description": "Change title, colour, syllabus or manual deadlines of a course.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Course id from the user configuration."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "syllabusPath": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 260,
+              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "manualDeadlines": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "assignment",
+                  "midterm",
+                  "final",
+                  "quiz",
+                  "other"
+                ]
+              },
+              "dueDate": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "description": "ISO calendar date in YYYY-MM-DD format."
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "kind",
+              "dueDate"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "courseId"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "course": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "archived": {
+              "type": "boolean"
+            },
+            "syllabusPath": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 260,
+              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+            },
+            "deadlines": {
+              "maxItems": 200,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "assignment",
+                      "midterm",
+                      "final",
+                      "quiz",
+                      "other"
+                    ]
+                  },
+                  "dueDate": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "description": "ISO calendar date in YYYY-MM-DD format."
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "moodle",
+                      "manual"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "kind",
+                  "dueDate",
+                  "source"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "sources": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                    "description": "Id of a course source, unique within its course."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "moodle",
+                      "folder",
+                      "files",
+                      "link"
+                    ]
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "description": "Folder or file name, link URL or Moodle course id. Never a file system path."
+                  },
+                  "autosync": {
+                    "type": "boolean"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "never",
+                      "syncing",
+                      "ok",
+                      "error"
+                    ]
+                  },
+                  "lastSyncedAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                    "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                  },
+                  "errorCode": {
+                    "type": "string",
+                    "enum": [
+                      "needs_login",
+                      "not_found",
+                      "unreachable",
+                      "failed"
+                    ]
+                  },
+                  "report": {
+                    "type": "object",
+                    "properties": {
+                      "finishedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                        "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                      },
+                      "added": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "slide",
+                                "transcript",
+                                "assignment",
+                                "note",
+                                "syllabus",
+                                "other"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "updated": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "slide",
+                                "transcript",
+                                "assignment",
+                                "note",
+                                "syllabus",
+                                "other"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "removed": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "slide",
+                                "transcript",
+                                "assignment",
+                                "note",
+                                "syllabus",
+                                "other"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "skipped": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Name relative to the source, never an absolute path."
+                            },
+                            "reason": {
+                              "type": "string",
+                              "enum": [
+                                "unsupported_format",
+                                "duplicate",
+                                "unreadable",
+                                "outside_source",
+                                "download_failed",
+                                "unsupported_name"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "reason"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "omitted": {
+                        "type": "object",
+                        "properties": {
+                          "added": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "updated": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "removed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "skipped": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "added",
+                          "updated",
+                          "removed",
+                          "skipped"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "finishedAt",
+                      "added",
+                      "updated",
+                      "removed",
+                      "skipped",
+                      "omitted"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "label",
+                  "autosync",
+                  "status"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "archived",
+            "deadlines",
+            "sources"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "course"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "course:archive": {
+    "kind": "invoke",
+    "description": "Archive a course or bring it back; data stays.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Course id from the user configuration."
+        },
+        "archived": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "courseId",
+        "archived"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "course": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "archived": {
+              "type": "boolean"
+            },
+            "syllabusPath": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 260,
+              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+            },
+            "deadlines": {
+              "maxItems": 200,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "assignment",
+                      "midterm",
+                      "final",
+                      "quiz",
+                      "other"
+                    ]
+                  },
+                  "dueDate": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "description": "ISO calendar date in YYYY-MM-DD format."
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "moodle",
+                      "manual"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "kind",
+                  "dueDate",
+                  "source"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "sources": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                    "description": "Id of a course source, unique within its course."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "moodle",
+                      "folder",
+                      "files",
+                      "link"
+                    ]
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "description": "Folder or file name, link URL or Moodle course id. Never a file system path."
+                  },
+                  "autosync": {
+                    "type": "boolean"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "never",
+                      "syncing",
+                      "ok",
+                      "error"
+                    ]
+                  },
+                  "lastSyncedAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                    "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                  },
+                  "errorCode": {
+                    "type": "string",
+                    "enum": [
+                      "needs_login",
+                      "not_found",
+                      "unreachable",
+                      "failed"
+                    ]
+                  },
+                  "report": {
+                    "type": "object",
+                    "properties": {
+                      "finishedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                        "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                      },
+                      "added": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "slide",
+                                "transcript",
+                                "assignment",
+                                "note",
+                                "syllabus",
+                                "other"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "updated": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "slide",
+                                "transcript",
+                                "assignment",
+                                "note",
+                                "syllabus",
+                                "other"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "removed": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "slide",
+                                "transcript",
+                                "assignment",
+                                "note",
+                                "syllabus",
+                                "other"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "skipped": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Name relative to the source, never an absolute path."
+                            },
+                            "reason": {
+                              "type": "string",
+                              "enum": [
+                                "unsupported_format",
+                                "duplicate",
+                                "unreadable",
+                                "outside_source",
+                                "download_failed",
+                                "unsupported_name"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "reason"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "omitted": {
+                        "type": "object",
+                        "properties": {
+                          "added": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "updated": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "removed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "skipped": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "added",
+                          "updated",
+                          "removed",
+                          "skipped"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "finishedAt",
+                      "added",
+                      "updated",
+                      "removed",
+                      "skipped",
+                      "omitted"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "label",
+                  "autosync",
+                  "status"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "archived",
+            "deadlines",
+            "sources"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "course"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "source:pick": {
+    "kind": "invoke",
+    "description": "Open the system dialog for a folder or files; returns grants, never paths.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "folder",
+            "files"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "grants": {
+          "maxItems": 500,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "grantId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                "description": "One-time id main issued for a picked or dropped path."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "folder",
+                  "files"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              }
+            },
+            "required": [
+              "grantId",
+              "kind",
+              "label"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "grants"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "source:add": {
+    "kind": "invoke",
+    "description": "Add a Moodle course, granted folder or files, or a link to a course.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Course id from the user configuration."
+        },
+        "source": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "moodle"
+                },
+                "moodleCourseId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "required": [
+                "kind",
+                "moodleCourseId"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "folder"
+                },
+                "grantId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                  "description": "One-time id main issued for a picked or dropped path."
+                }
+              },
+              "required": [
+                "kind",
+                "grantId"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "files"
+                },
+                "grantIds": {
+                  "minItems": 1,
+                  "maxItems": 500,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                    "description": "One-time id main issued for a picked or dropped path."
+                  }
+                }
+              },
+              "required": [
+                "kind",
+                "grantIds"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "link"
+                },
+                "url": {
+                  "type": "string",
+                  "maxLength": 2048,
+                  "format": "uri"
+                }
+              },
+              "required": [
+                "kind",
+                "url"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "courseId",
+        "source"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "course": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "archived": {
+              "type": "boolean"
+            },
+            "syllabusPath": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 260,
+              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+            },
+            "deadlines": {
+              "maxItems": 200,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "assignment",
+                      "midterm",
+                      "final",
+                      "quiz",
+                      "other"
+                    ]
+                  },
+                  "dueDate": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "description": "ISO calendar date in YYYY-MM-DD format."
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "moodle",
+                      "manual"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "kind",
+                  "dueDate",
+                  "source"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "sources": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                    "description": "Id of a course source, unique within its course."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "moodle",
+                      "folder",
+                      "files",
+                      "link"
+                    ]
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "description": "Folder or file name, link URL or Moodle course id. Never a file system path."
+                  },
+                  "autosync": {
+                    "type": "boolean"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "never",
+                      "syncing",
+                      "ok",
+                      "error"
+                    ]
+                  },
+                  "lastSyncedAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                    "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                  },
+                  "errorCode": {
+                    "type": "string",
+                    "enum": [
+                      "needs_login",
+                      "not_found",
+                      "unreachable",
+                      "failed"
+                    ]
+                  },
+                  "report": {
+                    "type": "object",
+                    "properties": {
+                      "finishedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                        "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                      },
+                      "added": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "slide",
+                                "transcript",
+                                "assignment",
+                                "note",
+                                "syllabus",
+                                "other"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "updated": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "slide",
+                                "transcript",
+                                "assignment",
+                                "note",
+                                "syllabus",
+                                "other"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "removed": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "slide",
+                                "transcript",
+                                "assignment",
+                                "note",
+                                "syllabus",
+                                "other"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "skipped": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Name relative to the source, never an absolute path."
+                            },
+                            "reason": {
+                              "type": "string",
+                              "enum": [
+                                "unsupported_format",
+                                "duplicate",
+                                "unreadable",
+                                "outside_source",
+                                "download_failed",
+                                "unsupported_name"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "reason"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "omitted": {
+                        "type": "object",
+                        "properties": {
+                          "added": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "updated": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "removed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "skipped": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "added",
+                          "updated",
+                          "removed",
+                          "skipped"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "finishedAt",
+                      "added",
+                      "updated",
+                      "removed",
+                      "skipped",
+                      "omitted"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "label",
+                  "autosync",
+                  "status"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "archived",
+            "deadlines",
+            "sources"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "course"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "source:update": {
+    "kind": "invoke",
+    "description": "Turn autosync of a source on or off.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Course id from the user configuration."
+        },
+        "sourceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of a course source, unique within its course."
+        },
+        "autosync": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "courseId",
+        "sourceId",
+        "autosync"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "course": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "archived": {
+              "type": "boolean"
+            },
+            "syllabusPath": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 260,
+              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+            },
+            "deadlines": {
+              "maxItems": 200,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "assignment",
+                      "midterm",
+                      "final",
+                      "quiz",
+                      "other"
+                    ]
+                  },
+                  "dueDate": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "description": "ISO calendar date in YYYY-MM-DD format."
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "moodle",
+                      "manual"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "kind",
+                  "dueDate",
+                  "source"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "sources": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                    "description": "Id of a course source, unique within its course."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "moodle",
+                      "folder",
+                      "files",
+                      "link"
+                    ]
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "description": "Folder or file name, link URL or Moodle course id. Never a file system path."
+                  },
+                  "autosync": {
+                    "type": "boolean"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "never",
+                      "syncing",
+                      "ok",
+                      "error"
+                    ]
+                  },
+                  "lastSyncedAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                    "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                  },
+                  "errorCode": {
+                    "type": "string",
+                    "enum": [
+                      "needs_login",
+                      "not_found",
+                      "unreachable",
+                      "failed"
+                    ]
+                  },
+                  "report": {
+                    "type": "object",
+                    "properties": {
+                      "finishedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                        "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                      },
+                      "added": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "slide",
+                                "transcript",
+                                "assignment",
+                                "note",
+                                "syllabus",
+                                "other"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "updated": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "slide",
+                                "transcript",
+                                "assignment",
+                                "note",
+                                "syllabus",
+                                "other"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "removed": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "slide",
+                                "transcript",
+                                "assignment",
+                                "note",
+                                "syllabus",
+                                "other"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "skipped": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Name relative to the source, never an absolute path."
+                            },
+                            "reason": {
+                              "type": "string",
+                              "enum": [
+                                "unsupported_format",
+                                "duplicate",
+                                "unreadable",
+                                "outside_source",
+                                "download_failed",
+                                "unsupported_name"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "reason"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "omitted": {
+                        "type": "object",
+                        "properties": {
+                          "added": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "updated": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "removed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "skipped": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "added",
+                          "updated",
+                          "removed",
+                          "skipped"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "finishedAt",
+                      "added",
+                      "updated",
+                      "removed",
+                      "skipped",
+                      "omitted"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "label",
+                  "autosync",
+                  "status"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "archived",
+            "deadlines",
+            "sources"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "course"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "source:remove": {
+    "kind": "invoke",
+    "description": "Disconnect a source and keep or delete its copies in the library.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Course id from the user configuration."
+        },
+        "sourceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of a course source, unique within its course."
+        },
+        "files": {
+          "type": "string",
+          "enum": [
+            "keep",
+            "delete"
+          ]
+        }
+      },
+      "required": [
+        "courseId",
+        "sourceId",
+        "files"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "course": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "archived": {
+              "type": "boolean"
+            },
+            "syllabusPath": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 260,
+              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+            },
+            "deadlines": {
+              "maxItems": 200,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "assignment",
+                      "midterm",
+                      "final",
+                      "quiz",
+                      "other"
+                    ]
+                  },
+                  "dueDate": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "description": "ISO calendar date in YYYY-MM-DD format."
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "moodle",
+                      "manual"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "kind",
+                  "dueDate",
+                  "source"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "sources": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                    "description": "Id of a course source, unique within its course."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "moodle",
+                      "folder",
+                      "files",
+                      "link"
+                    ]
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "description": "Folder or file name, link URL or Moodle course id. Never a file system path."
+                  },
+                  "autosync": {
+                    "type": "boolean"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "never",
+                      "syncing",
+                      "ok",
+                      "error"
+                    ]
+                  },
+                  "lastSyncedAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                    "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                  },
+                  "errorCode": {
+                    "type": "string",
+                    "enum": [
+                      "needs_login",
+                      "not_found",
+                      "unreachable",
+                      "failed"
+                    ]
+                  },
+                  "report": {
+                    "type": "object",
+                    "properties": {
+                      "finishedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                        "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                      },
+                      "added": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "slide",
+                                "transcript",
+                                "assignment",
+                                "note",
+                                "syllabus",
+                                "other"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "updated": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "slide",
+                                "transcript",
+                                "assignment",
+                                "note",
+                                "syllabus",
+                                "other"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "removed": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "slide",
+                                "transcript",
+                                "assignment",
+                                "note",
+                                "syllabus",
+                                "other"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "skipped": {
+                        "maxItems": 2000,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 260,
+                              "description": "Name relative to the source, never an absolute path."
+                            },
+                            "reason": {
+                              "type": "string",
+                              "enum": [
+                                "unsupported_format",
+                                "duplicate",
+                                "unreadable",
+                                "outside_source",
+                                "download_failed",
+                                "unsupported_name"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "reason"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "omitted": {
+                        "type": "object",
+                        "properties": {
+                          "added": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "updated": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "removed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "skipped": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "added",
+                          "updated",
+                          "removed",
+                          "skipped"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "finishedAt",
+                      "added",
+                      "updated",
+                      "removed",
+                      "skipped",
+                      "omitted"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "label",
+                  "autosync",
+                  "status"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "archived",
+            "deadlines",
+            "sources"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "course"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "source:sync": {
+    "kind": "invoke",
+    "description": "Queue a sync of some or all sources of a course. Never calls the model.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Course id from the user configuration."
+        },
+        "sourceIds": {
+          "minItems": 1,
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of a course source, unique within its course."
+          }
+        }
+      },
+      "required": [
+        "courseId"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "accepted": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "accepted"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "source:state": {
+    "kind": "push",
+    "description": "Sync state and report of one source.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Course id from the user configuration."
+        },
+        "sourceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of a course source, unique within its course."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "never",
+            "syncing",
+            "ok",
+            "error"
+          ]
+        },
+        "lastSyncedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+          "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+        },
+        "errorCode": {
+          "type": "string",
+          "enum": [
+            "needs_login",
+            "not_found",
+            "unreachable",
+            "failed"
+          ]
+        },
+        "report": {
+          "type": "object",
+          "properties": {
+            "finishedAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+              "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+            },
+            "added": {
+              "maxItems": 2000,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 260,
+                    "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "slide",
+                      "transcript",
+                      "assignment",
+                      "note",
+                      "syllabus",
+                      "other"
+                    ]
+                  }
+                },
+                "required": [
+                  "path",
+                  "kind"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "updated": {
+              "maxItems": 2000,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 260,
+                    "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "slide",
+                      "transcript",
+                      "assignment",
+                      "note",
+                      "syllabus",
+                      "other"
+                    ]
+                  }
+                },
+                "required": [
+                  "path",
+                  "kind"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "removed": {
+              "maxItems": 2000,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 260,
+                    "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "slide",
+                      "transcript",
+                      "assignment",
+                      "note",
+                      "syllabus",
+                      "other"
+                    ]
+                  }
+                },
+                "required": [
+                  "path",
+                  "kind"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "skipped": {
+              "maxItems": 2000,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 260,
+                    "description": "Name relative to the source, never an absolute path."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "unsupported_format",
+                      "duplicate",
+                      "unreadable",
+                      "outside_source",
+                      "download_failed",
+                      "unsupported_name"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "omitted": {
+              "type": "object",
+              "properties": {
+                "added": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "updated": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "removed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "skipped": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "added",
+                "updated",
+                "removed",
+                "skipped"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "finishedAt",
+            "added",
+            "updated",
+            "removed",
+            "skipped",
+            "omitted"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "courseId",
+        "sourceId",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "response": null
+  },
+  "material:list": {
+    "kind": "invoke",
+    "description": "List the materials of a course with kind and hidden flag.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Course id from the user configuration."
+        }
+      },
+      "required": [
+        "courseId"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "materials": {
+          "maxItems": 10000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 260,
+                "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "slide",
+                  "transcript",
+                  "assignment",
+                  "note",
+                  "syllabus",
+                  "other"
+                ],
+                "description": "Effective kind: the student choice, else the detected one."
+              },
+              "kindChanged": {
+                "type": "boolean",
+                "description": "True when the student set the kind."
+              },
+              "hidden": {
+                "type": "boolean",
+                "description": "Hidden from lists and from material search of the tutor."
+              },
+              "sourceIds": {
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                  "description": "Id of a course source, unique within its course."
+                }
+              }
+            },
+            "required": [
+              "path",
+              "kind",
+              "kindChanged",
+              "hidden",
+              "sourceIds"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "materials"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "material:update": {
+    "kind": "invoke",
+    "description": "Change the kind of a material or hide it.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Course id from the user configuration."
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260,
+          "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "slide",
+                "transcript",
+                "assignment",
+                "note",
+                "syllabus",
+                "other"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hidden": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "courseId",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "material": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 260,
+              "description": "Path relative to the course directory (e.g. \"slides/lecture5.pdf\"), without \"..\", NUL bytes, or URL schemes."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "slide",
+                "transcript",
+                "assignment",
+                "note",
+                "syllabus",
+                "other"
+              ],
+              "description": "Effective kind: the student choice, else the detected one."
+            },
+            "kindChanged": {
+              "type": "boolean",
+              "description": "True when the student set the kind."
+            },
+            "hidden": {
+              "type": "boolean",
+              "description": "Hidden from lists and from material search of the tutor."
+            },
+            "sourceIds": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                "description": "Id of a course source, unique within its course."
+              }
+            }
+          },
+          "required": [
+            "path",
+            "kind",
+            "kindChanged",
+            "hidden",
+            "sourceIds"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "material"
+      ],
+      "additionalProperties": false
+    }
   }
 }

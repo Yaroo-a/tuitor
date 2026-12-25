@@ -11,6 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  AppConfig,
   ConfigLoadErrorState,
   DEFAULT_APP_CONFIG,
   RedactedAppConfig,
@@ -161,6 +162,26 @@ describe('ConfigStore update & atomic persistence', () => {
     expect(store.getConfig().dataSources.fredApiKey).toBeUndefined();
     expect(store.getRedactedConfig().dataSources).toEqual({ hasFredApiKey: false });
     expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps sources, colour and archive flag when the renderer patches courses', () => {
+    const file = makeConfigPath();
+    const sources = [{ id: 'f', kind: 'folder', path: '/home/s/course', autosync: false }];
+    const course = { id: 'c1', title: 'One', moodleCourseId: '7', color: '#112233', sources };
+    writeFileSync(file, JSON.stringify({ courses: [{ ...course, archived: true }] }));
+    const store = new ConfigStore(file, { logError: vi.fn() });
+    store.load();
+    const echoed = store.getRedactedConfig().courses.map((c) => ({ ...c, title: 'Two' }));
+    expect(store.update({ courses: echoed }).courses[0]).toMatchObject({
+      title: 'Two',
+      moodleCourseId: '7',
+      color: '#112233',
+      archived: true,
+      sources,
+    });
+    const written = AppConfig.parse(JSON.parse(readFileSync(file, 'utf8')));
+    expect(written.courses[0]?.sources).toEqual(sources);
+    expect(() => store.update({ courses: [{ ...echoed[0], sources }] })).toThrow(ConfigError);
   });
 
   it('keeps penless across a patch of another field', () => {

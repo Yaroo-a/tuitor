@@ -27,6 +27,7 @@ export type MigrationMeta = z.infer<typeof MigrationMeta>;
 /** Ordered list of SQLite migrations. Append new migrations; never edit applied ones. */
 export const MIGRATIONS = [
   { version: 1, name: 'init', filename: '0001_init.sql' },
+  { version: 2, name: 'sources', filename: '0002_sources.sql' },
 ] as const satisfies readonly MigrationMeta[];
 
 /** Latest schema version expected after applying all entries in `MIGRATIONS`. */

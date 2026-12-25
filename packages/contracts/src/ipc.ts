@@ -28,6 +28,26 @@ import {
   UpdateElementResult,
 } from './board.js';
 import { AppConfigPatch, RedactedAppConfig } from './config.js';
+import {
+  CourseArchiveRequest,
+  CourseCreateRequest,
+  CourseListRequest,
+  CourseListResponse,
+  CourseResponse,
+  CourseUpdateRequest,
+  MaterialListRequest,
+  MaterialListResponse,
+  MaterialResponse,
+  MaterialUpdateRequest,
+  SourceAddRequest,
+  SourcePickRequest,
+  SourcePickResponse,
+  SourceRemoveRequest,
+  SourceStatePayload,
+  SourceSyncRequest,
+  SourceSyncResponse,
+  SourceUpdateRequest,
+} from './course.js';
 import { AppEvent } from './events.js';
 import { Confidence } from './learning.js';
 import { LessonId, LessonMode, LessonTemplateId, StageId, Verdict } from './lesson.js';
@@ -398,6 +418,78 @@ export const ipcChannels = {
     description: 'Push a grading verdict to the board overlay (including from MCP submit_verdict).',
     request: LessonVerdictPayload,
     response: null,
+  },
+  'course:list': {
+    kind: 'invoke',
+    description: 'List courses with sources, sync state and deadlines; no file system paths.',
+    request: CourseListRequest,
+    response: CourseListResponse,
+  },
+  'course:create': {
+    kind: 'invoke',
+    description: 'Create a course from its name; main makes the id.',
+    request: CourseCreateRequest,
+    response: CourseResponse,
+  },
+  'course:update': {
+    kind: 'invoke',
+    description: 'Change title, colour, syllabus or manual deadlines of a course.',
+    request: CourseUpdateRequest,
+    response: CourseResponse,
+  },
+  'course:archive': {
+    kind: 'invoke',
+    description: 'Archive a course or bring it back; data stays.',
+    request: CourseArchiveRequest,
+    response: CourseResponse,
+  },
+  'source:pick': {
+    kind: 'invoke',
+    description: 'Open the system dialog for a folder or files; returns grants, never paths.',
+    request: SourcePickRequest,
+    response: SourcePickResponse,
+  },
+  'source:add': {
+    kind: 'invoke',
+    description: 'Add a Moodle course, granted folder or files, or a link to a course.',
+    request: SourceAddRequest,
+    response: CourseResponse,
+  },
+  'source:update': {
+    kind: 'invoke',
+    description: 'Turn autosync of a source on or off.',
+    request: SourceUpdateRequest,
+    response: CourseResponse,
+  },
+  'source:remove': {
+    kind: 'invoke',
+    description: 'Disconnect a source and keep or delete its copies in the library.',
+    request: SourceRemoveRequest,
+    response: CourseResponse,
+  },
+  'source:sync': {
+    kind: 'invoke',
+    description: 'Queue a sync of some or all sources of a course. Never calls the model.',
+    request: SourceSyncRequest,
+    response: SourceSyncResponse,
+  },
+  'source:state': {
+    kind: 'push',
+    description: 'Sync state and report of one source.',
+    request: SourceStatePayload,
+    response: null,
+  },
+  'material:list': {
+    kind: 'invoke',
+    description: 'List the materials of a course with kind and hidden flag.',
+    request: MaterialListRequest,
+    response: MaterialListResponse,
+  },
+  'material:update': {
+    kind: 'invoke',
+    description: 'Change the kind of a material or hide it.',
+    request: MaterialUpdateRequest,
+    response: MaterialResponse,
   },
 } as const satisfies Record<string, IpcChannelDefinition>;
 

@@ -55,7 +55,8 @@ interface StoredPath {
 /**
  * Databases written before `toMaterialPath` may hold one file under several spellings. Keep the
  * most recently written one under the canonical spelling and drop the others: one transaction,
- * and nothing to do on a clean database. A path with no canonical form is left alone.
+ * and nothing to do on a clean database. Rows whose path has no canonical form (`../x`) name no
+ * file of the library and are dropped too: the index is rebuilt from the files.
  */
 function mergeMaterialPaths(db: Db): void {
   if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'materials'").get()) return;
@@ -63,19 +64,21 @@ function mergeMaterialPaths(db: Db): void {
     `SELECT course_id, rel_path, max(updated_at) AS updated_at FROM materials
      GROUP BY course_id, rel_path`,
   );
-  const stale = (row: StoredPath) =>
-    (toMaterialPath(row.rel_path) ?? row.rel_path) !== row.rel_path;
+  const stale = (row: StoredPath) => toMaterialPath(row.rel_path) !== row.rel_path;
   if (!(stored.all() as StoredPath[]).some(stale)) return;
 
   db.transaction(() => {
+    const remove = db.prepare('DELETE FROM materials WHERE course_id = ? AND rel_path = ?');
     const groups = new Map<string, StoredPath[]>();
     for (const row of stored.all() as StoredPath[]) {
       const path = toMaterialPath(row.rel_path);
-      if (path === null) continue;
+      if (path === null) {
+        remove.run(row.course_id, row.rel_path);
+        continue;
+      }
       const key = JSON.stringify([row.course_id, path]);
       groups.set(key, [...(groups.get(key) ?? []), row]);
     }
-    const remove = db.prepare('DELETE FROM materials WHERE course_id = ? AND rel_path = ?');
     const rename = db.prepare(
       'UPDATE materials SET rel_path = ? WHERE course_id = ? AND rel_path = ?',
     );

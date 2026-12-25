@@ -19,6 +19,8 @@ const ENDINGS = [
   'іям',
   'ією',
   'ому',
+  'ьої',
+  'ьою',
   'ого',
   'ими',
   'іми',
@@ -87,8 +89,11 @@ function ukrainianStems(word: string): string[] {
   // рівновазі, точці
   if (ending === 'і' && stem.endsWith('з')) stems.push(`${stem.slice(0, -1)}г`);
   if (ending === 'і' && stem.endsWith('ц')) stems.push(alternate(`${stem.slice(0, -1)}к`));
-  // моделлю
-  if (ending === 'ю' && stem.at(-1) === stem.at(-2)) stems.push(stem.slice(0, -1));
+  // A consonant doubled before «я», «ю» is single without the ending: «завдання, завдань»,
+  // «стаття, статей», «моделлю, модель». Not before «і», or «цінні» would be «ціна».
+  if (/^(я|ю|ям|ями|ях)$/.test(ending) && stem.at(-1) === stem.at(-2)) {
+    stems.push(stem.slice(0, -1));
+  }
   return stems;
 }
 

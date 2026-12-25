@@ -1,6 +1,6 @@
 import type { MaterialKind } from '@tutor/contracts';
 import type { Db } from '../database.js';
-import { matchGroups, type QueryOptions } from './query.js';
+import { matchGroups, Vocabulary, type QueryOptions } from './query.js';
 
 export interface MaterialHit {
   courseId: string;
@@ -32,26 +32,27 @@ export interface MaterialSearchDeps {
   isArchived: (courseId: string) => boolean;
 }
 
-interface Row {
+interface Match {
+  id: number;
   kind: MaterialKind;
   rel_path: string;
   page_number: number | null;
-  title: string;
-  snippet: string;
   rank: number;
 }
 
-const MARK_START = '\u0002';
-const MARK_END = '\u0003';
-const MARKS = new RegExp(`[${MARK_START}${MARK_END}]`, 'g');
 const MAX_SNIPPET_CHARS = 1000;
 const MAX_TITLE_CHARS = 300;
 
+/** Keep one instance per connection: it remembers the vocabulary between queries. */
 export class MaterialSearch {
+  private readonly vocabulary: Vocabulary;
+
   constructor(
     private readonly db: Db,
     private readonly deps: MaterialSearchDeps,
-  ) {}
+  ) {
+    this.vocabulary = new Vocabulary(db);
+  }
 
   /**
    * Search one course. All words must be on the page; when no page has them all, pages with any
@@ -63,59 +64,73 @@ export class MaterialSearch {
     if (this.deps.isArchived(courseId)) return { results: [], total: 0 };
     // One read transaction: the vocabulary and the index are seen in the same state.
     return this.db.transaction(() => {
-      const groups = matchGroups(this.db, query, options);
+      const groups = matchGroups(this.vocabulary, query, options);
       if (groups.length === 0) return { results: [], total: 0 };
-      const all = this.run(courseId, groups.join(' AND '), options.kinds, limit);
+      const all = this.run(courseId, groups, ' AND ', options.kinds, limit);
       if (all.total > 0 || groups.length === 1) return all;
-      return this.run(courseId, groups.join(' OR '), options.kinds, limit);
+      return this.run(courseId, groups, ' OR ', options.kinds, limit);
     })();
   }
 
   private run(
     courseId: string,
-    match: string,
+    groups: readonly string[],
+    operator: ' AND ' | ' OR ',
     kinds: readonly MaterialKind[] | undefined,
     limit: number,
   ): SearchResult {
+    const match = groups.join(operator);
     const wanted = kinds === undefined ? undefined : new Set(kinds);
-    const rows = this.db
+    // Ids and ranks only: a snippet costs far more than a match, so it is made for the
+    // returned rows alone.
+    const matches = this.db
       .prepare(
-        `SELECT coalesce(f.kind_override, m.kind) AS kind, m.rel_path, m.page_number, m.title,
-                snippet(materials_fts, 1, '${MARK_START}', '${MARK_END}', '…', 32) AS snippet,
+        `SELECT m.id, coalesce(f.kind_override, m.kind) AS kind, m.rel_path, m.page_number,
                 bm25(materials_fts, 2.0, 1.0) AS rank
          FROM materials_fts JOIN materials m ON m.id = materials_fts.rowid
          LEFT JOIN material_files f ON f.course_id = m.course_id AND f.rel_path = m.rel_path
          WHERE materials_fts MATCH ? AND m.course_id = ? AND coalesce(f.hidden, 0) = 0
          ORDER BY rank, m.rel_path, m.page_number`,
       )
-      .iterate(match, courseId) as IterableIterator<Row>;
+      .all(match, courseId) as Match[];
+    const inContent = new Set(
+      this.db
+        .prepare('SELECT rowid FROM materials_fts WHERE materials_fts MATCH ?')
+        .pluck()
+        .all(`content_text : (${groups.join(' OR ')})`) as number[],
+    );
 
-    const results: MaterialHit[] = [];
+    const picked: Match[] = [];
     // Every page of a document carries its title: a title-only match is reported once.
     const titleOnly = new Set<string>();
     let total = 0;
-    for (const row of rows) {
+    for (const row of matches) {
       if (wanted && !wanted.has(row.kind)) continue;
-      if (!row.snippet.includes(MARK_START)) {
+      if (!inContent.has(row.id)) {
         if (titleOnly.has(row.rel_path)) continue;
         titleOnly.add(row.rel_path);
       }
       total += 1;
-      if (results.length >= limit) continue;
-      results.push({
+      if (picked.length < limit) picked.push(row);
+    }
+
+    const details = this.db.prepare(
+      `SELECT m.title, snippet(materials_fts, 1, '', '', '…', 32) AS snippet
+       FROM materials_fts JOIN materials m ON m.id = materials_fts.rowid
+       WHERE materials_fts MATCH ? AND materials_fts.rowid = ?`,
+    );
+    const results = picked.map((row): MaterialHit => {
+      const { title, snippet } = details.get(match, row.id) as { title: string; snippet: string };
+      return {
         courseId,
         kind: row.kind,
         path: row.rel_path,
         ...(row.page_number === null ? {} : { page: row.page_number }),
-        title: row.title.slice(0, MAX_TITLE_CHARS),
-        snippet: row.snippet
-          .replace(MARKS, '')
-          .replace(/\s+/g, ' ')
-          .trim()
-          .slice(0, MAX_SNIPPET_CHARS),
+        title: title.slice(0, MAX_TITLE_CHARS),
+        snippet: snippet.replace(/\s+/g, ' ').trim().slice(0, MAX_SNIPPET_CHARS),
         score: -row.rank,
-      });
-    }
+      };
+    });
     return { results, total };
   }
 }

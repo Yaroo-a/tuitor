@@ -2,9 +2,12 @@ import type { Db } from '../database.js';
 import { stemsOf } from './stemmer.js';
 import { normalizeText, tokenize } from './text.js';
 
-/** Bounds of one query, so that pasted text cannot build an unbounded MATCH expression. */
-const MAX_TOKENS = 32;
-const MAX_FORMS = 64;
+/**
+ * Bounds of one query, so that pasted text cannot stall the main process or build an unbounded
+ * MATCH expression.
+ */
+export const MAX_TOKENS = 12;
+const MAX_FORMS = 32;
 const MAX_PHRASES = 128;
 /** Question words that would otherwise have to be on the page too. */
 const STOP_WORDS = new Set(
@@ -27,25 +30,65 @@ function anyOf(expressions: readonly string[]): string {
 }
 
 /**
- * Every indexed word that is a form of `token`. The index keeps the words as written; the
- * vocabulary of the FTS table is filtered through the stemmer at query time.
+ * The indexed words grouped by stem. The index keeps words as written, so the forms of a query
+ * word are found by stemming the vocabulary of the FTS table. Reading it is the slow part: each
+ * two-letter range is read once and kept until the database changes.
  */
-function wordForms(db: Db, token: string): string[] {
-  const stems = new Set(stemsOf(token));
-  // Every alternation of the stemmer leaves the first two letters alone.
-  const prefix = token.slice(0, 2);
-  const end =
-    prefix.slice(0, -1) + String.fromCodePoint(prefix.codePointAt(prefix.length - 1)! + 1);
-  const terms = db
-    .prepare(`SELECT term FROM temp.${VOCAB} WHERE term >= ? AND term < ?`)
-    .pluck()
-    .iterate(prefix, end) as IterableIterator<string>;
-  const forms = [token];
-  for (const term of terms) {
-    if (forms.length >= MAX_FORMS) break;
-    if (term !== token && stemsOf(term).some((stem) => stems.has(stem))) forms.push(term);
+export class Vocabulary {
+  private version = '';
+  private readonly ranges = new Map<string, Map<string, string[]>>();
+
+  constructor(private readonly db: Db) {}
+
+  /** Call before a query: forget what was read if anything was written since. */
+  refresh(): void {
+    this.db.exec(
+      `CREATE VIRTUAL TABLE IF NOT EXISTS temp.${VOCAB} USING fts5vocab('main', 'materials_fts', 'row')`,
+    );
+    // `total_changes` counts our writes, `data_version` those of other connections.
+    const version = [
+      this.db.prepare('SELECT total_changes()').pluck().get(),
+      this.db.pragma('data_version', { simple: true }),
+    ].join(':');
+    if (version === this.version) return;
+    this.version = version;
+    this.ranges.clear();
   }
-  return forms;
+
+  /** `token` and every indexed word that is a form of it. */
+  forms(token: string): string[] {
+    const stems = stemsOf(token);
+    // Every alternation of the stemmer leaves the first two letters alone.
+    const range = this.range(token.slice(0, 2));
+    const forms = new Set([token]);
+    for (const term of stems.flatMap((stem) => range.get(stem) ?? [])) {
+      if (forms.size >= MAX_FORMS) break;
+      forms.add(term);
+    }
+    return [...forms];
+  }
+
+  private range(prefix: string): Map<string, string[]> {
+    const cached = this.ranges.get(prefix);
+    if (cached) return cached;
+    const byStem = new Map<string, string[]>();
+    if (prefix !== '') {
+      const last = prefix.codePointAt(prefix.length - 1)!;
+      const terms = this.db
+        .prepare(`SELECT term FROM temp.${VOCAB} WHERE term >= ? AND term < ?`)
+        .pluck()
+        .all(prefix, prefix.slice(0, -1) + String.fromCodePoint(last + 1)) as string[];
+      for (const term of terms) {
+        for (const stem of stemsOf(term)) {
+          const group = byStem.get(stem);
+          if (group) group.push(term);
+          else byStem.set(stem, [term]);
+        }
+      }
+    }
+    this.ranges.set(prefix, byStem);
+    return byStem;
+  }
 }
 
 export interface QueryOptions {
@@ -57,22 +100,27 @@ export interface QueryOptions {
  * MATCH expressions for a free-text query, one per word (a phrase for «IS-LM» or «2,5»). Only
  * quoted tokens reach FTS5, so no input can use its query syntax or raise a syntax error.
  */
-export function matchGroups(db: Db, query: string, options: QueryOptions = {}): string[] {
-  db.exec(
-    `CREATE VIRTUAL TABLE IF NOT EXISTS temp.${VOCAB} USING fts5vocab('main', 'materials_fts', 'row')`,
-  );
-  let budget = MAX_TOKENS;
-  const words: string[][] = [];
-  for (const chunk of normalizeText(query).split(/\s+/u)) {
-    const tokens = tokenize(chunk).slice(0, budget);
-    budget -= tokens.length;
-    if (tokens.length > 0) words.push(tokens);
-  }
+export function matchGroups(
+  vocabulary: Vocabulary,
+  query: string,
+  options: QueryOptions = {},
+): string[] {
+  const words = normalizeText(query)
+    .split(/\s+/u)
+    .map(tokenize)
+    .filter((tokens) => tokens.length > 0);
   const meaningful = words.filter((w) => w.length > 1 || !STOP_WORDS.has(w[0]!));
-  const chosen = meaningful.length > 0 ? meaningful : words;
+  let budget = MAX_TOKENS;
+  const chosen: string[][] = [];
+  for (const word of meaningful.length > 0 ? meaningful : words) {
+    if (budget <= 0) break;
+    chosen.push(word.slice(0, budget));
+    budget -= word.length;
+  }
+  vocabulary.refresh();
 
   return chosen.map((tokens, index) => {
-    const forms = tokens.map((token) => wordForms(db, token));
+    const forms = tokens.map((token) => vocabulary.forms(token));
     const typing = options.asYouType === true && index === chosen.length - 1;
     const prefix = typing ? tokens.at(-1)! : undefined;
     const combos = forms.reduce((n, f) => n * f.length, 1);

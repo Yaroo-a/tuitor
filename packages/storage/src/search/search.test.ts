@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CourseConfig, SearchMaterialHit } from '@tutor/contracts';
 import { openDatabase, type Db } from '../database.js';
 import { CourseRepository } from '../repositories/courses.js';
@@ -93,9 +93,24 @@ describe('indexing a document', () => {
 
   it('does not mark a file without text as indexed', () => {
     index('slides/a.pdf', ['попит'], { sha256: 'h1' });
-    expect(index('slides/a.pdf', ['', ' 12 '], { sha256: 'h2' }).status).toBe('no_text');
+    expect(index('slides/a.pdf', ['', ' — '], { sha256: 'h2' }).status).toBe('no_text');
     expect(rowCount()).toBe(0);
-    expect(index('slides/a.pdf', ['', ' 12 '], { sha256: 'h2' }).status).toBe('no_text');
+    expect(index('slides/a.pdf', ['', ' — '], { sha256: 'h2' }).status).toBe('no_text');
+  });
+
+  it('keeps a document of figures only', () => {
+    expect(index('slides/a.pdf', ['2025 42,5']).status).toBe('indexed');
+    expect(pages('42,5')).toEqual([1]);
+  });
+
+  it('indexes again when only the page numbers change', () => {
+    const doc = { courseId: 'c1', kind: 'slide' as const, relPath: 'a.pdf', sha256: 'h' };
+    const at = (...numbers: number[]) =>
+      materials.replaceDocument({ ...doc, pages: numbers.map((number) => ({ number, text: 'x' })) })
+        .status;
+    expect(at(1, 2)).toBe('indexed');
+    expect(at(2, 1)).toBe('unchanged');
+    expect(at(1, 3)).toBe('indexed');
   });
 
   it('records a video without subtitles', () => {
@@ -250,5 +265,59 @@ describe('search', () => {
     archived.add('c1');
     expect(finder.search('c1', 'попит')).toEqual({ results: [], total: 0 });
     expect(finder.search('c2', 'попит').total).toBe(1);
+  });
+
+  /** Counts what the statements whose SQL contains `part` return. */
+  function watch(part: string): { calls: number; rows: number } {
+    const seen = { calls: 0, rows: 0 };
+    const prepare = db.prepare.bind(db);
+    vi.spyOn(db, 'prepare').mockImplementation((sql: string) => {
+      const statement = prepare(sql);
+      if (!sql.includes(part)) return statement;
+      const count = <T>(result: T): T => {
+        seen.calls += 1;
+        seen.rows += Array.isArray(result) ? result.length : 1;
+        return result;
+      };
+      const all = statement.all.bind(statement);
+      const get = statement.get.bind(statement);
+      statement.all = (...args) => count(all(...args));
+      statement.get = (...args) => count(get(...args));
+      return statement;
+    });
+    return seen;
+  }
+
+  it('makes snippets for the returned results only', () => {
+    index(
+      'slides/a.pdf',
+      Array.from({ length: 200 }, () => 'попит'),
+    );
+    const snippets = watch('snippet(');
+    expect(finder.search('c1', 'попит', { limit: 5 }).total).toBe(200);
+    expect(snippets.rows).toBe(5);
+  });
+
+  it('reads the vocabulary once per range until the database changes', () => {
+    index('slides/a.pdf', ['попит попиту пропозиція']);
+    const reads = watch('WHERE term >=');
+    search('попит попитом');
+    search('попиту');
+    expect(reads.calls).toBe(1);
+    index('slides/b.pdf', ['попитом']);
+    expect(search('попит')).toHaveLength(2);
+    expect(reads.calls).toBe(2);
+  });
+
+  it('uses only the first words of a long query', () => {
+    const words = Array.from(
+      { length: 40 },
+      (_, i) =>
+        `${String.fromCharCode(0x430 + (i % 30))}${String.fromCharCode(0x430 + Math.floor(i / 30))}слово`,
+    );
+    index('slides/a.pdf', [words.join(' ')]);
+    const reads = watch('WHERE term >=');
+    search(words.join(' '));
+    expect(reads.calls).toBe(12);
   });
 });

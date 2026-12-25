@@ -59,10 +59,17 @@ interface StoredRow {
   created_at: string;
 }
 
-const SEARCHABLE = /\p{L}/u;
+const SEARCHABLE = /[\p{L}\p{N}]/u;
 
 const COLUMNS = `course_id, kind, rel_path, page_number, title, content_text, source_url,
   sha256, transcript_status, metadata_json, created_at, updated_at`;
+
+function pageNumbers(numbers: readonly (number | null)[]): string {
+  return numbers
+    .map((n) => n ?? 0)
+    .sort((a, b) => a - b)
+    .join();
+}
 
 // NEVER use INSERT OR REPLACE / REPLACE INTO on `materials`: the implicit delete does not
 // fire the FTS triggers and leaves ghosts in the index (ADR 0007). Upserts use ON CONFLICT.
@@ -126,6 +133,8 @@ export class MaterialRepository {
         !empty &&
         common.sha256 !== null &&
         old.length === pages.length &&
+        pageNumbers(old.map((row) => row.page_number)) ===
+          pageNumbers(pages.map((page) => page.number)) &&
         old.every(
           (row) =>
             row.sha256 === common.sha256 &&

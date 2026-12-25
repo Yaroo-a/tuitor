@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **59 / 119**
+Готово: **60 / 119**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -62,10 +62,10 @@
 | CONTRACT-10 | Lesson screen contracts | architect | M2 | S | CONTRACT-09 | done | tuitor#32 |
 | CONTRACT-11 | Courses and sources | architect | M2 | M | CONTRACT-09 | done | tuitor#36 |
 | CONTRACT-12 | Chat outside a lesson | architect | M2 | S | CONTRACT-10 | done | tuitor#37 |
-| CONTRACT-13 | Hint request | architect | M2 | S | CONTRACT-10 | review | tuitor#38: APPROVE, чекає мерджу |
+| CONTRACT-13 | Hint request | architect | M2 | S | CONTRACT-10 | done | tuitor#38 |
 | CONTRACT-14 | Moodle connection channels | architect | M2 | S | CONTRACT-11, INGEST-02 | todo |  |
 | SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | todo |  |
-| SHELL-10 | Course and source service | architect | M2 | M | CONTRACT-11, SHELL-03 | in-progress | architect → task/SHELL-10-course-service |
+| SHELL-10 | Course and source service | architect | M2 | M | CONTRACT-11, SHELL-03 | review | tuitor#42 |
 | SHELL-11 | Course chat host | architect | M2 | M | CONTRACT-12, AGENT-06 | todo |  |
 | SHELL-12 | Lesson state push | architect | M2 | S | CONTRACT-10, LESSON-02, LESSON-03 | todo |  |
 | BOARD-15 | Board chrome for the lesson mockup | board-engine | M2 | M | BOARD-14, CONTRACT-10 | in-progress | Antigravity |

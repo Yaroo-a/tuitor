@@ -19,7 +19,9 @@ import {
   LATEST_SCHEMA_VERSION,
   LessonRow,
   MIGRATIONS,
+  MaterialFileRow,
   MaterialRow,
+  MaterialSourceRow,
   MemoryStateRow,
   MisconceptionRow,
   PlanItemRow,
@@ -28,6 +30,7 @@ import {
   ReviewLogRow,
   SCHEMA_VERSION_PRAGMA,
   SeriesCacheRow,
+  SourceStateRow,
   SyncStateRow,
   dbRowSchemas,
 } from './index.js';
@@ -65,6 +68,9 @@ const EXPECTED_TABLES = [
   'review_log',
   'sync_state',
   'series_cache',
+  'material_files',
+  'material_sources',
+  'source_state',
 ] as const;
 
 const INVALID_TIMESTAMPS = [
@@ -85,8 +91,12 @@ function openDb(): SqliteDatabase {
   return db;
 }
 
-function applyAllMigrations(db: SqliteDatabase): void {
-  for (const migration of MIGRATIONS) {
+function applyAllMigrations(
+  db: SqliteDatabase,
+  from = 0,
+  to: number = LATEST_SCHEMA_VERSION,
+): void {
+  for (const migration of MIGRATIONS.filter((m) => m.version > from && m.version <= to)) {
     const sql = readFileSync(resolve(migrationsDir, migration.filename), 'utf8');
     db.exec('BEGIN;');
     try {
@@ -154,7 +164,7 @@ describe('migration registry and row schema exports', () => {
     expect(LATEST_SCHEMA_VERSION).toBe(MIGRATIONS.length);
   });
 
-  it('exports zod row schemas for all 16 tables without leaking *Placeholder symbols', () => {
+  it('exports zod row schemas for all 19 tables without leaking *Placeholder symbols', () => {
     expect(Object.keys(dbRowSchemas).sort()).toEqual([...EXPECTED_TABLES].sort());
     const leaked = Object.keys(publicContracts).filter((key) => key.endsWith('Placeholder'));
     expect(leaked).toEqual([]);
@@ -864,6 +874,103 @@ describe.skipIf(!sqlite)('SQLite schema (node:sqlite)', () => {
       expect(SeriesCacheRow.parse(db.prepare('SELECT * FROM series_cache').get()).country).toBe(
         'UA',
       );
+    });
+  });
+});
+
+describe.skipIf(!sqlite)('migration 0002 (ADR 0017)', () => {
+  const tableNames = (db: SqliteDatabase): string[] =>
+    db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+      .all()
+      .map((row) => readStringColumn(row, 'name'))
+      .filter((name) => !name.startsWith('sqlite_') && !name.startsWith('materials_fts_'));
+
+  it('moves a version 1 database with data to the new schema without loss', () => {
+    const db = openDb();
+    try {
+      applyAllMigrations(db, 0, 1);
+      seedCourseAndConcept(db);
+      db.prepare(
+        "INSERT INTO materials (course_id, kind, rel_path, page_number, title, content_text) VALUES ('course-a', 'slide', 'slides/l1.pdf', 1, 'L1', 'elasticity')",
+      ).run();
+      const insertSync = db.prepare(
+        "INSERT INTO sync_state (course_id, source_kind, external_key, etag_or_hash, remote_modified_at, status, last_error, last_synced_at) VALUES ('course-a', ?, ?, ?, ?, ?, ?, '2026-12-20T10:00:00.000Z')",
+      );
+      insertSync.run('moodle_file', '42', 'abc', '2026-12-19T10:00:00.000Z', 'ok', null);
+      insertSync.run('local_index', 'slides/l1.pdf', null, null, 'error', 'broken');
+
+      const before = new Map(
+        tableNames(db).map((name) => [name, db.prepare(`SELECT * FROM ${name}`).all()]),
+      );
+      applyAllMigrations(db, 1);
+
+      for (const [name, rows] of before) {
+        const after = db.prepare(`SELECT * FROM ${name}`).all();
+        if (name !== 'sync_state') {
+          expect(after, name).toEqual(rows);
+          continue;
+        }
+        const parsed = after.map((row) => SyncStateRow.parse(row));
+        expect(parsed.map((row) => [row.source_kind, row.source_id]).sort()).toEqual([
+          ['local_index', ''],
+          ['moodle_file', 'moodle'],
+        ]);
+        expect(after.map(({ source_id: _, ...row }) => row)).toEqual(expect.arrayContaining(rows));
+        expect(after).toHaveLength(rows.length);
+      }
+      assertFtsIntegrity(db);
+      expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('keeps the rows of two sources of one course apart', () => {
+    withMigratedDb((db) => {
+      seedCourseAndConcept(db);
+      const insert = db.prepare(
+        "INSERT INTO sync_state (course_id, source_id, source_kind, external_key) VALUES ('course-a', ?, 'moodle_file', '42')",
+      );
+      insert.run('moodle');
+      insert.run('moodle-2');
+      expect(() => insert.run('moodle')).toThrow(/UNIQUE/);
+    });
+  });
+
+  it('stores material files, their sources and source states, and drops them with the course', () => {
+    withMigratedDb((db) => {
+      seedCourseAndConcept(db);
+      db.exec('BEGIN');
+      // The source row may come first: the reference is checked at commit.
+      db.prepare(
+        "INSERT INTO material_sources (course_id, source_id, external_key, rel_path) VALUES ('course-a', 's1', 'week1/a.pdf', 'week1/a.pdf')",
+      ).run();
+      db.prepare(
+        "INSERT INTO material_files (course_id, rel_path, sha256, kind) VALUES ('course-a', 'week1/a.pdf', 'h1', 'slide')",
+      ).run();
+      db.exec('COMMIT');
+      db.prepare("INSERT INTO source_state (course_id, source_id) VALUES ('course-a', 's1')").run();
+
+      expect(MaterialFileRow.parse(db.prepare('SELECT * FROM material_files').get()).hidden).toBe(
+        0,
+      );
+      MaterialSourceRow.parse(db.prepare('SELECT * FROM material_sources').get());
+      expect(SourceStateRow.parse(db.prepare('SELECT * FROM source_state').get()).status).toBe(
+        'never',
+      );
+      expect(() =>
+        db
+          .prepare(
+            "INSERT INTO material_sources (course_id, source_id, external_key, rel_path) VALUES ('course-a', 's1', 'b.pdf', 'b.pdf')",
+          )
+          .run(),
+      ).toThrow(/FOREIGN KEY/);
+
+      db.prepare("DELETE FROM courses WHERE id = 'course-a'").run();
+      for (const name of ['material_files', 'material_sources', 'source_state']) {
+        expect(db.prepare(`SELECT * FROM ${name}`).all(), name).toEqual([]);
+      }
     });
   });
 });

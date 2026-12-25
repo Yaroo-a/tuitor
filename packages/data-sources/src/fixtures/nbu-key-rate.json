@@ -1,0 +1,101 @@
+[
+  {
+    "dt": "20240101",
+    "txt": "Облікова ставка Національного банку України ",
+    "txten": "NBU key policy rate ",
+    "id_api": "KEY_PolicyRate",
+    "leveli": 1,
+    "parent": "Key_Rates_NBU",
+    "freq": "D",
+    "tzep": "T90",
+    "value": 15
+  },
+  {
+    "dt": "20240102",
+    "txt": "Облікова ставка Національного банку України ",
+    "txten": "NBU key policy rate ",
+    "id_api": "KEY_PolicyRate",
+    "leveli": 1,
+    "parent": "Key_Rates_NBU",
+    "freq": "D",
+    "tzep": "T90",
+    "value": 15
+  },
+  {
+    "dt": "20240103",
+    "txt": "Облікова ставка Національного банку України ",
+    "txten": "NBU key policy rate ",
+    "id_api": "KEY_PolicyRate",
+    "leveli": 1,
+    "parent": "Key_Rates_NBU",
+    "freq": "D",
+    "tzep": "T90",
+    "value": 15
+  },
+  {
+    "dt": "20240101",
+    "txt": "Процентна ставка за кредитами овернайт Національного банку України",
+    "txten": "Rate on overnight loans of the NBU",
+    "id_api": "KEY_RateOvernightLoans",
+    "leveli": 1,
+    "parent": "Key_Rates_NBU",
+    "freq": "D",
+    "tzep": "T90",
+    "value": 21
+  },
+  {
+    "dt": "20240102",
+    "txt": "Процентна ставка за кредитами овернайт Національного банку України",
+    "txten": "Rate on overnight loans of the NBU",
+    "id_api": "KEY_RateOvernightLoans",
+    "leveli": 1,
+    "parent": "Key_Rates_NBU",
+    "freq": "D",
+    "tzep": "T90",
+    "value": 21
+  },
+  {
+    "dt": "20240103",
+    "txt": "Процентна ставка за кредитами овернайт Національного банку України",
+    "txten": "Rate on overnight loans of the NBU",
+    "id_api": "KEY_RateOvernightLoans",
+    "leveli": 1,
+    "parent": "Key_Rates_NBU",
+    "freq": "D",
+    "tzep": "T90",
+    "value": 21
+  },
+  {
+    "dt": "20240101",
+    "txt": "Процентна ставка за депозитними сертифікатами овернайт Національного банку України",
+    "txten": "Rate on overnight certificates of deposit of the NBU",
+    "id_api": "KEY_RateOvernightCD",
+    "leveli": 1,
+    "parent": "Key_Rates_NBU",
+    "freq": "D",
+    "tzep": "T90",
+    "value": 15
+  },
+  {
+    "dt": "20240102",
+    "txt": "Процентна ставка за депозитними сертифікатами овернайт Національного банку України",
+    "txten": "Rate on overnight certificates of deposit of the NBU",
+    "id_api": "KEY_RateOvernightCD",
+    "leveli": 1,
+    "parent": "Key_Rates_NBU",
+    "freq": "D",
+    "tzep": "T90",
+    "value": 15
+  },
+  {
+    "dt": "20240103",
+    "txt": "Процентна ставка за депозитними сертифікатами овернайт Національного банку України",
+    "txten": "Rate on overnight certificates of deposit of the NBU",
+    "id_api": "KEY_RateOvernightCD",
+    "leveli": 1,
+    "parent": "Key_Rates_NBU",
+    "freq": "D",
+    "tzep": "T90",
+    "value": 15
+  }
+]

@@ -1,14 +1,7 @@
 // Unit tests for the pure concept graph module (LEARN-01).
+import type { ConceptEdge, ConceptNode, ConceptsFile } from '@tutor/contracts';
 import { describe, expect, it } from 'vitest';
-import {
-  ConceptGraphError,
-  buildConceptGraph,
-  formatCycle,
-  validateConceptsFile,
-  type ConceptEdge,
-  type ConceptNode,
-  type ConceptsFile,
-} from './index.js';
+import { ConceptGraphError, buildConceptGraph, formatCycle } from './index.js';
 
 function makeFile(
   concepts: readonly ConceptNode[],
@@ -19,8 +12,8 @@ function makeFile(
     schemaVersion: 1,
     courseId,
     version: 1,
-    concepts,
-    edges,
+    concepts: [...concepts],
+    edges: [...edges],
   };
 }
 
@@ -81,14 +74,14 @@ describe('buildConceptGraph — queries and immutability', () => {
     const graph = buildConceptGraph(
       makeFile(
         [
-          { id: 'c-a', title: 'Alpha', description: ' First ', sources: ['slides/l1.pdf'] },
+          { id: 'c-a', title: 'Alpha', description: 'First', sources: ['slides/l1.pdf'] },
           { id: 'c-b', title: 'Beta' },
           { id: 'c-c', title: 'Gamma' },
           { id: 'c-d', title: 'Delta' },
           { id: 'c-e', title: 'Epsilon' },
         ],
         [
-          { from: 'c-a', to: 'c-b' }, // defaults to prerequisite
+          { from: 'c-a', to: 'c-b', relation: 'prerequisite' },
           { from: 'c-a', to: 'c-c', relation: 'prerequisite' },
           { from: 'c-b', to: 'c-d', relation: 'prerequisite' },
           { from: 'c-c', to: 'c-d', relation: 'prerequisite' },
@@ -449,67 +442,30 @@ describe('buildConceptGraph — scale, topological order, and stability', () => 
   });
 });
 
-describe('validateConceptsFile', () => {
-  it('reports duplicate ids, unknown endpoints, self-loops, duplicates, and unsafe paths', () => {
-    const dupId = validateConceptsFile(
-      makeFile([
-        { id: 'c-a', title: 'A' },
-        { id: 'c-a', title: 'B' },
-      ]),
-    );
-    expect(dupId.ok).toBe(false);
-    if (!dupId.ok) {
-      expect(dupId.issues.some((i) => i.path === 'concepts.1.id')).toBe(true);
-    }
-
-    const selfLoop = validateConceptsFile(
-      makeFile([{ id: 'c-a', title: 'A' }], [{ from: 'c-a', to: 'c-a', relation: 'prerequisite' }]),
-    );
-    expect(selfLoop.ok).toBe(false);
-    if (!selfLoop.ok) {
-      expect(selfLoop.issues.some((i) => i.path === 'edges.0.to')).toBe(true);
-    }
-
-    const unknownEdge = validateConceptsFile(
-      makeFile([{ id: 'c-a', title: 'A' }], [{ from: 'c-a', to: 'c-missing' }]),
-    );
-    expect(unknownEdge.ok).toBe(false);
-    if (!unknownEdge.ok) {
-      expect(unknownEdge.issues.some((i) => i.path === 'edges.0.to')).toBe(true);
-    }
-
-    const dupEdge = validateConceptsFile(
-      makeFile(
-        [
-          { id: 'c-a', title: 'A' },
-          { id: 'c-b', title: 'B' },
-        ],
-        [
-          { from: 'c-a', to: 'c-b', relation: 'prerequisite' },
-          { from: 'c-a', to: 'c-b', relation: 'related' },
-        ],
+describe('buildConceptGraph — bypassed validation guards', () => {
+  it('rejects unknown edge endpoints with unknown_concept when validation is bypassed', () => {
+    const missingTo = captureError(() =>
+      buildConceptGraph(
+        makeFile(
+          [{ id: 'c-a', title: 'Alpha' }],
+          [{ from: 'c-a', to: 'c-missing', relation: 'prerequisite' }],
+        ),
       ),
     );
-    expect(dupEdge.ok).toBe(false);
-    if (!dupEdge.ok) {
-      expect(dupEdge.issues.some((i) => i.path === 'edges.1')).toBe(true);
-    }
+    expect(missingTo.code).toBe('unknown_concept');
+    expect(missingTo.conceptId).toBe('c-missing');
+    expect(missingTo.message).toContain('c-missing');
 
-    const badSource = validateConceptsFile(
-      makeFile([{ id: 'c-a', title: 'A', sources: ['../secret.pdf', 'file:///etc/passwd'] }]),
+    const missingFrom = captureError(() =>
+      buildConceptGraph(
+        makeFile(
+          [{ id: 'c-a', title: 'Alpha' }],
+          [{ from: 'c-ghost', to: 'c-a', relation: 'related' }],
+        ),
+      ),
     );
-    expect(badSource.ok).toBe(false);
-    if (!badSource.ok) {
-      expect(badSource.issues.map((i) => i.path)).toEqual([
-        'concepts.0.sources.0',
-        'concepts.0.sources.1',
-      ]);
-    }
-
-    const extraKey = validateConceptsFile({ ...makeFile([{ id: 'c-a', title: 'A' }]), extra: 1 });
-    expect(extraKey.ok).toBe(false);
-    if (!extraKey.ok) {
-      expect(extraKey.issues.some((i) => i.path === 'extra')).toBe(true);
-    }
+    expect(missingFrom.code).toBe('unknown_concept');
+    expect(missingFrom.conceptId).toBe('c-ghost');
+    expect(missingFrom.message).toContain('c-ghost');
   });
 });

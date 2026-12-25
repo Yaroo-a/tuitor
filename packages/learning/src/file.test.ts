@@ -2,13 +2,14 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import type { ConceptsFile } from '@tutor/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   ConceptGraphError,
   buildConceptGraph,
   loadConceptsFile,
   saveConceptsFile,
-  type ConceptsFile,
+  type ValidationIssue,
 } from './index.js';
 
 const sampleFile: ConceptsFile = {
@@ -111,6 +112,61 @@ describe('loadConceptsFile', () => {
         expect.arrayContaining(['concepts.1.id', 'edges.0.to']),
       );
       expectNoAbsPath(result.error.message, filePath);
+    }
+  });
+
+  it('rejects invalid files through the contract with issue paths', async () => {
+    const filePath = path.join(tmpDir, 'concepts.json');
+    const cases: readonly {
+      readonly name: string;
+      readonly payload: unknown;
+      readonly check: (issues: readonly ValidationIssue[]) => boolean;
+    }[] = [
+      {
+        name: 'unknown key',
+        payload: { ...sampleFile, extra: 1 },
+        check: (issues) => issues.some((i) => i.path === '' && /extra/.test(i.message)),
+      },
+      {
+        name: 'duplicate id',
+        payload: {
+          ...sampleFile,
+          concepts: [
+            { id: 'c-a', title: 'A' },
+            { id: 'c-a', title: 'Dup' },
+          ],
+          edges: [],
+        },
+        check: (issues) => issues.some((i) => i.path === 'concepts.1.id'),
+      },
+      {
+        name: 'unknown endpoint',
+        payload: {
+          ...sampleFile,
+          edges: [{ from: 'c-a', to: 'c-missing', relation: 'prerequisite' }],
+        },
+        check: (issues) => issues.some((i) => i.path === 'edges.0.to'),
+      },
+      {
+        name: 'path with ".."',
+        payload: {
+          ...sampleFile,
+          concepts: [{ id: 'c-a', title: 'A', sources: ['../secret.pdf'] }],
+          edges: [],
+        },
+        check: (issues) => issues.some((i) => i.path === 'concepts.0.sources.0'),
+      },
+    ];
+
+    for (const testCase of cases) {
+      await writeFile(filePath, JSON.stringify(testCase.payload), 'utf8');
+      const result = await loadConceptsFile(filePath);
+      expect(result.ok, testCase.name).toBe(false);
+      if (!result.ok) {
+        expect(result.error.code, testCase.name).toBe('invalid_schema');
+        expect(testCase.check(result.error.issues ?? []), testCase.name).toBe(true);
+        expectNoAbsPath(result.error.message, filePath);
+      }
     }
   });
 

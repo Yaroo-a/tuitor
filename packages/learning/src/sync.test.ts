@@ -1,5 +1,6 @@
 // SQLite sync tests (LEARN-01) using built-in `node:sqlite` wrapped in the structural
 // `ConceptsDb` interface so no extra package dependency is needed in `@tutor/learning`.
+import { MIGRATIONS, type ConceptEdge, type ConceptNode } from '@tutor/contracts';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type * as NodeSqlite from 'node:sqlite';
@@ -8,8 +9,6 @@ import { describe, expect, it } from 'vitest';
 import {
   buildConceptGraph,
   syncConcepts,
-  type ConceptEdge,
-  type ConceptNode,
   type ConceptsDb,
   type ConceptsStatement,
   type SqlValue,
@@ -29,9 +28,7 @@ async function loadNodeSqlite(): Promise<SqliteModule | null> {
 const sqlite = await loadNodeSqlite();
 const ciEnv = process.env['CI'];
 const isCi = ciEnv !== undefined && ciEnv !== '' && ciEnv !== '0' && ciEnv !== 'false';
-const migrationSqlPath = fileURLToPath(
-  new URL('../../contracts/src/db/migrations/0001_init.sql', import.meta.url),
-);
+const migrationsDir = fileURLToPath(new URL('../../contracts/src/db/migrations', import.meta.url));
 
 function wrapDatabase(
   raw: SqliteDatabase,
@@ -83,7 +80,10 @@ function withMigratedDb(
   const raw = new sqlite.DatabaseSync(':memory:');
   try {
     raw.exec('PRAGMA foreign_keys = ON;');
-    raw.exec(readFileSync(migrationSqlPath, 'utf8'));
+    const orderedMigrations = [...MIGRATIONS].sort((a, b) => a.version - b.version);
+    for (const migration of orderedMigrations) {
+      raw.exec(readFileSync(join(migrationsDir, migration.filename), 'utf8'));
+    }
     const insertCourse = raw.prepare('INSERT INTO courses (id, title) VALUES (?, ?)');
     for (const courseId of courses) {
       insertCourse.run(courseId, `Synthetic ${courseId}`);
@@ -103,8 +103,8 @@ function graphFor(
     schemaVersion: 1,
     courseId,
     version: 1,
-    concepts,
-    edges,
+    concepts: [...concepts],
+    edges: [...edges],
   });
 }
 
@@ -350,6 +350,80 @@ describe.skipIf(!sqlite)('syncConcepts (node:sqlite)', () => {
         'with-review-log',
         'with-status',
       ]);
+    });
+  });
+
+  it('keeps progress and reports updated or unchanged when an orphaned concept returns', () => {
+    withMigratedDb(({ raw, db }) => {
+      const initial = graphFor('course-1', [
+        { id: 'keep', title: 'Keep' },
+        { id: 'returning', title: 'Returning', description: 'Original' },
+      ]);
+      syncConcepts(db, initial, new Date('2026-12-01T10:00:00.000Z'));
+      raw
+        .prepare(
+          `UPDATE concepts
+           SET status = 'mastered', understanding = 88, manual_override = 'deepen'
+           WHERE course_id = 'course-1' AND id = 'returning'`,
+        )
+        .run();
+      raw
+        .prepare(
+          `INSERT INTO evidence (course_id, concept_id, verdict, confidence, hint_level, checked_by, score_delta)
+           VALUES ('course-1', 'returning', 'correct', 'confident', 'none', 'code', 10)`,
+        )
+        .run();
+
+      const removedReport = syncConcepts(
+        db,
+        graphFor('course-1', [{ id: 'keep', title: 'Keep' }]),
+        new Date('2026-12-02T10:00:00.000Z'),
+      );
+      expect(removedReport.orphaned).toEqual(['returning']);
+      expect(removedReport.removed).toEqual([]);
+
+      const returnedUnchanged = syncConcepts(db, initial, new Date('2026-12-03T10:00:00.000Z'));
+      expect(returnedUnchanged).toEqual({
+        added: [],
+        updated: [],
+        removed: [],
+        orphaned: [],
+        unchanged: ['keep', 'returning'],
+      });
+
+      const returnedUpdated = syncConcepts(
+        db,
+        graphFor('course-1', [
+          { id: 'keep', title: 'Keep' },
+          { id: 'returning', title: 'Returning v2', description: 'Revised' },
+        ]),
+        new Date('2026-12-04T10:00:00.000Z'),
+      );
+      expect(returnedUpdated).toEqual({
+        added: [],
+        updated: ['returning'],
+        removed: [],
+        orphaned: [],
+        unchanged: ['keep'],
+      });
+
+      const row = raw
+        .prepare(
+          'SELECT title, description, status, understanding, manual_override FROM concepts WHERE course_id = ? AND id = ?',
+        )
+        .get('course-1', 'returning');
+      expect(row ? { ...row } : undefined).toEqual({
+        title: 'Returning v2',
+        description: 'Revised',
+        status: 'mastered',
+        understanding: 88,
+        manual_override: 'deepen',
+      });
+      expect(
+        raw
+          .prepare('SELECT COUNT(*) AS cnt FROM evidence WHERE course_id = ? AND concept_id = ?')
+          .get('course-1', 'returning')?.['cnt'],
+      ).toBe(1);
     });
   });
 

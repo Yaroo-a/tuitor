@@ -1,31 +1,27 @@
 // Pure immutable concept graph operations (LEARN-01).
 // No filesystem, no database, no Node/DOM globals. All traversals are iterative so
 // 500-node chains and dense graphs cannot overflow the call stack.
+import type { ConceptEdgeRelation, ConceptNode, ConceptsFile } from '@tutor/contracts';
 import {
   ConceptGraphError,
   formatCycle,
-  formatValidationIssues,
   type ConceptCycleStep,
-  type ConceptEdgeRelation,
-  type ConceptNode,
-  type ConceptsFile,
   type NormalizedConceptEdge,
 } from './types.js';
-import { validateConceptsFile } from './validate.js';
 
 /** Read-only concept graph built from a validated `ConceptsFile`. */
 export interface ConceptGraph {
   readonly schemaVersion: 1;
   readonly courseId: string;
   readonly version: number;
-  readonly concepts: readonly ConceptNode[];
+  readonly concepts: readonly Readonly<ConceptNode>[];
   readonly edges: readonly NormalizedConceptEdge[];
   readonly nodeCount: number;
   readonly edgeCount: number;
   /** True when the concept id exists in this graph. */
   hasConcept(id: string): boolean;
   /** Returns the frozen concept node for `id`, or throws `unknown_concept`. */
-  getConcept(id: string): ConceptNode;
+  getConcept(id: string): Readonly<ConceptNode>;
   /** Direct prerequisite concept ids for `id` (ordered by file order). */
   prerequisites(id: string): readonly string[];
   /** All transitive prerequisite concept ids for `id` (in topological order, excluding `id`). */
@@ -103,13 +99,17 @@ class MinHeap {
 }
 
 function freezeConcept(node: ConceptNode): ConceptNode {
-  const sources = node.sources !== undefined ? Object.freeze([...node.sources]) : undefined;
-  return Object.freeze({
+  const sources = node.sources !== undefined ? [...node.sources] : undefined;
+  if (sources !== undefined) {
+    Object.freeze(sources);
+  }
+  const copy: ConceptNode = {
     id: node.id,
     title: node.title,
     ...(node.description !== undefined ? { description: node.description } : {}),
     ...(sources !== undefined ? { sources } : {}),
-  });
+  };
+  return Object.freeze(copy);
 }
 
 function unorderedPairKey(a: string, b: string): string {
@@ -280,25 +280,16 @@ function collectReachable(
 }
 
 /**
- * Builds an immutable `ConceptGraph` from a parsed `ConceptsFile`.
- * - Rejects schema violations with `ConceptGraphError` (`code: 'invalid_schema'`).
- * - Rejects any `prerequisite` cycle (including 1-node self-loops) with `code: 'cycle'`.
- * - Collapses symmetric `related` edges to one canonical edge (`from < to`).
- * - When a pair has both `prerequisite` and `related`, keeps only the `prerequisite`.
+ * Builds an immutable `ConceptGraph` from an already validated `ConceptsFile`.
+ * Does not re-run contract length/regex checks, while still guarding against:
+ * - Any `prerequisite` cycle (including 1-node self-loops), throwing `code: 'cycle'`.
+ * - Unknown edge endpoints if a caller bypassed validation, throwing `code: 'unknown_concept'`.
+ * - Symmetric `related` edges (collapsed to one canonical edge with `from < to`).
+ * - Pairs with both `prerequisite` and `related` (keeps only the `prerequisite`).
  */
-export function buildConceptGraph(input: ConceptsFile): ConceptGraph {
-  const validation = validateConceptsFile(input, { allowPrerequisiteSelfLoop: true });
-  if (!validation.ok) {
-    throw new ConceptGraphError(
-      'invalid_schema',
-      `Invalid concept graph: ${formatValidationIssues(validation.issues)}`,
-      { issues: validation.issues },
-    );
-  }
-
-  const file = validation.value;
+export function buildConceptGraph(file: ConceptsFile): ConceptGraph {
   const nodes: ConceptNode[] = file.concepts.map(freezeConcept);
-  const frozenNodes: readonly ConceptNode[] = Object.freeze(nodes);
+  const frozenNodes: readonly Readonly<ConceptNode>[] = Object.freeze(nodes);
   const indexById = new Map<string, number>();
   for (const [idx, concept] of nodes.entries()) {
     indexById.set(concept.id, idx);
@@ -310,6 +301,20 @@ export function buildConceptGraph(input: ConceptsFile): ConceptGraph {
   const relatedByPair = new Map<string, NormalizedConceptEdge>();
 
   for (const rawEdge of file.edges) {
+    if (!indexById.has(rawEdge.from)) {
+      throw new ConceptGraphError(
+        'unknown_concept',
+        `Edge references unknown concept id "${rawEdge.from}".`,
+        { conceptId: rawEdge.from },
+      );
+    }
+    if (!indexById.has(rawEdge.to)) {
+      throw new ConceptGraphError(
+        'unknown_concept',
+        `Edge references unknown concept id "${rawEdge.to}".`,
+        { conceptId: rawEdge.to },
+      );
+    }
     const relation: ConceptEdgeRelation = rawEdge.relation ?? 'prerequisite';
     const pair = unorderedPairKey(rawEdge.from, rawEdge.to);
     if (relation === 'prerequisite') {
@@ -439,7 +444,7 @@ export function buildConceptGraph(input: ConceptsFile): ConceptGraph {
     hasConcept(id: string): boolean {
       return indexById.has(id);
     },
-    getConcept(id: string): ConceptNode {
+    getConcept(id: string): Readonly<ConceptNode> {
       const idx = requireIndex(id);
       const concept = frozenNodes[idx];
       if (concept === undefined) {

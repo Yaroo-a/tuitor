@@ -1,40 +1,13 @@
-// Shared types and error definitions for concept graph core (LEARN-01).
-// Mirrors `ConceptsFile` in `packages/contracts/src/learning.ts` without adding dependencies
-// because `@tutor/learning` currently declares no runtime dependencies.
-
-/** Relationship kind between concepts, matching DB `concept_edges.relation`. */
-export const CONCEPT_EDGE_RELATIONS = ['prerequisite', 'related'] as const;
-export type ConceptEdgeRelation = (typeof CONCEPT_EDGE_RELATIONS)[number];
-
-/** One concept node in `concepts.json`. */
-export interface ConceptNode {
-  readonly id: string;
-  readonly title: string;
-  readonly description?: string | undefined;
-  readonly sources?: readonly string[] | undefined;
-}
-
-/** One edge in `concepts.json`. `relation` defaults to `'prerequisite'` when omitted. */
-export interface ConceptEdge {
-  readonly from: string;
-  readonly to: string;
-  readonly relation?: ConceptEdgeRelation | undefined;
-}
+// Shared error, issue, cycle, and canonical edge types for concept graph core (LEARN-01).
+// Contract shapes (`ConceptsFile`, `ConceptNode`, `ConceptEdge`, `ConceptEdgeRelation`)
+// live in `@tutor/contracts` and are imported directly from there.
+import type { ConceptEdgeRelation } from '@tutor/contracts';
 
 /** Canonical edge stored inside a built `ConceptGraph` (`relation` is always explicit). */
 export interface NormalizedConceptEdge {
   readonly from: string;
   readonly to: string;
   readonly relation: ConceptEdgeRelation;
-}
-
-/** On-disk concept graph file: `<library>/<course>/concepts.json`. */
-export interface ConceptsFile {
-  readonly schemaVersion: 1;
-  readonly courseId: string;
-  readonly version: number;
-  readonly concepts: readonly ConceptNode[];
-  readonly edges: readonly ConceptEdge[];
 }
 
 /** One step inside a reported prerequisite cycle. */

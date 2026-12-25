@@ -3,19 +3,29 @@
 import { randomBytes } from 'node:crypto';
 import { open, rename, unlink, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
+import { ConceptsFile } from '@tutor/contracts';
 import { buildConceptGraph, type ConceptGraph } from './graph.js';
 import {
   ConceptGraphError,
   formatValidationIssues,
   isConceptGraphError,
-  type ConceptsFile,
+  type ValidationIssue,
 } from './types.js';
-import { validateConceptsFile } from './validate.js';
 
 /** Default maximum allowed size for `concepts.json` (5 MiB). */
 export const DEFAULT_MAX_CONCEPTS_FILE_BYTES = 5 * 1024 * 1024;
 
 const READ_CHUNK_BYTES = 64 * 1024;
+const MAX_VALIDATION_ISSUES = 50;
+
+function mapZodIssues(
+  issues: readonly { readonly path: readonly PropertyKey[]; readonly message: string }[],
+): readonly ValidationIssue[] {
+  return issues.slice(0, MAX_VALIDATION_ISSUES).map((issue) => ({
+    path: issue.path.map(String).join('.'),
+    message: issue.message,
+  }));
+}
 
 export interface LoadConceptsFileOptions {
   /** Expected course id; when provided and different, loading fails with `course_mismatch`. */
@@ -57,7 +67,7 @@ function resolveMaxBytes(maxBytes: number | undefined): number {
 
 function errnoCode(cause: unknown): string | undefined {
   if (typeof cause === 'object' && cause !== null && 'code' in cause) {
-    const code = (cause).code;
+    const code = cause.code;
     return typeof code === 'string' ? code : undefined;
   }
   return undefined;
@@ -164,18 +174,19 @@ export async function loadConceptsFile(
     );
   }
 
-  const validation = validateConceptsFile(parsed);
-  if (!validation.ok) {
+  const validation = ConceptsFile.safeParse(parsed);
+  if (!validation.success) {
+    const issues = mapZodIssues(validation.error.issues);
     return failure(
       new ConceptGraphError(
         'invalid_schema',
-        `Concepts file "${label}" failed validation: ${formatValidationIssues(validation.issues)}`,
-        { issues: validation.issues },
+        `Concepts file "${label}" failed validation: ${formatValidationIssues(issues)}`,
+        { issues },
       ),
     );
   }
 
-  const file = validation.value;
+  const file = validation.data;
   if (options.expectedCourseId !== undefined && file.courseId !== options.expectedCourseId) {
     return failure(
       new ConceptGraphError(
@@ -215,16 +226,17 @@ export async function saveConceptsFile(
   const maxBytes = resolveMaxBytes(options.maxBytes);
   const raw = isConceptGraph(data) ? data.toConceptsFile() : data;
 
-  const validation = validateConceptsFile(raw);
-  if (!validation.ok) {
+  const validation = ConceptsFile.safeParse(raw);
+  if (!validation.success) {
+    const issues = mapZodIssues(validation.error.issues);
     throw new ConceptGraphError(
       'invalid_schema',
-      `Concepts file "${label}" failed validation: ${formatValidationIssues(validation.issues)}`,
-      { issues: validation.issues },
+      `Concepts file "${label}" failed validation: ${formatValidationIssues(issues)}`,
+      { issues },
     );
   }
 
-  const file = validation.value;
+  const file = validation.data;
   if (options.expectedCourseId !== undefined && file.courseId !== options.expectedCourseId) {
     throw new ConceptGraphError(
       'course_mismatch',

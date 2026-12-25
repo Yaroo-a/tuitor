@@ -24,9 +24,30 @@ export {
 export { CourseRepository } from './repositories/courses.js';
 export {
   MaterialRepository,
+  type DocumentInput,
+  type DocumentPageInput,
   type MaterialInput,
-  type MaterialSearchHit,
+  type ReplaceResult,
 } from './repositories/materials.js';
+export { MaterialFileRepository, type MaterialFileInput } from './repositories/material-files.js';
+export {
+  MaterialSourceRepository,
+  type MaterialSourceInput,
+} from './repositories/material-sources.js';
+export {
+  SourceStateRepository,
+  SyncStateRepository,
+  type SourceStateInput,
+  type SyncItemInput,
+  type SyncItemKey,
+} from './repositories/sync.js';
+export {
+  MaterialSearch,
+  type MaterialHit,
+  type MaterialSearchDeps,
+  type SearchOptions,
+  type SearchResult,
+} from './search/search.js';
 export { nowIso } from './time.js';
 
 import type { CourseConfig } from '@tutor/contracts';

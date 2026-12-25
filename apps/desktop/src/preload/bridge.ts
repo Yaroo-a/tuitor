@@ -6,6 +6,8 @@
 //   payloads after arriving (main validates too — the boundary check that matters is in main).
 // - The Electron event object is never handed to renderer code.
 import {
+  DROP_GRANT_CHANNEL,
+  DropGrantResponse,
   ipcChannels,
   isIpcChannelName,
   parseIpcRequest,
@@ -15,6 +17,7 @@ import {
   type IpcPushChannelName,
   type IpcRequest,
   type IpcResponse,
+  type SourceGrant,
 } from '@tutor/contracts';
 
 export interface TutorBridge {
@@ -28,6 +31,11 @@ export interface TutorBridge {
     channel: C,
     listener: (payload: IpcRequest<C>) => void,
   ): () => void;
+  /**
+   * Grants for files or folders the student dropped on the page (ADR 0017). Takes the `File`
+   * objects of the drop; the page never sees their paths.
+   */
+  grantDroppedFiles(files: readonly File[]): Promise<SourceGrant[]>;
 }
 
 /** Subset of `Electron.IpcRenderer` used by the bridge. */
@@ -49,7 +57,12 @@ function channelError(code: IpcParseError['code'], channel: string, message: str
   return new BridgeError({ code, channel, message, issues: [] });
 }
 
-export function createBridge(ipc: IpcRendererLike, platform: string): TutorBridge {
+export function createBridge(
+  ipc: IpcRendererLike,
+  platform: string,
+  /** `webUtils.getPathForFile`: empty for a `File` made by a script. */
+  pathForFile: (file: File) => string = () => '',
+): TutorBridge {
   return {
     platform,
 
@@ -83,6 +96,13 @@ export function createBridge(ipc: IpcRendererLike, platform: string): TutorBridg
       return () => {
         ipc.removeListener(name, wrapped);
       };
+    },
+
+    async grantDroppedFiles(files) {
+      const paths = [...files].map(pathForFile).filter((path) => path !== '');
+      if (paths.length === 0) return [];
+      const raw = await ipc.invoke(DROP_GRANT_CHANNEL, { paths: paths.slice(0, 500) });
+      return DropGrantResponse.parse(raw).grants;
     },
   };
 }

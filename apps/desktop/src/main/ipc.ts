@@ -8,11 +8,15 @@
 //   3. runs the handler and validates its response (`parseIpcResponse`) before it leaves main.
 // Push payloads are validated before `webContents.send`.
 import {
+  DROP_GRANT_CHANNEL,
+  DropGrantRequest,
+  DropGrantResponse,
   IPC_CHANNEL_NAMES,
   ipcChannels,
   parseIpcRequest,
   parseIpcResponse,
   type ChatErrorCode,
+  type CourseErrorCode,
   type IpcInvokeChannelName,
   type IpcPushChannelName,
   type IpcRequest,
@@ -50,6 +54,8 @@ export type IpcErrorCode =
   | ChatErrorCode
   // Lesson flow (SHELL-08, SHELL-09):
   | LessonHostErrorCode
+  // Courses, sources and materials (SHELL-10):
+  | CourseErrorCode
   | 'internal';
 
 export type RegisterIpcOptions = {
@@ -125,6 +131,29 @@ async function handleInvoke(
     throw new IpcError('invalid_response', `${response.error.message}: ${where}`);
   }
   return response.data;
+}
+
+/**
+ * The private drag and drop channel (ADR 0017): the only message that carries paths. Only preload
+ * sends it, with paths of files the student dropped; `window.tutor.invoke` cannot reach it.
+ */
+export function registerDropGrantHandler(
+  ipcMain: IpcMainLike,
+  grant: (paths: readonly string[]) => z.input<typeof DropGrantResponse>['grants'],
+  isTrustedSender: (event: unknown) => boolean,
+): () => void {
+  // `async`, so that a refusal is a rejection like that of every other channel.
+  // eslint-disable-next-line @typescript-eslint/require-await
+  ipcMain.handle(DROP_GRANT_CHANNEL, async (event, raw) => {
+    if (!isTrustedSender(event)) {
+      throw new IpcError('untrusted_sender', 'drop from a page that is not the app');
+    }
+    const request = DropGrantRequest.safeParse(raw);
+    // No zod details: nothing of a path may reach the page.
+    if (!request.success) throw new IpcError('invalid_request', 'invalid dropped files');
+    return DropGrantResponse.parse({ grants: grant(request.data.paths) });
+  });
+  return () => ipcMain.removeHandler(DROP_GRANT_CHANNEL);
 }
 
 /** Push payload before parsing (zod defaults may still be missing). */

@@ -10,7 +10,7 @@ import { redactConfigSecrets, type IpcRequest, type IpcResponse } from '@tutor/c
 import type { BoardCommandBroker } from './board-command-broker.js';
 import { ConfigError, toConfigLoadErrorState, type ConfigStore } from './config-store.js';
 import { unimplementedChatHandlers } from './chat-handlers.js';
-import { unimplementedCourseHandlers } from './course-handlers.js';
+import type { CourseHandlers } from './course-handlers.js';
 import { IpcError, type InvokeHandlers } from './ipc.js';
 import { LessonHostError } from './lesson-errors.js';
 import type { LessonHost } from './lesson-host.js';
@@ -18,6 +18,7 @@ import { ServiceHostError, type ServiceHost } from './service-host.js';
 import { TurnNotStartedError } from './session-turns.js';
 
 export type AppHandlerDeps = {
+  readonly courses: CourseHandlers;
   readonly configStore: ConfigStore;
   readonly boardCommands: BoardCommandBroker;
   readonly getActiveSessionId: () => string | null;
@@ -87,7 +88,7 @@ export function createAppHandlers(deps: AppHandlerDeps): InvokeHandlers {
     'lesson:start': (request) => deps.lessonStart(request),
     'lesson:stop': (request) => deps.lessonStop(request),
     'lesson:check': (request) => deps.lessonCheck(request),
-    ...unimplementedCourseHandlers(),
+    ...deps.courses,
   };
 }
 

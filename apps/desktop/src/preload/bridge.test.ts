@@ -23,9 +23,29 @@ function fakeIpcRenderer(response: unknown = redactConfigSecrets(DEFAULT_APP_CON
 }
 
 describe('createBridge', () => {
-  it('exposes only platform, invoke and on', () => {
+  it('turns dropped files into grants; the page never gets a path', async () => {
+    const grants = [{ grantId: 'g1', kind: 'files' as const, label: 'a.pdf' }];
+    const { ipc } = fakeIpcRenderer({ grants });
+    const files = [new File([], 'a.pdf'), new File([], 'made-by-script')];
+    const paths = new Map([[files[0], '/home/s/a.pdf']]);
+    const bridge = createBridge(ipc, 'linux', (file) => paths.get(file) ?? '');
+    await expect(bridge.grantDroppedFiles(files)).resolves.toEqual(grants);
+    expect(ipc.invoke).toHaveBeenCalledWith('source:grant-drop', { paths: ['/home/s/a.pdf'] });
+    await expect(bridge.grantDroppedFiles([files[1]!])).resolves.toEqual([]);
+    expect(ipc.invoke).toHaveBeenCalledOnce();
+    await expect(bridge.invoke('source:grant-drop' as 'config:get', {})).rejects.toThrow(
+      '[unknown_channel]',
+    );
+  });
+
+  it('exposes only platform, invoke, on and grantDroppedFiles', () => {
     const { ipc } = fakeIpcRenderer();
-    expect(Object.keys(createBridge(ipc, 'linux')).sort()).toEqual(['invoke', 'on', 'platform']);
+    expect(Object.keys(createBridge(ipc, 'linux')).sort()).toEqual([
+      'grantDroppedFiles',
+      'invoke',
+      'on',
+      'platform',
+    ]);
   });
 
   it('invoke: validated request goes out, validated response comes back', async () => {

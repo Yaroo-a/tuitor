@@ -174,13 +174,17 @@ describe('ConfigStore update & atomic persistence', () => {
     const echoed = store.getRedactedConfig().courses.map((c) => ({ ...c, title: 'Two' }));
     expect(store.update({ courses: echoed }).courses[0]).toMatchObject({
       title: 'Two',
-      moodleCourseId: '7',
       color: '#112233',
       archived: true,
-      sources,
     });
+    // The old field is written as a source, next to those the course had.
+    const moved = [
+      { id: 'moodle', kind: 'moodle', moodleCourseId: '7', autosync: false },
+      ...sources,
+    ];
     const written = AppConfig.parse(JSON.parse(readFileSync(file, 'utf8')));
-    expect(written.courses[0]?.sources).toEqual(sources);
+    expect(written.courses[0]?.sources).toEqual(moved);
+    expect(written.courses[0]).not.toHaveProperty('moodleCourseId');
     expect(() => store.update({ courses: [{ ...echoed[0], sources }] })).toThrow(ConfigError);
   });
 

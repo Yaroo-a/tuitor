@@ -7,20 +7,24 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAgentProvider, createToolAllowlistHandler } from '@tutor/agent-bridge';
 import { M1_TOOL_NAMES } from '@tutor/mcp-server';
-import { app, BrowserWindow, ipcMain, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
 import { BoardCommandBroker, DEFAULT_BOARD_COMMAND_TIMEOUT_MS } from './board-command-broker.js';
 import { BoardIpcServer, createBrokerCommandHandler } from './board-ipc-server.js';
 import { ConfigStore } from './config-store.js';
+import { createCourseHandlers } from './course-handlers.js';
+import { CourseService } from './courses/course-service.js';
+import type { GrantKind } from './courses/grants.js';
+import type { SourceAdapters } from './courses/source-adapter.js';
 import { emitConfigLoadFailed, EventBus } from './event-bus.js';
 import { createAppHandlers, lessonHostDeps, serviceHostAgentDeps } from './handlers.js';
-import { registerIpcHandlers } from './ipc.js';
+import { registerDropGrantHandler, registerIpcHandlers, sendPush } from './ipc.js';
 import { LessonHost } from './lesson-host.js';
 import { errorSummary, FileLogger } from './logger.js';
 import { chromiumSwitches } from './platform-switches.js';
 import { createDevCspNonceSource, devServerOrigin } from './security.js';
 import { createAgentEventPusher, createAgentTurnPusher, ServiceHost } from './service-host.js';
 import { isSmokeMode, runSmoke, watchContents } from './smoke.js';
-import { openStorage } from './storage.js';
+import { openStorage, type StorageHandle } from './storage.js';
 import {
   applySessionSecurity,
   createMainWindow,
@@ -66,6 +70,9 @@ let mainWindow: BrowserWindow | null = null;
 const rendererTarget = () =>
   mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null;
 
+// Set while the database is open (the service host closes it on quit).
+let storage: StorageHandle | null = null;
+
 const boardChannel: BoardIpcServer = new BoardIpcServer({
   logger,
   handleCommand: (command) => lessons.handleBoardCommand(command),
@@ -79,13 +86,16 @@ const host: ServiceHost = new ServiceHost({
   userDataDir,
   getConfig: () => configStore.getConfig(),
   logger,
-  openStorage: () =>
-    openStorage({
+  openStorage: () => {
+    const opened = openStorage({
       userDataDir,
       migrationsDir: join(__dirname, 'db', 'migrations'),
       config: configStore.getConfig(),
       logger,
-    }),
+    });
+    storage = opened;
+    return opened;
+  },
   boardChannel,
   mcpLaunch: {
     command: process.execPath,
@@ -110,6 +120,31 @@ const lessons = new LessonHost({
   templatesDir: join(__dirname, 'lesson', 'templates'),
   promptsDir: join(__dirname, 'lesson', 'prompts'),
   drawOnBoard: createBrokerCommandHandler(boardCommands, rendererTarget, logger),
+  emitEvent: (event) => void eventBus.emit(event),
+  logger,
+});
+
+/** The system dialog of `source:pick`, on the app window. */
+async function pickPaths(kind: GrantKind): Promise<readonly string[]> {
+  if (!mainWindow || mainWindow.isDestroyed()) return [];
+  const result = await dialog.showOpenDialog(mainWindow, {
+    properties: kind === 'folder' ? ['openDirectory'] : ['openFile', 'multiSelections'],
+  });
+  return result.canceled ? [] : result.filePaths;
+}
+
+// INGEST-02…06 register their adapters here.
+const sourceAdapters: SourceAdapters = {};
+
+const courses = new CourseService({
+  config: configStore,
+  db: () => (storage?.db.open ? storage.db : null),
+  pickPaths,
+  adapters: sourceAdapters,
+  pushState: (state) => {
+    const target = rendererTarget();
+    if (target) sendPush(target, 'source:state', state);
+  },
   emitEvent: (event) => void eventBus.emit(event),
   logger,
 });
@@ -190,11 +225,18 @@ if (!app.requestSingleInstanceLock()) {
         boardCommands,
         ...serviceHostAgentDeps(host, lessons),
         ...lessonHostDeps(lessons),
+        courses: createCourseHandlers(courses),
       }),
       (event) => isTrustedIpcSender(event, paths, policy),
       { logError: logAs('ipc') },
     );
+    registerDropGrantHandler(
+      ipcMain,
+      (dropped) => courses.grantDropped(dropped),
+      (event) => isTrustedIpcSender(event, paths, policy),
+    );
     await host.start();
+    courses.start();
     open();
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) open();
@@ -218,9 +260,13 @@ if (!app.requestSingleInstanceLock()) {
       }, SHUTDOWN_TIMEOUT_MS);
     });
     void Promise.race([
-      host.shutdown().catch((error: unknown) => {
-        logger.error('main', `shutdown failed: ${errorSummary(error)}`);
-      }),
+      // The sync stops first: nothing may write when the database closes.
+      courses
+        .stop()
+        .then(() => host.shutdown())
+        .catch((error: unknown) => {
+          logger.error('main', `shutdown failed: ${errorSummary(error)}`);
+        }),
       timeout,
     ]).finally(() => {
       clearTimeout(timer);

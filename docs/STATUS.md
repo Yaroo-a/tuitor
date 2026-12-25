@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **68 / 138**
+Готово: **68 / 139**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -78,7 +78,7 @@
 | SHELL-11 | Course chat host | architect | M2 | M | CONTRACT-12, AGENT-06 | todo |  |
 | SHELL-12 | Lesson state push | architect | M2 | S | CONTRACT-10, LESSON-02, LESSON-03 | todo |  |
 | BOARD-15 | Board chrome for the lesson mockup | board-engine | M2 | M | BOARD-14, CONTRACT-10 | done | tuitor#47 |
-| BOARD-08 | Real data series primitive | board-engine | M2 | M | BOARD-03, DATA-02, CONTRACT-14 | todo |  |
+| BOARD-08 | Real data series primitive | board-engine | M2 | M | BOARD-03, DATA-03, CONTRACT-14 | todo |  |
 | BOARD-09 | Slide with annotations | board-engine | M2 | M | BOARD-03, INGEST-01 | todo |  |
 | BOARD-10 | Image + Annotation primitives | board-engine | M2 | M | BOARD-03, DATA-01 | todo |  |
 | BOARD-11 | Diagram (blocks/arrows + Mermaid) | board-engine | M2 | M | BOARD-03 | todo |  |
@@ -99,6 +99,7 @@
 | INGEST-06 | Folder, file and link sources | data-ingest | M2 | M | INGEST-01, CONTRACT-11, SHELL-13 | todo |  |
 | DATA-01 | External data: World Bank, FRED, NBU, Wikimedia | data-ingest | M2 | M | STORE-01 | done | tuitor#46 |
 | DATA-02 | External data follow-ups | data-ingest | M2 | S | DATA-01 | review | tuitor#52 |
+| DATA-03 | Cache rows and licence words | data-ingest | M2 | S | DATA-02 | todo |  |
 | LESSON-02 | Full default template runner | learning-engine | M2 | M | LESSON-01, AGENT-06 | todo |  |
 | LESSON-03 | Hint ladder | learning-engine | M2 | S | LESSON-02, SHELL-09, CONTRACT-13 | todo |  |
 | LESSON-04 | Lesson summary & save | learning-engine | M2 | S | LESSON-02, BOARD-12 | todo |  |

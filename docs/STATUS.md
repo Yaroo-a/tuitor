@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **53 / 115**
+Готово: **53 / 117**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -59,12 +59,14 @@
 | UI-14 | Lesson wiring in the renderer | ui-pet | M1 | M | CONTRACT-09, BOARD-13, UI-13, SHELL-09 | done | tuitor#26 |
 | QA-01 | Testkit: fake ACP agent + e2e harness | qa | M1 | M | CONTRACT-04, SHELL-01 | done | PR #23 |
 | QA-02 | M1 vertical slice e2e | qa | M1 | S | AGENT-05, UI-02, LESSON-01, SHELL-03, UI-12, SHELL-06, SHELL-09, UI-14, BOARD-14 | review | tuitor#28 змерджено; лишився ручний урок людини (docs/qa/m1-manual.md) |
-| CONTRACT-10 | Lesson screen contracts | architect | M2 | S | CONTRACT-09 | review | tuitor#32 (contract-change) |
+| CONTRACT-10 | Lesson screen contracts | architect | M2 | S | CONTRACT-09 | review | tuitor#32: APPROVE, чекає мерджу |
 | CONTRACT-11 | Courses and sources | architect | M2 | M | CONTRACT-09 | todo |  |
 | CONTRACT-12 | Chat outside a lesson | architect | M2 | S | CONTRACT-10 | todo |  |
+| CONTRACT-13 | Hint request | architect | M2 | S | CONTRACT-10 | todo |  |
 | SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | todo |  |
 | SHELL-10 | Course and source service | architect | M2 | M | CONTRACT-11, SHELL-03 | todo |  |
 | SHELL-11 | Course chat host | architect | M2 | M | CONTRACT-12, AGENT-06 | todo |  |
+| SHELL-12 | Lesson state push | architect | M2 | S | CONTRACT-10, LESSON-02 | todo |  |
 | BOARD-15 | Board chrome for the lesson mockup | board-engine | M2 | M | BOARD-14, CONTRACT-10 | todo |  |
 | BOARD-08 | Real data series primitive | board-engine | M2 | M | BOARD-03, DATA-01 | todo |  |
 | BOARD-09 | Slide with annotations | board-engine | M2 | M | BOARD-03, INGEST-01 | todo |  |
@@ -85,9 +87,9 @@
 | INGEST-06 | Folder, file and link sources | data-ingest | M2 | M | INGEST-01, CONTRACT-11 | todo |  |
 | DATA-01 | External data: World Bank, FRED, NBU, Wikimedia | data-ingest | M2 | M | STORE-01 | todo |  |
 | LESSON-02 | Full default template runner | learning-engine | M2 | M | LESSON-01, AGENT-06 | todo |  |
-| LESSON-03 | Hint ladder | learning-engine | M2 | S | LESSON-02, SHELL-09 | todo |  |
+| LESSON-03 | Hint ladder | learning-engine | M2 | S | LESSON-02, SHELL-09, CONTRACT-13 | todo |  |
 | LESSON-04 | Lesson summary & save | learning-engine | M2 | S | LESSON-02, BOARD-12 | todo |  |
-| UI-03 | Lesson screen | ui-pet | M2 | M | UI-15, LESSON-02, LESSON-03, AGENT-08, CONTRACT-10, BOARD-15 | todo |  |
+| UI-03 | Lesson screen | ui-pet | M2 | M | UI-15, LESSON-02, LESSON-03, AGENT-08, CONTRACT-10, BOARD-15, SHELL-12 | todo |  |
 | UI-04 | Home screen | ui-pet | M2 | M | UI-15, INGEST-03, SHELL-10 | todo |  |
 | UI-05 | Settings + Moodle relogin + sync | ui-pet | M2 | M | UI-15, SHELL-04, INGEST-02 | todo |  |
 | UI-06 | Materials & lesson history | ui-pet | M2 | M | UI-16, STORE-02, LESSON-04 | todo |  |

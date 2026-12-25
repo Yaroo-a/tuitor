@@ -82,6 +82,7 @@ let handle: BoardHandle | null = null;
 const ids: Record<string, string> = {};
 const checkPayloads: AnswerCheckPayload[] = [];
 let setPendingFn: (v: boolean) => void = () => {};
+let setHostModeFn: (v: boolean) => void = () => {};
 
 function stats(xs: readonly number[]) {
   if (!xs.length) return { n: 0, distinct: 0, min: null, max: null, first: null, last: null };
@@ -406,7 +407,7 @@ const rt = {
       .filter((e) => idList.includes(e.id));
     H().excalidraw.scrollToContent(els, { animate: false });
   },
-  setTool: (type: 'freedraw' | 'eraser' | 'selection' | 'hand') =>
+  setTool: (type: 'freedraw' | 'eraser' | 'selection' | 'hand' | 'rectangle' | 'text') =>
     H().excalidraw.setActiveTool({ type }),
   tool: () => H().excalidraw.getAppState().activeTool.type,
   setPenAddon: (on: boolean) => H().pen.setEnabled(on),
@@ -760,7 +761,146 @@ const rt = {
     checkPayloads.length = 0;
   },
   setPending: (v: boolean) => setPendingFn(v),
+  setHostMode: (v: boolean) => setHostModeFn(v),
   submitCheck: (frameId?: string) => H().submitCheck(frameId),
+  submitCheckWithConfidence: (
+    frameId: string | undefined,
+    confidence: 'confident' | 'unsure' | 'guessing',
+  ) => H().submitCheck(frameId, { confidence }),
+  answerStatus: (frameId?: string) => H().answerStatus(frameId),
+  addCurveTo: async (frameId: string, curve: string) =>
+    (await H().api.add({ frameId, element: { curve } })).id,
+  currentStrokeColor: () => H().excalidraw.getAppState().currentItemStrokeColor,
+  setStrokeColor: (color: string) =>
+    H().excalidraw.updateScene({ appState: { currentItemStrokeColor: color } }),
+  lastStudentStrokeColor: () => freedraws().at(-1)?.strokeColor ?? null,
+  /** Stands in for a host stylesheet (`null` removes it). */
+  injectCss: (css: string | null) => {
+    document.getElementById('host-css')?.remove();
+    if (css === null) return;
+    const style = document.createElement('style');
+    style.id = 'host-css';
+    style.textContent = css;
+    document.head.append(style);
+  },
+  computedVar: (selector: string, name: string) => {
+    const el = document.querySelector(selector);
+    return el ? getComputedStyle(el).getPropertyValue(name).trim().toLowerCase() : null;
+  },
+  /**
+   * Visible elements painted in a purple hue (Excalidraw's own brand colour). Colour swatches are
+   * left out: they are the palette the student draws with, not chrome.
+   */
+  purpleAudit: () => {
+    const isPurple = (value: string) =>
+      [...value.matchAll(/rgba?\(([^)]*)\)/g)].some((m) => {
+        const [r = 0, g = 0, b = 0, a = 1] = (m[1] ?? '')
+          .split(/[ ,/]+/)
+          .filter(Boolean)
+          .map(Number);
+        const max = Math.max(r, g, b);
+        const min = Math.min(r, g, b);
+        if (a === 0 || max - min < 8) return false;
+        const l = (max + min) / 510;
+        const sat = (max - min) / 255 / (1 - Math.abs(2 * l - 1));
+        const hue =
+          max === r
+            ? (60 * ((g - b) / (max - min)) + 360) % 360
+            : max === g
+              ? 60 * ((b - r) / (max - min)) + 120
+              : 60 * ((r - g) / (max - min)) + 240;
+        return hue >= 232 && hue <= 300 && sat > 0.15;
+      });
+    const found = new Set<string>();
+    for (const el of document.querySelectorAll('body *')) {
+      if (!visible(el) || el.closest('.color-picker__button, .color-picker-content')) continue;
+      for (const pseudo of [undefined, '::before', '::after']) {
+        const cs = getComputedStyle(el, pseudo);
+        if (pseudo && (cs.content === 'none' || cs.content === 'normal')) continue;
+        const painted: [string, string][] = [
+          ['color', cs.color],
+          ['background', cs.backgroundColor],
+          ['border', parseFloat(cs.borderTopWidth) > 0 ? cs.borderTopColor : ''],
+          ['outline', cs.outlineStyle === 'none' ? '' : cs.outlineColor],
+          ['fill', el instanceof SVGElement ? cs.fill : ''],
+          ['stroke', el instanceof SVGElement ? cs.stroke : ''],
+          ['shadow', cs.boxShadow],
+        ];
+        for (const [what, value] of painted) {
+          if (value && isPurple(value)) {
+            const name = typeof el.className === 'string' ? el.className : el.tagName;
+            found.add(`${el.tagName}.${name}${pseudo ?? ''} ${what}: ${value}`);
+          }
+        }
+      }
+    }
+    return [...found].slice(0, 30);
+  },
+  /** Everything Excalidraw and the host put along the edges of the board. */
+  chromeRects: () => {
+    const rects = (selector: string) =>
+      [...document.querySelectorAll(selector)].filter(visible).map((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.x, y: r.y, right: r.right, bottom: r.bottom };
+      });
+    return {
+      board: rects('.tutor-board'),
+      slot: rects('.tutor-board-top-left-inner'),
+      tools: rects('.App-toolbar .ToolIcon, .App-toolbar .dropdown-menu-button'),
+      toolbar: rects('.App-toolbar-container .App-toolbar, .App-top-bar .App-toolbar'),
+      panel: rects('.App-menu__left'),
+      footer: rects(
+        '.layer-ui__wrapper__footer-left .Island, .layer-ui__wrapper__footer-left button',
+      ),
+      bottomBar: rects('.App-bottom-bar .App-toolbar'),
+      menuColumn: rects('.App-menu_top__left > *'),
+      contextMenu: rects('.context-menu'),
+      dialog: rects('.excalidraw-modal-container .Modal__content'),
+    };
+  },
+  clearStudentLayer: () => H().clearStudentLayer(),
+  setCanvasBackground: (color: string | null) => H().setCanvasBackground(color),
+  chromeAudit: (frameId?: string) => {
+    const rectOf = (el: Element | null) => {
+      if (!el || !visible(el)) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom };
+    };
+    const menuTriggers = [
+      ...document.querySelectorAll('.main-menu-trigger, [data-testid="main-menu-trigger"]'),
+    ];
+    const menuVisible = menuTriggers.some(visible);
+    const menuFocusable = menuTriggers.some((el) => {
+      if (!visible(el)) return false;
+      const htmlEl = el as HTMLElement;
+      return htmlEl.tabIndex >= 0 && !htmlEl.hasAttribute('disabled');
+    });
+    const toolbarEl = [...document.querySelectorAll('.App-toolbar')].find(visible) ?? null;
+    const panelEl = [...document.querySelectorAll('.App-menu__left')].find(visible) ?? null;
+    const slotEl = document.querySelector('.tutor-board-top-left-inner');
+    const excalidrawEl = document.querySelector('.excalidraw');
+    const frameRoot = frameId
+      ? document.querySelector(`[data-answer-frame-id="${frameId}"]`)
+      : null;
+    return {
+      menuVisible,
+      menuFocusable,
+      slotRect: rectOf(slotEl),
+      toolbarRect: rectOf(toolbarEl),
+      panelRect: rectOf(panelEl),
+      primaryVar: excalidrawEl
+        ? getComputedStyle(excalidrawEl).getPropertyValue('--color-primary').trim().toLowerCase()
+        : null,
+      frameControls: frameRoot
+        ? {
+            hasSubmit: frameRoot.querySelector('.tutor-answer-submit') !== null,
+            hasConfidence: frameRoot.querySelector('.tutor-answer-confidence') !== null,
+            hasFooter: frameRoot.querySelector('.tutor-answer-footer') !== null,
+            hasLabel: frameRoot.querySelector('.tutor-answer-frame-label') !== null,
+          }
+        : null,
+    };
+  },
   answerState: (frameId: string) => ({ ...H().controller.answerState(frameId) }),
   frameContentIds: (frameId: string) =>
     H()
@@ -1180,11 +1320,28 @@ window.boardTest = rt;
 
 function SelfTestApp() {
   const [pending, setPending] = useState(false);
+  const [hostMode, setHostMode] = useState(false);
   setPendingFn = setPending;
+  setHostModeFn = setHostMode;
   return (
     <Board
       onReady={(h) => void setup(h)}
       pending={pending}
+      checkControls={hostMode ? 'host' : 'frame'}
+      showMenu={!hostMode}
+      renderTopLeft={
+        hostMode
+          ? () => (
+              <button
+                type="button"
+                data-testid="lesson-plan-btn"
+                style={{ height: 44, padding: '0 14px', whiteSpace: 'nowrap' }}
+              >
+                Кейс 3/6 ▾
+              </button>
+            )
+          : undefined
+      }
       onCheck={(payload) => {
         checkPayloads.push(payload);
       }}

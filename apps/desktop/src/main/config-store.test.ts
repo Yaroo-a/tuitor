@@ -403,3 +403,24 @@ describe('toConfigLoadErrorState (SHELL-05)', () => {
     }
   });
 });
+
+describe('ConfigStore languages (CONTRACT-15)', () => {
+  it('follows the system until chosen, stores a choice and forgets it on null', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'tutor-lang-')), 'config.json');
+    writeFileSync(file, JSON.stringify({ schemaVersion: 1, theme: 'dark' }));
+    const store = new ConfigStore(file, { systemLocale: () => 'uk-UA' });
+    expect(store.load().error).toBeNull();
+    expect(store.getRedactedConfig().effectiveLanguages).toEqual({ app: 'uk', tutor: 'uk' });
+
+    store.update({ appLanguage: 'en' });
+    expect(store.getLanguages()).toEqual({ app: 'en', tutor: 'en' });
+    store.update({ tutorLanguage: 'uk' });
+    expect(store.getLanguages()).toEqual({ app: 'en', tutor: 'uk' });
+
+    store.update({ appLanguage: null, tutorLanguage: null });
+    expect(store.getLanguages()).toEqual({ app: 'uk', tutor: 'uk' });
+    const saved = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    expect(saved).not.toHaveProperty('appLanguage');
+    expect(saved).not.toHaveProperty('tutorLanguage');
+  });
+});

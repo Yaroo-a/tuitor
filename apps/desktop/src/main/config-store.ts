@@ -44,7 +44,10 @@ import {
   buildClaudeCodeProviderConfig,
   redactConfigSecrets,
   type ConfigLoadErrorState,
+  resolveLanguages,
   type CourseConfig,
+  type EffectiveLanguages,
+  type Language,
   type ProvidersConfig,
   type RedactedAppConfig,
   type SessionTimeouts,
@@ -404,6 +407,16 @@ function mergeProviders(current: AppConfig, patch: AppConfigPatch['providers']):
   return next;
 }
 
+/** `null` in a patch forgets the choice: the field leaves the file. */
+function languageField(
+  key: 'appLanguage' | 'tutorLanguage',
+  current: Language | undefined,
+  patch: Language | null | undefined,
+): Partial<Record<typeof key, Language>> {
+  const value = patch === undefined ? current : patch;
+  return value ? { [key]: value } : {};
+}
+
 function mergeConfig(current: AppConfig, patch: AppConfigPatch): unknown {
   const libraryPath =
     patch.libraryPath === undefined
@@ -478,6 +491,8 @@ function mergeConfig(current: AppConfig, patch: AppConfigPatch): unknown {
     providers,
     hotkeys,
     theme: patch.theme ?? current.theme,
+    ...languageField('appLanguage', current.appLanguage, patch.appLanguage),
+    ...languageField('tutorLanguage', current.tutorLanguage, patch.tutorLanguage),
     penless: patch.penless ?? current.penless,
     board,
     dataSources: fredApiKey !== undefined ? { fredApiKey } : {},
@@ -498,6 +513,8 @@ export type ConfigStoreOptions = {
   readonly pathVerifier?: PathVerifier;
   readonly platform?: NodeJS.Platform;
   readonly logError?: (line: string) => void;
+  /** Preferred language of the operating system, the default of the app language (п.37). */
+  readonly systemLocale?: () => string | undefined;
 };
 
 /**
@@ -510,6 +527,7 @@ export class ConfigStore {
   private lastBackupPath: string | null = null;
   private readonly pathVerifier: PathVerifier;
   private readonly logError: (line: string) => void;
+  private readonly systemLocale: () => string | undefined;
   private readonly listeners = new Set<(event: ConfigChangeEvent) => void>();
 
   constructor(
@@ -518,6 +536,7 @@ export class ConfigStore {
   ) {
     this.pathVerifier = options.pathVerifier ?? createFsPathVerifier(options.platform);
     this.logError = options.logError ?? ((line) => console.error(line));
+    this.systemLocale = options.systemLocale ?? (() => undefined);
   }
 
   /** Loads and validates `config.json` synchronously (safe before `app.ready`). */
@@ -536,7 +555,12 @@ export class ConfigStore {
   }
 
   getRedactedConfig(): RedactedAppConfig {
-    return redactConfigSecrets(this.config);
+    return redactConfigSecrets(this.config, this.systemLocale());
+  }
+
+  /** Languages of the app and of the tutor, defaults applied. */
+  getLanguages(): EffectiveLanguages {
+    return resolveLanguages(this.config, this.systemLocale());
   }
 
   getLoadError(): ConfigLoadError | null {
@@ -630,7 +654,7 @@ export class ConfigStore {
     this.loadError = null;
     if (backupPath !== null) this.lastBackupPath = backupPath;
 
-    const redacted = redactConfigSecrets(nextConfig);
+    const redacted = redactConfigSecrets(nextConfig, this.systemLocale());
     const event: ConfigChangeEvent = { config: redacted, changedKeys, backupPath };
     for (const listener of this.listeners) {
       try {

@@ -6,7 +6,7 @@
 // - `agent:prompt` / `agent:cancel` run on the service host's active session (SHELL-03).
 //   `agent:prompt` is a queued chat turn and rejects only if the agent did not get it (SHELL-07).
 // - `lesson:start` / `lesson:stop` / `lesson:check` run on the `LessonHost` (SHELL-08, SHELL-09).
-import { redactConfigSecrets, type IpcRequest, type IpcResponse } from '@tutor/contracts';
+import type { IpcRequest, IpcResponse } from '@tutor/contracts';
 import type { BoardCommandBroker } from './board-command-broker.js';
 import { ConfigError, toConfigLoadErrorState, type ConfigStore } from './config-store.js';
 import { unimplementedHintHandlers } from './hint-handlers.js';
@@ -68,8 +68,8 @@ export function createAppHandlers(deps: AppHandlerDeps): InvokeHandlers {
     },
     'config:update': (request) => {
       try {
-        const updated = deps.configStore.update(request.patch);
-        return redactConfigSecrets(updated);
+        deps.configStore.update(request.patch);
+        return deps.configStore.getRedactedConfig();
       } catch (error) {
         if (error instanceof ConfigError) throw toIpcConfigError(error);
         throw error;

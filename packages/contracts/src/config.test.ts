@@ -333,14 +333,9 @@ describe('valid and invalid config fields', () => {
       hotkeys: { check: 'Alt+Enter' },
     });
 
-    expect(
-      AppConfigPatch.safeParse({
-        courses: [
-          { id: 'dup', title: 'One' },
-          { id: 'dup', title: 'Two' },
-        ],
-      }).success,
-    ).toBe(false);
+    // Courses change only through `course:*`: a stale list must not be able to remove one.
+    expect(AppConfigPatch.safeParse({ courses: [] }).success).toBe(false);
+    expect(AppConfigPatch.safeParse({ courses: [{ id: 'c1', title: 'One' }] }).success).toBe(false);
     expect(AppConfigPatch.safeParse({ unknown: 1 }).success).toBe(false);
   });
 

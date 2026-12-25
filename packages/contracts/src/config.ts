@@ -16,6 +16,7 @@
 import { z } from 'zod';
 import { EntityId } from './ids.js';
 import { CourseColor, CourseSource } from './source.js';
+import { EffectiveLanguages, Language, resolveLanguages } from './language.js';
 import { PlanDeadlineKind } from './learning.js';
 import { CourseId, IsoDate, SafeMaterialPath } from './mcp.js';
 import {
@@ -132,8 +133,8 @@ export const CourseConfig = z
 export type CourseConfig = z.infer<typeof CourseConfig>;
 
 /**
- * A course without its sources, so without folder paths: what `config:get` returns and what
- * `config:update` accepts. Sources change only through the `source:*` channels.
+ * A course without its sources, so without folder paths: what `config:get` returns. Courses change
+ * through the `course:*` channels, sources through the `source:*` ones.
  */
 export const PublicCourseConfig = z.strictObject(courseShape).superRefine((course, ctx) => {
   checkUnique(course.manualDeadlines, 'manual deadline', 'manualDeadlines', ctx);
@@ -391,6 +392,12 @@ export const AppConfig = z
     providers: ProvidersConfig.default({}),
     hotkeys: HotkeysConfig.default(DEFAULT_HOTKEYS),
     theme: ThemeMode.default('system'),
+    appLanguage: Language.optional().describe(
+      'Language of the interface (QUESTIONS п.37). Absent: not chosen, follows the system.',
+    ),
+    tutorLanguage: Language.optional().describe(
+      'Language the tutor speaks (QUESTIONS п.37). Absent: not chosen, follows the app.',
+    ),
     penless: z
       .boolean()
       .default(false)
@@ -573,6 +580,11 @@ export const RedactedAppConfig = z
     providers: RedactedProvidersConfig,
     hotkeys: HotkeysConfig,
     theme: ThemeMode,
+    appLanguage: Language.optional().describe('The chosen one; absent when not chosen.'),
+    tutorLanguage: Language.optional().describe('The chosen one; absent when not chosen.'),
+    effectiveLanguages: EffectiveLanguages.optional().describe(
+      'Languages in use, defaults applied. Always sent by main.',
+    ),
     penless: z.boolean().optional().describe('Always sent by main; absent means false.'),
     board: BoardConfig,
     dataSources: RedactedDataSourcesConfig,
@@ -586,8 +598,11 @@ export const RedactedAppConfig = z
   );
 export type RedactedAppConfig = z.infer<typeof RedactedAppConfig>;
 
-/** Strips secret-bearing fields and provider command/args/env before logging or sending over IPC. */
-export function redactConfigSecrets(config: AppConfig): RedactedAppConfig {
+/**
+ * Strips secret-bearing fields and provider command/args/env before logging or sending over IPC.
+ * `systemLocale` gives the default of the app language; main always passes it.
+ */
+export function redactConfigSecrets(config: AppConfig, systemLocale?: string): RedactedAppConfig {
   return {
     schemaVersion: config.schemaVersion,
     ...(config.libraryPath !== undefined ? { libraryPath: config.libraryPath } : {}),
@@ -597,6 +612,9 @@ export function redactConfigSecrets(config: AppConfig): RedactedAppConfig {
     providers: redactProvidersConfig(config.providers),
     hotkeys: config.hotkeys,
     theme: config.theme,
+    ...(config.appLanguage !== undefined ? { appLanguage: config.appLanguage } : {}),
+    ...(config.tutorLanguage !== undefined ? { tutorLanguage: config.tutorLanguage } : {}),
+    effectiveLanguages: resolveLanguages(config, systemLocale),
     penless: config.penless,
     board: config.board,
     dataSources: {
@@ -710,6 +728,8 @@ const LearningConfigPatch = z.strictObject({
 
 /**
  * Partial configuration update accepted by `config:update` IPC. `null` clears optional secrets/paths.
+ * Courses are not here: they change only through `course:*` and `source:*`, so a stale copy of the
+ * list cannot remove one.
  * Callers must merge the patch onto the current config (building provider commands strictly via
  * presets from `ProvidersConfigPatch`) and re-validate with `AppConfig.parse(...)` so cross-field
  * invariants (distinct hotkeys, `fadingThreshold <= desiredRetention`) always hold.
@@ -718,29 +738,16 @@ export const AppConfigPatch = z
   .strictObject({
     libraryPath: AbsolutePath.nullable().optional(),
     moodleUrl: MoodleUrl.nullable().optional(),
-    courses: z.array(PublicCourseConfig).max(50).optional(),
     provider: ProviderId.optional(),
     providers: ProvidersConfigPatch.optional(),
     hotkeys: HotkeysPatch.optional(),
     theme: ThemeMode.optional(),
+    appLanguage: Language.nullable().optional().describe('null: back to "not chosen".'),
+    tutorLanguage: Language.nullable().optional().describe('null: back to "not chosen".'),
     penless: z.boolean().optional(),
     board: BoardConfigPatch.optional(),
     dataSources: DataSourcesPatch.optional(),
     learning: LearningConfigPatch.optional(),
-  })
-  .superRefine((patch, ctx) => {
-    if (!patch.courses) return;
-    const courseIds = new Set<string>();
-    for (const [i, course] of patch.courses.entries()) {
-      if (courseIds.has(course.id)) {
-        ctx.addIssue({
-          code: 'custom',
-          message: `duplicate course id "${course.id}"`,
-          path: ['courses', i, 'id'],
-        });
-      }
-      courseIds.add(course.id);
-    }
   })
   .describe('Partial update patch for application configuration.');
 export type AppConfigPatch = z.infer<typeof AppConfigPatch>;

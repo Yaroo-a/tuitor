@@ -44,7 +44,10 @@ import {
   buildClaudeCodeProviderConfig,
   redactConfigSecrets,
   type ConfigLoadErrorState,
+  resolveLanguages,
   type CourseConfig,
+  type EffectiveLanguages,
+  type Language,
   type ProvidersConfig,
   type RedactedAppConfig,
   type SessionTimeouts,
@@ -404,22 +407,14 @@ function mergeProviders(current: AppConfig, patch: AppConfigPatch['providers']):
   return next;
 }
 
-/** A patch carries no sources: keep those of the course, and its colour and archive flag. */
-function mergeCourses(
-  current: AppConfig['courses'],
-  patch: NonNullable<AppConfigPatch['courses']>,
-): AppConfig['courses'] {
-  return patch.map((course) => {
-    const old = current.find((c) => c.id === course.id);
-    if (!old) return course;
-    const { sources, color, archived } = old;
-    return {
-      ...(color === undefined ? {} : { color }),
-      ...(archived === undefined ? {} : { archived }),
-      ...course,
-      ...(sources === undefined ? {} : { sources }),
-    };
-  });
+/** `null` in a patch forgets the choice: the field leaves the file. */
+function languageField(
+  key: 'appLanguage' | 'tutorLanguage',
+  current: Language | undefined,
+  patch: Language | null | undefined,
+): Partial<Record<typeof key, Language>> {
+  const value = patch === undefined ? current : patch;
+  return value ? { [key]: value } : {};
 }
 
 function mergeConfig(current: AppConfig, patch: AppConfigPatch): unknown {
@@ -491,11 +486,13 @@ function mergeConfig(current: AppConfig, patch: AppConfigPatch): unknown {
     schemaVersion: 1 as const,
     ...(libraryPath !== undefined ? { libraryPath } : {}),
     ...(moodleUrl !== undefined ? { moodleUrl } : {}),
-    courses: patch.courses ? mergeCourses(current.courses, patch.courses) : current.courses,
+    courses: current.courses,
     provider: patch.provider ?? current.provider,
     providers,
     hotkeys,
     theme: patch.theme ?? current.theme,
+    ...languageField('appLanguage', current.appLanguage, patch.appLanguage),
+    ...languageField('tutorLanguage', current.tutorLanguage, patch.tutorLanguage),
     penless: patch.penless ?? current.penless,
     board,
     dataSources: fredApiKey !== undefined ? { fredApiKey } : {},
@@ -503,9 +500,12 @@ function mergeConfig(current: AppConfig, patch: AppConfigPatch): unknown {
   };
 }
 
+type ConfigKey = keyof AppConfigPatch | 'courses';
+
 export type ConfigChangeEvent = {
   readonly config: RedactedAppConfig;
-  readonly changedKeys: readonly (keyof AppConfigPatch)[];
+  /** Keys of the patch, or `courses` for `updateCourses`. */
+  readonly changedKeys: readonly ConfigKey[];
   readonly backupPath: string | null;
 };
 
@@ -513,6 +513,8 @@ export type ConfigStoreOptions = {
   readonly pathVerifier?: PathVerifier;
   readonly platform?: NodeJS.Platform;
   readonly logError?: (line: string) => void;
+  /** Preferred language of the operating system, the default of the app language (п.37). */
+  readonly systemLocale?: () => string | undefined;
 };
 
 /**
@@ -525,6 +527,7 @@ export class ConfigStore {
   private lastBackupPath: string | null = null;
   private readonly pathVerifier: PathVerifier;
   private readonly logError: (line: string) => void;
+  private readonly systemLocale: () => string | undefined;
   private readonly listeners = new Set<(event: ConfigChangeEvent) => void>();
 
   constructor(
@@ -533,6 +536,7 @@ export class ConfigStore {
   ) {
     this.pathVerifier = options.pathVerifier ?? createFsPathVerifier(options.platform);
     this.logError = options.logError ?? ((line) => console.error(line));
+    this.systemLocale = options.systemLocale ?? (() => undefined);
   }
 
   /** Loads and validates `config.json` synchronously (safe before `app.ready`). */
@@ -551,7 +555,12 @@ export class ConfigStore {
   }
 
   getRedactedConfig(): RedactedAppConfig {
-    return redactConfigSecrets(this.config);
+    return redactConfigSecrets(this.config, this.systemLocale());
+  }
+
+  /** Languages of the app and of the tutor, defaults applied. */
+  getLanguages(): EffectiveLanguages {
+    return resolveLanguages(this.config, this.systemLocale());
   }
 
   getLoadError(): ConfigLoadError | null {
@@ -618,7 +627,7 @@ export class ConfigStore {
   }
 
   /** Backup of a broken file, atomic write, listeners. Courses are written in their new form. */
-  #persist(config: AppConfig, changedKeys: readonly (keyof AppConfigPatch)[]): AppConfig {
+  #persist(config: AppConfig, changedKeys: readonly ConfigKey[]): AppConfig {
     const nextConfig = { ...config, courses: config.courses.map(migrateCourseConfig) };
 
     let backupPath: string | null = null;
@@ -645,7 +654,7 @@ export class ConfigStore {
     this.loadError = null;
     if (backupPath !== null) this.lastBackupPath = backupPath;
 
-    const redacted = redactConfigSecrets(nextConfig);
+    const redacted = redactConfigSecrets(nextConfig, this.systemLocale());
     const event: ConfigChangeEvent = { config: redacted, changedKeys, backupPath };
     for (const listener of this.listeners) {
       try {

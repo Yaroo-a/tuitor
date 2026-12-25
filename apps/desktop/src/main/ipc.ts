@@ -15,16 +15,13 @@ import {
   ipcChannels,
   parseIpcRequest,
   parseIpcResponse,
-  type HintErrorCode,
-  type ChatErrorCode,
-  type CourseErrorCode,
+  type IpcErrorCode,
   type IpcInvokeChannelName,
   type IpcPushChannelName,
   type IpcRequest,
   type IpcResponse,
 } from '@tutor/contracts';
 import type { z } from 'zod';
-import type { LessonHostErrorCode } from './lesson-errors.js';
 import { errorSummary } from './logger.js';
 
 export type InvokeHandlers = {
@@ -42,23 +39,6 @@ export type PushTarget = {
   send(channel: string, payload: unknown): void;
   isDestroyed(): boolean;
 };
-
-export type IpcErrorCode =
-  | 'untrusted_sender'
-  | 'invalid_request'
-  | 'invalid_response'
-  | 'invalid_session'
-  | 'invalid_path'
-  | 'config_error'
-  | 'not_implemented'
-  // Course chat (SHELL-11):
-  | ChatErrorCode
-  // Lesson flow (SHELL-08, SHELL-09):
-  | LessonHostErrorCode
-  | HintErrorCode
-  // Courses, sources and materials (SHELL-10):
-  | CourseErrorCode
-  | 'internal';
 
 export type RegisterIpcOptions = {
   /** Logger for non-IpcError handler exceptions (defaults to `console.error`). */
@@ -135,6 +115,9 @@ async function handleInvoke(
   return response.data;
 }
 
+/** The limit of `DropGrantRequest.paths`. */
+const MAX_DROPPED_PATHS = 500;
+
 /**
  * The private drag and drop channel (ADR 0017): the only message that carries paths. Only preload
  * sends it, with paths of files the student dropped; `window.tutor.invoke` cannot reach it.
@@ -149,6 +132,11 @@ export function registerDropGrantHandler(
   ipcMain.handle(DROP_GRANT_CHANNEL, async (event, raw) => {
     if (!isTrustedSender(event)) {
       throw new IpcError('untrusted_sender', 'drop from a page that is not the app');
+    }
+    // Said apart from a malformed payload, so that a too large drop can be explained.
+    const paths = (raw as { paths?: unknown } | null)?.paths;
+    if (Array.isArray(paths) && paths.length > MAX_DROPPED_PATHS) {
+      throw new IpcError('course_limit', 'too many dropped files');
     }
     const request = DropGrantRequest.safeParse(raw);
     // No zod details: nothing of a path may reach the page.

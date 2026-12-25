@@ -1,6 +1,7 @@
 // Base e2e: the app starts headless with the fake agent configured as provider, the sandboxed
 // renderer has no Node, and the preload bridge answers typed IPC. Full lesson flow — QA-02.
 import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { RedactedAppConfig } from '@tutor/contracts';
 import { launchTutorApp, type TutorApp } from '@tutor/testkit/electron';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -28,12 +29,24 @@ describe('app start', () => {
     const keys = await tutor.page.evaluate(() =>
       Object.keys((window as unknown as { tutor?: object }).tutor ?? {}).sort(),
     );
-    expect(keys).toEqual(['invoke', 'on', 'platform']);
+    expect(keys).toEqual(['grantDroppedFiles', 'invoke', 'on', 'platform']);
     const kinds = await tutor.page.evaluate(() => [
       typeof (globalThis as { require?: unknown }).require,
       typeof (globalThis as { process?: unknown }).process,
     ]);
     expect(kinds).toEqual(['undefined', 'undefined']);
+  });
+
+  it('grants nothing for what is not a dropped or picked File', async () => {
+    // A real file: a leak of the path through any of these would give a grant.
+    const path = fileURLToPath(import.meta.url);
+    const results = await tutor.page.evaluate(async (path) => {
+      const bridge = (window as unknown as { tutor: { grantDroppedFiles(f: unknown): unknown } })
+        .tutor;
+      const forged = [path, [path], { path }, [{ path, name: 'a.pdf' }], [new File(['x'], path)]];
+      return Promise.all(forged.map((value) => bridge.grantDroppedFiles(value)));
+    }, path);
+    expect(results).toEqual([[], [], [], [], []]);
   });
 
   it('answers config:get with a redacted config that points at the fake agent', async () => {

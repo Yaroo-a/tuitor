@@ -92,7 +92,10 @@ export async function runSmoke(
   checks.push(
     await check('preload bridge exposed', async () => {
       const keys = await js<string[]>(`Object.keys(window.tutor ?? {}).sort()`);
-      return keys.join(',') === 'invoke,on,platform' || `window.tutor keys: ${keys.join(',')}`;
+      return (
+        keys.join(',') === 'grantDroppedFiles,invoke,on,platform' ||
+        `window.tutor keys: ${keys.join(',')}`
+      );
     }),
   );
   checks.push(

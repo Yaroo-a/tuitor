@@ -4,6 +4,7 @@
 // ozone, no GPU). One Electron process takes all the shots.
 //   node packages/ui/scripts/capture-evidence.mjs                # the tracked PNGs in evidence/
 //   node packages/ui/scripts/capture-evidence.mjs --all <dir>    # every screen, size and theme
+//   node packages/ui/scripts/capture-evidence.mjs --check        # layout checks at 1100x700
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
@@ -13,10 +14,16 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '../../..');
 const electron = createRequire(join(root, 'apps/desktop/package.json'))('electron');
 const all = process.argv[2] === '--all';
+const check = process.argv[2] === '--check';
 
 const result = spawnSync(
   electron,
-  [join(here, 'evidence-main.cjs'), '--ozone-platform=headless', '--disable-gpu', '--no-sandbox'],
+  [
+    join(here, check ? 'check-shell-main.cjs' : 'evidence-main.cjs'),
+    '--ozone-platform=headless',
+    '--disable-gpu',
+    '--no-sandbox',
+  ],
   {
     encoding: 'utf8',
     timeout: 240_000,
@@ -29,7 +36,8 @@ const result = spawnSync(
     },
   },
 );
-const line = result.stdout?.split('\n').find((l) => l.startsWith('EVIDENCE '));
+const tag = check ? 'CHECK ' : 'EVIDENCE ';
+const line = result.stdout?.split('\n').find((l) => l.startsWith(tag));
 if (!line) console.error(`[evidence] no result\n${result.stderr?.slice(0, 1500)}`);
-else console.log(`[evidence] ${line.slice(9)}`);
-process.exit(line ? 0 : 1);
+else console.log(`[evidence] ${line.slice(tag.length)}`);
+process.exit(line && !(check && line !== 'CHECK []') ? 0 : 1);

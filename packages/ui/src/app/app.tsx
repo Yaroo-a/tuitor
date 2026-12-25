@@ -24,6 +24,9 @@ function Lesson({ api }: { api: TutorApi | undefined }) {
           connectionStore.sessionOpened();
           chatStore.setSessionId(sessionId);
         },
+        onStartFailed: (code) => {
+          if (code === 'session_failed') connectionStore.startFailed();
+        },
         onStopping: () => chatStore.holdSending(),
         onStopFailed: () => chatStore.resumeSending(),
         onSessionEnded: () => {
@@ -67,7 +70,9 @@ function Lesson({ api }: { api: TutorApi | undefined }) {
       connectionStore={connectionStore}
       onScreenChange={onScreenChange}
       lessonControls={<LessonToolbar store={lessonStore} />}
-      chat={<ChatPanel api={api} store={chatStore} />}
+      chat={(inactiveReason) => (
+        <ChatPanel api={api} store={chatStore} inactiveReason={inactiveReason} />
+      )}
       board={
         <Board
           onReady={onBoardReady}

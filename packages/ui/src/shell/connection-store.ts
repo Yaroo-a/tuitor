@@ -4,7 +4,8 @@
 import type { AgentEventPayload, AppEvent, ProviderId } from '@tutor/contracts';
 import type { TutorApi } from '../theme/bridge';
 
-export type AgentStatus = 'unknown' | 'connected' | 'auth_required' | 'limit' | 'exited';
+export type AgentStatus =
+  'unknown' | 'connected' | 'auth_required' | 'limit' | 'exited' | 'start_failed';
 
 export interface ConnectionState {
   provider: ProviderId | null;
@@ -50,6 +51,13 @@ export class ConnectionStore {
   /** A lesson session was opened: the agent answered. */
   sessionOpened(): void {
     this.#set({ agent: 'connected' });
+  }
+
+  /** No session could be opened. Why is not known here, unless the agent said it. */
+  startFailed(): void {
+    if (this.#state.agent === 'unknown' || this.#state.agent === 'connected') {
+      this.#set({ agent: 'start_failed' });
+    }
   }
 
   /** The session was closed by the student; a problem that was reported stays. */

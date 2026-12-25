@@ -2,7 +2,15 @@
 // right column with the pet's place and the chat. The lesson screen (the board) is always
 // mounted and laid out: other screens cover it, so the lesson, the chat and unsaved input
 // survive every transition, and no transition calls the model.
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { ReactNode } from 'react';
 import { cn } from '../lib';
 import type { LessonStore } from '../lesson/lesson-store';
@@ -17,7 +25,8 @@ export interface AppShellProps {
   lessonStore: LessonStore;
   connectionStore: ConnectionStore;
   board: ReactNode;
-  chat: ReactNode;
+  /** `inactiveReason` is set while there is no lesson a message could go to. */
+  chat: (inactiveReason: string | undefined) => ReactNode;
   /** Temporary lesson controls, shown in the header of the lesson screen. */
   lessonControls?: ReactNode;
   /** Experience scale and course trail (M3); hidden while there is nothing to show. */
@@ -45,7 +54,20 @@ export function AppShell({
   const connection = useSyncExternalStore(connectionStore.subscribe, connectionStore.getState);
   // The app opens on the board: the home screen has no content of its own before UI-04.
   const [screen, setScreen] = useState<Screen>({ name: 'lesson' });
-  const { open, toggle } = useChatOpen(screen.name !== 'settings');
+  // Folding the column hides the control that had the focus: it moves to the paired one.
+  const column = useRef<HTMLElement>(null);
+  const hideButton = useRef<HTMLButtonElement>(null);
+  const showButton = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  const rememberFocus = useCallback(() => {
+    refocus.current = column.current?.contains(document.activeElement) ?? false;
+  }, []);
+  const { open, toggle } = useChatOpen(screen.name !== 'settings', rememberFocus);
+  useLayoutEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    (open ? hideButton : showButton).current?.focus();
+  }, [open]);
   const chatId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const lessonLayer = useRef<HTMLDivElement>(null);
@@ -84,8 +106,16 @@ export function AppShell({
   if (screen.name === 'course' && course) crumbs.push({ label: course.title });
   if (onLesson) {
     if (course) crumbs.push({ label: course.title, onSelect: () => goCourse(course.id) });
-    crumbs.push({ label: 'Урок' });
+    crumbs.push({ label: 'Урок', keep: true });
   }
+
+  const otherCourse = screen.name === 'course' && screen.courseId !== lesson.selectedCourseId;
+  const chatInactive =
+    lesson.phase !== 'active'
+      ? 'Писати тютору можна лише під час уроку.'
+      : otherCourse
+        ? 'Триває урок іншого курсу: повернися до нього, щоб писати.'
+        : undefined;
 
   return (
     <div className="relative h-full bg-bg text-fg" data-testid="app-shell">
@@ -118,7 +148,16 @@ export function AppShell({
                 className="absolute inset-0 flex flex-col gap-pad-x-lg overflow-y-auto bg-bg p-pad-x-lg"
               >
                 {screen.name === 'course' && course ? (
-                  <CourseScreen headingRef={heading} course={course} {...actions} />
+                  <CourseScreen
+                    headingRef={heading}
+                    course={course}
+                    {...actions}
+                    onOpenBoard={() => {
+                      // Ignored while a lesson runs: its course stays selected.
+                      lessonStore.selectCourse(course.id);
+                      openBoard();
+                    }}
+                  />
                 ) : (
                   <HomeScreen headingRef={heading} onCourse={goCourse} {...actions} />
                 )}
@@ -127,6 +166,7 @@ export function AppShell({
           </main>
         </div>
         <aside
+          ref={column}
           {...{ [CHROME_ATTRIBUTE]: '' }}
           aria-label="Пет і чат"
           className="flex min-h-0 shrink-0 flex-col border-l-side border-line-side transition-[flex-basis]"
@@ -134,6 +174,7 @@ export function AppShell({
         >
           {!open && (
             <button
+              ref={showButton}
               type="button"
               aria-label="Показати чат"
               aria-expanded={false}
@@ -156,6 +197,7 @@ export function AppShell({
               {/* The pet's place; the pet itself is PET-02. */}
               <div data-testid="pet-slot" className="h-pet rounded-tt border border-line-side" />
               <button
+                ref={hideButton}
                 type="button"
                 aria-label="Сховати чат"
                 aria-expanded={true}
@@ -171,7 +213,7 @@ export function AppShell({
               </button>
             </div>
             <section aria-label="Чат" className="min-h-0 flex-1">
-              {chat}
+              {chat(chatInactive)}
             </section>
           </div>
         </aside>

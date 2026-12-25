@@ -14,17 +14,25 @@ export function isChatHotkey(
  * Whether the right column is open. It folds to a strip when the window becomes narrower than
  * the smallest supported one and comes back when the window is wide again.
  */
-export function useChatOpen(hotkeyEnabled: boolean): { open: boolean; toggle: () => void } {
+export function useChatOpen(
+  hotkeyEnabled: boolean,
+  /** Called before the column folds or unfolds, while the focus is still where it was. */
+  beforeChange: () => void,
+): { open: boolean; toggle: () => void } {
   const [open, setOpen] = useState(true);
   const beforeNarrow = useRef(true);
   const openRef = useRef(open);
   openRef.current = open;
-  const toggle = useCallback(() => setOpen((value) => !value), []);
+  const toggle = useCallback(() => {
+    beforeChange();
+    setOpen((value) => !value);
+  }, [beforeChange]);
 
   useEffect(() => {
     if (typeof matchMedia !== 'function') return;
     const query = matchMedia(NARROW_QUERY);
     const onChange = (event: { matches: boolean }) => {
+      beforeChange();
       if (event.matches) {
         beforeNarrow.current = openRef.current;
         setOpen(false);
@@ -34,7 +42,7 @@ export function useChatOpen(hotkeyEnabled: boolean): { open: boolean; toggle: ()
     };
     query.addEventListener('change', onChange);
     return () => query.removeEventListener('change', onChange);
-  }, []);
+  }, [beforeChange]);
 
   useEffect(() => {
     if (!hotkeyEnabled) return;

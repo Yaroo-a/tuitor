@@ -26,18 +26,21 @@ const AGENT_LABELS: Record<AgentStatus, string | null> = {
   auth_required: 'потрібен вхід',
   limit: 'ліміт вичерпано',
   exited: 'агент завершив роботу',
+  start_failed: 'сесія не запустилась',
 };
 
 export interface Crumb {
   label: string;
   /** Absent for the current screen. */
   onSelect?: (() => void) | undefined;
+  /** A short fixed word that is never cut; titles from the config are. */
+  keep?: boolean;
 }
 
 export function Breadcrumb({ crumbs }: { crumbs: readonly Crumb[] }) {
   const alone = crumbs.length === 1;
   return (
-    <nav aria-label="Шлях" className="min-w-0 flex-1">
+    <nav aria-label="Шлях" className="min-w-crumbs flex-1">
       <ol className={cn('flex min-w-0 items-center gap-gap', alone ? 'text-title' : 'text-path')}>
         {crumbs.map((crumb, index) => (
           <Fragment key={crumb.label + String(index)}>
@@ -46,17 +49,20 @@ export function Breadcrumb({ crumbs }: { crumbs: readonly Crumb[] }) {
                 ›
               </li>
             )}
-            <li className={cn('truncate', index === 0 ? 'shrink-0' : 'min-w-0')}>
+            <li className={cn('truncate', index === 0 || crumb.keep ? 'shrink-0' : 'min-w-0')}>
               {crumb.onSelect ? (
                 <button
                   type="button"
                   onClick={crumb.onSelect}
+                  title={crumb.label}
                   className="max-w-full cursor-pointer truncate rounded-tt-sm hover:underline focus-visible:outline-2 focus-visible:outline-ring"
                 >
                   {crumb.label}
                 </button>
               ) : (
-                <span aria-current="page">{crumb.label}</span>
+                <span aria-current="page" title={crumb.label}>
+                  {crumb.label}
+                </span>
               )}
             </li>
           </Fragment>

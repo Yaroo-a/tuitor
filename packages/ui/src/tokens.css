@@ -16,6 +16,8 @@
   --tt-control-h-icon: 2rem;
   --tt-control-h-lg: 2.75rem;
   --tt-chat-width: 27.5%;
+  --tt-crumbs-min-w: 16rem;
+  --tt-select-max-w: 9rem;
   /* shell (mockup, drawn for 1600x900) */
   --tt-header-h: 5rem;
   --tt-header-line: 3px;

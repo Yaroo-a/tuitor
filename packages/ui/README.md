@@ -51,7 +51,8 @@ The human designs the screens; the shell reproduces that design and nothing more
 
 `pnpm --filter @tutor/ui test` (jsdom). Screenshots: build the renderer
 (`pnpm --filter @tutor/desktop build`), then `node packages/ui/scripts/capture-evidence.mjs`
-(offscreen; PNGs in `evidence/`).
+(offscreen; PNGs in `evidence/`). `--check` measures the header, the focus and the
+contrast of the built app at 1100×700 and fails on a problem.
 
 ## Chat (`src/chat`)
 

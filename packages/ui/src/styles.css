@@ -37,6 +37,8 @@
   --spacing-control-icon: var(--tt-control-h-icon);
   --spacing-control-lg: var(--tt-control-h-lg);
   --spacing-header: var(--tt-header-h);
+  --spacing-crumbs: var(--tt-crumbs-min-w);
+  --spacing-select: var(--tt-select-max-w);
   --spacing-pet: var(--tt-pet-h);
   --spacing-menu: var(--tt-menu-w);
   --spacing-dot: var(--tt-dot);

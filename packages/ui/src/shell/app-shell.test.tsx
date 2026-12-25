@@ -28,7 +28,7 @@ const COURSES = [
   { id: 'c2', title: 'Другий курс', manualDeadlines: [] },
 ];
 
-function createApi(courses: RedactedAppConfig['courses'] = COURSES) {
+function createApi(courses: RedactedAppConfig['courses'] = COURSES, startError?: string) {
   const calls: { channel: string; request: unknown }[] = [];
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
   const api = {
@@ -48,6 +48,7 @@ function createApi(courses: RedactedAppConfig['courses'] = COURSES) {
         });
       }
       if (channel === 'lesson:start') {
+        if (startError !== undefined) return Promise.reject(new Error(startError));
         return Promise.resolve({ lessonId: 'l1', sessionId: 's1' });
       }
       return Promise.resolve({});
@@ -81,12 +82,16 @@ async function setup(
   options: {
     courses?: RedactedAppConfig['courses'];
     props?: Partial<AppShellProps>;
+    startError?: string;
   } = {},
 ) {
-  const fake = createApi(options.courses);
+  const fake = createApi(options.courses, options.startError);
   const chatStore = new ChatStore(fake.api);
   const connectionStore = new ConnectionStore(fake.api);
   const lessonStore = new LessonStore(fake.api, {
+    onStartFailed: (code) => {
+      if (code === 'session_failed') connectionStore.startFailed();
+    },
     onSession: (id) => {
       connectionStore.sessionOpened();
       chatStore.setSessionId(id);
@@ -102,7 +107,7 @@ async function setup(
         connectionStore={connectionStore}
         lessonControls={<LessonToolbar store={lessonStore} />}
         board={<FakeBoard onKey={boardKey} />}
-        chat={<ChatPanel api={fake.api} store={chatStore} />}
+        chat={(reason) => <ChatPanel api={fake.api} store={chatStore} inactiveReason={reason} />}
         {...options.props}
       />
     </ThemeProvider>,
@@ -271,6 +276,7 @@ describe('AppShell', () => {
 
   it('the chat folds to a strip and keeps its draft; Ctrl+\\ toggles it', async () => {
     const { user } = await setup();
+    await user.click(button('Почати урок'));
     await user.type(screen.getByRole('textbox', { name: 'Повідомлення' }), 'чернетка');
     await user.click(button('Сховати чат'));
     expect(chatArea().dataset['open']).toBe('false');
@@ -300,6 +306,68 @@ describe('AppShell', () => {
     expect(chatArea().dataset['open']).toBe('false');
     act(() => change!({ matches: false }));
     expect(chatArea().dataset['open']).toBe('true');
+  });
+
+  it('folding and unfolding from the keyboard moves the focus to the paired button', async () => {
+    const { user } = await setup();
+    button('Сховати чат').focus();
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(button('Показати чат'));
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(button('Сховати чат'));
+    // By the hotkey from inside the chat too.
+    screen.getByRole('log').focus();
+    await user.keyboard('{Control>}\\{/Control}');
+    expect(document.activeElement).toBe(button('Показати чат'));
+  });
+
+  it('without a lesson for this screen the chat is off, says why and keeps the draft', async () => {
+    const { user, calls } = await setup();
+    const input = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Повідомлення' });
+    expect(input().disabled).toBe(true);
+    const reason = document.getElementById(input().getAttribute('aria-describedby')!);
+    expect(reason?.textContent).toBe('Писати тютору можна лише під час уроку.');
+
+    await user.click(button('Почати урок'));
+    expect(input().disabled).toBe(false);
+    await user.type(input(), 'чернетка');
+    await user.click(crumbs().getByRole('button', { name: 'Tutor AI' }));
+    await user.click(button('Другий курс'));
+    expect(input().disabled).toBe(true);
+    expect(screen.getByText(/Триває урок іншого курсу/)).toBeTruthy();
+    fireEvent.submit(input().closest('form')!);
+    expect(input().value).toBe('чернетка');
+    expect(calls.some((c) => c.channel === 'agent:prompt')).toBe(false);
+  });
+
+  it('«Відкрити дошку» of a course page selects that course while no lesson runs', async () => {
+    const { user, lessonStore } = await setup();
+    await user.click(crumbs().getByRole('button', { name: 'Tutor AI' }));
+    await user.click(button('Другий курс'));
+    await user.click(button('Відкрити дошку'));
+    expect(lessonStore.getState().selectedCourseId).toBe('c2');
+    expect(crumbs().getByRole('button', { name: 'Другий курс' })).toBeTruthy();
+  });
+
+  it('a lesson that could not open a session is shown in «Я», nothing is retried', async () => {
+    const { user, calls } = await setup({ startError: 'Error: [session_failed] no session' });
+    await user.click(button('Почати урок'));
+    expect(screen.getByTestId('attention-mark')).toBeTruthy();
+    await user.click(button('Я'));
+    expect(screen.getByText('Antigravity · сесія не запустилась')).toBeTruthy();
+    expect(calls.filter((c) => c.channel === 'lesson:start')).toHaveLength(1);
+  });
+
+  it('a long course title is cut, not lost: full text and tooltip', async () => {
+    const title = 'Мікроекономіка та теорія галузевих ринків для другого року навчання';
+    const { user } = await setup({
+      courses: [{ id: 'c1', title, manualDeadlines: [] }, COURSES[1]!],
+    });
+    const crumb = crumbs().getByRole('button', { name: title });
+    expect(crumb.getAttribute('title')).toBe(title);
+    expect(screen.getByRole('combobox', { name: 'Курс' }).getAttribute('title')).toBe(title);
+    await user.click(crumb);
+    expect(crumbs().getByText(title).getAttribute('title')).toBe(title);
   });
 
   it('isChatHotkey', () => {

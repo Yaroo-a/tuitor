@@ -30,7 +30,7 @@ description: "Інтерфейс і пет: renderer на React, дизайн-с
 1. Прочитай задачу: `node scripts/tasks.mjs show <ID>`, потрібні розділи `docs/SPEC.md`, контракти в `packages/contracts/`, ADR у `docs/adr/` і рішення в `docs/QUESTIONS.md`.
 2. Перевір, що ти у своєму worktree на гілці `task/<ID>-<slug>`. Якщо гілки немає — створи її від свіжого `main`.
 3. Зміни **лише файли своєї зони** (нижче). Потрібна зміна контракту чи чужого пакета → зупинись і поверни блокер оркестратору, не обходь його.
-4. Пиши тести разом із кодом. Перед здачею: `pnpm -r typecheck lint test` (і e2e, якщо зачепив флоу), `node scripts/check-ownership.mjs`.
+4. Пиши тести разом із кодом. Перед здачею: `pnpm -r typecheck`, `pnpm -r lint`, `pnpm -r test` (і e2e, якщо зачепив флоу), `node scripts/check-ownership.mjs`.
 5. Коміти `<ID>: <що зроблено>`, push, `gh pr create` з шаблоном PR (критерії приймання — чекбокси з доказами).
 6. **Не редагуй** `docs/STATUS.md`, `docs/TASKS.md`, `docs/SPEC.md`, `docs/QUESTIONS.md` — це робить оркестратор.
 

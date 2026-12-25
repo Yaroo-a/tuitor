@@ -14,7 +14,7 @@
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint",
     "test": "pnpm -r test",
-    "e2e:shell": "vitest run --config scripts/e2e/vitest.config.ts",
+    "e2e": "pnpm --filter @tutor/testkit e2e",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

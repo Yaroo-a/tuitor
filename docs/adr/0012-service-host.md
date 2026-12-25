@@ -104,8 +104,8 @@ SHELL-03 збирає в main те, що досі жило окремо: SQLite 
 - **Флоу уроку (LESSON-01 у main / AGENT-05):** `lesson:start/stop` лишаються `not_implemented`; підключення —
   виклик `ServiceHost.startSession()` / `stopSession()` + раннер, що отримує результати інструментів
   (CONTRACT-08).
-- **qa:** e2e хоста лежить у `scripts/e2e/` (зона `e2e/` належить qa) і запускається `pnpm e2e:shell`; його
-  можна перенести в `e2e/specs/`. Для пошуку процесів використано `ps` / `Get-CimInstance`.
+- **qa:** e2e хоста перенесено в `e2e/specs/` (QA-02) і запускається `pnpm e2e` (CI-job `e2e` на 3 ОС,
+  ARCH-02). Для пошуку процесів використано `ps` / `Get-CimInstance`.
 - **Ризик пакування (Electron fuse `RunAsNode`):** MCP-сервер запускається через
   `<process.execPath> out/main/mcp-server.js` із `ELECTRON_RUN_AS_NODE=1`, тож fuse `RunAsNode` **має
   лишатися увімкненим**. Якщо вимкнути його в конфігурації hardening (`@electron/fuses`), MCP-сервер не

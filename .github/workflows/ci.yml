@@ -127,10 +127,15 @@ jobs:
       - name: SQLite under Electron
         run: node scripts/check-native-sqlite.mjs
 
-  # SHELL-03: service host e2e (fake ACP agent, our MCP server process, board channel, crash,
-  # no processes left after close). Headless Ozone, real Chromium sandbox.
-  desktop-e2e-shell:
-    runs-on: ubuntu-latest
+  # Desktop e2e (e2e/): the built app under Playwright-Electron with the fake ACP agent, on all
+  # 3 OSes. Linux runs headless Ozone (no Xvfb) with the real Chromium sandbox.
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -144,6 +149,7 @@ jobs:
       - name: Install Electron binary
         run: node apps/desktop/node_modules/electron/install.js
       - name: Allow user namespaces for the Chromium sandbox
+        if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: e2e (headless)
-        run: pnpm e2e:shell
+      - name: e2e
+        run: pnpm e2e

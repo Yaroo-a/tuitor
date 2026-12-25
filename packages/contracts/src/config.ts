@@ -133,8 +133,8 @@ export const CourseConfig = z
 export type CourseConfig = z.infer<typeof CourseConfig>;
 
 /**
- * A course without its sources, so without folder paths: what `config:get` returns and what
- * `config:update` accepts. Sources change only through the `source:*` channels.
+ * A course without its sources, so without folder paths: what `config:get` returns. Courses change
+ * through the `course:*` channels, sources through the `source:*` ones.
  */
 export const PublicCourseConfig = z.strictObject(courseShape).superRefine((course, ctx) => {
   checkUnique(course.manualDeadlines, 'manual deadline', 'manualDeadlines', ctx);
@@ -728,6 +728,8 @@ const LearningConfigPatch = z.strictObject({
 
 /**
  * Partial configuration update accepted by `config:update` IPC. `null` clears optional secrets/paths.
+ * Courses are not here: they change only through `course:*` and `source:*`, so a stale copy of the
+ * list cannot remove one.
  * Callers must merge the patch onto the current config (building provider commands strictly via
  * presets from `ProvidersConfigPatch`) and re-validate with `AppConfig.parse(...)` so cross-field
  * invariants (distinct hotkeys, `fadingThreshold <= desiredRetention`) always hold.
@@ -736,7 +738,6 @@ export const AppConfigPatch = z
   .strictObject({
     libraryPath: AbsolutePath.nullable().optional(),
     moodleUrl: MoodleUrl.nullable().optional(),
-    courses: z.array(PublicCourseConfig).max(50).optional(),
     provider: ProviderId.optional(),
     providers: ProvidersConfigPatch.optional(),
     hotkeys: HotkeysPatch.optional(),
@@ -747,20 +748,6 @@ export const AppConfigPatch = z
     board: BoardConfigPatch.optional(),
     dataSources: DataSourcesPatch.optional(),
     learning: LearningConfigPatch.optional(),
-  })
-  .superRefine((patch, ctx) => {
-    if (!patch.courses) return;
-    const courseIds = new Set<string>();
-    for (const [i, course] of patch.courses.entries()) {
-      if (courseIds.has(course.id)) {
-        ctx.addIssue({
-          code: 'custom',
-          message: `duplicate course id "${course.id}"`,
-          path: ['courses', i, 'id'],
-        });
-      }
-      courseIds.add(course.id);
-    }
   })
   .describe('Partial update patch for application configuration.');
 export type AppConfigPatch = z.infer<typeof AppConfigPatch>;

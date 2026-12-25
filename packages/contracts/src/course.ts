@@ -175,6 +175,8 @@ export const COURSE_ERROR_CODES = [
   'unknown_material',
   'invalid_grant',
   'course_limit',
+  /** `source:sync` of a kind of source the app cannot sync (no adapter). */
+  'sync_not_supported',
 ] as const;
 export const CourseErrorCode = z.enum(COURSE_ERROR_CODES);
 export type CourseErrorCode = z.infer<typeof CourseErrorCode>;

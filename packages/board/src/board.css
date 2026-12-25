@@ -8,6 +8,158 @@
   width: 100%;
   height: 100%;
   overflow: clip;
+
+  /* Light palette (BOARD-15): green tutor, blue student. Host may override any token. */
+  --tutor-accent: #2d5047;
+  --tutor-accent-hover: #24413f;
+  --tutor-accent-text: #fbfbe8;
+  --tutor-leaf: #cfe2ae;
+  --tutor-leaf-text: #24413f;
+  --tutor-island-hover: #eef2e6;
+  --tutor-island-bg: #ffffff;
+  --tutor-line: #d0dac1;
+  --tutor-text: #1b2a28;
+  --tutor-muted: #53635b;
+  --tutor-student: #2b568f;
+  --tutor-student-soft: #dce6f0;
+  --tutor-ok: #33692f;
+  --tutor-ok-soft: #d5e7be;
+  --tutor-not-yet: #8a4b26;
+  --tutor-not-yet-soft: #f1e2d3;
+  --tutor-danger: #a03a28;
+  --tutor-focus: #2f6f9f;
+  --tutor-shadow-island: 0 1px 2px rgba(27, 42, 40, 0.1), 0 8px 24px rgba(27, 42, 40, 0.12);
+
+  /* Overlay semantic aliases derived from the palette. */
+  --tutor-answer-bg: var(--tutor-island-bg);
+  --tutor-answer-fg: var(--tutor-text);
+  --tutor-answer-muted: var(--tutor-muted);
+  --tutor-answer-border: var(--tutor-line);
+  --tutor-answer-border-active: var(--tutor-student);
+  --tutor-answer-surface: var(--tutor-island-bg);
+  --tutor-answer-surface-active: var(--tutor-student-soft);
+  --tutor-answer-error: var(--tutor-danger);
+  --tutor-answer-focus: var(--tutor-focus);
+}
+
+.tutor-board[data-theme='dark'] {
+  --tutor-accent: #aaca82;
+  --tutor-accent-hover: #bcd997;
+  --tutor-accent-text: #16221f;
+  --tutor-leaf: #3a5240;
+  --tutor-leaf-text: #e3eebd;
+  --tutor-island-hover: #2f3d38;
+  --tutor-island-bg: #222d2a;
+  --tutor-line: #34433e;
+  --tutor-text: #e7ecdd;
+  --tutor-muted: #a3b1a6;
+  --tutor-student: #a5c6ec;
+  --tutor-student-soft: #273a50;
+  --tutor-ok: #b4d68c;
+  --tutor-ok-soft: #2c4430;
+  --tutor-not-yet: #e5b08a;
+  --tutor-not-yet-soft: #443225;
+  --tutor-danger: #f0a090;
+  --tutor-focus: #8fc1e8;
+
+  --tutor-answer-bg: var(--tutor-island-bg);
+  --tutor-answer-fg: var(--tutor-text);
+  --tutor-answer-muted: var(--tutor-muted);
+  --tutor-answer-border: var(--tutor-line);
+  --tutor-answer-border-active: var(--tutor-student);
+  --tutor-answer-surface: var(--tutor-island-bg);
+  --tutor-answer-surface-active: var(--tutor-student-soft);
+  --tutor-answer-error: var(--tutor-danger);
+  --tutor-answer-focus: var(--tutor-focus);
+}
+
+/*
+ * Excalidraw 0.18.1 theme variable overrides (BOARD-15).
+ * Excalidraw defines these on `.excalidraw` (0,1,0) and `.excalidraw.theme--dark` (0,2,0).
+ * These rules are the package's fallback: they stay at (0,2,0) (hence `:where`), which beats
+ * Excalidraw's own blocks by source order (board.css is imported after its stylesheet) and lets a
+ * host override any of the variables with a rule such as `:root .excalidraw.excalidraw` (0,3,0).
+ * They also cover portalled modals/popovers rendered under
+ * `.excalidraw.excalidraw-modal-container` outside `.tutor-board`.
+ */
+.tutor-board .excalidraw,
+.excalidraw.excalidraw-modal-container {
+  --color-primary: var(--tutor-accent, #2d5047);
+  --color-primary-darker: var(--tutor-accent, #2d5047);
+  --color-primary-darkest: var(--tutor-accent-hover, #24413f);
+  --color-primary-hover: var(--tutor-accent-hover, #24413f);
+  --color-primary-contrast-offset: var(--tutor-accent-hover, #24413f);
+  --color-primary-light: var(--tutor-leaf, #cfe2ae);
+  --color-primary-light-darker: var(--tutor-leaf, #cfe2ae);
+  --color-surface-primary-container: var(--tutor-leaf, #cfe2ae);
+  --color-on-primary-container: var(--tutor-leaf-text, #24413f);
+  --color-surface-high: var(--tutor-island-hover, #eef2e6);
+  --color-brand-hover: var(--tutor-accent-hover, #24413f);
+  --color-brand-active: var(--tutor-accent, #2d5047);
+  --color-surface-low: var(--tutor-island-hover, #eef2e6);
+  --color-surface-mid: var(--tutor-island-hover, #eef2e6);
+  --color-logo-text: var(--tutor-text, #1b2a28);
+  --button-hover-bg: var(--tutor-island-hover, #eef2e6);
+  --button-active-border: var(--tutor-accent, #2d5047);
+  --island-bg-color: var(--tutor-island-bg, #ffffff);
+  --color-slider-track: var(--tutor-leaf, #cfe2ae);
+  --color-slider-thumb: var(--tutor-accent, #2d5047);
+  --color-selection: var(--tutor-student, #2b568f);
+  --default-border-color: var(--tutor-line, #d0dac1);
+  --dialog-border-color: var(--tutor-line, #d0dac1);
+  --text-primary-color: var(--tutor-text, #1b2a28);
+  --icon-fill-color: var(--tutor-text, #1b2a28);
+  --color-on-surface: var(--tutor-text, #1b2a28);
+  --color-muted: var(--tutor-muted, #53635b);
+  --focus-highlight-color: var(--tutor-focus, #2f6f9f);
+  --shadow-island: var(
+    --tutor-shadow-island,
+    0 1px 2px rgba(27, 42, 40, 0.1),
+    0 8px 24px rgba(27, 42, 40, 0.12)
+  );
+}
+
+:where(.tutor-board) .excalidraw.theme--dark,
+:where(.excalidraw-modal-container).excalidraw.theme--dark {
+  --color-primary: var(--tutor-accent, #aaca82);
+  --color-primary-darker: var(--tutor-accent, #aaca82);
+  --color-primary-darkest: var(--tutor-accent-hover, #bcd997);
+  --color-primary-hover: var(--tutor-accent-hover, #bcd997);
+  --color-primary-contrast-offset: var(--tutor-accent-hover, #bcd997);
+  --color-primary-light: var(--tutor-leaf, #3a5240);
+  --color-primary-light-darker: var(--tutor-leaf, #3a5240);
+  --color-surface-primary-container: var(--tutor-leaf, #3a5240);
+  --color-on-primary-container: var(--tutor-leaf-text, #e3eebd);
+  --color-surface-high: var(--tutor-island-hover, #2f3d38);
+  --color-brand-hover: var(--tutor-accent-hover, #bcd997);
+  --color-brand-active: var(--tutor-accent, #aaca82);
+  --color-surface-low: var(--tutor-island-hover, #2f3d38);
+  --color-surface-mid: var(--tutor-island-hover, #2f3d38);
+  --color-logo-text: var(--tutor-text, #e7ecdd);
+  --button-hover-bg: var(--tutor-island-hover, #2f3d38);
+  --button-active-border: var(--tutor-accent, #aaca82);
+  --island-bg-color: var(--tutor-island-bg, #222d2a);
+  --color-slider-track: var(--tutor-leaf, #3a5240);
+  --color-slider-thumb: var(--tutor-accent, #aaca82);
+  --color-selection: var(--tutor-student, #a5c6ec);
+  --default-border-color: var(--tutor-line, #34433e);
+  --dialog-border-color: var(--tutor-line, #34433e);
+  --text-primary-color: var(--tutor-text, #e7ecdd);
+  --icon-fill-color: var(--tutor-text, #e7ecdd);
+  --color-on-surface: var(--tutor-text, #e7ecdd);
+  --color-muted: var(--tutor-muted, #a3b1a6);
+  --focus-highlight-color: var(--tutor-focus, #8fc1e8);
+  --shadow-island: var(
+    --tutor-shadow-island,
+    0 1px 2px rgba(27, 42, 40, 0.1),
+    0 8px 24px rgba(27, 42, 40, 0.12)
+  );
+}
+
+/* Excalidraw sets a purple hover on the dark properties panel with a more specific selector. */
+.tutor-board .excalidraw.theme--dark.excalidraw .App-menu__left,
+.tutor-board .excalidraw.theme--dark.excalidraw .App-mobile-menu {
+  --button-hover-bg: var(--color-surface-high);
 }
 
 /*
@@ -31,23 +183,101 @@
 }
 
 /*
- * Neutral answer-frame overlay (BOARD-06, QUESTIONS п.20).
- * All colours and sizes use CSS custom properties with neutral fallbacks so the host app
- * can supply design tokens without this package importing @tutor/ui.
+ * Hide Excalidraw's hamburger menu trigger and its immediate empty wrapper in both desktop and
+ * narrow/mobile layouts when `showMenu={false}` (BOARD-15). `<BoardMainMenu />` stays mounted so
+ * Excalidraw never falls back to its built-in default items with external links.
+ */
+.tutor-board[data-show-menu='false'] .main-menu-trigger,
+.tutor-board[data-show-menu='false'] [data-testid='main-menu-trigger'],
+.tutor-board[data-show-menu='false'] .dropdown-menu-container:has(> .main-menu-trigger),
+.tutor-board[data-show-menu='false']
+  .dropdown-menu-container:has(> [data-testid='main-menu-trigger']),
+.tutor-board[data-show-menu='false'] .App-menu_top__left .Stack > div:has(> .main-menu-trigger),
+.tutor-board[data-show-menu='false']
+  .App-menu_top__left
+  .Stack
+  > div:has(> .dropdown-menu-container > .main-menu-trigger),
+.tutor-board[data-show-menu='false'] .App-bottom-bar .main-menu-trigger,
+.tutor-board[data-show-menu='false'] .App-bottom-bar [data-testid='main-menu-trigger'] {
+  display: none !important;
+}
+
+/*
+ * Optional top-left host slot (BOARD-15, e.g. compact «Кейс 3/6 ▾» button ~44 px high).
+ * The outer wrapper lets pointer events pass straight through to the canvas; only the inner
+ * button box opts into `pointer-events: auto`. Expanded lists/popovers rendered by the host
+ * should be `position: absolute` so they do not inflate the slot's measured inset box.
+ */
+.tutor-board-top-left {
+  position: absolute;
+  top: var(--tutor-top-left-top, 16px);
+  left: var(--tutor-top-left-left, 16px);
+  pointer-events: none;
+  z-index: var(--tutor-top-left-z, 6);
+}
+
+.tutor-board-top-left-inner {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tutor-top-left-height, 44px);
+  width: fit-content;
+  pointer-events: auto;
+}
+
+/*
+ * Keep the expanded pen properties panel below the ~44 px slot. Excalidraw's column starts with
+ * the menu wrapper and a 24 px gap, so without the menu less padding is needed.
+ */
+.tutor-board[data-has-top-left='true'] .App-menu_top__left {
+  padding-top: var(--tutor-top-left-clearance, 56px);
+}
+
+.tutor-board[data-has-top-left='true'][data-show-menu='false'] .App-menu_top__left {
+  padding-top: var(--tutor-top-left-clearance, 40px);
+}
+
+/*
+ * The query container exists only together with the slot, so a board without one is laid out as
+ * before.
+ */
+.tutor-board[data-has-top-left='true'] {
+  container-name: tutor-board;
+  container-type: inline-size;
+}
+
+/*
+ * When the board is narrower than ~960 px (down to 660 px), move Excalidraw's centered toolbar
+ * to the right side of the top row so it never collides with the top-left slot. The toolbar keeps
+ * its own width (about 590 px), which leaves a slot of up to ~130 px on a 760 px board.
+ */
+@container tutor-board (max-width: 960px) {
+  .tutor-board[data-has-top-left='true'] .App-menu_top {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: 0;
+  }
+
+  .tutor-board[data-has-top-left='true'] .shapes-section {
+    justify-self: end;
+  }
+
+  .tutor-board[data-has-top-left='true'] .App-toolbar-container {
+    justify-self: end;
+    margin-left: auto;
+  }
+
+  /* Narrow (mobile) layout, below about 730 px: the toolbar is centred in a flex column. */
+  .tutor-board[data-has-top-left='true'] .App-top-bar > section {
+    align-self: flex-end;
+  }
+}
+
+/*
+ * Student answer-frame overlay (BOARD-06, BOARD-15, QUESTIONS п.20).
+ * All colours and sizes use CSS custom properties with palette fallbacks so the host app can
+ * override design tokens without this package importing @tutor/ui.
  * Sits above Excalidraw's ink canvases (z-index 1–2) and below Excalidraw's UI/menus (4+).
  * The frame body and spacer keep `pointer-events: none` so pen strokes reach the canvas.
  */
-.tutor-board[data-theme='dark'] {
-  --tutor-answer-bg: rgba(30, 30, 30, 0.92);
-  --tutor-answer-fg: #f5f5f5;
-  --tutor-answer-muted: #a3a3a3;
-  --tutor-answer-border: #525252;
-  --tutor-answer-border-active: #d4d4d4;
-  --tutor-answer-surface: #262626;
-  --tutor-answer-surface-active: #404040;
-  --tutor-answer-error: #f87171;
-  --tutor-answer-focus: #e5e5e5;
-}
 
 .tutor-answer-overlay {
   position: absolute;
@@ -65,26 +295,45 @@
   flex-direction: column;
   justify-content: space-between;
   box-sizing: border-box;
+  border: 2px dashed var(--tutor-student, #2b568f);
+  border-radius: var(--tutor-answer-radius, 6px);
   /* Widgets do not scale with zoom: on a small frame they spill out instead of being cut off. */
   overflow: visible;
   pointer-events: none;
   font-family: var(--tutor-answer-font, system-ui, sans-serif);
   font-size: var(--tutor-answer-font-size, 12px);
   line-height: 1.25;
-  color: var(--tutor-answer-fg, #1e1e1e);
+  color: var(--tutor-answer-fg, #1b2a28);
+}
+
+.tutor-answer-frame-label {
+  position: absolute;
+  top: -22px;
+  left: -2px;
+  padding: 2px 8px;
+  border-radius: 4px 4px 0 0;
+  pointer-events: none;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  color: var(--tutor-student, #2b568f);
+  background: var(--tutor-student-soft, #dce6f0);
+  border: 1px solid var(--tutor-student, #2b568f);
+  border-bottom: 0;
 }
 
 .tutor-answer-widget,
 .tutor-answer-footer {
   pointer-events: auto;
   box-sizing: border-box;
-  background: var(--tutor-answer-bg, rgba(255, 255, 255, 0.92));
-  border-color: var(--tutor-answer-border, #d4d4d4);
+  background: var(--tutor-answer-bg, #ffffff);
+  border-color: var(--tutor-answer-border, #d0dac1);
   padding: var(--tutor-answer-padding, 4px 6px);
 }
 
 .tutor-answer-widget {
-  border-bottom: 1px solid var(--tutor-answer-border, #d4d4d4);
+  border-bottom: 1px solid var(--tutor-answer-border, #d0dac1);
 }
 
 .tutor-answer-spacer {
@@ -98,7 +347,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--tutor-answer-gap, 6px);
-  border-top: 1px solid var(--tutor-answer-border, #d4d4d4);
+  border-top: 1px solid var(--tutor-answer-border, #d0dac1);
 }
 
 .tutor-answer-number {
@@ -116,7 +365,7 @@
 .tutor-answer-label,
 .tutor-answer-legend,
 .tutor-answer-unit {
-  color: var(--tutor-answer-muted, #525252);
+  color: var(--tutor-answer-muted, #53635b);
   font-size: var(--tutor-answer-font-size, 12px);
 }
 
@@ -125,18 +374,18 @@
   min-width: 0;
   padding: var(--tutor-answer-input-padding, 3px 6px);
   font: inherit;
-  color: var(--tutor-answer-fg, #1e1e1e);
+  color: var(--tutor-answer-fg, #1b2a28);
   background: var(--tutor-answer-surface, #ffffff);
-  border: 1px solid var(--tutor-answer-border, #d4d4d4);
+  border: 1px solid var(--tutor-answer-border, #d0dac1);
   border-radius: var(--tutor-answer-radius, 4px);
 }
 
 .tutor-answer-input[aria-invalid='true'] {
-  border-color: var(--tutor-answer-error, #b91c1c);
+  border-color: var(--tutor-answer-error, #a03a28);
 }
 
 .tutor-answer-error {
-  color: var(--tutor-answer-error, #b91c1c);
+  color: var(--tutor-answer-error, #a03a28);
   font-size: var(--tutor-answer-error-font-size, 11px);
 }
 
@@ -146,21 +395,41 @@
   gap: var(--tutor-answer-gap, 4px);
 }
 
-.tutor-answer-direction-btn,
-.tutor-answer-submit {
+.tutor-answer-direction-btn {
   font: inherit;
-  color: var(--tutor-answer-fg, #1e1e1e);
+  color: var(--tutor-answer-fg, #1b2a28);
   background: var(--tutor-answer-surface, #ffffff);
-  border: 1px solid var(--tutor-answer-border, #d4d4d4);
+  border: 1px solid var(--tutor-answer-border, #d0dac1);
   border-radius: var(--tutor-answer-radius, 4px);
   padding: var(--tutor-answer-control-padding, 3px 8px);
   cursor: pointer;
 }
 
+.tutor-answer-direction-btn:hover {
+  background: var(--tutor-island-hover, #eef2e6);
+}
+
 .tutor-answer-direction-btn[aria-pressed='true'] {
-  background: var(--tutor-answer-surface-active, #e5e5e5);
-  border-color: var(--tutor-answer-border-active, #404040);
+  color: var(--tutor-student, #2b568f);
+  background: var(--tutor-answer-surface-active, #dce6f0);
+  border-color: var(--tutor-answer-border-active, #2b568f);
   font-weight: 600;
+}
+
+.tutor-answer-submit {
+  font: inherit;
+  font-weight: 600;
+  color: var(--tutor-accent-text, #fbfbe8);
+  background: var(--tutor-accent, #2d5047);
+  border: 1px solid var(--tutor-accent, #2d5047);
+  border-radius: var(--tutor-answer-radius, 4px);
+  padding: var(--tutor-answer-control-padding, 4px 10px);
+  cursor: pointer;
+}
+
+.tutor-answer-submit:hover:not(:disabled) {
+  background: var(--tutor-accent-hover, #24413f);
+  border-color: var(--tutor-accent-hover, #24413f);
 }
 
 .tutor-answer-submit:disabled {
@@ -173,7 +442,7 @@
 .tutor-answer-submit:focus-visible,
 .tutor-answer-confidence-option input:focus-visible,
 .tutor-answer-choice-option input:focus-visible {
-  outline: 2px solid var(--tutor-answer-focus, #262626);
+  outline: 2px solid var(--tutor-answer-focus, #2f6f9f);
   outline-offset: 1px;
 }
 
@@ -198,6 +467,11 @@
   white-space: nowrap;
 }
 
+.tutor-answer-choice-option input,
+.tutor-answer-confidence-option input {
+  accent-color: var(--tutor-student, #2b568f);
+}
+
 .tutor-answer-confidence {
   display: flex;
   flex-wrap: wrap;
@@ -206,10 +480,10 @@
 }
 
 /*
- * Neutral verdict overlay (BOARD-07, QUESTIONS п.18 and п.20).
- * Uses only the existing `--tutor-answer-*` CSS variables so host themes and dark mode apply
- * automatically without introducing a separate palette. Strictly `pointer-events: none` throughout
- * so pen strokes pass directly through to Excalidraw, and `overflow: clip` prevents focus scroll.
+ * Verdict overlay (BOARD-07, BOARD-15, QUESTIONS п.18 and п.20).
+ * Uses ok (`--tutor-ok*`) and "not yet" (`--tutor-not-yet*`) colours — never red (red is reserved
+ * for field errors). Strictly `pointer-events: none` throughout so pen strokes pass directly
+ * through to Excalidraw, and `overflow: clip` prevents focus scroll.
  * Status is distinguished by label text, symbol, and border style — never color alone.
  */
 .tutor-verdict-overlay {
@@ -227,7 +501,7 @@
   font-family: var(--tutor-answer-font, system-ui, sans-serif);
   font-size: var(--tutor-answer-font-size, 12px);
   line-height: 1.3;
-  color: var(--tutor-answer-fg, #1e1e1e);
+  color: var(--tutor-answer-fg, #1b2a28);
 }
 
 .tutor-verdict-region {
@@ -236,23 +510,23 @@
   left: 0;
   box-sizing: border-box;
   pointer-events: none;
-  border: 2px solid var(--tutor-answer-border-active, #404040);
+  border: 2px solid var(--tutor-ok, #33692f);
   border-radius: var(--tutor-answer-radius, 4px);
 }
 
 .tutor-verdict-region.tutor-verdict-status--correct {
   border-style: solid;
-  border-color: var(--tutor-answer-border-active, #404040);
+  border-color: var(--tutor-ok, #33692f);
 }
 
 .tutor-verdict-region.tutor-verdict-status--partial {
   border-style: dashed;
-  border-color: var(--tutor-answer-muted, #525252);
+  border-color: var(--tutor-not-yet, #8a4b26);
 }
 
 .tutor-verdict-region.tutor-verdict-status--wrong {
   border-style: dotted;
-  border-color: var(--tutor-answer-error, #b91c1c);
+  border-color: var(--tutor-not-yet, #8a4b26);
 }
 
 .tutor-verdict-badge {
@@ -268,10 +542,17 @@
   font-size: 11px;
   font-weight: 600;
   line-height: 1;
-  color: var(--tutor-answer-fg, #1e1e1e);
-  background: var(--tutor-answer-surface, #ffffff);
-  border: 1px solid var(--tutor-answer-border-active, #404040);
+  color: var(--tutor-ok, #33692f);
+  background: var(--tutor-ok-soft, #d5e7be);
+  border: 1px solid var(--tutor-ok, #33692f);
   border-radius: 999px;
+}
+
+.tutor-verdict-region.tutor-verdict-status--partial .tutor-verdict-badge,
+.tutor-verdict-region.tutor-verdict-status--wrong .tutor-verdict-badge {
+  color: var(--tutor-not-yet, #8a4b26);
+  background: var(--tutor-not-yet-soft, #f1e2d3);
+  border-color: var(--tutor-not-yet, #8a4b26);
 }
 
 .tutor-verdict-panel {
@@ -286,26 +567,29 @@
   overflow: clip;
   padding: var(--tutor-answer-padding, 6px 8px);
   pointer-events: none;
-  background: var(--tutor-answer-bg, rgba(255, 255, 255, 0.92));
-  color: var(--tutor-answer-fg, #1e1e1e);
-  border: 1px solid var(--tutor-answer-border, #d4d4d4);
+  background: var(--tutor-answer-bg, #ffffff);
+  color: var(--tutor-answer-fg, #1b2a28);
+  border: 1px solid var(--tutor-answer-border, #d0dac1);
   border-radius: var(--tutor-answer-radius, 4px);
 }
 
 .tutor-verdict-panel.tutor-verdict-status--correct {
+  background: var(--tutor-ok-soft, #d5e7be);
   border-style: solid;
-  border-color: var(--tutor-answer-border-active, #404040);
+  border-color: var(--tutor-ok, #33692f);
 }
 
 .tutor-verdict-panel.tutor-verdict-status--partial {
+  background: var(--tutor-not-yet-soft, #f1e2d3);
   border-style: dashed;
-  border-color: var(--tutor-answer-muted, #525252);
+  border-color: var(--tutor-not-yet, #8a4b26);
 }
 
 .tutor-verdict-panel.tutor-verdict-status--wrong {
+  background: var(--tutor-not-yet-soft, #f1e2d3);
   border-style: solid;
   border-width: 2px;
-  border-color: var(--tutor-answer-error, #b91c1c);
+  border-color: var(--tutor-not-yet, #8a4b26);
 }
 
 .tutor-verdict-frame[data-verdict-stale='true'] .tutor-verdict-panel,
@@ -332,8 +616,20 @@
   pointer-events: none;
 }
 
+.tutor-verdict-panel.tutor-verdict-status--correct .tutor-verdict-symbol,
+.tutor-verdict-panel.tutor-verdict-status--correct .tutor-verdict-status-label {
+  color: var(--tutor-ok, #33692f);
+}
+
+.tutor-verdict-panel.tutor-verdict-status--partial .tutor-verdict-symbol,
+.tutor-verdict-panel.tutor-verdict-status--partial .tutor-verdict-status-label,
+.tutor-verdict-panel.tutor-verdict-status--wrong .tutor-verdict-symbol,
+.tutor-verdict-panel.tutor-verdict-status--wrong .tutor-verdict-status-label {
+  color: var(--tutor-not-yet, #8a4b26);
+}
+
 .tutor-verdict-stale {
-  color: var(--tutor-answer-muted, #525252);
+  color: var(--tutor-answer-muted, #53635b);
   font-size: var(--tutor-answer-error-font-size, 11px);
   font-style: italic;
   pointer-events: none;
@@ -359,7 +655,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--tutor-answer-gap-xs, 3px);
-  border-top: 1px solid var(--tutor-answer-border, #d4d4d4);
+  border-top: 1px solid var(--tutor-answer-border, #d0dac1);
   padding-top: var(--tutor-answer-gap-xs, 4px);
   pointer-events: none;
 }
@@ -382,9 +678,9 @@
   box-sizing: border-box;
   font-size: 11px;
   font-weight: 600;
-  color: var(--tutor-answer-muted, #525252);
+  color: var(--tutor-answer-muted, #53635b);
   background: var(--tutor-answer-surface, #ffffff);
-  border: 1px solid var(--tutor-answer-border, #d4d4d4);
+  border: 1px solid var(--tutor-answer-border, #d0dac1);
   border-radius: var(--tutor-answer-radius, 4px);
   pointer-events: none;
 }
@@ -405,7 +701,7 @@
 .tutor-verdict-more {
   margin: 0;
   flex-shrink: 0;
-  color: var(--tutor-answer-muted, #525252);
+  color: var(--tutor-answer-muted, #53635b);
   font-size: var(--tutor-answer-error-font-size, 11px);
   pointer-events: none;
 }

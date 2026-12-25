@@ -37,7 +37,7 @@ export const DEFAULT_VERDICT_LABELS: VerdictLabels = {
   statusSymbol: {
     correct: '✓',
     partial: '◐',
-    wrong: '✗',
+    wrong: '↺',
   },
   staleNotice: 'Відповідь змінено після перевірки',
   wholeFrameLabel: 'Увесь фрейм',

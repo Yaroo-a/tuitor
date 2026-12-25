@@ -3,40 +3,100 @@
  *   :root[data-theme='<name>'] { ...same variables... }
  * and make theme/theme.ts resolve a mode to that name (new modes also need ThemeMode in
  * packages/contracts, an architect change). Light is the default; dark applies for
- * [data-theme='dark']. Values follow Excalidraw's palette (white / #121212, violet accent).
+ * [data-theme='dark']. themes.test.ts checks the contrast of every text pair in this file.
+ *
+ * The palette comes from the pet: greens are the tutor's, blue marks only what the student did.
  */
 :root {
   color-scheme: light;
-  --tt-bg: #ffffff;
-  --tt-surface: #ffffff;
-  --tt-surface-2: #f1f0ff;
-  --tt-fg: #1b1b1f;
-  --tt-fg-muted: #6b6b76;
-  --tt-accent: #6965db;
-  --tt-accent-fg: #ffffff;
-  --tt-ring: #6965db;
-  --tt-line: #ced4da;
-  --tt-line-header: #e8590c;
-  --tt-line-side: #2f9e44;
-  --tt-link: #1971c2;
-  --tt-warn: #e8590c;
-  --tt-shadow-color: rgb(0 0 0 / 0.08);
+  --tt-bg: #ecf0e3;
+  --tt-surface: #fbfcf7;
+  --tt-sunken: #e0e7d3;
+  --tt-line: #d0dac1;
+  --tt-fg: #1b2a28;
+  --tt-fg-muted: #53635b;
+  --tt-accent: #2d5047;
+  --tt-accent-hover: #24413f;
+  --tt-accent-fg: #fbfbe8;
+  --tt-leaf: #cfe2ae;
+  --tt-leaf-fg: #24413f;
+  --tt-ring: #2f6f9f;
+  --tt-student: #2b568f;
+  --tt-student-soft: #dce6f0;
+  --tt-ok: #33692f;
+  --tt-ok-soft: #d5e7be;
+  /* "not yet": clay, never red */
+  --tt-no: #8a4b26;
+  --tt-no-soft: #f1e2d3;
+  --tt-warn: #8a5a0b;
+  --tt-warn-soft: #f4e7c6;
+  /* only for what cannot be undone and for field errors */
+  --tt-danger: #a03a28;
+  --tt-hero: #2d5047;
+  --tt-hero-fg: #f8faea;
+  --tt-hero-muted: #c3d3bf;
+  --tt-hero-btn: #d3e7a8;
+  --tt-hero-btn-fg: #1b2a28;
+  /* the sheet and the floating panels of the board */
+  --tt-board: #ffffff;
+  --tt-island: #ffffff;
+  --tt-island-hover: #eef2e6;
+  /* pixel meadow */
+  --tt-sky: #e0e9d2;
+  --tt-far: #d2e0be;
+  --tt-near: #bed2a3;
+  --tt-bush: #a9c48b;
+  --tt-ground: #8eb482;
+  --tt-edge: #5f8d68;
+  --tt-soil: #a07c63;
+  --tt-star: transparent;
+  --tt-cloud: #f1f5e8;
+  --tt-plant-outline: #24413f;
+  --tt-shadow-float: 0 1px 2px rgb(27 42 40 / 0.1), 0 8px 24px rgb(27 42 40 / 0.12);
+  --tt-scrim: rgb(27 42 40 / 0.46);
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --tt-bg: #121212;
-  --tt-surface: #1e1e1e;
-  --tt-surface-2: #2e2d39;
-  --tt-fg: #e3e3e8;
-  --tt-fg-muted: #9a9aa6;
-  --tt-accent: #a8a5ff;
-  --tt-accent-fg: #121212;
-  --tt-ring: #a8a5ff;
-  --tt-line: #3f3f4a;
-  --tt-line-header: #d9730d;
-  --tt-line-side: #2b8a3e;
-  --tt-link: #74c0fc;
-  --tt-warn: #ff922b;
-  --tt-shadow-color: rgb(0 0 0 / 0.5);
+  --tt-bg: #1a2321;
+  --tt-surface: #222d2a;
+  --tt-sunken: #141c1a;
+  --tt-line: #34433e;
+  --tt-fg: #e7ecdd;
+  --tt-fg-muted: #a3b1a6;
+  --tt-accent: #aaca82;
+  --tt-accent-hover: #bcd997;
+  --tt-accent-fg: #16221f;
+  --tt-leaf: #3a5240;
+  --tt-leaf-fg: #e3eebd;
+  --tt-ring: #8fc1e8;
+  --tt-student: #a5c6ec;
+  --tt-student-soft: #273a50;
+  --tt-ok: #b4d68c;
+  --tt-ok-soft: #2c4430;
+  --tt-no: #e5b08a;
+  --tt-no-soft: #443225;
+  --tt-warn: #e9c46f;
+  --tt-warn-soft: #41371f;
+  --tt-danger: #f0a090;
+  --tt-hero: #2b473f;
+  --tt-hero-fg: #f1f5e1;
+  --tt-hero-muted: #b4c6b4;
+  --tt-hero-btn: #aaca82;
+  --tt-hero-btn-fg: #16221f;
+  --tt-board: #121615;
+  --tt-island: #222d2a;
+  --tt-island-hover: #2f3d38;
+  --tt-sky: #17211f;
+  --tt-far: #1e2c29;
+  --tt-near: #273a33;
+  --tt-bush: #30493d;
+  --tt-ground: #456e5c;
+  --tt-edge: #6e9a76;
+  --tt-soil: #6a5642;
+  --tt-star: #7f9488;
+  --tt-cloud: transparent;
+  --tt-plant-outline: #4a7358;
+  --tt-shadow-float: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.45);
+  --tt-scrim: rgb(8 12 11 / 0.66);
 }

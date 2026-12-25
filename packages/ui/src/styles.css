@@ -1,55 +1,109 @@
 @import 'tailwindcss';
 @import './tokens.css';
 @import './themes.css';
+@import './pixel/pixel.css';
+@import './board-theme.css';
 
 /* Scan this package only: the PostCSS process runs from the desktop app directory. */
 @source './';
 
-@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+/* The bundled font. Its own family name: the app never depends on a font of the system. */
+@font-face {
+  font-family: 'Tutor Manrope';
+  src: url('./assets/fonts/manrope-variable.ttf') format('truetype');
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: block;
+}
 
 /* Tailwind utilities are mapped to tokens here; components use only these names. */
 @theme inline {
   --color-bg: var(--tt-bg);
   --color-surface: var(--tt-surface);
-  --color-surface-2: var(--tt-surface-2);
+  --color-sunken: var(--tt-sunken);
+  --color-line: var(--tt-line);
   --color-fg: var(--tt-fg);
   --color-fg-muted: var(--tt-fg-muted);
   --color-accent: var(--tt-accent);
+  --color-accent-hover: var(--tt-accent-hover);
   --color-accent-fg: var(--tt-accent-fg);
+  --color-leaf: var(--tt-leaf);
+  --color-leaf-fg: var(--tt-leaf-fg);
   --color-ring: var(--tt-ring);
-  --color-line: var(--tt-line);
-  --color-line-header: var(--tt-line-header);
-  --color-line-side: var(--tt-line-side);
-  --color-link: var(--tt-link);
+  --color-student: var(--tt-student);
+  --color-student-soft: var(--tt-student-soft);
+  --color-ok: var(--tt-ok);
+  --color-ok-soft: var(--tt-ok-soft);
+  --color-no: var(--tt-no);
+  --color-no-soft: var(--tt-no-soft);
   --color-warn: var(--tt-warn);
+  --color-warn-soft: var(--tt-warn-soft);
+  --color-danger: var(--tt-danger);
+  --color-hero: var(--tt-hero);
+  --color-hero-fg: var(--tt-hero-fg);
+  --color-hero-muted: var(--tt-hero-muted);
+  --color-hero-btn: var(--tt-hero-btn);
+  --color-hero-btn-fg: var(--tt-hero-btn-fg);
+  --color-board: var(--tt-board);
+  --color-scrim: var(--tt-scrim);
 
-  --radius-tt: var(--tt-radius);
   --radius-tt-sm: var(--tt-radius-sm);
-  --shadow-tt: 0 0 0 1px var(--tt-shadow-color), 0 2px 6px var(--tt-shadow-color);
+  --radius-tt: var(--tt-radius);
+  --radius-tt-lg: var(--tt-radius-lg);
+  --radius-card: var(--tt-radius-card);
+  --radius-dialog: var(--tt-radius-dialog);
 
+  --shadow-float: var(--tt-shadow-float);
+  --shadow-outline: inset 0 0 0 1px var(--tt-line);
+  --shadow-field: inset 0 0 0 1px color-mix(in srgb, var(--tt-fg-muted) 55%, var(--tt-line));
+  --shadow-invalid: inset 0 0 0 1.5px var(--tt-danger);
+  --shadow-hero: inset 0 0 0 1px color-mix(in srgb, var(--tt-hero-fg) 35%, transparent);
+
+  --spacing-pad-xs: var(--tt-pad-xs);
   --spacing-gap: var(--tt-gap);
   --spacing-pad: var(--tt-pad);
-  --spacing-pad-xs: var(--tt-pad-xs);
   --spacing-pad-x: var(--tt-pad-x);
   --spacing-pad-x-lg: var(--tt-pad-x-lg);
+  --spacing-page: var(--tt-page);
+  --spacing-section: var(--tt-section);
+  --spacing-card: var(--tt-card-pad);
+  --spacing-hero: var(--tt-hero-pad);
+  --spacing-chat: var(--tt-chat-pad);
   --spacing-control: var(--tt-control-h);
   --spacing-control-sm: var(--tt-control-h-sm);
-  --spacing-control-icon: var(--tt-control-h-icon);
   --spacing-control-lg: var(--tt-control-h-lg);
+  --spacing-field: var(--tt-field-h);
+  --spacing-icon-sm: var(--tt-icon-sm);
+  --spacing-icon: var(--tt-icon);
+  --spacing-icon-lg: var(--tt-icon-lg);
+  --spacing-dot: var(--tt-dot);
+  --spacing-cell: var(--tt-cell);
+  --spacing-cell-gap: var(--tt-cell-gap);
   --spacing-header: var(--tt-header-h);
   --spacing-crumbs: var(--tt-crumbs-min-w);
   --spacing-select: var(--tt-select-max-w);
-  --spacing-pet: var(--tt-pet-h);
   --spacing-menu: var(--tt-menu-w);
-  --spacing-dot: var(--tt-dot);
+  --spacing-dialog: var(--tt-dialog-w);
+  --spacing-bubble: var(--tt-bubble-max-w);
 
   --font-sans: var(--tt-font-sans);
   --font-mono: var(--tt-font-mono);
-  --text-body: var(--tt-text-sm);
-  --text-small: var(--tt-text-xs);
-  --text-path: var(--tt-text-path);
   --text-title: var(--tt-text-title);
-  --font-weight-control: var(--tt-font-weight-medium);
+  --text-title--line-height: var(--tt-text-title-line);
+  --text-heading: var(--tt-text-heading);
+  --text-heading--line-height: var(--tt-text-heading-line);
+  --text-brand: var(--tt-text-brand);
+  --text-brand--line-height: var(--tt-text-brand-line);
+  --text-chat: var(--tt-text-chat);
+  --text-chat--line-height: var(--tt-text-chat-line);
+  --text-body: var(--tt-text-body);
+  --text-body--line-height: var(--tt-text-body-line);
+  --text-small: var(--tt-text-small);
+  --text-small--line-height: var(--tt-text-small-line);
+  --font-weight-body: var(--tt-weight-body);
+  --font-weight-control: var(--tt-weight-control);
+  --font-weight-title: var(--tt-weight-title);
+  --font-weight-brand: var(--tt-weight-brand);
 
   --default-transition-duration: var(--tt-duration);
 }
@@ -65,18 +119,31 @@
     background: var(--tt-bg);
     color: var(--tt-fg);
     font-family: var(--tt-font-sans);
-    font-size: var(--tt-text-sm);
+    font-size: var(--tt-text-body);
+    line-height: var(--tt-text-body-line);
+    font-weight: var(--tt-weight-body);
+    font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
   }
 }
 
-@utility border-b-header {
-  border-bottom-style: solid;
-  border-bottom-width: var(--tt-header-line);
+/* The focus of every control: visible on any surface of both themes. */
+@utility focus-ring {
+  &:focus-visible {
+    outline: 2px solid var(--tt-ring);
+    outline-offset: 2px;
+  }
 }
-@utility border-l-side {
-  border-left-style: solid;
-  border-left-width: var(--tt-side-line);
+
+@layer components {
+  .tt-icon {
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: var(--tt-icon-stroke);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
 }
 
 /* Markdown of agent answers: preflight removes block spacing and list markers. */
@@ -88,7 +155,7 @@
       margin-top: var(--tt-gap);
     }
     & :is(h1, h2, h3, h4, h5, h6, strong) {
-      font-weight: var(--tt-font-weight-medium);
+      font-weight: var(--tt-weight-title);
     }
     & ul {
       list-style: disc;
@@ -101,7 +168,7 @@
     }
     & :is(pre, code) {
       font-family: var(--tt-font-mono);
-      background: var(--tt-surface-2);
+      background: var(--tt-sunken);
       border-radius: var(--tt-radius-sm);
     }
     & pre {

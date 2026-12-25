@@ -91,7 +91,7 @@ tutor/
 
 **ARCH-01 · Monorepo scaffold** — architect · M0 · M · —
 pnpm workspaces, TS project refs, ESLint/Prettier, Vitest, electron-vite заготовка, GitHub Actions матриця linux/windows/macos.
-- [ ] `pnpm -r typecheck lint test` зелені локально і в CI на 3 ОС
+- [ ] `pnpm -r typecheck`, `pnpm -r lint`, `pnpm -r test` зелені локально і в CI на 3 ОС
 - [ ] дерево папок відповідає розділу 2, порожні пакети експортують `index.ts`
 
 **ARCH-02 · Agent definitions & CLAUDE.md** — architect · M0 · S · ARCH-01
@@ -509,6 +509,8 @@ Usage-індикатор, якщо провайдер віддає; детекц
 - [ ] симульований ліміт у fake agent → урок збережено, продовжено на іншому провайдері
 - [ ] немає usage → індикатор прихований
 - [ ] (ревʼю SHELL-09) `limit_reached` під час етапу чи перевірки дає подію в шину; опис `lesson:verdict` у `packages/contracts/src/ipc.ts` оновлено (окремий `contract-change`)
+- [ ] (QA-02) після помилки ходу й до події `process_exit` новий урок не відхиляється з `lesson_active`: зараз є коротке вікно (`apps/desktop/src/main/lesson-host.ts`, `packages/agent-bridge/src/session.ts`); частина в main — architect
+- [ ] (QA-02) тести `agent-bridge` не падають на Windows з `EBUSY` під час прибирання тимчасової теки (`test/helpers.ts`)
 
 **STORE-02 · FTS index + search API** — data-ingest · M2 · M · STORE-01, INGEST-01
 Індексація тексту слайдів (по сторінках), транскриптів, нотаток, завдань; інкрементальна переіндексація; API пошуку з посиланням на файл/сторінку.
@@ -816,7 +818,7 @@ FSRS (бібліотека, напр. ts-fsrs): мапінг доказу на �
 
 **Definition of Done.**
 1. Усі критерії приймання задачі виконані і показані (тест або скріншот/лог).
-2. `pnpm -r typecheck lint test` зелені; e2e зачеплених флоу зелені.
+2. `pnpm -r typecheck`, `pnpm -r lint`, `pnpm -r test` зелені; e2e зачеплених флоу зелені.
 3. Немає хардкоду URL, предметів, шляхів, провайдера — лише конфіг.
 4. Немає фонових викликів моделі; зображення до моделі — лише фрейм відповіді або явний `get_slide_image`.
 5. Файли лише в зоні ролі; контракти не змінені поза `contract-change`.

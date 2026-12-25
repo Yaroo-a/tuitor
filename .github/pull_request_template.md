@@ -13,7 +13,7 @@
 
 ## Definition of Done
 
-- [ ] `pnpm -r typecheck lint test` зелені, e2e зачеплених флоу зелені
+- [ ] `pnpm -r typecheck`, `pnpm -r lint`, `pnpm -r test` зелені, e2e зачеплених флоу зелені
 - [ ] Немає хардкоду URL, предметів, шляхів, провайдера
 - [ ] Немає фонових викликів моделі; до моделі лише фрейм відповіді / `get_slide_image`
 - [ ] Файли лише в зоні ролі (`node scripts/check-ownership.mjs`)

@@ -151,15 +151,5 @@ jobs:
       - name: Allow user namespaces for the Chromium sandbox
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      # The e2e asks for a 1280x800 window; macOS limits a window to the screen.
-      - name: Screen size (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          echo 'const { app, screen } = require("electron");
-          app.whenReady().then(() => {
-            console.log("work area", JSON.stringify(screen.getPrimaryDisplay().workAreaSize));
-            app.quit();
-          });' > "$RUNNER_TEMP/screen.cjs"
-          "$(cd apps/desktop && node -p 'require("electron")')" "$RUNNER_TEMP/screen.cjs"
       - name: e2e
         run: pnpm e2e

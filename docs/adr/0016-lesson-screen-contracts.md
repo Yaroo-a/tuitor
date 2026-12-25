@@ -30,8 +30,16 @@
 
 - **LESSON-02:** віддати з раннера етапи зі станом, крок N з M і позицію на драбині підказок (без текстів); задати `shortTitle` у `templates/lessons/default.json`. До LESSON-03 `opened` = 0.
 - **Задача architect (SHELL, ще не заведена):** після LESSON-02 слати `lesson:state` зі зміною етапу, кроку, задачі чи підказки; `lesson_stage_changed` лишається подією шини.
-- **LESSON-03:** відкриття підказки (запит із renderer і її текст) цим ADR не описане — потрібен окремий `contract-change` разом з обробником у main.
+- **LESSON-03:** запит і текст підказки — розділ «Запит підказки» нижче.
 - **BOARD-15:** прибрати «Перевір» і впевненість із фрейму, віддати хосту значення поля за `frameId`; відправку робить хост.
 - **UI-03:** тримати останній `lesson:state` поза екраном (переходи UI-15), показувати план, після «Перевір» питати впевненість і слати `lesson:check`; старі `lesson/` і `temporary/` прибрати.
 - **LESSON-10:** читати `config.penless`; перемикач у налаштуваннях — задача UI.
 - UI-15, UI-16, SHELL-10, CONTRACT-12 нових полів тут не отримують.
+
+## Запит підказки (CONTRACT-13)
+
+- `lesson:hint` (invoke): `lessonId`, `taskId`, `frameId`, `level` → `taskId`, `level`, `text`, `hints { levels, opened }`.
+- Запит називає рівень, який очікує відкрити (`levels[opened]`). Тому подвійний клік чи стара картка не відкривають наступний рівень: відмова `hint_already_opened`, `hint_out_of_order`, `no_hints_left`, `no_task`, `task_mismatch`, `frame_mismatch`, `no_lesson` (`HintErrorCode`). Правило — чиста функція `hintRefusal`.
+- У відповіді лише текст одного рівня: ні еталонної відповіді, ні рубрики, ні глибших підказок.
+- Модель на запит не викликається: тексти вже прийшли з `lesson_set_micro_task`.
+- Поки що main відповідає `[not_implemented]`. LESSON-03 віддає з раннера текст і рівень, фіксує доказ і `hint_used`; обробник у main — задача architect (разом із SHELL-12), після нього `lesson:state` оновлює `opened`.

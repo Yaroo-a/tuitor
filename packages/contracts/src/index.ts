@@ -5,6 +5,7 @@ export * from './config.js';
 export * from './course.js';
 export * from './db/index.js';
 export * from './events.js';
+export * from './hint.js';
 export * from './ipc.js';
 export * from './json-schema.js';
 export * from './learning.js';

@@ -15,6 +15,7 @@ import {
   ipcChannels,
   parseIpcRequest,
   parseIpcResponse,
+  type HintErrorCode,
   type ChatErrorCode,
   type CourseErrorCode,
   type IpcInvokeChannelName,
@@ -54,6 +55,7 @@ export type IpcErrorCode =
   | ChatErrorCode
   // Lesson flow (SHELL-08, SHELL-09):
   | LessonHostErrorCode
+  | HintErrorCode
   // Courses, sources and materials (SHELL-10):
   | CourseErrorCode
   | 'internal';

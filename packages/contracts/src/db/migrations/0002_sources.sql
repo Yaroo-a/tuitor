@@ -2,7 +2,9 @@
 -- Conventions are those of 0001 (STRICT tables, canonical ISO-8601 UTC timestamps, 0/1 booleans).
 
 -- One file of a course, whatever sources it came from. `materials` keeps one row per page of the
--- same (course_id, rel_path).
+-- same (course_id, rel_path); the import writes both tables in one transaction.
+-- Upsert with ON CONFLICT DO UPDATE, never INSERT OR REPLACE: REPLACE deletes the row first and
+-- the cascade silently removes its material_sources.
 CREATE TABLE material_files (
   course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
   rel_path TEXT NOT NULL CHECK (rel_path <> ''),

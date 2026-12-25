@@ -11,7 +11,7 @@
 // - Status uses a short neutral Ukrainian label, a distinct symbol, and border style — not color
 //   alone — and is announced via `role="status"`.
 import type { Verdict } from '@tutor/contracts';
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { sceneRectToContainerRect, type ViewportTransform } from '../answer/geometry';
 import type { BoardController } from '../controller';
 import type { Rect } from '../layout';
@@ -253,10 +253,45 @@ export function VerdictOverlay({
     return list;
   }, [controller, tick]);
 
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const reportedRef = useRef(new Map<string, Verdict>());
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
+
+  useLayoutEffect(() => {
+    const root = overlayRef.current;
+    const reported = reportedRef.current;
+    const activeIds = new Set<string>();
+    const panels = new Map<string, HTMLElement>();
+    if (root) {
+      for (const el of root.querySelectorAll<HTMLElement>('[data-verdict-panel-for]')) {
+        const id = el.getAttribute('data-verdict-panel-for');
+        if (id !== null) panels.set(id, el);
+      }
+    }
+    for (const item of entries) {
+      activeIds.add(item.frameId);
+      if (reported.get(item.frameId) === item.verdict) continue;
+      const panel = panels.get(item.frameId);
+      if (!panel) continue;
+      reported.set(item.frameId, item.verdict);
+      const panelRect = computeVerdictPanelRect(
+        sceneRectToContainerRect(item.frameSceneRect, viewportRef.current),
+      );
+      controller.verdictPanelRendered(item.frameId, {
+        width: panelRect.width,
+        height: panel.offsetHeight,
+      });
+    }
+    for (const id of [...reported.keys()]) {
+      if (!activeIds.has(id)) reported.delete(id);
+    }
+  }, [controller, entries]);
+
   if (entries.length === 0) return null;
 
   return (
-    <div className="tutor-verdict-overlay">
+    <div ref={overlayRef} className="tutor-verdict-overlay">
       {entries.map((item) => (
         <VerdictFrameView
           key={item.frameId}

@@ -1885,6 +1885,36 @@ async function runSelfTest(win) {
         );
       }
     }
+    // 11n. Verdict in view (BOARD-17): on a 920×800 board (1280×800 minus a 360 px chat),
+    //      after showVerdict the panel bounding rect lies inside the board bounding rect.
+    await B('resetTutorDoc()');
+    await B('setBoardWidth(920)');
+    await B('setBoardHeight(800)');
+    await B('setZoom(1)');
+    await B('setScroll(0, 0)');
+    await frames(wc, 8);
+    const vViewDemo = await B(`addAnswerDemoFrame('freehand')`);
+    await frames(wc, 8);
+    await B(
+      `showVerdict(${JSON.stringify({
+        taskId: 'mt-freehand',
+        frameId: vViewDemo.answerId,
+        status: 'partial',
+        summary: 'Перевір знак у другому рядку.',
+        comments: [{ text: 'Тут має бути мінус' }, { text: 'Перевір коефіцієнт' }],
+        checkedBy: 'model',
+      })})`,
+    );
+    await frames(wc, 8);
+    const panelInBoard = await B(`verdictPanelInBoard(${JSON.stringify(vViewDemo.answerId)})`);
+    M.board17VerdictInView = panelInBoard;
+    check(
+      'verdict in view: on 920×800 board the verdict panel lies inside the board rect',
+      panelInBoard !== null && panelInBoard.inside === true,
+      panelInBoard,
+    );
+    await B(`clearVerdict(${JSON.stringify(vViewDemo.answerId)})`);
+
     await B("setTool('freedraw')");
     await B('setBoardWidth(null)');
     await B('setBoardHeight(null)');

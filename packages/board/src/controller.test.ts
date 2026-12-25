@@ -152,6 +152,7 @@ import { curveElementIds } from './curves';
 import { BoardApiError } from './errors';
 import { TutorDocument } from './tutor/document';
 import { buildTutorScene } from './tutor/scene';
+import { VERDICT_PANEL_GAP_PX } from './verdict/geometry';
 
 class FakeClock {
   time = 0;
@@ -2686,5 +2687,329 @@ describe('BoardController frozen layout width, auto-scroll, and init guard (BOAR
       expect(controller.syncInsets()).toBe(false);
     }
     expect(fake.scrollCalls).toHaveLength(calls);
+  });
+
+  describe('BoardController verdict in view (BOARD-17)', () => {
+    const verdictFor = (frameId: string, taskId: string, summary = 'Перевір знак.'): Verdict => ({
+      taskId,
+      frameId,
+      status: 'partial',
+      summary,
+      comments: [{ text: 'Тут мінус' }],
+      checkedBy: 'model',
+    });
+
+    const addNumberPair = (controller: BoardController, title: string) => {
+      const frame = controller.doc.add({ element: { frame: title } });
+      const answer = controller.doc.add({
+        frameId: frame.id,
+        element: { answer: `mt-${title}`, check: 'number' },
+      });
+      return { frame, answer };
+    };
+
+    const board920x800 = (overrides: ViewportState = {}, insets = { left: 216, top: 56 }) => {
+      const fake = createViewportFakeHost({
+        width: 920,
+        height: 800,
+        scrollX: 0,
+        scrollY: 0,
+        zoom: 1,
+        ...overrides,
+      });
+      const controller = new BoardController(fake.host, { getInsets: () => insets });
+      return { fake, controller };
+    };
+
+    const panelScreenRect = (
+      frameRect: { x: number; y: number; w: number; h: number },
+      state: ViewportState,
+      size: { width: number; height: number },
+    ) => {
+      const zoom = state.zoom ?? 1;
+      const scrollX = state.scrollX ?? 0;
+      const scrollY = state.scrollY ?? 0;
+      const left = (frameRect.x + scrollX) * zoom;
+      const top = (frameRect.y + frameRect.h + scrollY) * zoom + VERDICT_PANEL_GAP_PX;
+      return { left, top, right: left + size.width, bottom: top + size.height };
+    };
+
+    it('scrolls both frame and panel into the free area on 920x800 with top/left insets', () => {
+      const insets = { left: 216, top: 56 };
+      const { fake, controller } = board920x800({}, insets);
+      const { answer } = addPair(controller, 'a');
+      const spec = controller.sync();
+      const frameRect = spec.frames[answer.id]!;
+      const size = { width: 440, height: 180 };
+
+      // Ensure the panel starts below the bottom edge.
+      expect(panelScreenRect(frameRect, fake.state, size).bottom).toBeGreaterThan(800);
+      const callsBefore = fake.scrollCalls.length;
+
+      controller.showVerdict(verdictFor(answer.id, 'mt-a'));
+      expect(fake.scrollCalls).toHaveLength(callsBefore);
+      expect(controller.verdictPanelRendered(answer.id, size)).toBe(true);
+      expect(fake.scrollCalls).toHaveLength(callsBefore + 1);
+      expect(fake.scrollCalls.at(-1)!.captureUpdate).toBe('NEVER');
+      expect(fake.state.zoom).toBe(1);
+
+      const panel = panelScreenRect(frameRect, fake.state, size);
+      const frameTop = frameRect.y + fake.state.scrollY!;
+      const frameLeft = frameRect.x + fake.state.scrollX!;
+      expect(frameTop).toBeGreaterThanOrEqual(insets.top);
+      expect(frameLeft).toBeGreaterThanOrEqual(insets.left);
+      expect(frameLeft + frameRect.w).toBeLessThanOrEqual(920);
+      expect(panel.top).toBeGreaterThanOrEqual(insets.top);
+      expect(panel.bottom).toBeLessThanOrEqual(800);
+      expect(panel.left).toBeGreaterThanOrEqual(insets.left);
+      expect(panel.right).toBeLessThanOrEqual(920);
+    });
+
+    it('places the panel fully visible at the bottom when frame + panel exceed the free height', () => {
+      const insets = { left: 216, top: 56 };
+      const { fake, controller } = board920x800({ height: 500 }, insets);
+      const { answer } = addPair(controller, 'a');
+      const spec = controller.sync();
+      const frameRect = spec.frames[answer.id]!;
+      const size = { width: 440, height: 200 };
+
+      expect(frameRect.h + VERDICT_PANEL_GAP_PX + size.height).toBeGreaterThan(500 - insets.top);
+
+      controller.showVerdict(verdictFor(answer.id, 'mt-a'));
+      expect(controller.verdictPanelRendered(answer.id, size)).toBe(true);
+      const panel = panelScreenRect(frameRect, fake.state, size);
+      expect(panel.top).toBeGreaterThanOrEqual(insets.top);
+      expect(panel.bottom).toBeLessThanOrEqual(500);
+      expect(panel.bottom).toBeCloseTo(500 - 8, 6);
+    });
+
+    it.each([
+      { zoom: 0.5, panel: { width: 240, height: 180 } },
+      { zoom: 2, panel: { width: 440, height: 180 } },
+    ])('keeps zoom $zoom unchanged and brings the panel into view', ({ zoom, panel }) => {
+      const insets = { left: 216, top: 56 };
+      const { fake, controller } = board920x800({ zoom }, insets);
+      const { answer } = addPair(controller, 'a');
+      const spec = controller.sync();
+      const frameRect = spec.frames[answer.id]!;
+
+      // Place frame near the bottom-left of the free area so the panel starts below 800 px.
+      fake.state.scrollX = insets.left / zoom - frameRect.x;
+      fake.state.scrollY = 790 / zoom - (frameRect.y + frameRect.h);
+      const callsBefore = fake.scrollCalls.length;
+
+      controller.showVerdict(verdictFor(answer.id, 'mt-a'));
+      expect(controller.verdictPanelRendered(answer.id, panel)).toBe(true);
+      expect(fake.scrollCalls).toHaveLength(callsBefore + 1);
+      expect(fake.state.zoom).toBe(zoom);
+
+      const p = panelScreenRect(frameRect, fake.state, panel);
+      expect(p.left).toBeGreaterThanOrEqual(insets.left - 1e-6);
+      expect(p.right).toBeLessThanOrEqual(920 + 1e-6);
+      expect(p.top).toBeGreaterThanOrEqual(insets.top - 1e-6);
+      expect(p.bottom).toBeLessThanOrEqual(800 + 1e-6);
+    });
+
+    it('does not call updateScene when the frame and panel are already visible', () => {
+      const { fake, controller } = board920x800();
+      const { answer } = addPair(controller, 'a');
+      const spec = controller.sync();
+      const frameRect = spec.frames[answer.id]!;
+      const size = { width: 440, height: 180 };
+
+      // Position so both frame and panel fit with margin inside [216..920]×[56..800].
+      fake.state.scrollX = 240 - frameRect.x;
+      fake.state.scrollY = 120 - frameRect.y;
+      const callsBefore = fake.scrollCalls.length;
+
+      controller.showVerdict(verdictFor(answer.id, 'mt-a'));
+      expect(controller.verdictPanelRendered(answer.id, size)).toBe(false);
+      expect(fake.scrollCalls).toHaveLength(callsBefore);
+    });
+
+    it('ignores repeated size reports, stale flips, and re-syncs, but scrolls on a second showVerdict', () => {
+      const { fake, controller } = board920x800();
+      const { answer } = addNumberPair(controller, 'a');
+      controller.sync();
+      const size = { width: 440, height: 180 };
+
+      const callsAfterSync = fake.scrollCalls.length;
+      controller.showVerdict(verdictFor(answer.id, 'mt-a'));
+      expect(controller.verdictPanelRendered(answer.id, size)).toBe(true);
+      expect(fake.scrollCalls).toHaveLength(callsAfterSync + 1);
+
+      // Pan panel back off-screen: repeated report, stale flip, and re-sync must not scroll.
+      fake.state.scrollY = 0;
+      expect(controller.verdictPanelRendered(answer.id, size)).toBe(false);
+      controller.setAnswerRawNumber(answer.id, '42');
+      expect(controller.verdictEntry(answer.id)?.stale).toBe(true);
+      controller.sync();
+      expect(controller.verdictPanelRendered(answer.id, size)).toBe(false);
+      expect(fake.scrollCalls).toHaveLength(callsAfterSync + 1);
+
+      // A second showVerdict (re-check) requests a scroll again.
+      controller.showVerdict(verdictFor(answer.id, 'mt-a', 'Повторна перевірка.'));
+      expect(controller.verdictPanelRendered(answer.id, size)).toBe(true);
+      expect(fake.scrollCalls).toHaveLength(callsAfterSync + 2);
+    });
+
+    it('waits while pointer is down or typing, and drops the request if the student panned', () => {
+      let typing = false;
+      const fake = createViewportFakeHost({
+        width: 920,
+        height: 800,
+        scrollX: 0,
+        scrollY: 0,
+        zoom: 1,
+      });
+      const controller = new BoardController(fake.host, {
+        getInsets: () => ({ left: 216, top: 56 }),
+        isTextEntryFocused: () => typing,
+      });
+      const { answer } = addPair(controller, 'a');
+      controller.sync();
+      const size = { width: 440, height: 180 };
+      const callsAfterSync = fake.scrollCalls.length;
+
+      // Pointer down defers until release.
+      controller.setPointerDown(true);
+      controller.showVerdict(verdictFor(answer.id, 'mt-a'));
+      expect(controller.verdictPanelRendered(answer.id, size)).toBe(false);
+      expect(fake.scrollCalls).toHaveLength(callsAfterSync);
+      controller.setPointerDown(false);
+      expect(fake.scrollCalls).toHaveLength(callsAfterSync + 1);
+
+      // Student pans while busy: request is dropped on release.
+      fake.state.scrollY = 0;
+      controller.setPointerDown(true);
+      controller.showVerdict(verdictFor(answer.id, 'mt-a'));
+      expect(controller.verdictPanelRendered(answer.id, size)).toBe(false);
+      fake.state.scrollY = -20;
+      controller.setPointerDown(false);
+      expect(fake.scrollCalls).toHaveLength(callsAfterSync + 1);
+
+      // Focused text entry defers until blur.
+      fake.state.scrollY = 0;
+      typing = true;
+      controller.showVerdict(verdictFor(answer.id, 'mt-a'));
+      expect(controller.verdictPanelRendered(answer.id, size)).toBe(false);
+      typing = false;
+      controller.textEntryBlurred();
+      expect(fake.scrollCalls).toHaveLength(callsAfterSync + 2);
+    });
+
+    it('gives priority to a new tutor frame added after the verdict or after submitCheck', () => {
+      const size = { width: 440, height: 180 };
+
+      // Idle: frame added after showVerdict drops the unmeasured verdict request.
+      const idleCase = board920x800();
+      const idleA = addPair(idleCase.controller, 'a');
+      idleCase.controller.sync();
+      idleCase.controller.showVerdict(verdictFor(idleA.answer.id, 'mt-a'));
+      addPair(idleCase.controller, 'b');
+      idleCase.controller.sync();
+      const idleCalls = idleCase.fake.scrollCalls.length;
+      expect(idleCase.controller.verdictPanelRendered(idleA.answer.id, size)).toBe(false);
+      expect(idleCase.fake.scrollCalls).toHaveLength(idleCalls);
+
+      // Busy: frame added after submitCheck beats the arriving verdict.
+      const afterSubmit = board920x800();
+      const a1 = addNumberPair(afterSubmit.controller, 'a');
+      afterSubmit.controller.sync();
+      afterSubmit.controller.setAnswerRawNumber(a1.answer.id, '5');
+      afterSubmit.controller.setAnswerConfidence(a1.answer.id, 'confident');
+      expect(afterSubmit.controller.submitCheck(a1.answer.id, () => {})).toBe(true);
+      afterSubmit.controller.setPointerDown(true);
+      const b1 = addPair(afterSubmit.controller, 'b');
+      const afterSpec = afterSubmit.controller.sync();
+      afterSubmit.controller.showVerdict(verdictFor(a1.answer.id, 'mt-a'));
+      afterSubmit.controller.verdictPanelRendered(a1.answer.id, size);
+      afterSubmit.controller.setPointerDown(false);
+      const b1Rect = afterSpec.frames[b1.answer.id]!;
+      expect(afterSubmit.fake.state.scrollY).toBe(800 - 24 - (b1Rect.y + b1Rect.h));
+      afterSubmit.controller.dispose();
+
+      // Busy: frame added before submitCheck loses to the arriving verdict.
+      const beforeSubmit = board920x800();
+      const a2 = addNumberPair(beforeSubmit.controller, 'a');
+      const a2Spec = beforeSubmit.controller.sync();
+      beforeSubmit.controller.setAnswerRawNumber(a2.answer.id, '5');
+      beforeSubmit.controller.setAnswerConfidence(a2.answer.id, 'confident');
+      beforeSubmit.controller.setPointerDown(true);
+      addPair(beforeSubmit.controller, 'b');
+      beforeSubmit.controller.sync();
+      expect(beforeSubmit.controller.submitCheck(a2.answer.id, () => {})).toBe(true);
+      beforeSubmit.controller.showVerdict(verdictFor(a2.answer.id, 'mt-a'));
+      beforeSubmit.controller.verdictPanelRendered(a2.answer.id, size);
+      beforeSubmit.controller.setPointerDown(false);
+      const p2 = panelScreenRect(a2Spec.frames[a2.answer.id]!, beforeSubmit.fake.state, size);
+      expect(p2.top).toBeGreaterThanOrEqual(56);
+      expect(p2.bottom).toBeLessThanOrEqual(800);
+      expect(beforeSubmit.fake.state.scrollY).toBeLessThan(0);
+      // Confirm it scrolled for a2's panel (not down to b's answer frame).
+      expect(p2.bottom).toBeGreaterThan(700);
+      beforeSubmit.controller.dispose();
+    });
+
+    it('drops the verdict scroll request on clearVerdict, removal, reset, empty doc, and dispose', () => {
+      const size = { width: 440, height: 180 };
+
+      for (const action of ['clear', 'remove', 'reset', 'empty', 'dispose'] as const) {
+        const { fake, controller } = board920x800();
+        const { answer } = addPair(controller, 'a');
+        controller.sync();
+        const callsBefore = fake.scrollCalls.length;
+
+        controller.setPointerDown(true);
+        controller.showVerdict(verdictFor(answer.id, 'mt-a'));
+        expect(controller.verdictPanelRendered(answer.id, size)).toBe(false);
+
+        if (action === 'clear') {
+          controller.clearVerdict(answer.id);
+        } else if (action === 'remove') {
+          controller.doc.revert({ added: answer });
+          controller.sync();
+        } else if (action === 'reset') {
+          controller.doc.update({
+            id: answer.id,
+            element: { answer: 'mt-new', check: 'freehand' },
+          });
+          controller.sync();
+        } else if (action === 'empty') {
+          controller.doc.clear();
+          controller.sync();
+        } else {
+          controller.dispose();
+        }
+
+        controller.setPointerDown(false);
+        expect(fake.scrollCalls, action).toHaveLength(callsBefore);
+      }
+    });
+
+    it('does not let syncInsets scroll the latest frame back after a verdict scroll', () => {
+      let left = 0;
+      const fake = createViewportFakeHost({
+        width: 920,
+        height: 800,
+        scrollX: 0,
+        scrollY: 0,
+        zoom: 1,
+      });
+      const controller = new BoardController(fake.host, {
+        getInsets: () => ({ left, top: 56 }),
+      });
+      const { answer } = addPair(controller, 'a');
+      controller.sync();
+      const size = { width: 440, height: 180 };
+
+      controller.showVerdict(verdictFor(answer.id, 'mt-a'));
+      expect(controller.verdictPanelRendered(answer.id, size)).toBe(true);
+      const callsAfterVerdict = fake.scrollCalls.length;
+
+      left = 216;
+      expect(controller.syncInsets()).toBe(false);
+      expect(fake.scrollCalls).toHaveLength(callsAfterVerdict);
+    });
   });
 });

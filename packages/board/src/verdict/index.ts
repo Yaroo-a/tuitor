@@ -16,11 +16,13 @@ export {
   computeVerdictPanelRect,
   computeVerdictRegionLayout,
   normalizeVerdictRegion,
+  verdictPanelToSceneRect,
   verdictRegionToContainerRect,
   verdictRegionToSceneRect,
   type ClampedNormalizedRegion,
   type VerdictBadgeAnchor,
   type VerdictPanelRect,
+  type VerdictPanelSize,
   type VerdictRegionLayout,
 } from './geometry';
 export {

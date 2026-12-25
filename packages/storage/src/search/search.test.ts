@@ -1,7 +1,11 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CourseConfig, SearchMaterialHit } from '@tutor/contracts';
 import { openDatabase, type Db } from '../database.js';
 import { CourseRepository } from '../repositories/courses.js';
+import { MaterialFileRepository } from '../repositories/material-files.js';
 import { MaterialRepository, type DocumentInput } from '../repositories/materials.js';
 import { MaterialSearch, type SearchOptions } from './search.js';
 
@@ -238,6 +242,72 @@ describe('search', () => {
     const { courseId, ...contractHit } = hit!;
     expect(courseId).toBe('c1');
     expect(SearchMaterialHit.parse(contractHit)).toEqual(contractHit);
+  });
+
+  it('takes every snippet from its own page', () => {
+    index('notes/other.md', ['попит ЧУЖИЙ курс'], { courseId: 'c2' });
+    index('notes/hidden.md', ['попит ПРИХОВАНИЙ файл']);
+    new MaterialFileRepository(db).upsert({
+      courseId: 'c1',
+      relPath: 'notes/hidden.md',
+      sha256: 'h',
+      kind: 'note',
+    });
+    new MaterialFileRepository(db).setHidden('c1', 'notes/hidden.md', true);
+    index('slides/a.pdf', ['попит альфа', 'попит бета']);
+    index('slides/b.pdf', ['попит гамма']);
+
+    expect(
+      search('попит')
+        .map((hit) => [hit.path, hit.page, hit.snippet])
+        .sort(),
+    ).toEqual([
+      ['slides/a.pdf', 1, 'попит альфа'],
+      ['slides/a.pdf', 2, 'попит бета'],
+      ['slides/b.pdf', 1, 'попит гамма'],
+    ]);
+  });
+
+  it('forgets the vocabulary read inside a transaction that is rolled back', () => {
+    index('slides/a.pdf', ['попит']);
+    expect(() =>
+      db.transaction(() => {
+        index('slides/a.pdf', ['інше']);
+        expect(search('попиту')).toEqual([]);
+        throw new Error('undo');
+      })(),
+    ).toThrow('undo');
+    expect(search('попиту')).toHaveLength(1);
+    db.transaction(() => {
+      index('slides/b.pdf', ['попитом']);
+      expect(search('попиту')).toHaveLength(2);
+    })();
+  });
+
+  it('sees words written by another connection', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tutor-search-'));
+    const file = join(dir, 'tutor.db');
+    const writer = openDatabase({ path: file }).db;
+    const reader = openDatabase({ path: file }).db;
+    try {
+      new CourseRepository(writer).upsertFromConfig(CourseConfig.parse({ id: 'c1', title: 'C' }));
+      const add = (relPath: string, text: string) =>
+        new MaterialRepository(writer).replaceDocument({
+          courseId: 'c1',
+          kind: 'note',
+          relPath,
+          text,
+        });
+      const remote = new MaterialSearch(reader, { isArchived: () => false });
+      add('a.md', 'попит');
+      expect(remote.search('c1', 'попиту').total).toBe(1);
+      add('b.md', 'попитом');
+      expect(remote.search('c1', 'попиту').total).toBe(2);
+    } finally {
+      reader.close();
+      writer.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('reports a title match once per document', () => {

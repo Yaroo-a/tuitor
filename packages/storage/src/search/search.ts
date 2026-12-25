@@ -62,8 +62,12 @@ export class MaterialSearch {
   search(courseId: string, query: string, options: SearchOptions = {}): SearchResult {
     const limit = Math.min(Math.max(Math.trunc(options.limit ?? 10) || 1, 1), 50);
     if (this.deps.isArchived(courseId)) return { results: [], total: 0 };
+    // Inside a caller's transaction the index may hold writes that are later rolled back,
+    // which no change counter shows: nothing read there is kept.
+    const uncommitted = this.db.inTransaction;
     // One read transaction: the vocabulary and the index are seen in the same state.
     return this.db.transaction(() => {
+      this.vocabulary.refresh(uncommitted);
       const groups = matchGroups(this.vocabulary, query, options);
       if (groups.length === 0) return { results: [], total: 0 };
       const all = this.run(courseId, groups, ' AND ', options.kinds, limit);
@@ -114,10 +118,12 @@ export class MaterialSearch {
       if (picked.length < limit) picked.push(row);
     }
 
+    // The CAST matters: better-sqlite3 binds a JS number as REAL, and FTS5 silently ignores
+    // `rowid = <real>`, returning the first match of the whole index instead.
     const details = this.db.prepare(
       `SELECT m.title, snippet(materials_fts, 1, '', '', '…', 32) AS snippet
        FROM materials_fts JOIN materials m ON m.id = materials_fts.rowid
-       WHERE materials_fts MATCH ? AND materials_fts.rowid = ?`,
+       WHERE materials_fts MATCH ? AND materials_fts.rowid = CAST(? AS INTEGER)`,
     );
     const results = picked.map((row): MaterialHit => {
       const { title, snippet } = details.get(match, row.id) as { title: string; snippet: string };

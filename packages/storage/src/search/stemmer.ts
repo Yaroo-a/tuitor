@@ -61,6 +61,8 @@ const ENDINGS = [
   'ь',
 ];
 const MIN_STEM = 3;
+/** «суддя», «життя», «сміття» are not forms of «суд», «жито», «Сміт». */
+const KEEP_DOUBLED = new Set(['судд', 'житт', 'смітт']);
 const REFLEXIVE = /(?<=[втєло]|ти|ть|ла|ли)(ся|сь)$/u;
 
 /** Vowels that drop or change in oblique cases. */
@@ -91,7 +93,7 @@ function ukrainianStems(word: string): string[] {
   if (ending === 'і' && stem.endsWith('ц')) stems.push(alternate(`${stem.slice(0, -1)}к`));
   // A consonant doubled before «я», «ю» is single without the ending: «завдання, завдань»,
   // «стаття, статей», «моделлю, модель». Not before «і», or «цінні» would be «ціна».
-  if (/^(я|ю|ям|ями|ях)$/.test(ending) && stem.at(-1) === stem.at(-2)) {
+  if (/^(я|ю|ям|ями|ях)$/.test(ending) && stem.at(-1) === stem.at(-2) && !KEEP_DOUBLED.has(stem)) {
     stems.push(stem.slice(0, -1));
   }
   return stems;

@@ -40,17 +40,22 @@ export class Vocabulary {
 
   constructor(private readonly db: Db) {}
 
-  /** Call before a query: forget what was read if anything was written since. */
-  refresh(): void {
+  /**
+   * Call before a query: forget what was read if anything was written since. With `uncommitted`
+   * nothing read before or during this query is reused.
+   */
+  refresh(uncommitted: boolean): void {
     this.db.exec(
       `CREATE VIRTUAL TABLE IF NOT EXISTS temp.${VOCAB} USING fts5vocab('main', 'materials_fts', 'row')`,
     );
     // `total_changes` counts our writes, `data_version` those of other connections.
-    const version = [
-      this.db.prepare('SELECT total_changes()').pluck().get(),
-      this.db.pragma('data_version', { simple: true }),
-    ].join(':');
-    if (version === this.version) return;
+    const version = uncommitted
+      ? ''
+      : [
+          this.db.prepare('SELECT total_changes()').pluck().get(),
+          this.db.pragma('data_version', { simple: true }),
+        ].join(':');
+    if (version !== '' && version === this.version) return;
     this.version = version;
     this.ranges.clear();
   }
@@ -117,8 +122,6 @@ export function matchGroups(
     chosen.push(word.slice(0, budget));
     budget -= word.length;
   }
-  vocabulary.refresh();
-
   return chosen.map((tokens, index) => {
     const forms = tokens.map((token) => vocabulary.forms(token));
     const typing = options.asYouType === true && index === chosen.length - 1;

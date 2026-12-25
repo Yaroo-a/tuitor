@@ -9,6 +9,8 @@
 import { redactConfigSecrets, type IpcRequest, type IpcResponse } from '@tutor/contracts';
 import type { BoardCommandBroker } from './board-command-broker.js';
 import { ConfigError, toConfigLoadErrorState, type ConfigStore } from './config-store.js';
+import { unimplementedHintHandlers } from './hint-handlers.js';
+import { unimplementedChatHandlers } from './chat-handlers.js';
 import { unimplementedCourseHandlers } from './course-handlers.js';
 import { IpcError, type InvokeHandlers } from './ipc.js';
 import { LessonHostError } from './lesson-errors.js';
@@ -76,6 +78,7 @@ export function createAppHandlers(deps: AppHandlerDeps): InvokeHandlers {
       assertActiveSession(deps.getActiveSessionId(), request.sessionId);
       return deps.agentPrompt(request);
     },
+    ...unimplementedChatHandlers(),
     'agent:cancel': (request) => {
       assertActiveSession(deps.getActiveSessionId(), request.sessionId);
       return deps.agentCancel(request);
@@ -85,6 +88,7 @@ export function createAppHandlers(deps: AppHandlerDeps): InvokeHandlers {
     'lesson:start': (request) => deps.lessonStart(request),
     'lesson:stop': (request) => deps.lessonStop(request),
     'lesson:check': (request) => deps.lessonCheck(request),
+    ...unimplementedHintHandlers(),
     ...unimplementedCourseHandlers(),
   };
 }

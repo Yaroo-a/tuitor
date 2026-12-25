@@ -27,6 +27,14 @@ import {
   UpdateElementInput,
   UpdateElementResult,
 } from './board.js';
+import {
+  ChatCancelResponse,
+  ChatConversationRequest,
+  ChatEventPayload,
+  ChatResetResponse,
+  ChatSendRequest,
+  ChatSendResponse,
+} from './chat.js';
 import { AppConfigPatch, RedactedAppConfig } from './config.js';
 import {
   CourseArchiveRequest,
@@ -49,6 +57,7 @@ import {
   SourceUpdateRequest,
 } from './course.js';
 import { AppEvent } from './events.js';
+import { LessonHintRequest, LessonHintResponse } from './hint.js';
 import { Confidence } from './learning.js';
 import { LessonId, LessonMode, LessonTemplateId, StageId, Verdict } from './lesson.js';
 import { LessonViewState } from './lesson-view.js';
@@ -387,6 +396,31 @@ export const ipcChannels = {
     request: BoardCommandResultRequest,
     response: BoardCommandResultResponse,
   },
+  'chat:send': {
+    kind: 'invoke',
+    description:
+      'Send a text message of the course chat outside a lesson; the first one opens the conversation.',
+    request: ChatSendRequest,
+    response: ChatSendResponse,
+  },
+  'chat:reset': {
+    kind: 'invoke',
+    description: 'Close a course chat conversation ("new conversation").',
+    request: ChatConversationRequest,
+    response: ChatResetResponse,
+  },
+  'chat:cancel': {
+    kind: 'invoke',
+    description: 'Stop the answer being written in a course chat conversation.',
+    request: ChatConversationRequest,
+    response: ChatCancelResponse,
+  },
+  'chat:event': {
+    kind: 'push',
+    description: 'Text, end of turn with file references, or closing of a course chat.',
+    request: ChatEventPayload,
+    response: null,
+  },
   'lesson:start': {
     kind: 'invoke',
     description: 'Start a lesson for a configured course and open its ACP session (M1).',
@@ -405,6 +439,13 @@ export const ipcChannels = {
       'Submit an answer for checking. Structured answers are checked by code; freehand snapshots are attached by main.',
     request: LessonCheckRequest,
     response: LessonCheckResponse,
+  },
+  'lesson:hint': {
+    kind: 'invoke',
+    description:
+      'Open the next hint of the current task. Levels open one by one; no reference answer or rubric.',
+    request: LessonHintRequest,
+    response: LessonHintResponse,
   },
   'lesson:state': {
     kind: 'push',

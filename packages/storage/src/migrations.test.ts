@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { LATEST_SCHEMA_VERSION } from '@tutor/contracts';
+import { LATEST_SCHEMA_VERSION, MIGRATIONS } from '@tutor/contracts';
 import { openDatabase, type Db } from './database.js';
 import { loadMigrations, migrate } from './migrations.js';
 
@@ -20,7 +20,7 @@ describe('migrate', () => {
     const res = migrate(d);
     expect(res.from).toBe(0);
     expect(res.to).toBe(LATEST_SCHEMA_VERSION);
-    expect(res.applied).toEqual([1]);
+    expect(res.applied).toEqual(MIGRATIONS.map((m) => m.version));
     expect(d.pragma('user_version', { simple: true })).toBe(LATEST_SCHEMA_VERSION);
   });
 
@@ -51,10 +51,15 @@ describe('migrate', () => {
     const good = loadMigrations();
     const bad = [
       ...good,
-      { version: 2, name: 'broken', filename: '0002_broken.sql', sql: 'CREATE TABLE t(x); BOOM;' },
+      {
+        version: good.length + 1,
+        name: 'broken',
+        filename: 'broken.sql',
+        sql: 'CREATE TABLE t(x); BOOM;',
+      },
     ];
     expect(() => migrate(d, bad)).toThrow();
-    expect(d.pragma('user_version', { simple: true })).toBe(1);
+    expect(d.pragma('user_version', { simple: true })).toBe(good.length);
     expect(d.prepare("SELECT 1 FROM sqlite_schema WHERE name = 't'").get()).toBeUndefined();
   });
 

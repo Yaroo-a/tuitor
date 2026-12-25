@@ -64,10 +64,10 @@
 | CONTRACT-12 | Chat outside a lesson | architect | M2 | S | CONTRACT-10 | done | tuitor#37 |
 | CONTRACT-13 | Hint request | architect | M2 | S | CONTRACT-10 | done | tuitor#38 |
 | CONTRACT-14 | Moodle connection channels | architect | M2 | S | CONTRACT-11, INGEST-02 | todo |  |
-| CONTRACT-15 | Language settings | architect | M2 | S | CONTRACT-10 | in-progress | architect → task/CONTRACT-15-language-settings |
+| CONTRACT-15 | Language settings | architect | M2 | S | CONTRACT-10 | review | tuitor#44 |
 | SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | todo |  |
 | SHELL-10 | Course and source service | architect | M2 | M | CONTRACT-11, SHELL-03 | done | tuitor#42 |
-| SHELL-13 | Course service follow-ups | architect | M2 | S | SHELL-10 | todo |  |
+| SHELL-13 | Course service follow-ups | architect | M2 | S | SHELL-10 | in-progress | architect → task/SHELL-13-course-service-followups |
 | SHELL-11 | Course chat host | architect | M2 | M | CONTRACT-12, AGENT-06 | todo |  |
 | SHELL-12 | Lesson state push | architect | M2 | S | CONTRACT-10, LESSON-02, LESSON-03 | todo |  |
 | BOARD-15 | Board chrome for the lesson mockup | board-engine | M2 | M | BOARD-14, CONTRACT-10 | in-progress | Antigravity |

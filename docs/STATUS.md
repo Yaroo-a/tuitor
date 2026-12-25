@@ -77,7 +77,7 @@
 | AGENT-07 | Context economy | agent-bridge | M2 | M | AGENT-01, LESSON-02 | todo |  |
 | AGENT-08 | Usage, limits, resume, Codex | agent-bridge | M2 | M | AGENT-02, BOARD-12, LESSON-04 | todo |  |
 | STORE-02 | FTS index + search API | data-ingest | M2 | M | STORE-01, INGEST-01 | todo |  |
-| INGEST-01 | PDF & pptx processing | data-ingest | M2 | M | STORE-01 | in-progress | data-ingest → task/INGEST-01-pdf-pptx |
+| INGEST-01 | PDF & pptx processing | data-ingest | M2 | M | STORE-01 | review | tuitor#34 |
 | INGEST-02 | Moodle session | data-ingest | M2 | M | STORE-01, SHELL-04 | todo |  |
 | INGEST-03 | Moodle incremental sync: files & links | data-ingest | M2 | M | INGEST-02 | todo |  |
 | INGEST-04 | Moodle assignments & exam dates | data-ingest | M2 | S | INGEST-03 | todo |  |
@@ -93,7 +93,7 @@
 | UI-04 | Home screen | ui-pet | M2 | M | UI-15, INGEST-03, SHELL-10 | todo |  |
 | UI-05 | Settings + Moodle relogin + sync | ui-pet | M2 | M | UI-15, SHELL-04, INGEST-02 | todo |  |
 | UI-06 | Materials & lesson history | ui-pet | M2 | M | UI-16, STORE-02, LESSON-04 | todo |  |
-| UI-15 | App shell and navigation | ui-pet | M2 | M | UI-14 | review | tuitor#33 |
+| UI-15 | App shell and navigation | ui-pet | M2 | M | UI-14 | in-progress | tuitor#33: виправлення після ревʼю |
 | UI-16 | Course page | ui-pet | M2 | S | UI-04 | todo |  |
 | UI-17 | New course wizard | ui-pet | M2 | M | UI-04, SHELL-10, INGEST-03, INGEST-04, INGEST-06 | todo |  |
 | UI-18 | Sources tab and new materials | ui-pet | M2 | M | UI-16, SHELL-10, INGEST-05, INGEST-06 | todo |  |

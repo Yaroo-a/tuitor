@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
+import { Icon, type IconName } from '../icons/icon';
 import { cn } from '../lib';
+import { buttonVariants } from './button';
 
 export interface MenuProps {
   /** Accessible name of the button and of the menu. */
@@ -8,6 +10,8 @@ export interface MenuProps {
   /** Visible content of the button. */
   trigger: ReactNode;
   triggerClassName?: string;
+  /** Tooltip of a button that shows only an icon. */
+  title?: string;
   /** Extra text for screen readers about the button (e.g. that something needs attention). */
   description?: string | undefined;
   /** Lines above the items that are read but cannot be chosen. */
@@ -25,6 +29,7 @@ export function Menu({
   label,
   trigger,
   triggerClassName,
+  title,
   description,
   header,
   children,
@@ -96,12 +101,12 @@ export function Menu({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-label={label}
+        title={title}
         aria-describedby={description === undefined ? undefined : descriptionId}
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          'cursor-pointer border border-line text-body text-fg-muted transition-colors',
-          'hover:bg-surface-2 hover:text-fg',
-          'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+          buttonVariants({ variant: 'ghost', size: 'icon' }),
+          open && 'bg-leaf text-leaf-fg',
           triggerClassName,
         )}
       >
@@ -113,9 +118,9 @@ export function Menu({
         </span>
       )}
       {open && (
-        <div className="absolute top-full right-0 z-20 mt-pad-xs w-menu rounded-tt bg-surface p-pad-xs text-fg shadow-tt">
+        <div className="absolute top-full right-0 z-20 mt-pad-xs min-w-menu rounded-tt-lg bg-surface p-pad-xs text-fg shadow-float">
           {header !== undefined && header !== null && (
-            <div id={headerId} className="mb-pad-xs border-b border-line p-pad text-small">
+            <div id={headerId} className="mb-pad-xs border-b border-line px-pad-x py-pad">
               {header}
             </div>
           )}
@@ -140,10 +145,13 @@ export interface MenuItemProps {
   onSelect: () => void;
   /** Makes it one of a radio group. */
   checked?: boolean;
+  icon?: IconName;
+  /** For an action that cannot be undone. */
+  danger?: boolean;
   children: ReactNode;
 }
 
-export function MenuItem({ onSelect, checked, children }: MenuItemProps) {
+export function MenuItem({ onSelect, checked, icon, danger = false, children }: MenuItemProps) {
   return (
     <button
       type="button"
@@ -152,12 +160,16 @@ export function MenuItem({ onSelect, checked, children }: MenuItemProps) {
       tabIndex={-1}
       onClick={onSelect}
       className={cn(
-        'flex w-full cursor-pointer items-center gap-gap rounded-tt-sm p-pad text-left text-body',
-        'hover:bg-surface-2 focus:bg-surface-2 focus-visible:outline-2 focus-visible:outline-ring',
+        'flex w-full cursor-pointer items-center gap-pad-x rounded-tt-sm px-pad-x py-pad text-left',
+        'font-control text-body focus-ring',
+        danger
+          ? 'text-danger hover:bg-sunken focus:bg-sunken'
+          : 'hover:bg-leaf hover:text-leaf-fg focus:bg-leaf focus:text-leaf-fg',
       )}
     >
-      {checked !== undefined && <span aria-hidden="true">{checked ? '◉' : '○'}</span>}
+      {icon !== undefined && <Icon name={icon} />}
       {children}
+      {checked === true && <Icon name="check" size="sm" className="ml-auto" />}
     </button>
   );
 }

@@ -430,6 +430,9 @@ importers:
       '@tutor/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@tutor/pet':
+        specifier: workspace:*
+        version: link:../pet
       class-variance-authority:
         specifier: 0.7.1
         version: 0.7.1

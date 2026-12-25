@@ -1,23 +1,36 @@
-// Fake `window.tutor` for the evidence run: two made-up courses and a lesson that only starts.
+// Fake `window.tutor` for the evidence run: two made-up courses, a lesson that only starts and a
+// made-up answer to a message. The address chooses the courses: `#no-courses` or a long title.
 // Not the product preload; used only by capture-evidence.mjs.
 const { contextBridge } = require('electron');
 
-// The layout check passes a long course title in the address.
 const title = decodeURIComponent(globalThis.location?.hash.slice(1) ?? '') || 'Перший курс';
+const listeners = [];
 const config = {
   theme: 'light',
   provider: 'antigravity',
   hotkeys: { check: 'CommandOrControl+Enter' },
-  courses: [
-    { id: 'c1', title, manualDeadlines: [] },
-    { id: 'c2', title: 'Другий курс', manualDeadlines: [] },
-  ],
+  courses:
+    title === 'no-courses'
+      ? []
+      : [
+          { id: 'c1', title, manualDeadlines: [] },
+          { id: 'c2', title: 'Другий курс', manualDeadlines: [] },
+        ],
 };
 contextBridge.exposeInMainWorld('tutor', {
   platform: process.platform,
-  invoke: (channel) =>
-    Promise.resolve(
+  invoke: (channel) => {
+    if (channel === 'agent:prompt') {
+      const text = 'Ні. Покупець дивиться лише на ціну, його готовність платити **не змінилась**.';
+      const event = { type: 'text_delta', text };
+      setTimeout(() => listeners.forEach((l) => l({ sessionId: 'session', event })), 100);
+    }
+    return Promise.resolve(
       channel === 'lesson:start' ? { lessonId: 'lesson', sessionId: 'session' } : config,
-    ),
-  on: () => () => {},
+    );
+  },
+  on: (channel, listener) => {
+    if (channel === 'agent:event') listeners.push(listener);
+    return () => {};
+  },
 });

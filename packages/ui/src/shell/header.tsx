@@ -1,10 +1,11 @@
 import type { ProviderId, ThemeMode } from '@tutor/contracts';
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
+import { Menu, MenuItem } from '../components/menu';
+import { Icon, type IconName } from '../icons/icon';
 import { cn } from '../lib';
 import { useTheme } from '../theme/use-theme';
 import type { AgentStatus, ConnectionState } from './connection-store';
-import { Menu, MenuItem } from './menu';
 import { CHROME_ATTRIBUTE } from './use-board-keys';
 
 const THEME_LABELS: Record<ThemeMode, string> = {
@@ -12,6 +13,7 @@ const THEME_LABELS: Record<ThemeMode, string> = {
   light: 'Світла',
   dark: 'Темна',
 };
+const THEME_ICONS: Record<ThemeMode, IconName> = { system: 'monitor', light: 'sun', dark: 'moon' };
 const THEME_ORDER: readonly ThemeMode[] = ['system', 'light', 'dark'];
 
 const PROVIDER_LABELS: Record<ProviderId, string> = {
@@ -38,29 +40,38 @@ export interface Crumb {
 }
 
 export function Breadcrumb({ crumbs }: { crumbs: readonly Crumb[] }) {
-  const alone = crumbs.length === 1;
   return (
     <nav aria-label="Шлях" className="min-w-crumbs flex-1">
-      <ol className={cn('flex min-w-0 items-center gap-gap', alone ? 'text-title' : 'text-path')}>
+      <ol className="flex min-w-0 items-center gap-gap text-body text-fg-muted">
         {crumbs.map((crumb, index) => (
           <Fragment key={crumb.label + String(index)}>
             {index > 0 && (
-              <li aria-hidden="true" className="text-fg-muted">
-                ›
+              <li aria-hidden="true">
+                <Icon name="chevron-right" size="sm" />
               </li>
             )}
-            <li className={cn('truncate', index === 0 || crumb.keep ? 'shrink-0' : 'min-w-0')}>
+            <li
+              className={cn(
+                'truncate',
+                index === 0 || crumb.keep ? 'shrink-0' : 'min-w-0',
+                index === 0 && 'font-brand text-brand text-fg',
+              )}
+            >
               {crumb.onSelect ? (
                 <button
                   type="button"
                   onClick={crumb.onSelect}
                   title={crumb.label}
-                  className="max-w-full cursor-pointer truncate rounded-tt-sm hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                  className="max-w-full cursor-pointer truncate rounded-tt-sm focus-ring hover:text-fg hover:underline"
                 >
                   {crumb.label}
                 </button>
               ) : (
-                <span aria-current="page" title={crumb.label}>
+                <span
+                  aria-current="page"
+                  title={crumb.label}
+                  className={cn(index > 0 && 'font-title text-fg')}
+                >
                   {crumb.label}
                 </span>
               )}
@@ -73,11 +84,15 @@ export function Breadcrumb({ crumbs }: { crumbs: readonly Crumb[] }) {
 }
 
 export function ThemeMenu() {
-  const { mode, setMode } = useTheme();
+  const { mode, resolved, setMode } = useTheme();
   return (
-    <Menu label="Тема" trigger="тема" triggerClassName="h-control-lg rounded-tt px-pad-x-lg">
+    <Menu
+      label="Тема"
+      title="Тема"
+      trigger={<Icon name={resolved === 'dark' ? 'moon' : 'sun'} size="lg" />}
+    >
       {THEME_ORDER.map((m) => (
-        <MenuItem key={m} checked={mode === m} onSelect={() => setMode(m)}>
+        <MenuItem key={m} icon={THEME_ICONS[m]} checked={mode === m} onSelect={() => setMode(m)}>
           {THEME_LABELS[m]}
         </MenuItem>
       ))}
@@ -90,7 +105,7 @@ function Status({ attention, children }: { attention: boolean; children: ReactNo
     <p className="flex items-center gap-gap py-pad-xs">
       <span
         aria-hidden="true"
-        className={cn('size-dot shrink-0 rounded-full', attention ? 'bg-warn' : 'bg-line')}
+        className={cn('size-dot shrink-0', attention ? 'bg-warn' : 'bg-line')}
       />
       {children}
     </p>
@@ -124,7 +139,7 @@ export function MeMenu({
     <Menu
       label="Я"
       description={attention ? 'Є підключення, що потребує уваги' : undefined}
-      triggerClassName="relative size-control-lg rounded-full"
+      triggerClassName="relative rounded-full bg-leaf font-title text-leaf-fg hover:bg-leaf hover:text-leaf-fg"
       trigger={
         <>
           Я
@@ -132,14 +147,16 @@ export function MeMenu({
             <span
               aria-hidden="true"
               data-testid="attention-mark"
-              className="absolute top-0 right-0 size-dot rounded-full bg-warn"
+              className="absolute top-0 right-0 size-dot bg-warn"
             />
           )}
         </>
       }
       header={header}
     >
-      <MenuItem onSelect={onSettings}>Налаштування</MenuItem>
+      <MenuItem icon="settings-2" onSelect={onSettings}>
+        Налаштування
+      </MenuItem>
     </Menu>
   );
 }
@@ -167,7 +184,7 @@ export function Header({
   return (
     <header
       {...{ [CHROME_ATTRIBUTE]: '' }}
-      className="flex h-header shrink-0 items-center gap-pad-x-lg border-b-header border-line-header px-pad-x-lg"
+      className="flex h-header shrink-0 items-center gap-gap pr-pad-x-lg pl-page"
     >
       {children}
       {progress !== undefined && <div data-testid="progress-slot">{progress}</div>}

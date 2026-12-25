@@ -1,9 +1,11 @@
-// Functional chat only: minimal neutral look from the tokens, no decisions about placement
-// (QUESTIONS п.20: the human designs the screen). It fills whatever slot it is put into.
+// The chat of the right column. It fills whatever slot it is put into. The tutor speaks without
+// a bubble; the student's words are blue, as everything the student does.
 import { MAX_RENDERER_PROMPT_TEXT_CHARS } from '@tutor/contracts';
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { Button } from '../components/button';
+import { Card } from '../components/card';
+import { Icon } from '../icons/icon';
 import { cn } from '../lib';
 import { getTutorApi, type TutorApi } from '../theme/bridge';
 import { ChatStore, type ChatItem, type ToolStatus } from './chat-store';
@@ -34,7 +36,7 @@ function Item({ item }: { item: ChatItem }) {
   switch (item.kind) {
     case 'user':
       return (
-        <div className="rounded-tt bg-surface-2 p-pad whitespace-pre-wrap break-words">
+        <div className="max-w-bubble self-end rounded-tt-lg rounded-br-none bg-student-soft px-pad-x-lg py-pad whitespace-pre-wrap break-words">
           {item.text}
         </div>
       );
@@ -43,7 +45,7 @@ function Item({ item }: { item: ChatItem }) {
     case 'tool':
       return (
         <details className="text-small text-fg-muted" data-testid="tool-call">
-          <summary className="cursor-pointer">
+          <summary className="cursor-pointer rounded-tt-sm focus-ring">
             {item.name} · {TOOL_STATUS[item.status]}
           </summary>
           <div className="p-pad whitespace-pre-wrap break-words">
@@ -98,7 +100,7 @@ export function ChatPanel({
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-gap p-pad text-body">
+    <div className="flex h-full min-h-0 flex-col text-chat">
       <div
         ref={log}
         role="log"
@@ -106,7 +108,7 @@ export function ChatPanel({
         aria-live="polite"
         aria-busy={state.busy}
         tabIndex={0}
-        className="flex min-h-0 flex-1 flex-col gap-gap overflow-y-auto"
+        className="flex min-h-0 flex-1 flex-col gap-pad-x overflow-y-auto px-chat py-pad-x outline-offset-[-2px] focus-ring"
         onScroll={(e) => {
           const el = e.currentTarget;
           following.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_THRESHOLD;
@@ -118,7 +120,7 @@ export function ChatPanel({
       </div>
 
       {state.queue.length > 0 && (
-        <ul aria-label="Черга повідомлень" className="flex flex-col gap-gap text-small">
+        <ul aria-label="Черга повідомлень" className="flex flex-col px-chat text-small">
           {state.queue.map((message) => (
             <li key={message.id} className="flex items-center gap-gap text-fg-muted">
               <span className="min-w-0 flex-1 truncate">У черзі: {message.text}</span>
@@ -130,46 +132,56 @@ export function ChatPanel({
         </ul>
       )}
       {state.sendError !== null && (
-        <div role="alert" className="flex items-center gap-gap text-small">
+        <Card role="alert" tone="warn" className="mx-chat mb-gap flex-row items-center text-small">
           <span className="min-w-0 flex-1 break-words">Не надіслано: {state.sendError}</span>
           <Button size="sm" disabled={inactive || state.sessionEnded} onClick={() => store.retry()}>
             Повторити
           </Button>
-        </div>
+        </Card>
       )}
 
-      <form className="flex flex-col gap-gap" onSubmit={submit}>
+      <form className="flex flex-col gap-gap px-pad-x-lg pt-gap pb-pad-x-lg" onSubmit={submit}>
         {/* During a lesson never disabled: a question can be written during an answer,
             animation or check. Without one there is nowhere to send it. */}
         {inactive && (
-          <p id={reasonId} className="text-small text-fg-muted">
+          <p id={reasonId} className="px-pad-xs text-small text-fg-muted">
             {inactiveReason}
           </p>
         )}
-        <textarea
-          aria-label="Повідомлення"
-          placeholder="Напиши питання"
-          rows={2}
-          maxLength={MAX_RENDERER_PROMPT_TEXT_CHARS}
-          value={draft}
-          disabled={inactive}
-          aria-describedby={inactive ? reasonId : undefined}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={onKeyDown}
+        {state.busy && (
+          <Button className="self-start" onClick={() => store.cancel()}>
+            <Icon name="square" size="sm" />
+            Зупинити
+          </Button>
+        )}
+        <div
           className={cn(
-            'w-full resize-none rounded-tt bg-surface-2 p-pad text-fg placeholder:text-fg-muted',
-            'disabled:opacity-50',
-            'focus-visible:outline-2 focus-visible:outline-ring',
+            'flex items-end gap-gap rounded-tt-lg p-pad shadow-field',
+            'has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-ring',
+            inactive ? 'bg-sunken' : 'bg-surface',
           )}
-        />
-        <div className="flex justify-end gap-gap">
-          {state.busy && (
-            <Button size="sm" onClick={() => store.cancel()}>
-              Зупинити
-            </Button>
-          )}
-          <Button type="submit" variant="primary" size="sm" disabled={inactive || !draft.trim()}>
-            {state.busy ? 'У чергу' : 'Надіслати'}
+        >
+          <textarea
+            aria-label="Повідомлення"
+            placeholder="Напиши питання"
+            rows={2}
+            maxLength={MAX_RENDERER_PROMPT_TEXT_CHARS}
+            value={draft}
+            disabled={inactive}
+            aria-describedby={inactive ? reasonId : undefined}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={onKeyDown}
+            className="min-w-0 flex-1 resize-none bg-transparent px-pad text-fg outline-none placeholder:text-fg-muted disabled:text-fg-muted"
+          />
+          <Button
+            type="submit"
+            variant="primary"
+            size="icon"
+            aria-label={state.busy ? 'У чергу' : 'Надіслати'}
+            title={state.busy ? 'У чергу (Enter)' : 'Надіслати (Enter)'}
+            disabled={inactive || !draft.trim()}
+          >
+            <Icon name="arrow-up" />
           </Button>
         </div>
       </form>

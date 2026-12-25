@@ -16,7 +16,7 @@ const SIZES = [
   [1600, 900],
 ];
 
-app.whenReady().then(async () => {
+async function main() {
   const win = new BrowserWindow({
     show: false,
     width: 1280,
@@ -25,7 +25,7 @@ app.whenReady().then(async () => {
       preload: join(__dirname, 'evidence-preload.cjs'),
       contextIsolation: true,
       sandbox: true,
-      offscreen: true, // software-rendered frames: capturePage works with no display
+      offscreen: { deviceScaleFactor: Number(process.env.TUTOR_EVIDENCE_SCALE) }, // software-rendered frames: capturePage works with no display
     },
   });
   const errors = [];
@@ -36,7 +36,7 @@ app.whenReady().then(async () => {
   /** Clicks the first button or menu item with this name that can be clicked. */
   const click = async (name) => {
     await run(`[...document.querySelectorAll('button')]
-      .find((b) => (b.getAttribute('aria-label') ?? b.textContent).replace(/^[◉○]/, '') ===
+      .find((b) => (b.getAttribute('aria-label') ?? b.textContent).trim() ===
         ${JSON.stringify(name)} && !b.closest('[inert]')).click()`);
     await sleep(400);
   };
@@ -82,12 +82,20 @@ app.whenReady().then(async () => {
         await shot(`${tag}-4-menu`);
         await click('Налаштування');
         await shot(`${tag}-5-settings`);
-        await click('← Головна');
+        await click('Головна');
         await click('Відкрити дошку');
       }
     }
     await size(1100, 700);
     await click('Почати урок');
+    await run(`document.querySelector('textarea[aria-label="Повідомлення"]').focus()`);
+    await win.webContents.insertText('А попит теж зсувається?');
+    await click('Надіслати');
+    await sleep(500);
+    for (const name of Object.keys(THEMES)) {
+      await theme(name);
+      await shot(`${name}-1100x700-9-chat`);
+    }
     await click('Тема');
     await shot('dark-1100x700-6-theme-menu');
     await click('Тема');
@@ -97,7 +105,28 @@ app.whenReady().then(async () => {
     // Narrower than the supported width: the column folds by itself.
     await size(1000, 700);
     await shot('dark-1000x700-8-narrow');
+    await win.loadFile(html, { hash: 'no-courses' });
+    win.webContents.reload();
+    await sleep(2500);
+    await click('Tutor AI');
+    for (const [name, width, height] of [
+      ['light', 1600, 900],
+      ['dark', 1100, 700],
+    ]) {
+      await size(width, height);
+      await theme(name);
+      await shot(`${name}-${width}x${height}-10-no-courses`);
+    }
   }
   console.log('EVIDENCE', JSON.stringify({ out, saved, errors }));
   app.quit();
-});
+}
+
+app
+  .whenReady()
+  .then(main)
+  .catch((error) => {
+    // Without this a failed step would leave the hidden window open.
+    console.error(error);
+    app.exit(1);
+  });

@@ -1,9 +1,15 @@
 import { clsx, type ClassValue } from 'clsx';
 import { extendTailwindMerge } from 'tailwind-merge';
 
-/** Our font sizes (styles.css): without them `text-small` is taken for a colour and drops one. */
+/** Our names from styles.css: without them `text-small` is taken for a colour and drops one. */
 const twMerge = extendTailwindMerge({
-  extend: { theme: { text: ['body', 'small', 'path', 'title'] } },
+  extend: {
+    theme: {
+      text: ['title', 'heading', 'brand', 'chat', 'body', 'small'],
+      shadow: ['float', 'outline', 'field', 'invalid', 'hero'],
+      radius: ['tt-sm', 'tt', 'tt-lg', 'card', 'dialog'],
+    },
+  },
 });
 
 /** Joins class names and resolves conflicting Tailwind utilities. */

@@ -1,0 +1,63 @@
+/*
+ * Pixel art. `--px` is the CSS size of one art pixel, set by the components from
+ * pixel-scale.ts so that it is a whole number of physical pixels. No transforms and no
+ * percentages of an art size here: they would put the art between physical pixels.
+ */
+@layer components {
+  .tt-scene {
+    position: relative;
+    flex: none;
+    overflow: hidden;
+    background: linear-gradient(var(--tt-sky) calc(100% - 5 * var(--px)), var(--tt-bg) 0);
+  }
+  .tt-bed {
+    position: relative;
+    overflow: hidden;
+  }
+  .tt-landscape {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    display: block;
+    max-width: none;
+    shape-rendering: crispEdges;
+  }
+  .tt-pet {
+    position: absolute;
+    /* the feet stand on the grass, not on its upper edge */
+    bottom: calc(5 * var(--px));
+    background-repeat: no-repeat;
+    background-position: 0 0;
+    image-rendering: pixelated;
+  }
+  .tt-plant {
+    display: block;
+    flex: none;
+    max-width: none;
+    shape-rendering: crispEdges;
+  }
+  .tt-art-star {
+    fill: var(--tt-star);
+  }
+  .tt-art-cloud {
+    fill: var(--tt-cloud);
+  }
+  .tt-art-far {
+    fill: var(--tt-far);
+  }
+  .tt-art-near {
+    fill: var(--tt-near);
+  }
+  .tt-art-bush {
+    fill: var(--tt-bush);
+  }
+  .tt-art-soil {
+    fill: var(--tt-soil);
+  }
+  .tt-art-ground {
+    fill: var(--tt-ground);
+  }
+  .tt-art-edge {
+    fill: var(--tt-edge);
+  }
+}

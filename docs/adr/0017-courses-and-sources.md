@@ -24,14 +24,14 @@
 - **Звіт синку** будує `capSyncReport()`: списки обрізаються до 2000, решта рахується в `omitted`. Імʼя пропущеного файлу — `SourceFileName` (будь-які символи, але не абсолютний шлях), причина `unsupported_name` для імен, з яких `toMaterialPath` не робить шляху.
 - **Посилання** зберігається нормалізованим (`URL.href`), перевірка логіна й пароля йде по цій формі.
 - **Гранти** одноразові й живуть, доки працює застосунок. Відмови каналів — `CourseErrorCode`: `unknown_course`, `unknown_source`, `unknown_material`, `invalid_grant` (чужий чи вже використаний), `course_limit`.
-- **БД:** рядки `MaterialFileRow`, `MaterialSourceRow`, `SourceStateRow` описані, міграцію `0002` робить STORE разом із реєстрацією в `MIGRATIONS` і `dbRowSchemas`.
+- **БД:** рядки `MaterialFileRow`, `MaterialSourceRow`, `SourceStateRow` описані, міграція `0002_sources.sql` (SHELL-10) зареєстрована в `MIGRATIONS` і `dbRowSchemas`. `material_sources` посилається на `material_files` із перевіркою при commit. `sync_state` має `source_id` у ключі: старі записи Moodle дістають `moodle` (так само називає джерело `courseSources()`), записи без джерела — порожній рядок.
 
 ## Наслідки
 
-- **STORE-02 / INGEST-06:** міграція `0002`; `toMaterialPath` для кожного шляху; прихований матеріал не повертається пошуком.
+- **STORE-02 / INGEST-06:** `toMaterialPath` для кожного шляху; прихований матеріал не повертається пошуком.
 - **Приватні адреси** (`localhost`, `169.254.*`, `[::1]`, приватні мережі) контракт не відсіює: їх блокує main під час завантаження (INGEST-06), перевіряючи адресу після DNS і кожне перенаправлення.
 - **SHELL-10** (обовʼязково): після `course:create` і `course:update` одразу оновлювати рядок `courses` (`syncCoursesFromConfig`), а не лише на старті, інакше зовнішні ключі `0002` впадуть; відмови з `CourseErrorCode`.
-- **STORE:** `sync_state` не має `source_id`: у `0002` додати його в ключ, інакше два Moodle-джерела ділитимуть записи.
+- **STORE:** рядки `sync_state` пишуться із `source_id`, інакше два Moodle-джерела ділитимуть записи.
 - **SHELL-10:** обробники замість заглушок; `migrateCourseConfig` під час запису; гранти й `grantDroppedFiles` у preload; `id` курсу й джерела генерує main; символічні посилання не виводять за межі папки.
 - **INGEST-02…05:** читати джерела через `courseSources()`, не `moodleCourseId`.
 - **UI-04, UI-16…18:** лише ці канали; курси для списку — `course:list`.

@@ -32,17 +32,23 @@ import {
   buildCheckPayload,
   buildNumberAnswerValue,
   canSubmitAnswer,
+  canSubmitAnswerWithoutConfidence,
   closedShapeOutlineInRect,
   createEmptyAnswerState,
+  frameHitsClosedLineInterior,
+  isClosedLine,
   isClosedShapeType,
   isElementInFrameSnapshot,
+  isFillVisible,
   parseAnswerNumber,
   reconcileAnswerStates,
   strokeInkInRect,
   type AnswerCheckPayload,
   type AnswerFrameState,
+  type AnswerStatus,
   type FrameBounds,
   type OnCheckCallback,
+  type SubmitCheckOptions,
 } from './answer';
 import {
   CurveAnimator,
@@ -82,6 +88,9 @@ import {
 } from './verdict';
 
 export const SNAPSHOT_SCALE = 2;
+
+/** Default Excalidraw canvas background colour (inverted automatically in dark theme). */
+export const DEFAULT_CANVAS_BACKGROUND = '#ffffff';
 
 /**
  * How long a frame refuses a second submit when `onCheck` returns nothing: without a promise or
@@ -257,6 +266,8 @@ export class BoardController {
   /** Last observed `appState.editingTextElement` state (used to refresh «Перевір» gating). */
   private wasEditingText = false;
   private readonly answerListeners = new Set<() => void>();
+  /** Cached `answerStatus(frameId?)` snapshots so `useSyncExternalStore` sees stable references. */
+  private readonly answerStatusCache = new Map<string, AnswerStatus | null>();
   /** The frame the student interacted with last, see `submitCheck`. */
   private activeAnswerFrameId: string | null = null;
   /** Frames submitted and not touched since. */
@@ -500,10 +511,15 @@ export class BoardController {
             el.frameId === frameId ||
             (el.frameId === null &&
               rects.some((rect) =>
-                el.type === 'freedraw' || el.type === 'line' || el.type === 'arrow'
+                el.type === 'freedraw' || el.type === 'arrow'
                   ? strokeInkInRect(el, rect)
-                  : bboxOverlapsRect(el, rect) ||
-                    (isClosedShapeType(el.type) && closedShapeOutlineInRect(el, rect)),
+                  : el.type === 'line'
+                    ? strokeInkInRect(el, rect) ||
+                      (isClosedLine(el) &&
+                        isFillVisible(el) &&
+                        frameHitsClosedLineInterior(el, rect))
+                    : bboxOverlapsRect(el, rect) ||
+                      (isClosedShapeType(el.type) && closedShapeOutlineInRect(el, rect)),
               ));
           if (belongs) excludeId(el.id);
         }
@@ -550,6 +566,11 @@ export class BoardController {
     }
     for (const id of [...this.sentAnswerFrames]) {
       if (!this.answerIds.has(id) || reset.includes(id)) this.sentAnswerFrames.delete(id);
+    }
+    for (const key of [...this.answerStatusCache.keys()]) {
+      if (key.startsWith('id:') && !this.answerIds.has(key.slice(3))) {
+        this.answerStatusCache.delete(key);
+      }
     }
     const active = this.activeAnswerFrameId;
     if (
@@ -945,6 +966,7 @@ export class BoardController {
     this.voidCheckTimers.clear();
     this.submittedFingerprints.clear();
     this.submittedChecks.clear();
+    this.answerStatusCache.clear();
     this.animator.dispose();
   }
 
@@ -1194,7 +1216,7 @@ export class BoardController {
     const prev = this.answerStates.get(frameId) ?? createEmptyAnswerState();
     if (prev.confidence === confidence) return;
     this.answerStates.set(frameId, { ...prev, confidence });
-    this.markInteraction(frameId);
+    this.setActiveAnswerFrame(frameId);
     this.notifyAnswers();
   }
 
@@ -1215,7 +1237,7 @@ export class BoardController {
       value,
     });
     if (prev.rawNumber !== raw) this.markVerdictStale(frameId);
-    this.markInteraction(frameId);
+    this.setActiveAnswerFrame(frameId);
     this.notifyAnswers();
   }
 
@@ -1242,7 +1264,7 @@ export class BoardController {
     if (prevDir !== value || (prev.value !== null && prev.value.check !== 'direction')) {
       this.markVerdictStale(frameId);
     }
-    this.markInteraction(frameId);
+    this.setActiveAnswerFrame(frameId);
     this.notifyAnswers();
   }
 
@@ -1269,7 +1291,7 @@ export class BoardController {
     if (prevOpt !== optionId || (prev.value !== null && prev.value.check !== 'choice')) {
       this.markVerdictStale(frameId);
     }
-    this.markInteraction(frameId);
+    this.setActiveAnswerFrame(frameId);
     this.notifyAnswers();
   }
 
@@ -1306,7 +1328,7 @@ export class BoardController {
             },
       );
       this.markVerdictStale(frameId);
-      this.markInteraction(frameId);
+      this.setActiveAnswerFrame(frameId);
     }
     this.notifyAnswers();
   }
@@ -1320,9 +1342,17 @@ export class BoardController {
    * becomes the frame `submitCheck()` sends without an explicit id.
    */
   markInteraction(frameId: string): void {
-    if (!asAnswerPrimitive(this.doc.get(frameId))) return;
+    // Focus alone moves the target of `answerStatus()`, so host subscribers must hear about it.
+    if (this.setActiveAnswerFrame(frameId)) this.notifyAnswers();
+  }
+
+  /** `markInteraction` without the notification; returns whether the active frame changed. */
+  private setActiveAnswerFrame(frameId: string): boolean {
+    if (!asAnswerPrimitive(this.doc.get(frameId))) return false;
+    const changed = this.activeAnswerFrameId !== frameId;
     this.activeAnswerFrameId = frameId;
     this.sentAnswerFrames.delete(frameId);
+    return changed;
   }
 
   /**
@@ -1330,6 +1360,7 @@ export class BoardController {
    * recomputed) and make the frame the student has just drawn or typed in the active one.
    */
   private refreshInk(): void {
+    const prevActive = this.activeAnswerFrameId;
     const { touched, erased, changed } = this.ink.update(
       this.host.getSceneElements(),
       this.answerIds,
@@ -1340,13 +1371,13 @@ export class BoardController {
     if (last !== undefined) {
       // A mark may cross several frames: keep the current one if it is among them.
       const active = this.activeAnswerFrameId;
-      this.markInteraction(active !== null && touched.includes(active) ? active : last);
+      this.setActiveAnswerFrame(active !== null && touched.includes(active) ? active : last);
     }
     if (this.verdicts.size > 0) {
       for (const id of touched) this.markVerdictStale(id);
       for (const id of erased) this.markVerdictStale(id);
     }
-    if (changed) this.answerMarkCountsDirty = true;
+    if (changed || this.activeAnswerFrameId !== prevActive) this.answerMarkCountsDirty = true;
   }
 
   private isEditingText(): boolean {
@@ -1373,16 +1404,25 @@ export class BoardController {
     this.notifyAnswers();
   }
 
-  private resolveTargetAnswerFrameId(explicitFrameId?: string): string | null {
+  private resolveTargetAnswerFrameId(
+    explicitFrameId?: string,
+    requireConfidence = true,
+    allowSingleUnsent = false,
+  ): string | null {
     if (explicitFrameId !== undefined) {
       return asAnswerPrimitive(this.doc.get(explicitFrameId)) ? explicitFrameId : null;
     }
     this.refreshInk();
     if (this.activeAnswerFrameId !== null) return this.activeAnswerFrameId;
-    const ready = [...this.answerIds].filter(
-      (id) => !this.sentAnswerFrames.has(id) && this.canSubmitAnswer(id),
+    const unsent = [...this.answerIds].filter((id) => !this.sentAnswerFrames.has(id));
+    const ready = unsent.filter((id) =>
+      requireConfidence ? this.canSubmitAnswer(id) : this.canSubmitAnswerWithoutConfidence(id),
     );
-    return ready.length === 1 ? ready[0]! : null;
+    if (ready.length === 1) return ready[0] ?? null;
+    if (allowSingleUnsent && ready.length === 0 && unsent.length === 1) {
+      return unsent[0] ?? null;
+    }
+    return null;
   }
 
   private submitContext(frameId: string) {
@@ -1399,22 +1439,63 @@ export class BoardController {
     };
   }
 
-  /** Whether «Перевір» is enabled for `frameId`. */
+  /** Whether «Перевір» is enabled for `frameId` (requires confidence). */
   canSubmitAnswer(frameId: string): boolean {
     const ctx = this.submitContext(frameId);
     return ctx !== null && canSubmitAnswer(ctx);
   }
 
-  /** Payload that would be sent to `onCheck` for `frameId`, or `null` if disabled/pending. */
-  buildCheckPayload(frameId: string): AnswerCheckPayload | null {
+  /** Whether `frameId` has a submittable answer ignoring confidence (used by host UI). */
+  canSubmitAnswerWithoutConfidence(frameId: string): boolean {
     const ctx = this.submitContext(frameId);
-    return ctx === null ? null : buildCheckPayload(frameId, ctx);
+    return ctx !== null && canSubmitAnswerWithoutConfidence(ctx);
+  }
+
+  /**
+   * Current answerable frame status without requiring confidence (for host-driven «Check» UI).
+   * Returns a stable object reference when `{ frameId, ready, pending }` has not changed so it
+   * works directly with React's `useSyncExternalStore`.
+   */
+  answerStatus(frameId?: string): AnswerStatus | null {
+    const targetId = this.resolveTargetAnswerFrameId(frameId, false, true);
+    const cacheKey = frameId === undefined ? '' : `id:${frameId}`;
+    const next: AnswerStatus | null =
+      targetId === null
+        ? null
+        : {
+            frameId: targetId,
+            ready: this.canSubmitAnswerWithoutConfidence(targetId),
+            pending: this.checkPending || this.inFlightChecks.has(targetId),
+          };
+    const prev = this.answerStatusCache.get(cacheKey);
+    if (prev === next) {
+      if (prev === undefined) this.answerStatusCache.set(cacheKey, null);
+      return null;
+    }
+    if (
+      prev !== undefined &&
+      prev !== null &&
+      next !== null &&
+      prev.frameId === next.frameId &&
+      prev.ready === next.ready &&
+      prev.pending === next.pending
+    ) {
+      return prev;
+    }
+    this.answerStatusCache.set(cacheKey, next);
+    return next;
+  }
+
+  /** Payload that would be sent to `onCheck` for `frameId`, or `null` if disabled/pending. */
+  buildCheckPayload(frameId: string, options?: SubmitCheckOptions): AnswerCheckPayload | null {
+    const ctx = this.submitContext(frameId);
+    return ctx === null ? null : buildCheckPayload(frameId, ctx, options);
   }
 
   /**
    * Submit an answer frame using the same enabled rule as the «Перевір» button.
    *
-   * Without `frameId` (host hotkey) the target is, in this order:
+   * Without `frameId` (host hotkey or chat «Check») the target is, in this order:
    * 1. the frame the student interacted with last: focus or input in its widgets, or a stroke
    *    drawn or edited inside it. If it is not ready nothing is sent — never another frame;
    * 2. if there is no such frame (nothing touched yet, or it was removed, got a new question, or
@@ -1422,14 +1503,18 @@ export class BoardController {
    *    been sent since its last interaction;
    * 3. otherwise (none or several ready) nothing is sent.
    *
+   * Confidence is mandatory: pass `options.confidence` or choose it in the frame; without either
+   * this returns `false`.
+   *
    * Double submission is blocked while the host's `pending` is set, while the promise returned by
    * `onCheck` is unsettled, or for `VOID_CHECK_GUARD_MS` when `onCheck` returns nothing.
    * Returns `true` if `onCheck` was invoked.
    */
-  submitCheck(frameId?: string, onCheck?: OnCheckCallback): boolean {
-    const targetId = this.resolveTargetAnswerFrameId(frameId);
+  submitCheck(frameId?: string, onCheck?: OnCheckCallback, options?: SubmitCheckOptions): boolean {
+    const requireConfidence = options?.confidence === undefined;
+    const targetId = this.resolveTargetAnswerFrameId(frameId, requireConfidence);
     if (!targetId || !onCheck) return false;
-    const payload = this.buildCheckPayload(targetId);
+    const payload = this.buildCheckPayload(targetId, options);
     if (!payload) return false;
     this.activeAnswerFrameId = targetId;
     this.sentAnswerFrames.add(targetId);
@@ -1549,6 +1634,45 @@ export class BoardController {
       width: Math.round(frame.width * SNAPSHOT_SCALE),
       height: Math.round(frame.height * SNAPSHOT_SCALE),
     };
+  }
+
+  /**
+   * Clear all non-tutor elements from the board while keeping the tutor layer intact.
+   * Recorded with `CaptureUpdateAction.IMMEDIATELY` so the student can undo it with Ctrl+Z;
+   * `guard()` runs right after as the same second line of defence as Excalidraw's ClearCanvas.
+   * Returns the number of student elements cleared.
+   */
+  clearStudentLayer(): number {
+    const all = this.host.getSceneElementsIncludingDeleted();
+    let cleared = 0;
+    const next = all.map((el) => {
+      if (el.isDeleted || isTutor(el)) return el;
+      cleared++;
+      return newElementWith(el, { isDeleted: true });
+    });
+    if (cleared === 0) return 0;
+    this.host.updateScene({
+      elements: next,
+      appState: { selectedElementIds: {} },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+    this.guard();
+    this.refreshInk();
+    this.answerMarkCountsDirty = false;
+    this.notifyAnswers();
+    return cleared;
+  }
+
+  /**
+   * Set Excalidraw's canvas background colour (`null` or blank resets to `#ffffff`).
+   * Recorded with `CaptureUpdateAction.NEVER` so it does not pollute the student's undo stack.
+   */
+  setCanvasBackground(color: string | null): void {
+    const next = color === null || color.trim().length === 0 ? DEFAULT_CANVAS_BACKGROUND : color;
+    this.host.updateScene({
+      appState: { viewBackgroundColor: next },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
   }
 
   /** Board elements of the tutor document (for serialisation and tests). */

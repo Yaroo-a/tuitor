@@ -18,13 +18,11 @@ import {
   isBoundText,
   isStudentAnswerContentInFrame,
   type FrameBounds,
+  type RoundnessLike,
   type SceneElementBounds,
 } from './geometry';
 
-export interface RoundnessLike {
-  readonly type: number;
-  readonly value?: number | undefined;
-}
+export type { RoundnessLike } from './geometry';
 
 export interface InkElement extends SceneElementBounds {
   readonly version?: number | undefined;

@@ -17,7 +17,7 @@ import type { BoardController } from '../controller';
 import { sceneRectToContainerRect, type ViewportTransform } from './geometry';
 import { resolveAnswerFrameLabels, type PartialAnswerFrameLabels } from './labels';
 import { NUMBER_RAW_MAX_LENGTH } from './number';
-import type { AnswerFrameState, OnCheckCallback } from './state';
+import type { AnswerFrameState, CheckControlsMode, OnCheckCallback } from './state';
 
 export interface AnswerFramesOverlayProps {
   readonly controller: BoardController;
@@ -26,6 +26,8 @@ export interface AnswerFramesOverlayProps {
   readonly offset: { readonly x: number; readonly y: number };
   readonly onCheck?: OnCheckCallback | undefined;
   readonly labels?: PartialAnswerFrameLabels | undefined;
+  /** `'frame'` (default) renders confidence + «Перевір» in the footer; `'host'` omits them. */
+  readonly checkControls?: CheckControlsMode | undefined;
 }
 
 interface AnswerFrameEntry {
@@ -61,9 +63,11 @@ export function AnswerFramesOverlay({
   offset,
   onCheck,
   labels: labelOverrides,
+  checkControls = 'frame',
 }: AnswerFramesOverlayProps) {
   const labels = useMemo(() => resolveAnswerFrameLabels(labelOverrides), [labelOverrides]);
   const [tick, setTick] = useState(0);
+  const showFrameControls = checkControls === 'frame';
 
   useEffect(() => {
     const rerender = () => setTick((t) => t + 1);
@@ -95,12 +99,14 @@ export function AnswerFramesOverlay({
           w: local.w,
           h: local.h,
         },
-        canSubmit: controller.canSubmitAnswer(el.id),
-        busy: controller.isCheckPending() || controller.isCheckInFlight(el.id),
+        canSubmit: showFrameControls ? controller.canSubmitAnswer(el.id) : false,
+        busy: showFrameControls
+          ? controller.isCheckPending() || controller.isCheckInFlight(el.id)
+          : false,
       });
     }
     return list;
-  }, [controller, viewport, offset, tick]);
+  }, [controller, viewport, offset, tick, showFrameControls]);
 
   if (entries.length === 0) return null;
 
@@ -124,6 +130,7 @@ export function AnswerFramesOverlay({
             className="tutor-answer-frame"
             data-answer-frame-id={frameId}
             data-check-type={primitive.check}
+            data-check-controls={checkControls}
             aria-label={labels.answerFrameAria}
             onFocus={() => controller.markInteraction(frameId)}
             style={{
@@ -132,6 +139,9 @@ export function AnswerFramesOverlay({
               height: `${rect.h}px`,
             }}
           >
+            <span className="tutor-answer-frame-label" aria-hidden="true">
+              {labels.answerFrameAria}
+            </span>
             {primitive.check !== 'freehand' && (
               <div
                 className="tutor-answer-widget"
@@ -228,44 +238,46 @@ export function AnswerFramesOverlay({
 
             <div className="tutor-answer-spacer" aria-hidden="true" />
 
-            <div
-              className="tutor-answer-footer"
-              data-tutor-interactive="true"
-              onPointerDown={stopPointer}
-              onMouseDown={stopMouse}
-              onKeyDown={handleControlKeyDown}
-            >
+            {showFrameControls && (
               <div
-                role="radiogroup"
-                aria-label={labels.confidenceGroupLabel}
-                className="tutor-answer-confidence"
+                className="tutor-answer-footer"
+                data-tutor-interactive="true"
+                onPointerDown={stopPointer}
+                onMouseDown={stopMouse}
+                onKeyDown={handleControlKeyDown}
               >
-                {CONFIDENCE_LEVELS.map((level: Confidence) => (
-                  <label key={level} className="tutor-answer-confidence-option">
-                    <input
-                      type="radio"
-                      name={confName}
-                      value={level}
-                      checked={state.confidence === level}
-                      onChange={() => controller.setAnswerConfidence(frameId, level)}
-                    />
-                    <span>{labels.confidence[level]}</span>
-                  </label>
-                ))}
+                <div
+                  role="radiogroup"
+                  aria-label={labels.confidenceGroupLabel}
+                  className="tutor-answer-confidence"
+                >
+                  {CONFIDENCE_LEVELS.map((level: Confidence) => (
+                    <label key={level} className="tutor-answer-confidence-option">
+                      <input
+                        type="radio"
+                        name={confName}
+                        value={level}
+                        checked={state.confidence === level}
+                        onChange={() => controller.setAnswerConfidence(frameId, level)}
+                      />
+                      <span>{labels.confidence[level]}</span>
+                    </label>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="tutor-answer-submit"
+                  data-submit-frame-id={frameId}
+                  disabled={!canSubmit}
+                  aria-busy={busy || undefined}
+                  onClick={() => {
+                    controller.submitCheck(frameId, onCheck);
+                  }}
+                >
+                  {busy ? labels.checkPending : labels.checkButton}
+                </button>
               </div>
-              <button
-                type="button"
-                className="tutor-answer-submit"
-                data-submit-frame-id={frameId}
-                disabled={!canSubmit}
-                aria-busy={busy || undefined}
-                onClick={() => {
-                  controller.submitCheck(frameId, onCheck);
-                }}
-              >
-                {busy ? labels.checkPending : labels.checkButton}
-              </button>
-            </div>
+            )}
           </section>
         );
       })}

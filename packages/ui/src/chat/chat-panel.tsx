@@ -1,7 +1,7 @@
 // Functional chat only: minimal neutral look from the tokens, no decisions about placement
 // (QUESTIONS п.20: the human designs the screen). It fills whatever slot it is put into.
 import { MAX_RENDERER_PROMPT_TEXT_CHARS } from '@tutor/contracts';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { Button } from '../components/button';
 import { cn } from '../lib';
@@ -16,6 +16,8 @@ export interface ChatPanelProps {
   api?: TutorApi;
   /** Host-owned chat store (when provided with no `sessionId`, the host manages the session). */
   store?: ChatStore;
+  /** Why nothing can be written now (shown under the chat); the draft is kept. */
+  inactiveReason?: string | undefined;
 }
 
 const TOOL_STATUS: Record<ToolStatus, string> = {
@@ -58,7 +60,10 @@ export function ChatPanel({
   sessionId,
   api = getTutorApi(),
   store: externalStore,
+  inactiveReason,
 }: ChatPanelProps) {
+  const inactive = inactiveReason !== undefined;
+  const reasonId = useId();
   const [internalStore] = useState(() => externalStore ?? new ChatStore(api));
   const store = externalStore ?? internalStore;
   const state = useSyncExternalStore(store.subscribe, store.getState);
@@ -79,7 +84,7 @@ export function ChatPanel({
 
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
-    if (!draft.trim()) return;
+    if (inactive || !draft.trim()) return;
     following.current = true;
     store.send(draft.trim());
     setDraft('');
@@ -127,24 +132,33 @@ export function ChatPanel({
       {state.sendError !== null && (
         <div role="alert" className="flex items-center gap-gap text-small">
           <span className="min-w-0 flex-1 break-words">Не надіслано: {state.sendError}</span>
-          <Button size="sm" disabled={state.sessionEnded} onClick={() => store.retry()}>
+          <Button size="sm" disabled={inactive || state.sessionEnded} onClick={() => store.retry()}>
             Повторити
           </Button>
         </div>
       )}
 
       <form className="flex flex-col gap-gap" onSubmit={submit}>
-        {/* Never disabled: a question can be written during an answer, animation or check. */}
+        {/* During a lesson never disabled: a question can be written during an answer,
+            animation or check. Without one there is nowhere to send it. */}
+        {inactive && (
+          <p id={reasonId} className="text-small text-fg-muted">
+            {inactiveReason}
+          </p>
+        )}
         <textarea
           aria-label="Повідомлення"
           placeholder="Напиши питання"
           rows={2}
           maxLength={MAX_RENDERER_PROMPT_TEXT_CHARS}
           value={draft}
+          disabled={inactive}
+          aria-describedby={inactive ? reasonId : undefined}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
           className={cn(
             'w-full resize-none rounded-tt bg-surface-2 p-pad text-fg placeholder:text-fg-muted',
+            'disabled:opacity-50',
             'focus-visible:outline-2 focus-visible:outline-ring',
           )}
         />
@@ -154,7 +168,7 @@ export function ChatPanel({
               Зупинити
             </Button>
           )}
-          <Button type="submit" variant="primary" size="sm" disabled={!draft.trim()}>
+          <Button type="submit" variant="primary" size="sm" disabled={inactive || !draft.trim()}>
             {state.busy ? 'У чергу' : 'Надіслати'}
           </Button>
         </div>

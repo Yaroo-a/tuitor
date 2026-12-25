@@ -47,8 +47,14 @@ export function createEmptyAnswerState(): AnswerFrameState {
 export interface SubmitCheckContext {
   readonly primitive: AnswerFramePrimitive;
   readonly state: AnswerFrameState;
-  /** Number of student ink strokes inside the answer frame. */
-  readonly strokeCount: number;
+  /** Number of counted student answer marks inside the answer frame. */
+  readonly answerMarkCount: number;
+  /**
+   * Whether Excalidraw is currently editing a text element (`appState.editingTextElement`).
+   * While active, `freehand` submission stays disabled until text is committed to the scene so
+   * snapshots and fingerprints never capture uncommitted or stale text.
+   */
+  readonly isEditingText?: boolean | undefined;
   /** Host-controlled pending flag. */
   readonly pending: boolean;
   /** Internal in-flight guard while an async `onCheck` promise has not settled. */
@@ -59,16 +65,18 @@ export interface SubmitCheckContext {
  * Enabled rule for the «Перевір» button and hotkey submit:
  * - Blocked while `pending` or `inFlight`.
  * - Requires an explicit confidence level (`confident` | `unsure` | `guessing`).
- * - For `freehand`: requires at least one student stroke inside the frame.
+ * - For `freehand`: blocked while `isEditingText` is true; otherwise requires at least one
+ *   counted student answer mark (stroke, text, line, arrow, or shape) inside the frame.
  * - For structured checks (`number`, `direction`, `choice`): requires a valid matching value
  *   (and for `number`, `numberStatus === 'valid'`).
  */
 export function canSubmitAnswer(ctx: SubmitCheckContext): boolean {
   if (ctx.pending || ctx.inFlight) return false;
   if (ctx.state.confidence === null) return false;
-  const { primitive, state, strokeCount } = ctx;
+  const { primitive, state, answerMarkCount } = ctx;
   if (primitive.check === 'freehand') {
-    return strokeCount > 0;
+    if (ctx.isEditingText) return false;
+    return answerMarkCount > 0;
   }
   const value = state.value;
   if (!value) return false;

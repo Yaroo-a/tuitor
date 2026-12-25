@@ -1,13 +1,14 @@
 import { Board, type AnswerCheckPayload, type BoardHandle } from '@tutor/board';
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useBoardBridge } from '../board-bridge/use-board-bridge';
 import { ChatPanel } from '../chat/chat-panel';
 import { ChatStore } from '../chat/chat-store';
-import { ThemeToggle } from '../components/theme-toggle';
 import { LessonToolbar } from '../lesson/LessonToolbar';
 import { useCheckHotkey } from '../lesson/hotkey';
 import { LessonStore } from '../lesson/lesson-store';
-import { TemporaryLessonLayout } from '../temporary/TemporaryLessonLayout';
+import { AppShell } from '../shell/app-shell';
+import { ConnectionStore } from '../shell/connection-store';
+import type { Screen } from '../shell/screen';
 import { getTutorApi, type TutorApi } from '../theme/bridge';
 import { ThemeProvider, useTheme } from '../theme/use-theme';
 
@@ -15,20 +16,39 @@ function Lesson({ api }: { api: TutorApi | undefined }) {
   const { resolved } = useTheme();
   const onBridgeReady = useBoardBridge(api);
   const [chatStore] = useState(() => new ChatStore(api));
+  const [connectionStore] = useState(() => new ConnectionStore(api));
   const [lessonStore] = useState(
     () =>
       new LessonStore(api, {
-        onSession: (sessionId) => chatStore.setSessionId(sessionId),
+        onSession: (sessionId) => {
+          connectionStore.sessionOpened();
+          chatStore.setSessionId(sessionId);
+        },
+        onStartFailed: (code) => {
+          if (code === 'session_failed') connectionStore.startFailed();
+        },
         onStopping: () => chatStore.holdSending(),
         onStopFailed: () => chatStore.resumeSending(),
-        onSessionEnded: () => chatStore.retireSession(),
+        onSessionEnded: () => {
+          connectionStore.sessionClosed();
+          chatStore.retireSession();
+        },
         onNotice: (text) => chatStore.addNotice(text),
       }),
   );
   const lessonState = useSyncExternalStore(lessonStore.subscribe, lessonStore.getState);
 
   useEffect(() => lessonStore.connect(), [lessonStore]);
-  const getBoardHandle = useCallback(() => lessonStore.getBoard(), [lessonStore]);
+  useEffect(() => connectionStore.connect(), [connectionStore]);
+  // The check hotkey works only where the answer frame is in front of the student.
+  const screen = useRef<Screen['name']>('lesson');
+  const onScreenChange = useCallback((name: Screen['name']) => {
+    screen.current = name;
+  }, []);
+  const getBoardHandle = useCallback(
+    () => (screen.current === 'lesson' ? lessonStore.getBoard() : null),
+    [lessonStore],
+  );
   useCheckHotkey(lessonState.checkHotkey, getBoardHandle);
 
   const onBoardReady = useCallback(
@@ -45,14 +65,14 @@ function Lesson({ api }: { api: TutorApi | undefined }) {
   );
 
   return (
-    <TemporaryLessonLayout
-      toolbar={
-        <>
-          <LessonToolbar store={lessonStore} />
-          <ThemeToggle />
-        </>
-      }
-      chat={<ChatPanel api={api} store={chatStore} />}
+    <AppShell
+      lessonStore={lessonStore}
+      connectionStore={connectionStore}
+      onScreenChange={onScreenChange}
+      lessonControls={<LessonToolbar store={lessonStore} />}
+      chat={(inactiveReason) => (
+        <ChatPanel api={api} store={chatStore} inactiveReason={inactiveReason} />
+      )}
       board={
         <Board
           onReady={onBoardReady}

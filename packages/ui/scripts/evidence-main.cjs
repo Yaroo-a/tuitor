@@ -1,19 +1,26 @@
-// Electron main of the evidence run: loads the built renderer in a hidden window, optionally
-// collapses the chat with the real hotkey, and saves a PNG. Nothing is shown on the desktop.
+// Electron main of the evidence run: loads the built renderer in a hidden window, moves through
+// the shell with real clicks and saves PNGs. Nothing is shown on the desktop.
 const { app, BrowserWindow } = require('electron');
 const { mkdirSync, writeFileSync } = require('node:fs');
-const { dirname, join } = require('node:path');
+const { join } = require('node:path');
 
 const html = process.env.TUTOR_EVIDENCE_HTML;
 const out = process.env.TUTOR_EVIDENCE_OUT;
-const collapse = process.env.TUTOR_EVIDENCE_COLLAPSE === '1';
+const all = process.env.TUTOR_EVIDENCE_ALL === '1';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const THEMES = { light: 'Світла', dark: 'Темна' };
+const SIZES = [
+  [1100, 700],
+  [1280, 800],
+  [1600, 900],
+];
 
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
     show: false,
-    width: 1440,
-    height: 900,
+    width: 1280,
+    height: 800,
     webPreferences: {
       preload: join(__dirname, 'evidence-preload.cjs'),
       contextIsolation: true,
@@ -25,23 +32,72 @@ app.whenReady().then(async () => {
   win.webContents.on('console-message', (e) => {
     if (e.level === 'error') errors.push(e.message);
   });
-  win.setContentSize(1440, 900);
+  const run = (code) => win.webContents.executeJavaScript(code);
+  /** Clicks the first button or menu item with this name that can be clicked. */
+  const click = async (name) => {
+    await run(`[...document.querySelectorAll('button')]
+      .find((b) => (b.getAttribute('aria-label') ?? b.textContent).replace(/^[◉○]/, '') ===
+        ${JSON.stringify(name)} && !b.closest('[inert]')).click()`);
+    await sleep(400);
+  };
+  const size = async (width, height) => {
+    win.setContentSize(width, height);
+    await sleep(700);
+  };
+  const saved = [];
+  const shot = async (name) => {
+    const image = await win.webContents.capturePage();
+    writeFileSync(join(out, `${name}.png`), image.toPNG());
+    saved.push(name);
+  };
+  const theme = async (name) => {
+    await click('Тема');
+    await click(THEMES[name]);
+  };
+
+  mkdirSync(out, { recursive: true });
   await win.loadFile(html);
   await sleep(2500);
-  if (collapse) {
-    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: '\\', modifiers: ['control'] });
-    await sleep(800);
+
+  if (!all) {
+    await size(1440, 900);
+    for (const name of Object.keys(THEMES)) {
+      await theme(name);
+      await shot(name);
+    }
+    await click('Сховати чат');
+    await shot('dark-chat-collapsed');
+  } else {
+    for (const name of Object.keys(THEMES)) {
+      await theme(name);
+      for (const [width, height] of SIZES) {
+        await size(width, height);
+        const tag = `${name}-${width}x${height}`;
+        await shot(`${tag}-1-lesson`);
+        await click('Tutor AI');
+        await shot(`${tag}-2-home`);
+        await click('Перший курс');
+        await shot(`${tag}-3-course`);
+        await click('Я');
+        await shot(`${tag}-4-menu`);
+        await click('Налаштування');
+        await shot(`${tag}-5-settings`);
+        await click('← Головна');
+        await click('Відкрити дошку');
+      }
+    }
+    await size(1100, 700);
+    await click('Почати урок');
+    await click('Тема');
+    await shot('dark-1100x700-6-theme-menu');
+    await click('Тема');
+    await click('Сховати чат');
+    await shot('dark-1100x700-7-chat-collapsed');
+    await click('Показати чат');
+    // Narrower than the supported width: the column folds by itself.
+    await size(1000, 700);
+    await shot('dark-1000x700-8-narrow');
   }
-  const state = await win.webContents.executeJavaScript(
-    `({theme: document.documentElement.dataset.theme,
-       chatOpen: document.querySelector('[data-testid=chat-area]')?.dataset.open,
-       board: document.querySelector('[data-testid=board-area]')?.getBoundingClientRect().width,
-       chat: document.querySelector('[data-testid=chat-area]')?.getBoundingClientRect().width,
-       win: innerWidth})`,
-  );
-  const image = await win.webContents.capturePage();
-  mkdirSync(dirname(out), { recursive: true });
-  writeFileSync(out, image.toPNG());
-  console.log('EVIDENCE', JSON.stringify({ out, state, errors }));
+  console.log('EVIDENCE', JSON.stringify({ out, saved, errors }));
   app.quit();
 });

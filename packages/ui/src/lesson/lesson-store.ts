@@ -29,6 +29,8 @@ export interface LessonState {
 export interface LessonStoreOptions {
   /** Called when `lesson:start` succeeds so chat follows the new session. */
   readonly onSession?: (sessionId: string) => void;
+  /** Called when `lesson:start` is refused, with main's error code if it has one. */
+  readonly onStartFailed?: (code: string | null) => void;
   /** Called when `lesson:stop` is requested, before main starts ending the session. */
   readonly onStopping?: () => void;
   /** Called when `lesson:stop` failed and the lesson goes on. */
@@ -161,6 +163,7 @@ export class LessonStore {
           sessionId: null,
           checkPending: false,
         });
+        this.#options.onStartFailed?.(extractIpcErrorCode(error));
         this.#options.onNotice?.(formatLessonStartError(error));
       },
     );

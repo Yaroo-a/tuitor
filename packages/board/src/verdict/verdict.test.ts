@@ -670,6 +670,60 @@ describe('computeAnswerFingerprint', () => {
     ).not.toBe(base);
   });
 
+  it('changes when text, points, shape size, stroke style/colour/width, or fill change', () => {
+    const freePrim: AnswerFramePrimitive = { answer: 'mt-f', check: 'freehand' };
+
+    const textEl = makeEl({
+      id: 'txt1',
+      type: 'text',
+      text: 'P = 10',
+      fontSize: 20,
+      fontFamily: 1,
+      textAlign: 'left',
+      verticalAlign: 'top',
+    });
+    const textBase = computeAnswerFingerprint(freePrim, stateOf(), [textEl]);
+    expect(
+      computeAnswerFingerprint(freePrim, stateOf(), [makeEl({ ...textEl, text: 'P = 12' })]),
+    ).not.toBe(textBase);
+    expect(
+      computeAnswerFingerprint(freePrim, stateOf(), [
+        makeEl({ ...textEl, version: 5, index: 'z1' }),
+      ]),
+    ).toBe(textBase);
+
+    const rectEl = makeEl({
+      id: 'r1',
+      type: 'rectangle',
+      width: 80,
+      height: 40,
+      roundness: null,
+    });
+    const rectBase = computeAnswerFingerprint(freePrim, stateOf(), [rectEl]);
+    expect(
+      computeAnswerFingerprint(freePrim, stateOf(), [makeEl({ ...rectEl, strokeStyle: 'dashed' })]),
+    ).not.toBe(rectBase);
+    expect(
+      computeAnswerFingerprint(freePrim, stateOf(), [
+        makeEl({ ...rectEl, backgroundColor: '#a5d8ff' }),
+      ]),
+    ).not.toBe(rectBase);
+    expect(
+      computeAnswerFingerprint(freePrim, stateOf(), [makeEl({ ...rectEl, fillStyle: 'hachure' })]),
+    ).not.toBe(rectBase);
+    expect(
+      computeAnswerFingerprint(freePrim, stateOf(), [makeEl({ ...rectEl, strokeWidth: 4 })]),
+    ).not.toBe(rectBase);
+    expect(
+      computeAnswerFingerprint(freePrim, stateOf(), [
+        makeEl({ ...rectEl, strokeColor: '#e03131' }),
+      ]),
+    ).not.toBe(rectBase);
+    expect(
+      computeAnswerFingerprint(freePrim, stateOf(), [makeEl({ ...rectEl, width: 90 })]),
+    ).not.toBe(rectBase);
+  });
+
   it('detects roundness changes for line, arrow, and image, and elbowed for arrow', () => {
     const freePrim: AnswerFramePrimitive = { answer: 'mt-f', check: 'freehand' };
 

@@ -21,6 +21,7 @@ import { measureInsets } from './panel-inset';
 import { installPenAddon, type PenAddon } from './pen/addon';
 import { createPointerTracker } from './pointer-tracker';
 import { VerdictOverlay, type PartialVerdictLabels } from './verdict';
+import { installWheelForwarder } from './wheel-forward';
 
 export { INITIAL_BOARD_DATA } from './initial-data';
 
@@ -154,6 +155,12 @@ export function Board({
   }, [pending]);
 
   useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    return installWheelForwarder(container);
+  }, []);
+
+  useEffect(() => {
     if (!excalidraw) return;
     const pen = installPenAddon(excalidraw);
     // One controller and one onReady per Excalidraw instance: StrictMode re-runs effects, and
@@ -265,7 +272,7 @@ export function Board({
   const onChange = (_: unknown, appState: AppState) => {
     controller.current?.guard();
     controller.current?.deselectTutor(appState);
-    controller.current?.notifyIfAnswerStrokesChanged();
+    controller.current?.notifyIfAnswerMarksChanged();
     controller.current?.flushPendingScroll(appState);
     controller.current?.syncInsets(appState);
     setViewport((prev) =>

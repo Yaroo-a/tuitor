@@ -1,5 +1,5 @@
-// TEMPORARY (UI-14): neutral lesson start/stop controls for the existing `toolbar` slot of
-// `TemporaryLessonLayout` (QUESTIONS п.20, п.21). Will be replaced by the human's design.
+// TEMPORARY (UI-14): neutral lesson start/stop controls in the header of the lesson screen
+// (QUESTIONS п.20, п.21). UI-03 replaces them.
 import { useId, useSyncExternalStore } from 'react';
 import { Button } from '../components/button';
 import type { LessonStore } from './lesson-store';
@@ -16,17 +16,18 @@ export function LessonToolbar({ store }: LessonToolbarProps) {
   return (
     <div className="flex min-w-0 items-center gap-gap" data-testid="lesson-toolbar">
       {courses.length > 1 && (
-        <div className="flex min-w-0 items-center gap-gap">
-          <label htmlFor={selectId} className="shrink-0 text-small text-fg-muted">
+        <div className="flex min-w-0 items-center">
+          <label htmlFor={selectId} className="sr-only">
             Курс
           </label>
           <select
             id={selectId}
             value={selectedCourseId ?? ''}
+            title={courses.find((course) => course.id === selectedCourseId)?.title}
             disabled={phase !== 'idle'}
             onChange={(event) => store.selectCourse(event.target.value)}
             className={
-              'h-control-sm min-w-0 truncate rounded-tt bg-surface-2 px-pad-x text-small text-fg ' +
+              'h-control-sm w-full max-w-select min-w-0 truncate rounded-tt bg-surface-2 px-pad-x text-small text-fg ' +
               'focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50'
             }
           >

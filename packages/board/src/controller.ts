@@ -250,8 +250,10 @@ export class BoardController {
   private excludedVersion = 0;
   private readonly ink = new InkIndex();
   private answerIds: ReadonlySet<string> = new Set();
-  /** Stroke counts changed and subscribers have not been told yet. */
-  private strokeCountsDirty = false;
+  /** Answer mark counts changed and subscribers have not been told yet. */
+  private answerMarkCountsDirty = false;
+  /** Last observed `appState.editingTextElement` state (used to refresh «Перевір» gating). */
+  private wasEditingText = false;
   private readonly answerListeners = new Set<() => void>();
   /** The frame the student interacted with last, see `submitCheck`. */
   private activeAnswerFrameId: string | null = null;
@@ -496,7 +498,9 @@ export class BoardController {
             el.frameId === frameId ||
             (el.frameId === null &&
               rects.some((rect) =>
-                el.type === 'freedraw' ? strokeInkInRect(el, rect) : bboxOverlapsRect(el, rect),
+                el.type === 'freedraw' || el.type === 'line' || el.type === 'arrow'
+                  ? strokeInkInRect(el, rect)
+                  : bboxOverlapsRect(el, rect),
               ));
           if (belongs) excludeId(el.id);
         }
@@ -1319,8 +1323,8 @@ export class BoardController {
   }
 
   /**
-   * Bring the ink index up to date (cheap when nothing changed: only edited strokes are
-   * recomputed) and make the frame the student has just drawn in the active one.
+   * Bring the answer mark index up to date (cheap when nothing changed: only edited marks are
+   * recomputed) and make the frame the student has just drawn or typed in the active one.
    */
   private refreshInk(): void {
     const { touched, erased, changed } = this.ink.update(
@@ -1331,7 +1335,7 @@ export class BoardController {
     );
     const last = touched.at(-1);
     if (last !== undefined) {
-      // A stroke may cross several frames: keep the current one if it is among them.
+      // A mark may cross several frames: keep the current one if it is among them.
       const active = this.activeAnswerFrameId;
       this.markInteraction(active !== null && touched.includes(active) ? active : last);
     }
@@ -1339,20 +1343,30 @@ export class BoardController {
       for (const id of touched) this.markVerdictStale(id);
       for (const id of erased) this.markVerdictStale(id);
     }
-    if (changed) this.strokeCountsDirty = true;
+    if (changed) this.answerMarkCountsDirty = true;
   }
 
-  /** Number of student strokes with ink inside an answer frame. */
-  countStudentStrokesInFrame(frameId: string): number {
+  private isEditingText(): boolean {
+    return Boolean(this.host.getAppState().editingTextElement);
+  }
+
+  /** Number of counted student answer marks (strokes, text, lines, arrows, shapes) in a frame. */
+  countStudentAnswerMarksInFrame(frameId: string): number {
     this.refreshInk();
     return this.ink.count(frameId);
   }
 
-  /** `onChange` hook: notify overlay subscribers when a frame's stroke count changed. */
-  notifyIfAnswerStrokesChanged(): void {
+  /**
+   * `onChange` hook: notify overlay subscribers when a frame's answer mark count or text-editing
+   * state changed.
+   */
+  notifyIfAnswerMarksChanged(): void {
     this.refreshInk();
-    if (!this.strokeCountsDirty) return;
-    this.strokeCountsDirty = false;
+    const editingText = this.isEditingText();
+    const editingChanged = editingText !== this.wasEditingText;
+    this.wasEditingText = editingText;
+    if (!this.answerMarkCountsDirty && !editingChanged) return;
+    this.answerMarkCountsDirty = false;
     this.notifyAnswers();
   }
 
@@ -1374,7 +1388,9 @@ export class BoardController {
     return {
       primitive,
       state: this.answerState(frameId),
-      strokeCount: primitive.check === 'freehand' ? this.countStudentStrokesInFrame(frameId) : 0,
+      answerMarkCount:
+        primitive.check === 'freehand' ? this.countStudentAnswerMarksInFrame(frameId) : 0,
+      isEditingText: primitive.check === 'freehand' ? this.isEditingText() : false,
       pending: this.checkPending,
       inFlight: this.inFlightChecks.has(frameId),
     };

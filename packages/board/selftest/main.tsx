@@ -2,6 +2,7 @@
 // driver (selftest/main.cjs). Demo content goes through the validated BoardApi, exactly as the
 // MCP server will call it.
 import {
+  convertToExcalidrawElements,
   exportToBlob,
   sceneCoordsToViewportCoords,
   viewportCoordsToSceneCoords,
@@ -901,6 +902,55 @@ const rt = {
   },
   addTextToFrame: async (frameId: string, text: string) =>
     (await H().api.add({ frameId, element: { text } })).id,
+  /** Add a student `text` or `arrow` element inside a frame via Excalidraw's element builder. */
+  addStudentAnswerMark: (frameId: string, kind: 'text' | 'arrow', text = 'P = 10') => {
+    const fr = H()
+      .excalidraw.getSceneElements()
+      .find((e) => e.id === frameId && e.type === 'frame');
+    if (!fr) throw new Error(`frame not found: ${frameId}`);
+    const x = fr.x + 60;
+    const y = fr.y + Math.round(fr.height * 0.4);
+    const arrowW = Math.min(180, Math.round(fr.width * 0.45));
+    const built = convertToExcalidrawElements(
+      [
+        kind === 'text'
+          ? {
+              type: 'text',
+              x,
+              y,
+              text,
+              fontSize: 24,
+              strokeColor: '#1e1e1e',
+            }
+          : {
+              type: 'arrow',
+              x,
+              y,
+              width: arrowW,
+              height: 24,
+              strokeColor: '#1e1e1e',
+              strokeWidth: 2,
+            },
+      ],
+      { regenerateIds: true },
+    );
+    const raw = built[0];
+    if (!raw) throw new Error(`failed to build student ${kind} element`);
+    const next: ExcalidrawElement = { ...raw, frameId, locked: false };
+    H().excalidraw.updateScene({
+      elements: [...H().excalidraw.getSceneElementsIncludingDeleted(), next],
+    });
+    const relX = Math.max(0, next.x - fr.x);
+    const relY = Math.max(0, next.y - fr.y);
+    const relW = Math.max(1, Math.min(fr.width - relX, next.width));
+    const relH = Math.max(1, Math.min(fr.height - relY, next.height));
+    return {
+      id: next.id,
+      type: next.type,
+      frameId: next.frameId,
+      rel: { x: relX, y: relY, w: relW, h: relH },
+    };
+  },
   focusElement: (selector: string) => document.querySelector<HTMLElement>(selector)?.focus(),
   /** Widget overlay vs its scene frame, and every scroll offset that could shift it. */
   overlayAlignment: (frameId: string) => {

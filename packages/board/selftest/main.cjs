@@ -1918,6 +1918,47 @@ async function runSelfTest(win) {
     await B("setTool('freedraw')");
     await B('setBoardWidth(null)');
     await B('setBoardHeight(null)');
+    await frames(wc, 6);
+
+    // 11o. Answers without a pen (BOARD-16): text alone and arrow alone enable «Перевір» and
+    //      appear as non-background pixels in the snapshot PNG.
+    for (const markKind of ['text', 'arrow']) {
+      await B('resetTutorDoc()');
+      await B('setZoom(1)');
+      await B('setScroll(0, 0)');
+      await frames(wc, 6);
+      const demo = await B(`addAnswerDemoFrame('freehand')`);
+      await B(`focus(${JSON.stringify(demo.answerId)})`);
+      await frames(wc, 5);
+      const confPt = await B(
+        `center('[data-answer-frame-id="${demo.answerId}"] .tutor-answer-confidence input[value="confident"]')`,
+      );
+      if (confPt) await click(wc, confPt);
+      await frames(wc, 3);
+      const uiBefore = await B(`answerUi(${JSON.stringify(demo.answerId)})`);
+      const created = await B(
+        `addStudentAnswerMark(${JSON.stringify(demo.answerId)}, ${JSON.stringify(markKind)})`,
+      );
+      await frames(wc, 5);
+      const uiAfter = await B(`answerUi(${JSON.stringify(demo.answerId)})`);
+      const contentIds = await B(`frameContentIds(${JSON.stringify(demo.answerId)})`);
+      const snap = await js(wc, `window.boardTest.snapshot(${JSON.stringify(demo.answerId)})`);
+      const analysis = await js(
+        wc,
+        `window.boardTest.analyse(${JSON.stringify(snap.snapshot.image.data)}, ${JSON.stringify(created.rel)})`,
+      );
+      M[`board16_${markKind}`] = { uiBefore, uiAfter, created, contentIds, analysis };
+      check(
+        `BOARD-16 freehand: ${markKind} alone enables «Перевір» and appears in snapshot PNG`,
+        uiBefore &&
+          uiBefore.submitDisabled === true &&
+          uiAfter &&
+          uiAfter.submitDisabled === false &&
+          contentIds.includes(created.id) &&
+          analysis.region > 0.005,
+        M[`board16_${markKind}`],
+      );
+    }
 
     // 12. Offline: zero network, Xiaolai neither shipped nor requested.
     const shipped = existsSync(join(distDir, 'fonts')) ? readdirSync(join(distDir, 'fonts')) : [];

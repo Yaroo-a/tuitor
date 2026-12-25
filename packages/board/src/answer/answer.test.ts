@@ -8,6 +8,8 @@ import {
   canSubmitAnswer,
   createEmptyAnswerState,
   isElementInFrameSnapshot,
+  isStudentAnswerContentInFrame,
+  isStudentAnswerMarkInFrame,
   isStudentStrokeInFrame,
   parseAnswerNumber,
   strokeInkInRect,
@@ -122,7 +124,7 @@ describe('canSubmitAnswer and buildCheckPayload', () => {
       canSubmitAnswer({
         primitive: numPrimitive,
         state: { ...validState, confidence: null },
-        strokeCount: 0,
+        answerMarkCount: 0,
         pending: false,
       }),
     ).toBe(false);
@@ -130,7 +132,7 @@ describe('canSubmitAnswer and buildCheckPayload', () => {
       canSubmitAnswer({
         primitive: numPrimitive,
         state: invalidState,
-        strokeCount: 2,
+        answerMarkCount: 2,
         pending: false,
       }),
     ).toBe(false);
@@ -138,7 +140,7 @@ describe('canSubmitAnswer and buildCheckPayload', () => {
       canSubmitAnswer({
         primitive: numPrimitive,
         state: validState,
-        strokeCount: 0,
+        answerMarkCount: 0,
         pending: true,
       }),
     ).toBe(false);
@@ -146,7 +148,7 @@ describe('canSubmitAnswer and buildCheckPayload', () => {
       canSubmitAnswer({
         primitive: numPrimitive,
         state: validState,
-        strokeCount: 0,
+        answerMarkCount: 0,
         pending: false,
         inFlight: true,
       }),
@@ -155,7 +157,7 @@ describe('canSubmitAnswer and buildCheckPayload', () => {
       buildCheckPayload('a1', {
         primitive: numPrimitive,
         state: validState,
-        strokeCount: 0,
+        answerMarkCount: 0,
         pending: false,
       }),
     ).toEqual({
@@ -182,7 +184,7 @@ describe('canSubmitAnswer and buildCheckPayload', () => {
       canSubmitAnswer({
         primitive: dirPrimitive,
         state: { ...validState, confidence: null },
-        strokeCount: 0,
+        answerMarkCount: 0,
         pending: false,
       }),
     ).toBe(false);
@@ -190,7 +192,7 @@ describe('canSubmitAnswer and buildCheckPayload', () => {
       canSubmitAnswer({
         primitive: dirPrimitive,
         state: disallowedState,
-        strokeCount: 0,
+        answerMarkCount: 0,
         pending: false,
       }),
     ).toBe(false);
@@ -198,7 +200,7 @@ describe('canSubmitAnswer and buildCheckPayload', () => {
       buildCheckPayload('a2', {
         primitive: dirPrimitive,
         state: validState,
-        strokeCount: 0,
+        answerMarkCount: 0,
         pending: false,
       }),
     ).toEqual({
@@ -225,7 +227,7 @@ describe('canSubmitAnswer and buildCheckPayload', () => {
       canSubmitAnswer({
         primitive: choicePrimitive,
         state: { ...validState, confidence: null },
-        strokeCount: 0,
+        answerMarkCount: 0,
         pending: false,
       }),
     ).toBe(false);
@@ -233,7 +235,7 @@ describe('canSubmitAnswer and buildCheckPayload', () => {
       canSubmitAnswer({
         primitive: choicePrimitive,
         state: unknownOptState,
-        strokeCount: 0,
+        answerMarkCount: 0,
         pending: false,
       }),
     ).toBe(false);
@@ -241,7 +243,7 @@ describe('canSubmitAnswer and buildCheckPayload', () => {
       buildCheckPayload('a3', {
         primitive: choicePrimitive,
         state: validState,
-        strokeCount: 0,
+        answerMarkCount: 0,
         pending: false,
       }),
     ).toEqual({
@@ -252,14 +254,14 @@ describe('canSubmitAnswer and buildCheckPayload', () => {
     });
   });
 
-  it('enforces confidence + at least one student stroke for freehand checks', () => {
+  it('enforces confidence + at least one student answer mark for freehand checks', () => {
     const withConf: AnswerFrameState = { ...createEmptyAnswerState(), confidence: 'confident' };
 
     expect(
       canSubmitAnswer({
         primitive: freePrimitive,
         state: createEmptyAnswerState(),
-        strokeCount: 3,
+        answerMarkCount: 3,
         pending: false,
       }),
     ).toBe(false);
@@ -267,7 +269,7 @@ describe('canSubmitAnswer and buildCheckPayload', () => {
       canSubmitAnswer({
         primitive: freePrimitive,
         state: withConf,
-        strokeCount: 0,
+        answerMarkCount: 0,
         pending: false,
       }),
     ).toBe(false);
@@ -275,7 +277,16 @@ describe('canSubmitAnswer and buildCheckPayload', () => {
       canSubmitAnswer({
         primitive: freePrimitive,
         state: withConf,
-        strokeCount: 1,
+        answerMarkCount: 1,
+        isEditingText: true,
+        pending: false,
+      }),
+    ).toBe(false);
+    expect(
+      canSubmitAnswer({
+        primitive: freePrimitive,
+        state: withConf,
+        answerMarkCount: 1,
         pending: true,
       }),
     ).toBe(false);
@@ -283,7 +294,7 @@ describe('canSubmitAnswer and buildCheckPayload', () => {
       buildCheckPayload('a4', {
         primitive: freePrimitive,
         state: withConf,
-        strokeCount: 1,
+        answerMarkCount: 1,
         pending: false,
       }),
     ).toEqual({
@@ -494,6 +505,142 @@ describe('frame isolation and viewport geometry', () => {
     expect(isStudentStrokeInFrame(freeCrossing, frame)).toBe(true);
     expect(isStudentStrokeInFrame(deletedInside, frame)).toBe(false);
     expect(isStudentStrokeInFrame({ ...inside, type: 'rectangle' }, frame)).toBe(false);
+  });
+
+  it('counts freedraw, text, line, arrow, rectangle, ellipse, and diamond inside the frame', () => {
+    const base = {
+      id: 'm1',
+      frameId: 'target' as string | null,
+      x: 120,
+      y: 120,
+      width: 60,
+      height: 30,
+    };
+    const linear = (type: 'line' | 'arrow', points: readonly (readonly [number, number])[]) => ({
+      ...base,
+      type,
+      points,
+    });
+
+    // Counted element types
+    expect(
+      isStudentAnswerMarkInFrame({ ...base, type: 'freedraw', width: 0, height: 0 }, frame),
+    ).toBe(true);
+    expect(isStudentAnswerMarkInFrame({ ...base, type: 'text', text: 'P = 10' }, frame)).toBe(true);
+    expect(
+      isStudentAnswerMarkInFrame({ ...base, type: 'text', text: 'x', width: 0, height: 0 }, frame),
+    ).toBe(true);
+    expect(
+      isStudentAnswerMarkInFrame(
+        linear('line', [
+          [0, 0],
+          [50, 0],
+        ]),
+        frame,
+      ),
+    ).toBe(true);
+    expect(
+      isStudentAnswerMarkInFrame(
+        linear('arrow', [
+          [0, 0],
+          [50, 20],
+        ]),
+        frame,
+      ),
+    ).toBe(true);
+    expect(isStudentAnswerMarkInFrame({ ...base, type: 'rectangle' }, frame)).toBe(true);
+    expect(isStudentAnswerMarkInFrame({ ...base, type: 'ellipse' }, frame)).toBe(true);
+    expect(isStudentAnswerMarkInFrame({ ...base, type: 'diamond' }, frame)).toBe(true);
+
+    // Excluded text & bound text
+    expect(isStudentAnswerMarkInFrame({ ...base, type: 'text', text: '' }, frame)).toBe(false);
+    expect(isStudentAnswerMarkInFrame({ ...base, type: 'text', text: '   \n\t ' }, frame)).toBe(
+      false,
+    );
+    expect(isStudentAnswerMarkInFrame({ ...base, type: 'text' }, frame)).toBe(false);
+    expect(
+      isStudentAnswerMarkInFrame(
+        { ...base, type: 'text', text: 'label', containerId: 'rect-1' },
+        frame,
+      ),
+    ).toBe(false);
+    expect(
+      isStudentAnswerContentInFrame(
+        { ...base, type: 'text', text: 'label', containerId: 'rect-1' },
+        frame,
+      ),
+    ).toBe(true);
+
+    // Zero-size elements (click without drag)
+    expect(
+      isStudentAnswerMarkInFrame({ ...base, type: 'rectangle', width: 0, height: 0 }, frame),
+    ).toBe(false);
+    expect(
+      isStudentAnswerMarkInFrame({ ...base, type: 'rectangle', width: 40, height: 0 }, frame),
+    ).toBe(false);
+    expect(
+      isStudentAnswerMarkInFrame({ ...base, type: 'ellipse', width: 0, height: 0 }, frame),
+    ).toBe(false);
+    expect(
+      isStudentAnswerMarkInFrame({ ...base, type: 'diamond', width: 0, height: 0 }, frame),
+    ).toBe(false);
+    expect(isStudentAnswerMarkInFrame(linear('line', [[0, 0]]), frame)).toBe(false);
+    expect(
+      isStudentAnswerMarkInFrame(
+        linear('arrow', [
+          [0, 0],
+          [0, 0],
+        ]),
+        frame,
+      ),
+    ).toBe(false);
+    expect(isStudentAnswerMarkInFrame({ ...base, type: 'arrow', width: 0, height: 0 }, frame)).toBe(
+      false,
+    );
+
+    // L-shaped arrow around the frame corner does not enter the frame
+    expect(
+      isStudentAnswerMarkInFrame(
+        {
+          id: 'l-arrow',
+          type: 'arrow',
+          frameId: null,
+          x: 50,
+          y: 150,
+          width: 200,
+          height: 100,
+          points: [
+            [0, 0],
+            [0, -100],
+            [200, -100],
+          ],
+        },
+        frame,
+      ),
+    ).toBe(false);
+
+    // Non-answer element types, deleted, tutor, other frame, outside
+    expect(isStudentAnswerMarkInFrame({ ...base, type: 'image' }, frame)).toBe(false);
+    expect(isStudentAnswerMarkInFrame({ ...base, type: 'frame' }, frame)).toBe(false);
+    expect(isStudentAnswerMarkInFrame({ ...base, type: 'embeddable' }, frame)).toBe(false);
+    expect(isStudentAnswerMarkInFrame({ ...base, type: 'rectangle', isDeleted: true }, frame)).toBe(
+      false,
+    );
+    expect(
+      isStudentAnswerMarkInFrame(
+        { ...base, type: 'text', text: 'Tutor', customData: { author: 'tutor' } },
+        frame,
+      ),
+    ).toBe(false);
+    expect(
+      isStudentAnswerMarkInFrame({ ...base, type: 'rectangle', frameId: 'other' }, frame),
+    ).toBe(false);
+    expect(
+      isStudentAnswerMarkInFrame(
+        { ...base, type: 'rectangle', frameId: null, x: 500, y: 500 },
+        frame,
+      ),
+    ).toBe(false);
   });
 
   it('handles negative dimensions and zero-thickness strokes in bboxOverlapsRect', () => {

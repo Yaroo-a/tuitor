@@ -265,7 +265,7 @@ export function Board({
   const onChange = (_: unknown, appState: AppState) => {
     controller.current?.guard();
     controller.current?.deselectTutor(appState);
-    controller.current?.notifyIfAnswerStrokesChanged();
+    controller.current?.notifyIfAnswerMarksChanged();
     controller.current?.flushPendingScroll(appState);
     controller.current?.syncInsets(appState);
     setViewport((prev) =>

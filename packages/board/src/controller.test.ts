@@ -190,6 +190,8 @@ class FakeClock {
 function createFakeHost() {
   let scene: ExcalidrawElement[] = [];
   let newElement: ExcalidrawElement | null = null;
+  let editingTextElement: ExcalidrawElement | null = null;
+  let selectedElementIds: Record<string, true> = {};
   const files: BinaryFiles = {};
   const updateCalls: { elements?: readonly ExcalidrawElement[]; captureUpdate?: unknown }[] = [];
 
@@ -197,7 +199,8 @@ function createFakeHost() {
     addFiles: vi.fn((incoming: Parameters<ExcalidrawHost['addFiles']>[0]) => {
       for (const f of incoming) files[f.id] = f;
     }),
-    getAppState: () => ({ selectedElementIds: {}, newElement }) as unknown as AppState,
+    getAppState: () =>
+      ({ selectedElementIds, newElement, editingTextElement }) as unknown as AppState,
     getFiles: () => files,
     // The fake scene holds plain elements; Excalidraw's `Ordered<…>` brand is not modelled.
     getSceneElements: () =>
@@ -226,6 +229,12 @@ function createFakeHost() {
     byId: (id: string) => scene.find((e) => e.id === id),
     setNewElement: (el: ExcalidrawElement | null) => {
       newElement = el;
+    },
+    setEditingTextElement: (el: ExcalidrawElement | null) => {
+      editingTextElement = el;
+    },
+    setSelectedElementIds: (ids: Record<string, true>) => {
+      selectedElementIds = ids;
     },
   };
 }
@@ -758,7 +767,7 @@ describe('BoardController answer state, submitCheck, and frame isolation', () =>
     expect(contentIds).toContain('stroke-free-crossing');
     expect(contentIds).not.toContain('stroke-other-overlap');
     expect(contentIds).not.toContain('stroke-free-outside');
-    expect(controller.countStudentStrokesInFrame(a.id)).toBe(2);
+    expect(controller.countStudentAnswerMarksInFrame(a.id)).toBe(2);
 
     // Freehand enabled rule responds to student strokes + confidence
     const onCheck = vi.fn();
@@ -776,9 +785,9 @@ describe('BoardController answer state, submitCheck, and frame isolation', () =>
     const listener = vi.fn();
     controller.subscribeAnswers(listener);
     // Strokes pushed since `sync()` are a count change: one notification, none when unchanged.
-    controller.notifyIfAnswerStrokesChanged();
+    controller.notifyIfAnswerMarksChanged();
     expect(listener).toHaveBeenCalledTimes(1);
-    controller.notifyIfAnswerStrokesChanged();
+    controller.notifyIfAnswerMarksChanged();
     expect(listener).toHaveBeenCalledTimes(1);
     pushStudentStroke(fake, {
       id: 'stroke-in-2',
@@ -788,7 +797,7 @@ describe('BoardController answer state, submitCheck, and frame isolation', () =>
       width: 40,
       height: 20,
     });
-    controller.notifyIfAnswerStrokesChanged();
+    controller.notifyIfAnswerMarksChanged();
     expect(listener).toHaveBeenCalledTimes(2);
   });
 });
@@ -833,7 +842,7 @@ describe('BoardController active answer frame', () => {
         frameId,
       );
       fake.host.updateScene({ elements: [...fake.elements(), stroke] as never });
-      controller.notifyIfAnswerStrokesChanged();
+      controller.notifyIfAnswerMarksChanged();
       return stroke as unknown as Mutable;
     };
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -918,7 +927,7 @@ describe('BoardController active answer frame', () => {
     const stroke = t.draw(t.c, 'k1');
     t.answer(t.a);
     stroke.version++;
-    t.controller.notifyIfAnswerStrokesChanged();
+    t.controller.notifyIfAnswerMarksChanged();
     expect(t.submit()).toBe(true);
     expect(t.sent).toEqual(['mt-1']);
   });
@@ -950,13 +959,13 @@ describe('BoardController active answer frame', () => {
       [r.width, -40],
     ]);
     t.fake.host.updateScene({ elements: [...t.fake.elements(), around] as never });
-    expect(t.controller.countStudentStrokesInFrame(t.c)).toBe(0);
+    expect(t.controller.countStudentAnswerMarksInFrame(t.c)).toBe(0);
     const stroke = around as unknown as Mutable;
     stroke.points = [...stroke.points, [r.width / 2, 20]];
     stroke.version++;
-    expect(t.controller.countStudentStrokesInFrame(t.c)).toBe(1);
+    expect(t.controller.countStudentAnswerMarksInFrame(t.c)).toBe(1);
     t.fake.host.updateScene({ elements: t.fake.elements().filter((e) => e.id !== 'around') });
-    expect(t.controller.countStudentStrokesInFrame(t.c)).toBe(0);
+    expect(t.controller.countStudentAnswerMarksInFrame(t.c)).toBe(0);
   });
 
   it('blocks a double submit when onCheck returns nothing', () => {
@@ -1025,7 +1034,7 @@ describe('BoardController onChange cost (frame budget)', () => {
     const onChange = () => {
       controller.guard();
       controller.deselectTutor({ selectedElementIds: {} });
-      controller.notifyIfAnswerStrokesChanged();
+      controller.notifyIfAnswerMarksChanged();
     };
     onChange();
 
@@ -1094,7 +1103,7 @@ describe('BoardController verdict lifecycle and stale tracking', () => {
     ) => {
       const s = studentStroke(id, x, y, points, frameId);
       fake.host.updateScene({ elements: [...fake.elements(), s] as never });
-      controller.notifyIfAnswerStrokesChanged();
+      controller.notifyIfAnswerMarksChanged();
       return s;
     };
 
@@ -1219,7 +1228,7 @@ describe('BoardController verdict lifecycle and stale tracking', () => {
     t.controller.showVerdict(t.makeVerdict());
     expect(t.controller.verdictEntry(t.a1)?.stale).toBe(false);
     t.fake.host.updateScene({ elements: t.fake.elements().filter((e) => e.id !== 'inside') });
-    t.controller.notifyIfAnswerStrokesChanged();
+    t.controller.notifyIfAnswerMarksChanged();
     expect(t.controller.verdictEntry(t.a1)?.stale).toBe(true);
   });
 
@@ -1230,7 +1239,7 @@ describe('BoardController verdict lifecycle and stale tracking', () => {
     const bound = t.addStroke('bound-s', t.a1, r.x + 20, r.y + 20);
     const free = t.addStroke('free-s', null, r.x + 20, r.y + 60);
     t.controller.showVerdict(t.makeVerdict());
-    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(2);
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(2);
     expect(t.controller.verdictEntry(t.a1)?.stale).toBe(false);
 
     // 1. Tutor shifts the frame away (simulates a new layout) AND bumps stroke versions.
@@ -1253,8 +1262,8 @@ describe('BoardController verdict lifecycle and stale tracking', () => {
         return e;
       }),
     });
-    t.controller.notifyIfAnswerStrokesChanged();
-    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(0);
+    t.controller.notifyIfAnswerMarksChanged();
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(0);
     expect(t.controller.verdictEntry(t.a1)?.stale).toBe(false);
 
     // 2. Tutor moves the frame back over the existing strokes: must not trigger `touched`.
@@ -1262,8 +1271,8 @@ describe('BoardController verdict lifecycle and stale tracking', () => {
     t.fake.host.updateScene({
       elements: t.fake.elements().map((e) => (e.id === t.a1 ? movedBack : e)),
     });
-    t.controller.notifyIfAnswerStrokesChanged();
-    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(2);
+    t.controller.notifyIfAnswerMarksChanged();
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(2);
     expect(t.controller.verdictEntry(t.a1)?.stale).toBe(false);
 
     // 3. Tutor resizes the frame smaller so both strokes fall outside, then larger over a third.
@@ -1271,8 +1280,8 @@ describe('BoardController verdict lifecycle and stale tracking', () => {
     t.fake.host.updateScene({
       elements: t.fake.elements().map((e) => (e.id === t.a1 ? shrunk : e)),
     });
-    t.controller.notifyIfAnswerStrokesChanged();
-    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(0);
+    t.controller.notifyIfAnswerMarksChanged();
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(0);
     expect(t.controller.verdictEntry(t.a1)?.stale).toBe(false);
 
     const outside = t.addStroke('outside-later', null, r.x + 250, r.y + 20);
@@ -1281,8 +1290,8 @@ describe('BoardController verdict lifecycle and stale tracking', () => {
     t.fake.host.updateScene({
       elements: t.fake.elements().map((e) => (e.id === t.a1 ? grown : e)),
     });
-    t.controller.notifyIfAnswerStrokesChanged();
-    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(3);
+    t.controller.notifyIfAnswerMarksChanged();
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(3);
     expect(t.controller.verdictEntry(t.a1)?.stale).toBe(false);
     expect(outside).toBeDefined();
   });
@@ -1307,7 +1316,7 @@ describe('BoardController verdict lifecycle and stale tracking', () => {
     stroke.y = r.y + r.height + 200;
     stroke.version++;
     stroke.versionNonce++;
-    t.controller.notifyIfAnswerStrokesChanged();
+    t.controller.notifyIfAnswerMarksChanged();
     expect(t.controller.verdictEntry(t.a1)?.stale).toBe(true);
 
     // Student undoes the move (stroke returns inside).
@@ -1317,7 +1326,7 @@ describe('BoardController verdict lifecycle and stale tracking', () => {
     stroke.y = origY;
     stroke.version++;
     stroke.versionNonce++;
-    t.controller.notifyIfAnswerStrokesChanged();
+    t.controller.notifyIfAnswerMarksChanged();
     expect(t.controller.verdictEntry(t.a1)?.stale).toBe(true);
 
     // Student erases the stroke.
@@ -1326,7 +1335,7 @@ describe('BoardController verdict lifecycle and stale tracking', () => {
     stroke.isDeleted = true;
     stroke.version++;
     stroke.versionNonce++;
-    t.controller.notifyIfAnswerStrokesChanged();
+    t.controller.notifyIfAnswerMarksChanged();
     expect(t.controller.verdictEntry(t.a1)?.stale).toBe(true);
 
     // Student undoes the erase (stroke reappears inside).
@@ -1335,7 +1344,7 @@ describe('BoardController verdict lifecycle and stale tracking', () => {
     stroke.isDeleted = false;
     stroke.version++;
     stroke.versionNonce++;
-    t.controller.notifyIfAnswerStrokesChanged();
+    t.controller.notifyIfAnswerMarksChanged();
     expect(t.controller.verdictEntry(t.a1)?.stale).toBe(true);
   });
 });
@@ -1369,7 +1378,7 @@ describe('BoardController old strokes after question change (BOARD-06 follow-up)
     ) => {
       const s = { ...studentStroke(id, x, y, points, frameId), isDeleted };
       fake.host.updateScene({ elements: [...fake.elements(), s] as never });
-      controller.notifyIfAnswerStrokesChanged();
+      controller.notifyIfAnswerMarksChanged();
       return s;
     };
 
@@ -1388,8 +1397,8 @@ describe('BoardController old strokes after question change (BOARD-06 follow-up)
     ]);
     t.addStroke('other-frame', t.a2, r2.x + 20, r2.y + 20);
 
-    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(2);
-    expect(t.controller.countStudentStrokesInFrame(t.a2)).toBe(1);
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(2);
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a2)).toBe(1);
     t.controller.setAnswerConfidence(t.a1, 'confident');
     expect(t.controller.canSubmitAnswer(t.a1)).toBe(true);
 
@@ -1409,8 +1418,8 @@ describe('BoardController old strokes after question change (BOARD-06 follow-up)
     expect(t.fake.byId('old-free')).toBeDefined();
 
     // Excluded from ink count and snapshotFrame of a1; a2 is unaffected.
-    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(0);
-    expect(t.controller.countStudentStrokesInFrame(t.a2)).toBe(1);
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(0);
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a2)).toBe(1);
     const snapIds = t.controller.frameContent(t.a1).elements.map((e) => e.id);
     expect(snapIds).not.toContain('old-bound');
     expect(snapIds).not.toContain('old-free');
@@ -1427,13 +1436,13 @@ describe('BoardController old strokes after question change (BOARD-06 follow-up)
     moved.x = r1New.x + 30;
     moved.y = r1New.y + 30;
     moved.version++;
-    t.controller.notifyIfAnswerStrokesChanged();
-    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(0);
+    t.controller.notifyIfAnswerMarksChanged();
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(0);
     expect(t.controller.frameContent(t.a1).elements.map((e) => e.id)).not.toContain('old-bound');
 
     // A brand-new stroke drawn for the new question IS counted and included in snapshotFrame.
     t.addStroke('new-stroke', t.a1, r1New.x + 25, r1New.y + 25);
-    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(1);
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(1);
     expect(t.controller.frameContent(t.a1).elements.map((e) => e.id)).toContain('new-stroke');
 
     // Second reset unions old exclusions: BOTH mt-1 and mt-1-new strokes are excluded from mt-1-v3.
@@ -1442,7 +1451,7 @@ describe('BoardController old strokes after question change (BOARD-06 follow-up)
       element: { answer: 'mt-1-v3', check: 'freehand' },
     });
     t.controller.sync();
-    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(0);
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(0);
     const snapIdsV3 = t.controller.frameContent(t.a1).elements.map((e) => e.id);
     expect(snapIdsV3).not.toContain('old-bound');
     expect(snapIdsV3).not.toContain('old-free');
@@ -1463,9 +1472,9 @@ describe('BoardController old strokes after question change (BOARD-06 follow-up)
     // Simulate Ctrl+Z bringing back the erased stroke with the same id.
     (deleted as unknown as { isDeleted: boolean; version: number }).isDeleted = false;
     (deleted as unknown as { isDeleted: boolean; version: number }).version++;
-    t.controller.notifyIfAnswerStrokesChanged();
+    t.controller.notifyIfAnswerMarksChanged();
 
-    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(0);
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(0);
     expect(t.controller.frameContent(t.a1).elements.map((e) => e.id)).not.toContain('erased-old');
   });
 
@@ -1511,7 +1520,7 @@ describe('BoardController old strokes after question change (BOARD-06 follow-up)
       [shiftedRect.x + 30 - crossStartX, freeUnderNewY + 5 - crossStartY],
     ]);
 
-    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(0);
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(0);
 
     t.controller.doc.add({
       frameId: t.f1,
@@ -1525,13 +1534,13 @@ describe('BoardController old strokes after question change (BOARD-06 follow-up)
 
     // Old free stroke under the NEW rect is NOT deleted, NOT counted, and NOT in snapshotFrame(a1).
     expect(t.fake.byId('free-under-new')).toBeDefined();
-    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(0);
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(0);
     const a1Snap = t.controller.frameContent(t.a1).elements.map((e) => e.id);
     expect(a1Snap).not.toContain('free-under-new');
     expect(a1Snap).not.toContain('a2-crosses-a1-new');
 
     // Strokes bound to `a2` remain answers of `a2`.
-    expect(t.controller.countStudentStrokesInFrame(t.a2)).toBe(2);
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a2)).toBe(2);
     const a2Snap = t.controller.frameContent(t.a2).elements.map((e) => e.id);
     expect(a2Snap).toContain('bound-to-a2');
     expect(a2Snap).toContain('a2-crosses-a1-new');
@@ -1574,15 +1583,15 @@ describe('BoardController old strokes after question change (BOARD-06 follow-up)
       version: 2,
     } as unknown as ExcalidrawElement;
     t.fake.host.updateScene({ elements: [...t.fake.elements(), committed] });
-    t.controller.notifyIfAnswerStrokesChanged();
+    t.controller.notifyIfAnswerMarksChanged();
 
     expect(t.fake.byId('in-progress')).toBeDefined();
-    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(0);
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(0);
     expect(t.controller.frameContent(t.a1).elements.map((e) => e.id)).not.toContain('in-progress');
 
     // The NEXT stroke drawn after the reset counts normally.
     t.addStroke('next-stroke', t.a1, r1.x + 20, r1.y + 40);
-    expect(t.controller.countStudentStrokesInFrame(t.a1)).toBe(1);
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(1);
     expect(t.controller.frameContent(t.a1).elements.map((e) => e.id)).toContain('next-stroke');
 
     // An unfinished stroke bound to another frame `a2` is NOT excluded from `a2`.
@@ -1595,8 +1604,8 @@ describe('BoardController old strokes after question change (BOARD-06 follow-up)
     t.controller.sync();
     t.fake.setNewElement(null);
     t.fake.host.updateScene({ elements: [...t.fake.elements(), unfinishedA2] });
-    t.controller.notifyIfAnswerStrokesChanged();
-    expect(t.controller.countStudentStrokesInFrame(t.a2)).toBe(1);
+    t.controller.notifyIfAnswerMarksChanged();
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a2)).toBe(1);
     expect(t.controller.frameContent(t.a2).elements.map((e) => e.id)).toContain('in-progress-a2');
   });
 
@@ -1669,6 +1678,298 @@ describe('BoardController old strokes after question change (BOARD-06 follow-up)
   });
 });
 
+describe('BoardController non-pen answer marks (BOARD-16)', () => {
+  function setup() {
+    const fake = createFakeHost();
+    const controller = new BoardController(fake.host);
+    const f1 = controller.doc.add({ element: { frame: 'Step 1' } }).id;
+    const a1 = controller.doc.add({
+      frameId: f1,
+      element: { answer: 'mt-1', check: 'freehand' },
+    }).id;
+    controller.sync();
+
+    const makeEl = (over: Record<string, unknown>): ExcalidrawElement =>
+      ({
+        id: 'el-1',
+        type: 'rectangle',
+        frameId: a1,
+        x: fake.byId(a1)!.x + 20,
+        y: fake.byId(a1)!.y + 20,
+        width: 80,
+        height: 40,
+        angle: 0,
+        strokeColor: '#1e1e1e',
+        backgroundColor: 'transparent',
+        fillStyle: 'solid',
+        strokeWidth: 2,
+        strokeStyle: 'solid',
+        roughness: 0,
+        opacity: 100,
+        version: 1,
+        versionNonce: 1,
+        updated: 1,
+        index: 'a0',
+        isDeleted: false,
+        ...over,
+      }) as unknown as ExcalidrawElement;
+
+    const addEl = (over: Record<string, unknown>) => {
+      const el = makeEl(over);
+      fake.host.updateScene({ elements: [...fake.elements(), el] });
+      controller.notifyIfAnswerMarksChanged();
+      return el;
+    };
+
+    const replaceEl = (id: string, patch: Record<string, unknown>) => {
+      fake.host.updateScene({
+        elements: fake.elements().map((e) =>
+          e.id === id
+            ? ({
+                ...(e as unknown as Record<string, unknown>),
+                ...patch,
+              } as unknown as ExcalidrawElement)
+            : e,
+        ),
+      });
+      controller.notifyIfAnswerMarksChanged();
+    };
+
+    const makeVerdict = (taskId = 'mt-1'): Verdict => ({
+      taskId,
+      frameId: a1,
+      status: 'partial',
+      summary: 'Перевір відповідь.',
+      comments: [],
+      checkedBy: 'model',
+    });
+
+    return { fake, controller, f1, a1, addEl, replaceEl, makeVerdict };
+  }
+
+  it.each<{ label: string; element: Record<string, unknown> }>([
+    { label: 'text', element: { id: 'm-text', type: 'text', text: 'P = 10', fontSize: 20 } },
+    {
+      label: 'arrow',
+      element: {
+        id: 'm-arrow',
+        type: 'arrow',
+        width: 70,
+        height: 20,
+        points: [
+          [0, 0],
+          [70, 20],
+        ],
+      },
+    },
+    { label: 'rectangle', element: { id: 'm-rect', type: 'rectangle', width: 80, height: 40 } },
+    {
+      label: 'line',
+      element: {
+        id: 'm-line',
+        type: 'line',
+        width: 60,
+        height: 0,
+        points: [
+          [0, 0],
+          [60, 0],
+        ],
+      },
+    },
+    { label: 'ellipse', element: { id: 'm-ellipse', type: 'ellipse', width: 60, height: 40 } },
+    { label: 'diamond', element: { id: 'm-diamond', type: 'diamond', width: 60, height: 40 } },
+  ])('enables submit and includes the element in frameContent for only a $label', ({ element }) => {
+    const t = setup();
+    t.controller.setAnswerConfidence(t.a1, 'confident');
+    expect(t.controller.canSubmitAnswer(t.a1)).toBe(false);
+
+    const el = t.addEl(element);
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(1);
+    expect(t.controller.canSubmitAnswer(t.a1)).toBe(true);
+    expect(t.controller.frameContent(t.a1).elements.map((e) => e.id)).toContain(el.id);
+
+    const onCheck = vi.fn();
+    expect(t.controller.submitCheck(t.a1, onCheck)).toBe(true);
+    expect(onCheck).toHaveBeenCalledWith({
+      frameId: t.a1,
+      taskId: 'mt-1',
+      confidence: 'confident',
+      answer: null,
+    });
+  });
+
+  it('does not enable submit for whitespace text, tutor, deleted, outside, or zero-size marks', () => {
+    const t = setup();
+    const r = t.fake.byId(t.a1)!;
+    t.controller.setAnswerConfidence(t.a1, 'confident');
+
+    t.addEl({ id: 'ws', type: 'text', text: '   \n\t ' });
+    t.addEl({
+      id: 'tutor-text',
+      type: 'text',
+      text: 'Hint',
+      customData: { author: 'tutor', boardId: 'tutor-text', part: 'text' },
+    });
+    t.addEl({ id: 'del-rect', type: 'rectangle', isDeleted: true });
+    t.addEl({
+      id: 'outside-rect',
+      type: 'rectangle',
+      frameId: null,
+      x: r.x + r.width + 400,
+      y: r.y + r.height + 400,
+    });
+    t.addEl({ id: 'zero-rect', type: 'rectangle', width: 0, height: 0 });
+    t.addEl({ id: 'zero-arrow', type: 'arrow', width: 0, height: 0, points: [[0, 0]] });
+    t.addEl({ id: 'img', type: 'image', width: 80, height: 60 });
+
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(0);
+    expect(t.controller.canSubmitAnswer(t.a1)).toBe(false);
+  });
+
+  it('counts a container with bound text once and disables submit when the container is deleted', () => {
+    const t = setup();
+    t.controller.setAnswerConfidence(t.a1, 'confident');
+
+    t.addEl({ id: 'box', type: 'rectangle', width: 100, height: 50 });
+    t.addEl({ id: 'box-label', type: 'text', text: 'Попит', containerId: 'box' });
+
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(1);
+    expect(t.controller.canSubmitAnswer(t.a1)).toBe(true);
+
+    // Editing bound text marks an active verdict stale without changing the mark count.
+    t.controller.showVerdict(t.makeVerdict());
+    expect(t.controller.verdictEntry(t.a1)?.stale).toBe(false);
+    t.replaceEl('box-label', { text: 'Пропозиція', version: 2, versionNonce: 2 });
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(1);
+    expect(t.controller.verdictEntry(t.a1)?.stale).toBe(true);
+
+    // Deleting the container disables submit again (even if the bound text lingers in a test).
+    t.replaceEl('box', { isDeleted: true, version: 2, versionNonce: 3 });
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(0);
+    expect(t.controller.canSubmitAnswer(t.a1)).toBe(false);
+  });
+
+  it('keeps freehand submit disabled while appState.editingTextElement is active', () => {
+    const t = setup();
+    t.controller.setAnswerConfidence(t.a1, 'confident');
+    const txt = t.addEl({ id: 't1', type: 'text', text: '42', fontSize: 20 });
+    expect(t.controller.canSubmitAnswer(t.a1)).toBe(true);
+
+    const listener = vi.fn();
+    t.controller.subscribeAnswers(listener);
+
+    t.fake.setEditingTextElement(txt);
+    t.controller.notifyIfAnswerMarksChanged();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(t.controller.canSubmitAnswer(t.a1)).toBe(false);
+    expect(t.controller.submitCheck(t.a1, vi.fn())).toBe(false);
+
+    t.fake.setEditingTextElement(null);
+    t.replaceEl('t1', { text: '45', version: 2, versionNonce: 2 });
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(t.controller.canSubmitAnswer(t.a1)).toBe(true);
+  });
+
+  it('marks verdict stale after editing text post-submit, and not stale on selection or re-sync', async () => {
+    const t = setup();
+    t.controller.setAnswerConfidence(t.a1, 'confident');
+    t.addEl({ id: 't1', type: 'text', text: '10', fontSize: 20 });
+
+    // Selection change and tutor re-sync without editing text → not stale.
+    let resolveFirst: () => void = () => {};
+    expect(t.controller.submitCheck(t.a1, () => new Promise<void>((r) => (resolveFirst = r)))).toBe(
+      true,
+    );
+    t.fake.setSelectedElementIds({ t1: true });
+    t.replaceEl('t1', { version: 2, versionNonce: 2, index: 'z9' });
+    t.controller.sync();
+    t.controller.showVerdict(t.makeVerdict());
+    expect(t.controller.verdictEntry(t.a1)?.stale).toBe(false);
+    resolveFirst();
+    await Promise.resolve();
+
+    // Editing text between submitCheck and showVerdict → stale.
+    let resolveSecond: () => void = () => {};
+    expect(
+      t.controller.submitCheck(t.a1, () => new Promise<void>((r) => (resolveSecond = r))),
+    ).toBe(true);
+    t.replaceEl('t1', { text: '12', version: 3, versionNonce: 3 });
+    t.controller.showVerdict(t.makeVerdict());
+    expect(t.controller.verdictEntry(t.a1)?.stale).toBe(true);
+    resolveSecond();
+    await Promise.resolve();
+  });
+
+  it('treats old text, arrows, and shapes like old strokes on question reset', () => {
+    const t = setup();
+    const r = t.fake.byId(t.a1)!;
+    t.controller.setAnswerConfidence(t.a1, 'confident');
+
+    t.addEl({ id: 'old-text', type: 'text', text: 'Стара відповідь', fontSize: 20 });
+    t.addEl({ id: 'old-rect', type: 'rectangle', width: 60, height: 30 });
+    // L-shaped free-canvas arrow wrapping around the corner without crossing into the frame.
+    t.addEl({
+      id: 'outside-l-arrow',
+      type: 'arrow',
+      frameId: null,
+      x: r.x - 20,
+      y: r.y + 40,
+      width: 120,
+      height: 80,
+      points: [
+        [0, 0],
+        [0, -80],
+        [120, -80],
+      ],
+    });
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(2);
+
+    t.controller.doc.update({
+      id: t.a1,
+      element: { answer: 'mt-1-reset', check: 'freehand' },
+    });
+    t.controller.sync();
+
+    expect(t.fake.byId('old-text')).toBeDefined();
+    expect(t.fake.byId('old-rect')).toBeDefined();
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(0);
+    const snapIds = t.controller.frameContent(t.a1).elements.map((e) => e.id);
+    expect(snapIds).not.toContain('old-text');
+    expect(snapIds).not.toContain('old-rect');
+    // The L-shaped arrow never entered the frame, so reset must not exclude it (the snapshot takes
+    // elements by bounding box and clips them at the frame edge).
+    expect(snapIds).toContain('outside-l-arrow');
+    t.replaceEl('outside-l-arrow', {
+      x: r.x + 20,
+      y: r.y + 80,
+      points: [
+        [0, 0],
+        [60, 0],
+      ],
+      width: 60,
+      height: 0,
+      version: 2,
+      versionNonce: 2,
+    });
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(1);
+    expect(t.controller.frameContent(t.a1).elements.map((e) => e.id)).toContain('outside-l-arrow');
+
+    t.controller.setAnswerConfidence(t.a1, 'confident');
+    expect(t.controller.canSubmitAnswer(t.a1)).toBe(true);
+  });
+
+  it('keeps single-point pen strokes counted just as before', () => {
+    const t = setup();
+    const r = t.fake.byId(t.a1)!;
+    t.controller.setAnswerConfidence(t.a1, 'confident');
+    const dot = studentStroke('pen-dot', r.x + 20, r.y + 20, [[0, 0]], t.a1);
+    t.fake.host.updateScene({ elements: [...t.fake.elements(), dot] });
+    t.controller.notifyIfAnswerMarksChanged();
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(1);
+    expect(t.controller.canSubmitAnswer(t.a1)).toBe(true);
+  });
+});
+
 describe('BoardController verdict knows the answer changed (BOARD-13)', () => {
   function setup() {
     const fake = createFakeHost();
@@ -1723,7 +2024,7 @@ describe('BoardController verdict knows the answer changed (BOARD-13)', () => {
     ) => {
       const el = studentStroke(id, x, y, points, frameId);
       fake.host.updateScene({ elements: [...fake.elements(), el] });
-      controller.notifyIfAnswerStrokesChanged();
+      controller.notifyIfAnswerMarksChanged();
       return el;
     };
 
@@ -1734,12 +2035,12 @@ describe('BoardController verdict knows the answer changed (BOARD-13)', () => {
           return { ...e, ...patch };
         }),
       });
-      controller.notifyIfAnswerStrokesChanged();
+      controller.notifyIfAnswerMarksChanged();
     };
 
     const removeStroke = (id: string) => {
       fake.host.updateScene({ elements: fake.elements().filter((e) => e.id !== id) });
-      controller.notifyIfAnswerStrokesChanged();
+      controller.notifyIfAnswerMarksChanged();
     };
 
     const submitPending = (frameId: string) => {

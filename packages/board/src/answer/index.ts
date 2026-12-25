@@ -1,9 +1,13 @@
 export { AnswerFramesOverlay, type AnswerFramesOverlayProps } from './AnswerFramesOverlay';
 export { InkIndex, type InkElement, type InkUpdate } from './ink-index';
 export {
+  STUDENT_ANSWER_ELEMENT_TYPES,
   bboxOverlapsRect,
   strokeInkInRect,
+  isBoundText,
   isElementInFrameSnapshot,
+  isStudentAnswerContentInFrame,
+  isStudentAnswerMarkInFrame,
   isStudentStrokeInFrame,
   sceneRectToContainerRect,
   type FrameBounds,

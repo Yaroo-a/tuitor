@@ -33,7 +33,44 @@ export interface SceneElementBounds {
    * not the top-left corner: a stroke drawn leftwards or upwards has negative points.
    */
   readonly points?: readonly (readonly [number, number])[] | undefined;
+  /** Text content for `text` elements. */
+  readonly text?: string | undefined;
+  /** Container element id for bound `text` elements (`null`/`undefined` for standalone text). */
+  readonly containerId?: string | null | undefined;
   readonly customData?: Record<string, unknown> | undefined;
+}
+
+// Images, frames, embeds, and other element types do not count as freehand answer marks.
+export const STUDENT_ANSWER_ELEMENT_TYPES: ReadonlySet<string> = new Set([
+  'freedraw',
+  'text',
+  'line',
+  'arrow',
+  'rectangle',
+  'ellipse',
+  'diamond',
+]);
+
+/** True when a `line` or `arrow` has no length (e.g. a click without a drag). */
+function isZeroSizeLinear(
+  el: Pick<SceneElementBounds, 'x' | 'y' | 'width' | 'height' | 'points'>,
+): boolean {
+  const points = el.points;
+  if (!points || points.length === 0) {
+    return el.width === 0 && el.height === 0;
+  }
+  const first = points[0];
+  if (!first) return true;
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i];
+    if (p && (p[0] !== first[0] || p[1] !== first[1])) return false;
+  }
+  return true;
+}
+
+/** True when a `text` element is bound inside a container shape or linear element. */
+export function isBoundText(el: Pick<SceneElementBounds, 'type' | 'containerId'>): boolean {
+  return el.type === 'text' && el.containerId !== null && el.containerId !== undefined;
 }
 
 /** Convert a scene-space rectangle to container-local CSS pixels at the current scroll/zoom. */
@@ -218,13 +255,45 @@ function segmentCrossesRect(
 }
 
 /**
- * Whether an element counts as a student ink stroke inside `frame` (used for the `freehand`
- * check enabled rule). Stricter than `isElementInFrameSnapshot`: the frame needs real ink, not
- * only an overlapping bounding box.
+ * Whether an element is an eligible student answer mark inside `frame`, ignoring `containerId`.
+ * Used by the index so edits to bound text inside a container still mark verdicts stale while
+ * the container itself is counted once.
+ */
+export function isStudentAnswerContentInFrame(el: SceneElementBounds, frame: FrameBounds): boolean {
+  if (el.isDeleted || !STUDENT_ANSWER_ELEMENT_TYPES.has(el.type) || isTutor(el)) return false;
+  // An element bound to another frame is excluded from this frame's PNG as well.
+  if (el.frameId !== null && el.frameId !== frame.id) return false;
+  if (el.type === 'text') {
+    if ((el.text ?? '').trim().length === 0) return false;
+    return bboxOverlapsRect(el, frame);
+  }
+  if (el.type === 'freedraw') {
+    return strokeInkInRect(el, frame);
+  }
+  if (el.type === 'line' || el.type === 'arrow') {
+    if (isZeroSizeLinear(el)) return false;
+    return strokeInkInRect(el, frame);
+  }
+  // Closed shapes: rectangle, ellipse, diamond.
+  if (el.width === 0 || el.height === 0) return false;
+  return bboxOverlapsRect(el, frame);
+}
+
+/**
+ * Whether an element counts as a student answer mark inside `frame` (used for the `freehand`
+ * check enabled rule). Bound text is not counted separately because its container represents the
+ * visible content once. Stricter than `isElementInFrameSnapshot`: strokes, lines, and arrows
+ * need real ink inside the frame, not only an overlapping bounding box.
+ */
+export function isStudentAnswerMarkInFrame(el: SceneElementBounds, frame: FrameBounds): boolean {
+  if (isBoundText(el)) return false;
+  return isStudentAnswerContentInFrame(el, frame);
+}
+
+/**
+ * Whether an element counts as a student ink stroke inside `frame`.
+ * Kept for backward compatibility; prefer `isStudentAnswerMarkInFrame` for freehand answers.
  */
 export function isStudentStrokeInFrame(el: SceneElementBounds, frame: FrameBounds): boolean {
-  if (el.isDeleted || el.type !== 'freedraw' || isTutor(el)) return false;
-  // A stroke bound to another frame is excluded from this frame's PNG as well.
-  if (el.frameId !== null && el.frameId !== frame.id) return false;
-  return strokeInkInRect(el, frame);
+  return el.type === 'freedraw' && isStudentAnswerMarkInFrame(el, frame);
 }

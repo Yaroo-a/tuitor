@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **59 / 119**
+Готово: **60 / 119**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -62,10 +62,10 @@
 | CONTRACT-10 | Lesson screen contracts | architect | M2 | S | CONTRACT-09 | done | tuitor#32 |
 | CONTRACT-11 | Courses and sources | architect | M2 | M | CONTRACT-09 | done | tuitor#36 |
 | CONTRACT-12 | Chat outside a lesson | architect | M2 | S | CONTRACT-10 | done | tuitor#37 |
-| CONTRACT-13 | Hint request | architect | M2 | S | CONTRACT-10 | review | tuitor#38: APPROVE, чекає мерджу |
+| CONTRACT-13 | Hint request | architect | M2 | S | CONTRACT-10 | done | tuitor#38 |
 | CONTRACT-14 | Moodle connection channels | architect | M2 | S | CONTRACT-11, INGEST-02 | todo |  |
 | SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | todo |  |
-| SHELL-10 | Course and source service | architect | M2 | M | CONTRACT-11, SHELL-03 | in-progress | architect → task/SHELL-10-course-service |
+| SHELL-10 | Course and source service | architect | M2 | M | CONTRACT-11, SHELL-03 | review | tuitor#42 |
 | SHELL-11 | Course chat host | architect | M2 | M | CONTRACT-12, AGENT-06 | todo |  |
 | SHELL-12 | Lesson state push | architect | M2 | S | CONTRACT-10, LESSON-02, LESSON-03 | todo |  |
 | BOARD-15 | Board chrome for the lesson mockup | board-engine | M2 | M | BOARD-14, CONTRACT-10 | in-progress | Antigravity |
@@ -95,7 +95,7 @@
 | UI-05 | Settings + Moodle relogin + sync | ui-pet | M2 | M | UI-15, UI-20, SHELL-04, INGEST-02 | todo |  |
 | UI-06 | Materials & lesson history | ui-pet | M2 | M | UI-16, STORE-02, LESSON-04 | todo |  |
 | UI-15 | App shell and navigation | ui-pet | M2 | M | UI-14 | done | tuitor#33 |
-| UI-20 | Design foundation | ui-pet | M2 | M | UI-15 | in-progress | ui-pet → task/UI-20-design-foundation |
+| UI-20 | Design foundation | ui-pet | M2 | M | UI-15 | review | tuitor#39 |
 | UI-16 | Course page | ui-pet | M2 | S | UI-04 | todo |  |
 | UI-17 | New course wizard | ui-pet | M2 | M | UI-04, SHELL-10, CONTRACT-14, INGEST-03, INGEST-04, INGEST-06 | todo |  |
 | UI-18 | Sources tab and new materials | ui-pet | M2 | M | UI-16, SHELL-10, INGEST-05, INGEST-06 | todo |  |

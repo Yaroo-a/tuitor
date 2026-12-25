@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CourseConfig } from '@tutor/contracts';
+import { MIGRATIONS, CourseConfig } from '@tutor/contracts';
 import { openDatabase, type Db } from './database.js';
 import { CourseRepository } from './repositories/courses.js';
 import { MaterialRepository } from './repositories/materials.js';
@@ -116,7 +116,7 @@ describe('file database', () => {
     try {
       const path = join(tmp, 'tutor.db');
       const first = openDatabase({ path });
-      expect(first.migration?.applied).toEqual([1]);
+      expect(first.migration?.applied).toEqual(MIGRATIONS.map((m) => m.version));
       expect(first.db.pragma('journal_mode', { simple: true })).toBe('wal');
       first.db.close();
       const second = openDatabase({ path });

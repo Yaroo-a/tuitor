@@ -4774,6 +4774,108 @@
       "additionalProperties": false
     }
   },
+  "lesson:hint": {
+    "kind": "invoke",
+    "description": "Open the next hint of the current task. Levels open one by one; no reference answer or rubric.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "lessonId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of a lesson instance."
+        },
+        "taskId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of the micro-task this answer frame belongs to."
+        },
+        "frameId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Id of a board element, as returned by the board when it was added."
+        },
+        "level": {
+          "type": "string",
+          "enum": [
+            "hint",
+            "direction",
+            "solved_step"
+          ],
+          "description": "The next closed level: `hints.levels[hints.opened]`."
+        }
+      },
+      "required": [
+        "lessonId",
+        "taskId",
+        "frameId",
+        "level"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of the micro-task this answer frame belongs to."
+        },
+        "level": {
+          "type": "string",
+          "enum": [
+            "hint",
+            "direction",
+            "solved_step"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "hints": {
+          "type": "object",
+          "properties": {
+            "levels": {
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "hint",
+                  "direction",
+                  "solved_step"
+                ]
+              },
+              "description": "Levels this task has, in ladder order. Empty when it has no hints."
+            },
+            "opened": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3,
+              "description": "How many of `levels` the student has opened."
+            }
+          },
+          "required": [
+            "levels",
+            "opened"
+          ],
+          "additionalProperties": false,
+          "description": "Position on the ladder after this hint."
+        }
+      },
+      "required": [
+        "taskId",
+        "level",
+        "text",
+        "hints"
+      ],
+      "additionalProperties": false
+    }
+  },
   "lesson:state": {
     "kind": "push",
     "description": "Full lesson screen snapshot: plan stages, step of the current stage, the task \"Check\" is about and its hint step. No reference answers, hint texts or rubrics.",

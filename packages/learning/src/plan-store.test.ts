@@ -1,0 +1,776 @@
+// File loading, SQLite sync, and atomic apply tests (PLAN-01) using built-in `node:sqlite`.
+import { MIGRATIONS, type CoursePlanFile } from '@tutor/contracts';
+import { samplePlanFile } from '@tutor/contracts/fixtures';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import type * as NodeSqlite from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const ioOverrides = vi.hoisted(() => ({
+  failNextWrite: false,
+}));
+
+vi.mock('./file-io.internal.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./file-io.internal.js')>();
+  return {
+    ...actual,
+    writeFileAtomicBytesSync(filePath: string, payload: Buffer, fallbackLabel: string) {
+      if (ioOverrides.failNextWrite) {
+        ioOverrides.failNextWrite = false;
+        return { ok: false as const, code: 'ENOSPC' };
+      }
+      return actual.writeFileAtomicBytesSync(filePath, payload, fallbackLabel);
+    },
+  };
+});
+
+import {
+  PlanError,
+  applyPlanOperation,
+  completeLesson,
+  completeTopic,
+  loadPlan,
+  reorderTopics,
+  skipLesson,
+  skipTopic,
+  syncPlan,
+  unskipTopic,
+  type PlanDb,
+  type PlanStatement,
+  type PlanTransaction,
+  type SqlValue,
+} from './index.js';
+
+type SqliteModule = typeof NodeSqlite;
+type SqliteDatabase = InstanceType<SqliteModule['DatabaseSync']>;
+
+async function loadNodeSqlite(): Promise<SqliteModule | null> {
+  try {
+    return await import('node:sqlite');
+  } catch {
+    return null;
+  }
+}
+
+const sqlite = await loadNodeSqlite();
+const ciEnv = process.env['CI'];
+const isCi = ciEnv !== undefined && ciEnv !== '' && ciEnv !== '0' && ciEnv !== 'false';
+const migrationsDir = fileURLToPath(new URL('../../contracts/src/db/migrations', import.meta.url));
+
+function wrapPlanDatabase(
+  raw: SqliteDatabase,
+  options: {
+    readonly failCommit?: () => boolean;
+    readonly onImmediate?: () => void;
+  } = {},
+): PlanDb {
+  return {
+    prepare(sql: string): PlanStatement {
+      const base = raw.prepare(sql);
+      return {
+        run(...params: SqlValue[]) {
+          return base.run(...params);
+        },
+        get(...params: SqlValue[]) {
+          return base.get(...params);
+        },
+        all(...params: SqlValue[]) {
+          return base.all(...params);
+        },
+      };
+    },
+    transaction<TResult>(fn: () => TResult): PlanTransaction<TResult> {
+      const execute = (): TResult => {
+        raw.exec('BEGIN IMMEDIATE;');
+        try {
+          const result = fn();
+          if (options.failCommit?.() === true) {
+            throw new Error('simulated commit failure');
+          }
+          raw.exec('COMMIT;');
+          return result;
+        } catch (err) {
+          try {
+            raw.exec('ROLLBACK;');
+          } catch {
+            // Ignore rollback errors if SQLite already aborted the transaction.
+          }
+          throw err;
+        }
+      };
+      const tx: PlanTransaction<TResult> = Object.assign(execute, {
+        immediate(): TResult {
+          options.onImmediate?.();
+          return execute();
+        },
+      });
+      return tx;
+    },
+  };
+}
+
+function openMigratedDb(courses: readonly string[]): { raw: SqliteDatabase; db: PlanDb } {
+  if (!sqlite) {
+    throw new Error('node:sqlite is unavailable');
+  }
+  const raw = new sqlite.DatabaseSync(':memory:');
+  try {
+    raw.exec('PRAGMA foreign_keys = ON;');
+    const orderedMigrations = [...MIGRATIONS].sort((a, b) => a.version - b.version);
+    for (const migration of orderedMigrations) {
+      raw.exec(readFileSync(path.join(migrationsDir, migration.filename), 'utf8'));
+    }
+    const insertCourse = raw.prepare('INSERT INTO courses (id, title) VALUES (?, ?)');
+    for (const courseId of courses) {
+      insertCourse.run(courseId, `Synthetic ${courseId}`);
+    }
+    return { raw, db: wrapPlanDatabase(raw) };
+  } catch (err) {
+    raw.close();
+    throw err;
+  }
+}
+
+function withMigratedDb(
+  run: (ctx: { raw: SqliteDatabase; db: PlanDb }) => void,
+  courses: readonly string[] = ['course-1'],
+): void {
+  const ctx = openMigratedDb(courses);
+  try {
+    run(ctx);
+  } finally {
+    ctx.raw.close();
+  }
+}
+
+async function withMigratedDbAsync(
+  run: (ctx: { raw: SqliteDatabase; db: PlanDb }) => Promise<void>,
+  courses: readonly string[] = ['course-1'],
+): Promise<void> {
+  const ctx = openMigratedDb(courses);
+  try {
+    await run(ctx);
+  } finally {
+    ctx.raw.close();
+  }
+}
+
+function asString(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new Error('Expected string column in test assertion.');
+  }
+  return value;
+}
+
+function parseJsonStringArray(value: unknown): readonly string[] {
+  const text = asString(value);
+  const parsed: unknown = JSON.parse(text);
+  if (!Array.isArray(parsed) || !parsed.every((item) => typeof item === 'string')) {
+    throw new Error('Expected JSON string array column in test assertion.');
+  }
+  return parsed;
+}
+
+function readTotalChanges(raw: SqliteDatabase): number {
+  const row = raw.prepare('SELECT total_changes() AS total').get();
+  const total = row?.['total'];
+  return typeof total === 'number' ? total : Number(total);
+}
+
+function expectNoAbsPath(message: string, absPath: string, dir: string): void {
+  expect(message).not.toContain(dir);
+  expect(message).not.toContain(absPath);
+}
+
+function assertDbMatchesPlan(raw: SqliteDatabase, plan: CoursePlanFile): void {
+  const header = raw
+    .prepare('SELECT version FROM course_plan WHERE course_id = ?')
+    .get(plan.courseId);
+  expect(header?.['version']).toBe(plan.version);
+
+  const expectedItems = new Map<
+    string,
+    {
+      parent_id: string | null;
+      kind: 'topic' | 'lesson';
+      title: string;
+      position: number;
+      status: string;
+      locked: number;
+      deadline_id: string | null;
+      concept_ids: readonly string[];
+      material_refs: readonly string[];
+    }
+  >();
+
+  for (const topic of plan.topics) {
+    expectedItems.set(topic.id, {
+      parent_id: null,
+      kind: 'topic',
+      title: topic.title,
+      position: topic.order,
+      status: topic.status,
+      locked: topic.locked ? 1 : 0,
+      deadline_id: topic.deadlineId ?? null,
+      concept_ids: topic.conceptIds,
+      material_refs: [],
+    });
+    for (const lesson of topic.lessons) {
+      expectedItems.set(lesson.id, {
+        parent_id: topic.id,
+        kind: 'lesson',
+        title: lesson.title,
+        position: lesson.order,
+        status: lesson.status,
+        locked: lesson.locked ? 1 : 0,
+        deadline_id: lesson.deadlineId ?? null,
+        concept_ids: lesson.conceptIds,
+        material_refs: lesson.materialRefs ?? [],
+      });
+    }
+  }
+
+  const rows = raw
+    .prepare(
+      `SELECT id, parent_id, kind, title, position, status, locked, deadline_id, concept_ids_json, material_refs_json
+       FROM plan_items
+       WHERE course_id = ?`,
+    )
+    .all(plan.courseId);
+
+  expect(rows.length).toBe(expectedItems.size);
+  for (const row of rows) {
+    const id = row['id'];
+    expect(typeof id).toBe('string');
+    const expected = typeof id === 'string' ? expectedItems.get(id) : undefined;
+    expect(expected).toBeDefined();
+    expect({
+      parent_id: row['parent_id'],
+      kind: row['kind'],
+      title: row['title'],
+      position: row['position'],
+      status: row['status'],
+      locked: row['locked'],
+      deadline_id: row['deadline_id'],
+      concept_ids: parseJsonStringArray(row['concept_ids_json']),
+      material_refs: parseJsonStringArray(row['material_refs_json']),
+    }).toEqual(expected);
+
+    if (row['status'] === 'done') {
+      expect(row['locked']).toBe(1);
+    }
+  }
+
+  const dbDeadlines = new Map<
+    string,
+    { title: string; kind: string; source: string; dueDate: string }
+  >();
+  for (const row of raw
+    .prepare('SELECT id, title, kind, source, due_at FROM deadlines WHERE course_id = ?')
+    .all(plan.courseId)) {
+    const id = row['id'];
+    if (typeof id === 'string') {
+      dbDeadlines.set(id, {
+        title: asString(row['title']),
+        kind: asString(row['kind']),
+        source: asString(row['source']),
+        dueDate: asString(row['due_at']).slice(0, 10),
+      });
+    }
+  }
+
+  for (const deadline of plan.deadlines) {
+    expect(dbDeadlines.get(deadline.id)).toEqual({
+      title: deadline.title,
+      kind: deadline.kind,
+      source: deadline.source,
+      dueDate: deadline.dueDate,
+    });
+  }
+}
+
+let tmpDir: string;
+beforeEach(async () => {
+  ioOverrides.failNextWrite = false;
+  tmpDir = await mkdtemp(path.join(os.tmpdir(), 'tutor-plan-'));
+});
+afterEach(async () => {
+  ioOverrides.failNextWrite = false;
+  await rm(tmpDir, { recursive: true, force: true });
+});
+
+describe('loadPlan', () => {
+  it('loads valid plan.json and normalizes done && !locked items with report', async () => {
+    const filePath = path.join(tmpDir, 'plan.json');
+    const unnormalized: CoursePlanFile = {
+      ...structuredClone(samplePlanFile),
+      topics: [
+        {
+          id: 'topic-unnorm',
+          title: 'Topic done unlocked',
+          conceptIds: [],
+          order: 0,
+          status: 'done',
+          locked: false,
+          lessons: [
+            {
+              id: 'lesson-unnorm',
+              title: 'Lesson done unlocked',
+              conceptIds: [],
+              order: 0,
+              status: 'done',
+              locked: false,
+            },
+          ],
+        },
+      ],
+    };
+    await writeFile(filePath, JSON.stringify(unnormalized), 'utf8');
+
+    const result = await loadPlan(filePath, { courseId: 'course-1' });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.plan.topics[0]?.locked).toBe(true);
+      expect(result.plan.topics[0]?.lessons[0]?.locked).toBe(true);
+      expect(result.normalizations).toEqual([
+        { kind: 'locked_done_item', itemKind: 'lesson', itemId: 'lesson-unnorm' },
+        { kind: 'locked_done_item', itemKind: 'topic', itemId: 'topic-unnorm' },
+      ]);
+    }
+  });
+
+  it('returns typed errors without leaking absolute paths', async () => {
+    const missingPath = path.join(tmpDir, 'missing.json');
+    const missing = await loadPlan(missingPath, { courseId: 'course-1' });
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) {
+      expect(missing.error.code).toBe('not_found');
+      expectNoAbsPath(missing.error.message, missingPath, tmpDir);
+    }
+
+    const filePath = path.join(tmpDir, 'plan.json');
+    const content = JSON.stringify(samplePlanFile);
+    await writeFile(filePath, content, 'utf8');
+    const exactBytes = Buffer.byteLength(content, 'utf8');
+
+    expect((await loadPlan(filePath, { courseId: 'course-1', maxBytes: exactBytes })).ok).toBe(
+      true,
+    );
+    const tooLarge = await loadPlan(filePath, { courseId: 'course-1', maxBytes: exactBytes - 1 });
+    expect(tooLarge.ok).toBe(false);
+    if (!tooLarge.ok) {
+      expect(tooLarge.error.code).toBe('too_large');
+      expectNoAbsPath(tooLarge.error.message, filePath, tmpDir);
+    }
+
+    const mismatch = await loadPlan(filePath, { courseId: 'other-course' });
+    expect(mismatch.ok).toBe(false);
+    if (!mismatch.ok) {
+      expect(mismatch.error.code).toBe('course_mismatch');
+      expect(mismatch.error.expectedCourseId).toBe('other-course');
+      expect(mismatch.error.actualCourseId).toBe('course-1');
+      expectNoAbsPath(mismatch.error.message, filePath, tmpDir);
+    }
+
+    await writeFile(filePath, '{ broken', 'utf8');
+    const invalidJson = await loadPlan(filePath, { courseId: 'course-1' });
+    expect(invalidJson.ok).toBe(false);
+    if (!invalidJson.ok) {
+      expect(invalidJson.error.code).toBe('invalid_json');
+      expectNoAbsPath(invalidJson.error.message, filePath, tmpDir);
+    }
+
+    await writeFile(
+      filePath,
+      JSON.stringify({
+        ...samplePlanFile,
+        topics: [
+          {
+            id: 't-bad',
+            title: 'Bad',
+            conceptIds: [],
+            order: 0,
+            status: 'pending',
+            locked: false,
+            deadlineId: 'missing-dl',
+            lessons: [],
+          },
+        ],
+      }),
+      'utf8',
+    );
+    const invalidSchema = await loadPlan(filePath, { courseId: 'course-1' });
+    expect(invalidSchema.ok).toBe(false);
+    if (!invalidSchema.ok) {
+      expect(invalidSchema.error.code).toBe('invalid_schema');
+      expect(invalidSchema.error.issues?.map((i) => i.path)).toContain('topics.0.deadlineId');
+      expectNoAbsPath(invalidSchema.error.message, filePath, tmpDir);
+    }
+  });
+});
+
+if (!sqlite) {
+  if (isCi) {
+    it('requires node:sqlite in CI', () => {
+      throw new Error(
+        'node:sqlite is unavailable in CI (requires Node >= 22.13); refusing to skip plan store tests.',
+      );
+    });
+  } else {
+    it.skip('node:sqlite is unavailable in this Node runtime (requires Node >= 22.13)', () => {});
+  }
+}
+
+describe.skipIf(!sqlite)('syncPlan and applyPlanOperation (node:sqlite)', () => {
+  it('projects plan tables, writes nothing on repeat sync, and keeps Moodle deadlines intact', () => {
+    withMigratedDb(({ raw, db }) => {
+      // Seed a Moodle deadline with a non-default time part, external_id, and notes,
+      // plus a Moodle-only deadline absent from the plan.
+      raw
+        .prepare(
+          `INSERT INTO deadlines (id, course_id, title, kind, source, external_id, due_at, notes, created_at, updated_at)
+           VALUES ('dl-hw1', 'course-1', 'Old HW 1', 'assignment', 'moodle', 'ext-101', '2027-01-10T14:30:00.000Z', 'From Moodle', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z'),
+                  ('dl-moodle-only', 'course-1', 'Moodle quiz', 'quiz', 'moodle', 'ext-202', '2027-01-20T09:00:00.000Z', 'Keep me', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`,
+        )
+        .run();
+
+      const t1 = new Date('2026-12-10T10:00:00.000Z');
+      const first = syncPlan(db, samplePlanFile, { now: t1, planRelPath: 'plan.json' });
+      expect(first.unchanged).toBe(false);
+      expect(first.deadlinesPreserved).toEqual(['dl-moodle-only']);
+      assertDbMatchesPlan(raw, samplePlanFile);
+
+      const hw1Row = raw
+        .prepare('SELECT external_id, notes, due_at FROM deadlines WHERE id = ?')
+        .get('dl-hw1');
+      expect(hw1Row ? { ...hw1Row } : undefined).toEqual({
+        external_id: 'ext-101',
+        notes: 'From Moodle',
+        due_at: '2027-01-10T14:30:00.000Z',
+      });
+
+      const moodleOnlyRow = raw
+        .prepare('SELECT id FROM deadlines WHERE id = ?')
+        .get('dl-moodle-only');
+      expect(moodleOnlyRow?.['id']).toBe('dl-moodle-only');
+
+      // Second sync with the exact same plan must perform zero DB writes.
+      const beforeChanges = readTotalChanges(raw);
+      const beforeHeaderTs = raw
+        .prepare('SELECT updated_at FROM course_plan WHERE course_id = ?')
+        .get('course-1')?.['updated_at'];
+      const second = syncPlan(db, samplePlanFile, {
+        now: new Date('2026-12-11T10:00:00.000Z'),
+        planRelPath: 'plan.json',
+      });
+      expect(second.unchanged).toBe(true);
+      expect(readTotalChanges(raw)).toBe(beforeChanges);
+      expect(
+        raw.prepare('SELECT updated_at FROM course_plan WHERE course_id = ?').get('course-1')?.[
+          'updated_at'
+        ],
+      ).toBe(beforeHeaderTs);
+
+      // Removing manual deadline removes it from DB; changing date resets time to 23:59:59.000Z.
+      const updatedPlan: CoursePlanFile = {
+        ...samplePlanFile,
+        version: 3,
+        deadlines: [
+          {
+            id: 'dl-hw1',
+            title: 'Assignment 1',
+            kind: 'assignment',
+            source: 'moodle',
+            dueDate: '2027-01-12',
+          },
+        ],
+        topics: samplePlanFile.topics.map((t) => {
+          const { deadlineId: _td, ...tRest } = t;
+          return {
+            ...tRest,
+            lessons: t.lessons.map((l) => {
+              if (l.deadlineId === 'dl-midterm') {
+                const { deadlineId: _ld, ...lRest } = l;
+                return lRest;
+              }
+              return l;
+            }),
+          };
+        }),
+      };
+      const third = syncPlan(db, updatedPlan, { now: new Date('2026-12-12T10:00:00.000Z') });
+      expect(third.deadlinesRemoved).toEqual(['dl-midterm']);
+      expect(third.deadlinesPreserved).toEqual(['dl-moodle-only']);
+      const updatedHw1 = raw
+        .prepare('SELECT external_id, notes, due_at FROM deadlines WHERE id = ?')
+        .get('dl-hw1');
+      expect(updatedHw1 ? { ...updatedHw1 } : undefined).toEqual({
+        external_id: 'ext-101',
+        notes: 'From Moodle',
+        due_at: '2027-01-12T23:59:59.000Z',
+      });
+      expect(
+        raw.prepare('SELECT id FROM deadlines WHERE id = ?').get('dl-midterm'),
+      ).toBeUndefined();
+      expect(
+        raw.prepare('SELECT id FROM deadlines WHERE id = ?').get('dl-moodle-only')?.['id'],
+      ).toBe('dl-moodle-only');
+      assertDbMatchesPlan(raw, updatedPlan);
+    });
+  });
+
+  it('isolates two courses and rejects global id conflicts without modifying anything', () => {
+    withMigratedDb(
+      ({ raw, db }) => {
+        syncPlan(db, samplePlanFile, { now: new Date('2026-12-10T10:00:00.000Z') });
+
+        const course2Plan: CoursePlanFile = {
+          schemaVersion: 1,
+          courseId: 'course-2',
+          version: 1,
+          deadlines: [
+            {
+              id: 'c2-dl-1',
+              title: 'Course 2 HW',
+              kind: 'assignment',
+              source: 'manual',
+              dueDate: '2027-03-01',
+            },
+          ],
+          topics: [
+            {
+              id: 'c2-topic-1',
+              title: 'Course 2 Topic',
+              conceptIds: [],
+              order: 0,
+              status: 'pending',
+              locked: false,
+              deadlineId: 'c2-dl-1',
+              lessons: [],
+            },
+          ],
+        };
+        syncPlan(db, course2Plan, { now: new Date('2026-12-10T10:00:00.000Z') });
+
+        const beforeC1 = raw
+          .prepare('SELECT id, title FROM plan_items WHERE course_id = ? ORDER BY id')
+          .all('course-1')
+          .map((r) => ({ ...r }));
+
+        const collidingItem: CoursePlanFile = {
+          ...course2Plan,
+          version: 2,
+          topics: [
+            ...course2Plan.topics,
+            {
+              id: 'topic-1', // belongs to course-1
+              title: 'Hijack',
+              conceptIds: [],
+              order: 1,
+              status: 'pending',
+              locked: false,
+              lessons: [],
+            },
+          ],
+        };
+
+        let itemErr: unknown;
+        try {
+          syncPlan(db, collidingItem);
+        } catch (err) {
+          itemErr = err;
+        }
+        expect(itemErr).toBeInstanceOf(PlanError);
+        if (itemErr instanceof PlanError) {
+          expect(itemErr.code).toBe('id_conflict');
+          expect(itemErr.table).toBe('plan_items');
+          expect(itemErr.conflictingId).toBe('topic-1');
+        }
+        assertDbMatchesPlan(raw, course2Plan);
+
+        const collidingDeadline: CoursePlanFile = {
+          ...course2Plan,
+          version: 2,
+          deadlines: [
+            ...course2Plan.deadlines,
+            {
+              id: 'dl-hw1', // belongs to course-1
+              title: 'Hijack deadline',
+              kind: 'assignment',
+              source: 'manual',
+              dueDate: '2027-04-01',
+            },
+          ],
+        };
+
+        let dlErr: unknown;
+        try {
+          syncPlan(db, collidingDeadline);
+        } catch (err) {
+          dlErr = err;
+        }
+        expect(dlErr).toBeInstanceOf(PlanError);
+        if (dlErr instanceof PlanError) {
+          expect(dlErr.code).toBe('id_conflict');
+          expect(dlErr.table).toBe('deadlines');
+          expect(dlErr.conflictingId).toBe('dl-hw1');
+        }
+        assertDbMatchesPlan(raw, course2Plan);
+        expect(
+          raw
+            .prepare('SELECT id, title FROM plan_items WHERE course_id = ? ORDER BY id')
+            .all('course-1')
+            .map((r) => ({ ...r })),
+        ).toEqual(beforeC1);
+      },
+      ['course-1', 'course-2'],
+    );
+  });
+
+  it('keeps file and DB consistent across a sequence of operations (using IMMEDIATE)', async () => {
+    await withMigratedDbAsync(async ({ raw, db }) => {
+      const filePath = path.join(tmpDir, 'plan.json');
+      await writeFile(filePath, `${JSON.stringify(samplePlanFile, null, 2)}\n`, 'utf8');
+
+      let immediateCalls = 0;
+      const trackedDb = wrapPlanDatabase(raw, {
+        onImmediate() {
+          immediateCalls += 1;
+        },
+      });
+      syncPlan(trackedDb, samplePlanFile);
+
+      const operations: readonly ((plan: CoursePlanFile) => CoursePlanFile)[] = [
+        (p) => reorderTopics(p, ['topic-1', 'topic-3', 'topic-2']),
+        (p) => unskipTopic(p, 'topic-2'),
+        (p) => skipTopic(p, 'topic-2', 'Still optional'),
+        (p) => skipLesson(p, 'plan-lesson-3'),
+        (p) => completeLesson(p, 'plan-lesson-2', { lessonId: 'lesson-2' }),
+        (p) => completeTopic(p, 'topic-2'),
+      ];
+
+      for (const op of operations) {
+        const res = await applyPlanOperation({
+          db: trackedDb,
+          path: filePath,
+          courseId: 'course-1',
+          operation: op,
+          planRelPath: 'plan.json',
+        });
+        expect(res.changed).toBe(true);
+        const onDisk = await loadPlan(filePath, { courseId: 'course-1' });
+        expect(onDisk.ok).toBe(true);
+        if (onDisk.ok) {
+          expect(onDisk.plan).toEqual(res.plan);
+          assertDbMatchesPlan(raw, onDisk.plan);
+        }
+      }
+      expect(immediateCalls).toBe(operations.length + 1);
+      // Avoid unused variable warning for default db handle.
+      expect(db).toBeDefined();
+    });
+  });
+
+  it('rolls back DB and leaves file unchanged when file write fails', async () => {
+    await withMigratedDbAsync(async ({ raw, db }) => {
+      const filePath = path.join(tmpDir, 'plan.json');
+      const initialText = `${JSON.stringify(samplePlanFile, null, 2)}\n`;
+      await writeFile(filePath, initialText, 'utf8');
+      syncPlan(db, samplePlanFile);
+
+      ioOverrides.failNextWrite = true;
+      let caught: unknown;
+      try {
+        await applyPlanOperation({
+          db,
+          path: filePath,
+          courseId: 'course-1',
+          operation: (p) => completeLesson(p, 'plan-lesson-2', { lessonId: 'lesson-2' }),
+        });
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(PlanError);
+      if (caught instanceof PlanError) {
+        expect(caught.code).toBe('write_failed');
+        expectNoAbsPath(caught.message, filePath, tmpDir);
+      }
+      expect(await readFile(filePath, 'utf8')).toBe(initialText);
+      assertDbMatchesPlan(raw, samplePlanFile);
+    });
+  });
+
+  it('restores previous file content and rolls back DB when COMMIT fails', async () => {
+    await withMigratedDbAsync(async ({ raw }) => {
+      const filePath = path.join(tmpDir, 'plan.json');
+      const initialText = `${JSON.stringify(samplePlanFile, null, 2)}\n`;
+      await writeFile(filePath, initialText, 'utf8');
+      syncPlan(wrapPlanDatabase(raw), samplePlanFile);
+
+      let shouldFailCommit = true;
+      const failingDb = wrapPlanDatabase(raw, {
+        failCommit() {
+          if (shouldFailCommit) {
+            shouldFailCommit = false;
+            return true;
+          }
+          return false;
+        },
+      });
+
+      await expect(
+        applyPlanOperation({
+          db: failingDb,
+          path: filePath,
+          courseId: 'course-1',
+          operation: (p) => completeLesson(p, 'plan-lesson-2', { lessonId: 'lesson-2' }),
+        }),
+      ).rejects.toThrow('simulated commit failure');
+
+      expect(await readFile(filePath, 'utf8')).toBe(initialText);
+      assertDbMatchesPlan(raw, samplePlanFile);
+    });
+  });
+
+  it('returns conflict and preserves concurrent writer file when file changes mid-operation', async () => {
+    await withMigratedDbAsync(async ({ raw, db }) => {
+      const filePath = path.join(tmpDir, 'plan.json');
+      await writeFile(filePath, `${JSON.stringify(samplePlanFile, null, 2)}\n`, 'utf8');
+      syncPlan(db, samplePlanFile);
+
+      const externalPlan: CoursePlanFile = {
+        ...samplePlanFile,
+        version: 99,
+      };
+      const externalText = `${JSON.stringify(externalPlan, null, 2)}\n`;
+
+      let caught: unknown;
+      try {
+        await applyPlanOperation({
+          db,
+          path: filePath,
+          courseId: 'course-1',
+          operation: (p) => {
+            // Simulate another writer modifying the file between load and write.
+            writeFileSync(filePath, externalText, 'utf8');
+            return completeLesson(p, 'plan-lesson-2');
+          },
+        });
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(PlanError);
+      if (caught instanceof PlanError) {
+        expect(caught.code).toBe('conflict');
+        expectNoAbsPath(caught.message, filePath, tmpDir);
+      }
+      expect(await readFile(filePath, 'utf8')).toBe(externalText);
+      assertDbMatchesPlan(raw, samplePlanFile);
+    });
+  });
+});

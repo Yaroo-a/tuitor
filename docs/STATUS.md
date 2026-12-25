@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **68 / 139**
+Готово: **69 / 139**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -98,7 +98,7 @@
 | LESSON-12 | Pet character and teaching approaches | learning-engine | M2 | M | LESSON-11, CONTRACT-19 | todo |  |
 | INGEST-06 | Folder, file and link sources | data-ingest | M2 | M | INGEST-01, CONTRACT-11, SHELL-13 | todo |  |
 | DATA-01 | External data: World Bank, FRED, NBU, Wikimedia | data-ingest | M2 | M | STORE-01 | done | tuitor#46 |
-| DATA-02 | External data follow-ups | data-ingest | M2 | S | DATA-01 | review | tuitor#52 |
+| DATA-02 | External data follow-ups | data-ingest | M2 | S | DATA-01 | done | tuitor#52 |
 | DATA-03 | Cache rows and licence words | data-ingest | M2 | S | DATA-02 | todo |  |
 | LESSON-02 | Full default template runner | learning-engine | M2 | M | LESSON-01, AGENT-06 | todo |  |
 | LESSON-03 | Hint ladder | learning-engine | M2 | S | LESSON-02, SHELL-09, CONTRACT-13 | todo |  |

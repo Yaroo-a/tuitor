@@ -51,6 +51,10 @@ export const LessonTemplateId = z
   .describe('Identifier of a lesson template file, e.g. "default" or "exam-prep".');
 export type LessonTemplateId = z.infer<typeof LessonTemplateId>;
 
+/** Short stage name for the compact plan button, e.g. "Кейс" in "Кейс 3/6". */
+export const StageShortTitle = z.string().trim().min(1).max(24);
+export type StageShortTitle = z.infer<typeof StageShortTitle>;
+
 export const LESSON_MODES = ['standard', 'exam_prep'] as const;
 export const LessonMode = z.enum(LESSON_MODES);
 export type LessonMode = z.infer<typeof LessonMode>;
@@ -435,6 +439,7 @@ export const LessonTemplateStage = z
   .strictObject({
     id: StageId,
     title: z.string().trim().min(1).max(200),
+    shortTitle: StageShortTitle.optional(),
     goal: z.string().trim().min(1).max(1000),
     repeatable: z.boolean().optional(),
     actions: z.array(TutorAction).min(1).max(20),

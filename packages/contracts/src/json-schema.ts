@@ -91,6 +91,14 @@ import {
   VerdictComment,
   VerdictRegion,
 } from './lesson.js';
+import {
+  LessonCurrentTask,
+  LessonHintProgress,
+  LessonPlanStage,
+  LessonStageStatus,
+  LessonStepProgress,
+  LessonViewState,
+} from './lesson-view.js';
 import { MCP_TOOL_NAMES, mcpTools } from './mcp.js';
 import type { McpToolDefinition, McpToolName } from './mcp.js';
 
@@ -166,6 +174,12 @@ export const lessonSchemas = {
   VerdictComment,
   HintLevel,
   LessonStatus,
+  LessonViewState,
+  LessonPlanStage,
+  LessonStageStatus,
+  LessonStepProgress,
+  LessonCurrentTask,
+  LessonHintProgress,
 } satisfies Record<string, z.ZodType>;
 
 export function lessonJsonSchemas(): Record<keyof typeof lessonSchemas, JsonSchema> {

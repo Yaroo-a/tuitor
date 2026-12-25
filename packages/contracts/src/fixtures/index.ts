@@ -5,3 +5,4 @@ export * from './board.js';
 export * from './learning.js';
 export * from './lesson.js';
 export * from './mcp.js';
+export * from './lesson-view.js';

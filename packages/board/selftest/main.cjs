@@ -1918,6 +1918,141 @@ async function runSelfTest(win) {
     await B("setTool('freedraw')");
     await B('setBoardWidth(null)');
     await B('setBoardHeight(null)');
+    await frames(wc, 6);
+
+    // 11o. Answers without a pen (BOARD-16): text alone and arrow alone enable «Перевір» and
+    //      appear as non-background pixels in the snapshot PNG.
+    for (const markKind of ['text', 'arrow']) {
+      await B('resetTutorDoc()');
+      await B('setZoom(1)');
+      await B('setScroll(0, 0)');
+      await frames(wc, 6);
+      const demo = await B(`addAnswerDemoFrame('freehand')`);
+      await B(`focus(${JSON.stringify(demo.answerId)})`);
+      await frames(wc, 5);
+      const confPt = await B(
+        `center('[data-answer-frame-id="${demo.answerId}"] .tutor-answer-confidence input[value="confident"]')`,
+      );
+      if (confPt) await click(wc, confPt);
+      await frames(wc, 3);
+      const uiBefore = await B(`answerUi(${JSON.stringify(demo.answerId)})`);
+      const created = await B(
+        `addStudentAnswerMark(${JSON.stringify(demo.answerId)}, ${JSON.stringify(markKind)})`,
+      );
+      await frames(wc, 5);
+      const uiAfter = await B(`answerUi(${JSON.stringify(demo.answerId)})`);
+      const contentIds = await B(`frameContentIds(${JSON.stringify(demo.answerId)})`);
+      const snap = await js(wc, `window.boardTest.snapshot(${JSON.stringify(demo.answerId)})`);
+      const analysis = await js(
+        wc,
+        `window.boardTest.analyse(${JSON.stringify(snap.snapshot.image.data)}, ${JSON.stringify(created.rel)})`,
+      );
+      M[`board16_${markKind}`] = { uiBefore, uiAfter, created, contentIds, analysis };
+      check(
+        `BOARD-16 freehand: ${markKind} alone enables «Перевір» and appears in snapshot PNG`,
+        uiBefore &&
+          uiBefore.submitDisabled === true &&
+          uiAfter &&
+          uiAfter.submitDisabled === false &&
+          contentIds.includes(created.id) &&
+          analysis.region > 0.005,
+        M[`board16_${markKind}`],
+      );
+    }
+
+    // Transparent rectangle drawn around the frame leaves «Перевір» disabled.
+    await B('resetTutorDoc()');
+    await B('setZoom(1)');
+    await B('setScroll(0, 0)');
+    await frames(wc, 6);
+    const wrapDemo = await B(`addAnswerDemoFrame('freehand')`);
+    await B(`focus(${JSON.stringify(wrapDemo.answerId)})`);
+    await frames(wc, 5);
+    const wrapConfPt = await B(
+      `center('[data-answer-frame-id="${wrapDemo.answerId}"] .tutor-answer-confidence input[value="confident"]')`,
+    );
+    if (wrapConfPt) await click(wc, wrapConfPt);
+    await frames(wc, 3);
+    const wrapUiBefore = await B(`answerUi(${JSON.stringify(wrapDemo.answerId)})`);
+    const wrapRect = await B(`addTransparentRectAroundFrame(${JSON.stringify(wrapDemo.answerId)})`);
+    await frames(wc, 5);
+    const wrapUiAfter = await B(`answerUi(${JSON.stringify(wrapDemo.answerId)})`);
+    M.board16_transparentWrap = { wrapUiBefore, wrapRect, wrapUiAfter };
+    check(
+      'BOARD-16 freehand: transparent rectangle around frame leaves «Перевір» disabled',
+      wrapUiBefore &&
+        wrapUiBefore.submitDisabled === true &&
+        wrapUiAfter &&
+        wrapUiAfter.submitDisabled === true,
+      M.board16_transparentWrap,
+    );
+
+    // Wheel and Ctrl+wheel over widget bar and footer scroll and zoom the board without editing number input.
+    const sendWheel = async (pt, deltaY, ctrl = false) => {
+      wc.sendInputEvent({
+        type: 'mouseWheel',
+        x: pt.x,
+        y: pt.y,
+        deltaX: 0,
+        deltaY,
+        wheelTicksX: 0,
+        wheelTicksY: deltaY > 0 ? 1 : -1,
+        hasPreciseScrollingDeltas: true,
+        canScroll: true,
+        modifiers: ctrl ? ['control'] : [],
+      });
+      await frames(wc, 6);
+    };
+    for (const [barLabel, barSelector] of [
+      ['widget bar', '.tutor-answer-widget'],
+      ['footer', '.tutor-answer-footer'],
+    ]) {
+      await B('resetTutorDoc()');
+      await B('setZoom(1)');
+      await B('setScroll(0, 0)');
+      await frames(wc, 6);
+      const wheelDemo = await B(`addAnswerDemoFrame('number')`);
+      await B(`focus(${JSON.stringify(wheelDemo.answerId)})`);
+      await frames(wc, 6);
+      const barPt = await B(
+        `center('[data-answer-frame-id="${wheelDemo.answerId}"] ${barSelector}')`,
+      );
+      const uiBeforeWheel = await B(`answerUi(${JSON.stringify(wheelDemo.answerId)})`);
+      const scrollBefore = await B('scroll()');
+      const zoomBefore = await B('zoom()');
+      if (barPt) {
+        await sendWheel(barPt, -120, false);
+      }
+      const scrollAfter = await B('scroll()');
+      const uiAfterScroll = await B(`answerUi(${JSON.stringify(wheelDemo.answerId)})`);
+      if (barPt) {
+        await sendWheel(barPt, -120, true);
+      }
+      const zoomAfter = await B('zoom()');
+      const uiAfterZoom = await B(`answerUi(${JSON.stringify(wheelDemo.answerId)})`);
+      M[`board16_wheel_${barLabel}`] = {
+        barPt,
+        scrollBefore,
+        scrollAfter,
+        zoomBefore,
+        zoomAfter,
+        numberBefore: uiBeforeWheel && uiBeforeWheel.numberValue,
+        numberAfterScroll: uiAfterScroll && uiAfterScroll.numberValue,
+        numberAfterZoom: uiAfterZoom && uiAfterZoom.numberValue,
+      };
+      check(
+        `BOARD-16 wheel forwarding: wheel scrolls and Ctrl+wheel zooms over ${barLabel}`,
+        Boolean(barPt) &&
+          (scrollAfter.x !== scrollBefore.x || scrollAfter.y !== scrollBefore.y) &&
+          zoomAfter !== zoomBefore &&
+          uiBeforeWheel &&
+          uiAfterScroll &&
+          uiAfterZoom &&
+          uiBeforeWheel.numberValue === uiAfterScroll.numberValue &&
+          uiBeforeWheel.numberValue === uiAfterZoom.numberValue,
+        M[`board16_wheel_${barLabel}`],
+      );
+    }
 
     // 12. Offline: zero network, Xiaolai neither shipped nor requested.
     const shipped = existsSync(join(distDir, 'fonts')) ? readdirSync(join(distDir, 'fonts')) : [];

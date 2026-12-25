@@ -1,17 +1,28 @@
-// Only the frame of the screens the shell leads to; their content belongs to UI-04 (home),
-// UI-16 (course) and UI-05 (settings). Nothing here is invented data.
+// The screens the shell leads to, with only what the app knows: the courses and whether a lesson
+// runs. The rest belongs to UI-04 (home), UI-16 (course) and UI-05 (settings).
 import type { CourseConfig } from '@tutor/contracts';
 import type { ReactNode, Ref } from 'react';
 import { Button } from '../components/button';
 import type { LessonState } from '../lesson/lesson-store';
+import { cn } from '../lib';
+import { EmptyMeadow, Plant, PlantStrip } from '../pixel/art';
+import { plantForCourse } from '../pixel/plants';
 
 export interface ScreenHeadingProps {
   headingRef: Ref<HTMLHeadingElement>;
 }
 
-function Heading({ headingRef, children }: ScreenHeadingProps & { children: ReactNode }) {
+function Heading({
+  headingRef,
+  className,
+  children,
+}: ScreenHeadingProps & { className: string; children: ReactNode }) {
   return (
-    <h1 ref={headingRef} tabIndex={-1} className="text-path focus-visible:outline-2">
+    <h1
+      ref={headingRef}
+      tabIndex={-1}
+      className={cn('rounded-tt-sm font-title break-words focus-ring', className)}
+    >
       {children}
     </h1>
   );
@@ -25,34 +36,89 @@ export interface LessonActions {
   onOpenBoard: () => void;
 }
 
-function LessonButtons({
+const lessonLabel = (lesson: LessonState) =>
+  lesson.phase === 'idle' ? 'Новий урок' : 'Урок триває';
+
+/** The main block of a page: the lesson that runs, or a new one. */
+function LessonBlock({
   lesson,
+  note,
+  title,
   courseId,
   onStart,
   onOpenBoard,
-}: LessonActions & { courseId: string | null }) {
-  if (lesson.phase !== 'idle') {
-    return (
-      <div className="flex gap-gap">
-        <Button variant="primary" onClick={onOpenBoard}>
-          Продовжити
-        </Button>
-      </div>
-    );
-  }
+}: LessonActions & { note?: string | undefined; title: string; courseId: string | null }) {
+  const running = lesson.phase !== 'idle';
   return (
-    <div className="flex gap-gap">
-      <Button
-        variant="primary"
-        disabled={courseId === null}
-        onClick={() => {
-          if (courseId !== null) onStart(courseId);
-        }}
-      >
-        Почати урок
-      </Button>
-      <Button onClick={onOpenBoard}>Відкрити дошку</Button>
-    </div>
+    <section
+      aria-label="Урок"
+      className="flex flex-wrap items-center gap-x-section gap-y-pad-x-lg rounded-card bg-hero p-hero text-hero-fg"
+    >
+      <div className="min-w-crumbs flex-1">
+        {note !== undefined && <p className="text-hero-muted">{note}</p>}
+        <p className="font-title text-title break-words">{title}</p>
+      </div>
+      <div className="flex gap-gap">
+        {running ? (
+          <Button variant="hero" size="lg" onClick={onOpenBoard}>
+            Продовжити
+          </Button>
+        ) : (
+          <>
+            <Button
+              variant="hero"
+              size="lg"
+              disabled={courseId === null}
+              onClick={() => {
+                if (courseId !== null) onStart(courseId);
+              }}
+            >
+              Почати урок
+            </Button>
+            <Button variant="heroSubtle" size="lg" onClick={onOpenBoard}>
+              Відкрити дошку
+            </Button>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** Courses in a row; the ground goes on to the end of the last row. */
+const COLUMNS = 3;
+
+function CourseBeds({
+  courses,
+  onCourse,
+}: {
+  courses: LessonState['courses'];
+  onCourse: (courseId: string) => void;
+}) {
+  const empty = (COLUMNS - (courses.length % COLUMNS)) % COLUMNS;
+  return (
+    <ul aria-label="Курси" className="mt-pad-x grid grid-cols-3 gap-y-pad-x">
+      {courses.map((course, index) => (
+        <li key={course.id} className="min-w-0">
+          <button
+            type="button"
+            title={course.title}
+            onClick={() => onCourse(course.id)}
+            className="block w-full cursor-pointer rounded-b-tt-lg pb-pad-x-lg text-left transition-colors focus-ring hover:bg-sunken"
+          >
+            <PlantStrip plant={plantForCourse(course.id)} seed={index + 5} />
+            <span className="mt-gap line-clamp-2 px-pad-x font-title text-brand break-words">
+              {course.title}
+            </span>
+          </button>
+        </li>
+      ))}
+      {Array.from({ length: empty }, (_, index) => (
+        <li key={index} role="presentation" aria-hidden="true">
+          <PlantStrip seed={courses.length + index + 5} />
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -62,28 +128,28 @@ export function HomeScreen({
   ...actions
 }: ScreenHeadingProps & LessonActions & { onCourse: (courseId: string) => void }) {
   const { courses, selectedCourseId, coursesLoaded } = actions.lesson;
+  const selected = courses.find((course) => course.id === selectedCourseId);
+  const none = coursesLoaded && courses.length === 0;
   return (
-    <>
-      <Heading headingRef={headingRef}>Мої курси</Heading>
-      <LessonButtons {...actions} courseId={selectedCourseId} />
-      {courses.length > 0 ? (
-        <ul className="flex flex-wrap gap-pad-x-lg">
-          {courses.map((course) => (
-            <li key={course.id}>
-              <button
-                type="button"
-                onClick={() => onCourse(course.id)}
-                className="cursor-pointer rounded-tt border border-line p-pad-x-lg text-path hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                {course.title}
-              </button>
-            </li>
-          ))}
-        </ul>
+    <div className="flex min-h-full flex-col">
+      <LessonBlock
+        {...actions}
+        note={selected && lessonLabel(actions.lesson)}
+        title={selected?.title ?? 'Для уроку потрібен курс'}
+        courseId={selectedCourseId}
+      />
+      <Heading headingRef={headingRef} className="mt-section self-start text-heading">
+        Мої курси
+      </Heading>
+      {none ? (
+        <>
+          <p className="mt-gap text-chat text-fg-muted">Курсів ще немає.</p>
+          <EmptyMeadow className="-mx-page mt-auto -mb-page" />
+        </>
       ) : (
-        coursesLoaded && <p className="text-fg-muted">Курсів ще немає.</p>
+        <CourseBeds courses={courses} onCourse={onCourse} />
       )}
-    </>
+    </div>
   );
 }
 
@@ -92,12 +158,23 @@ export function CourseScreen({
   course,
   ...actions
 }: ScreenHeadingProps & LessonActions & { course: CourseConfig }) {
-  const other = actions.lesson.phase !== 'idle' && actions.lesson.selectedCourseId !== course.id;
+  const { phase, selectedCourseId, courses } = actions.lesson;
+  const other = phase !== 'idle' && selectedCourseId !== course.id;
+  const running = courses.find((c) => c.id === selectedCourseId);
   return (
     <>
-      <Heading headingRef={headingRef}>{course.title}</Heading>
-      {other && <p className="text-fg-muted">Зараз триває урок іншого курсу.</p>}
-      <LessonButtons {...actions} courseId={course.id} />
+      <div className="mb-pad-x-lg flex items-center gap-pad-x-lg">
+        <Plant name={plantForCourse(course.id)} />
+        <Heading headingRef={headingRef} className="min-w-0 text-title">
+          {course.title}
+        </Heading>
+      </div>
+      <LessonBlock
+        {...actions}
+        note={other ? 'Зараз триває урок іншого курсу.' : undefined}
+        title={(other ? running?.title : undefined) ?? lessonLabel(actions.lesson)}
+        courseId={course.id}
+      />
     </>
   );
 }

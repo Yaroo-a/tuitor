@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Offscreen screenshots of the app shell (UI-15) with a fake preload: no agent, no model. Needs a
+// Offscreen screenshots of the app shell with a fake preload: no agent, no model. Needs a
 // built renderer (`pnpm --filter @tutor/desktop build`). The window is never shown (headless
 // ozone, no GPU). One Electron process takes all the shots.
 //   node packages/ui/scripts/capture-evidence.mjs                # the tracked PNGs in evidence/
 //   node packages/ui/scripts/capture-evidence.mjs --all <dir>    # every screen, size and theme
-//   node packages/ui/scripts/capture-evidence.mjs --check        # layout checks at 1100x700
+//   node packages/ui/scripts/capture-evidence.mjs --all <dir> --scale 1.25  # another display scale
+//   node packages/ui/scripts/capture-evidence.mjs --check        # layout, font, pixel art (also with --scale)
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
@@ -15,6 +16,8 @@ const root = join(here, '../../..');
 const electron = createRequire(join(root, 'apps/desktop/package.json'))('electron');
 const all = process.argv[2] === '--all';
 const check = process.argv[2] === '--check';
+const scaleAt = process.argv.indexOf('--scale');
+const scale = scaleAt < 0 ? '1' : process.argv[scaleAt + 1];
 
 const result = spawnSync(
   electron,
@@ -30,6 +33,7 @@ const result = spawnSync(
     env: {
       ...process.env,
       ELECTRON_RUN_AS_NODE: '',
+      TUTOR_EVIDENCE_SCALE: scale,
       TUTOR_EVIDENCE_HTML: join(root, 'apps/desktop/out/renderer/index.html'),
       TUTOR_EVIDENCE_OUT: all ? resolve(process.argv[3] ?? '.') : join(here, '../evidence'),
       TUTOR_EVIDENCE_ALL: all ? '1' : '0',

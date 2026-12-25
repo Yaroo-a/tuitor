@@ -1,9 +1,27 @@
-// @tutor/ui — design system: tokens (tokens.css / styles.css), thin primitives, theme.
-// The app entry (`mountApp`, pulls in the board) is the separate `@tutor/ui/app` export.
+// @tutor/ui — design system: tokens (tokens.css / themes.css), icons, components, pixel art,
+// theme. The app entry (`mountApp`, pulls in the board) is the separate `@tutor/ui/app` export.
 export { cn } from './lib';
 export { Button, buttonVariants, type ButtonProps } from './components/button';
-export { Panel } from './components/panel';
+export { Card, type CardProps } from './components/card';
+export { Cells, type CellsProps } from './components/cells';
+export { Dialog, type DialogProps } from './components/dialog';
+export { Field, type FieldProps } from './components/field';
+export { List, ListRow, type ListRowProps } from './components/list';
+export { Menu, MenuItem, type MenuItemProps, type MenuProps } from './components/menu';
+export { Tabs, type TabsProps } from './components/tabs';
 export { ThemeToggle } from './components/theme-toggle';
+export { Icon, type IconName, type IconProps } from './icons/icon';
+export {
+  Meadow,
+  PetStill,
+  Plant,
+  PlantStrip,
+  type MeadowProps,
+  type PetStillProps,
+  type PlantProps,
+  type PlantStripProps,
+} from './pixel/art';
+export { PLANT_NAMES, plantForCourse, type PlantName } from './pixel/plants';
 export {
   ThemeProvider,
   useTheme,

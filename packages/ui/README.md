@@ -1,31 +1,68 @@
 # @tutor/ui
 
-Design system of the tutor: tokens, thin Radix-based primitives, the theme mechanism. The look is
-a deliberately neutral placeholder (close to Excalidraw’s); the human will design the real one,
-so restyling must mean editing tokens, not components.
+Design system of the tutor («Галявина», approved in QUESTIONS п.35): tokens, icons, components,
+pixel art, the theme mechanism, and the app shell built from them. Restyling means editing tokens,
+not components.
+
+Four rules hold it together:
+
+- The board is the lightest sheet; everything else is a tone quieter. Blocks are told apart by
+  tone, not by borders; only what floats (menus, dialogs) has a shadow.
+- Pixels are for what is alive: the pet, the meadow, the course plants, the progress cells.
+  Controls, icons and text are smooth.
+- Green is the tutor's, blue (`student`) marks only what the student did.
+- "Not yet" is clay (`no`), never red. Red (`danger`) is for what cannot be undone and for field
+  errors.
 
 ## How to restyle
 
-| What                                                                                                                       | Where                               |
-| -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| Radii, spacing, control heights, chat width, fonts, type sizes, motion                                                     | `src/tokens.css`                    |
-| Colours and shadow colour per theme (light default, `dark`)                                                                | `src/themes.css`                    |
-| Mapping tokens to Tailwind utility names (`bg-surface`, `p-pad`, `h-control`, `rounded-tt`, `shadow-tt`, `text-body`, ...) | `@theme inline` in `src/styles.css` |
+| What                                                                                             | Where                               |
+| ------------------------------------------------------------------------------------------------ | ----------------------------------- |
+| Radii, spacing, control heights, column widths, type, motion, the compact window (<1280 or <780) | `src/tokens.css`                    |
+| Colours per theme (light default, `dark`), including the meadow                                  | `src/themes.css`                    |
+| Mapping tokens to Tailwind utility names (`bg-surface`, `p-pad`, `h-control`, `text-body`, ...)  | `@theme inline` in `src/styles.css` |
+| Colours handed to Excalidraw and the answer frames through their CSS variables                   | `src/board-theme.css`               |
 
 Rules for components (`src/components`):
 
 - Use only the token-mapped utilities above; no hex colours, no `px`/`rem` literals, no
   Tailwind palette colours (`bg-red-500`) or numeric scale utilities (`p-4`, `h-9`).
 - A new size/colour/radius/shadow means a new token in `tokens.css`/`themes.css` and a
-  mapping line in `styles.css`, then use it by name.
-- Components are thin wrappers (Radix primitive + `cva` variants in token utilities).
+  mapping line in `styles.css`, then use it by name. New text sizes, shadows and radii also go to
+  `src/lib.ts`. A new text colour goes to the pairs of `themes.test.ts` (contrast ≥ 4.5:1).
+- Focus is `focus-ring`; disabled is `sunken` + `fg-muted`, not transparency.
+
+| Component        | For                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------- |
+| `Button`         | `primary` (one per screen or card), `subtle`, `ghost`, `danger`, `hero`, `heroSubtle` |
+| `Field`          | A labelled text field with a hint or an error                                         |
+| `Card`           | A question or a result: `plain`, `ok`, `no`, `warn`                                   |
+| `List`/`ListRow` | Lessons, materials, sources                                                           |
+| `Tabs`           | Sections of one screen                                                                |
+| `Menu`           | Dropdown menu, also with a radio choice                                               |
+| `Dialog`         | Modal window on the native `<dialog>`                                                 |
+| `Cells`          | Progress: steps, experience, a limit, mastery                                         |
+| `Meadow`         | The pet's place, with a still pet (motion is PET-02)                                  |
+| `PlantStrip`     | A course: its plant on a strip of ground; `plantForCourse(id)` picks the plant        |
+
+### Pixel art (`src/pixel`)
+
+One art pixel is always a whole number of physical pixels: `useArtPixel` gives its CSS size for the
+current `devicePixelRatio` and follows its changes (2 at 100%, 1.6 at 125%). Do not scale art in
+any other way, and do not move it with transforms.
+
+### Font and icons
+
+- Manrope (SIL OFL 1.1) is bundled in `src/assets/fonts` under its own family name, so a font of
+  the system never replaces it. See `src/assets/fonts/README.md`.
+- `src/icons/lucide.ts` holds unmodified outlines of Lucide (ISC, partly Feather, MIT), only the
+  ones in use; see `src/icons/LICENSE-LUCIDE`.
+- The plants and the meadow are our own drawings.
 
 ### Adding a theme
 
 1. Add `:root[data-theme='<name>'] { ... }` to `src/themes.css` with the same variables as the
-   `dark` block (`--tt-bg`, `--tt-surface`, `--tt-surface-2`, `--tt-fg`, `--tt-fg-muted`,
-   `--tt-accent`, `--tt-accent-fg`, `--tt-ring`, `--tt-line*`, `--tt-link`, `--tt-warn`,
-   `--tt-shadow-color`, `color-scheme`).
+   `dark` block; `themes.test.ts` compares the lists.
 2. Teach `src/theme/theme.ts` (`resolveTheme`) to produce `<name>`. The user-selectable modes
    are `ThemeMode` in `packages/contracts` (light/dark/system): a new mode there is an
    architect change.
@@ -36,10 +73,10 @@ Theme switching needs no restart: `ThemeProvider` (`src/theme/use-theme.tsx`) re
 
 ## Layout and navigation (`src/shell`)
 
-The human designs the screens; the shell reproduces that design and nothing more.
+The human approves the design; the shell reproduces it and shows only what the app knows.
 
 - `app-shell.tsx`: header with the path, the «тема» and «Я» menus and the hidden M3 slots
-  (experience scale, course trail); the right column with the pet's place and the chat; the
+  (experience scale, course trail); the right column with the pet's meadow and the chat; the
   screens home, course, lesson and settings.
 - The lesson screen (the board) is always mounted and laid out. Other screens cover it, so a
   transition keeps the lesson, the chat and unsaved input, and calls no model.
@@ -51,13 +88,14 @@ The human designs the screens; the shell reproduces that design and nothing more
 
 `pnpm --filter @tutor/ui test` (jsdom). Screenshots: build the renderer
 (`pnpm --filter @tutor/desktop build`), then `node packages/ui/scripts/capture-evidence.mjs`
-(offscreen; PNGs in `evidence/`). `--check` measures the header, the focus and the
-contrast of the built app at 1100×700 and fails on a problem.
+(offscreen; PNGs in `evidence/`). `--check` measures the built app and fails on a problem: the
+header, the focus and the contrast at 1100×700, the bundled font, and every piece of pixel art on
+the captured pixels. `--scale 1.25` runs either of them at another display scale.
 
 ## Chat (`src/chat`)
 
-`ChatPanel` is functional only: it fills the slot it is given; the look and placement are the
-human's to design. Temporary behaviour to review together with the design:
+`ChatPanel` fills the slot it is given. The tutor speaks without a bubble, the student in blue.
+Behaviour to review in UI-03:
 
 - A message written while a turn is running is queued (FIFO) and sent when the turn ends; queued
   messages can be removed. "Зупинити" cancels the current turn only, then the queue continues.

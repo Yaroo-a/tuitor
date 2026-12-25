@@ -224,9 +224,16 @@
   pointer-events: auto;
 }
 
-/* Keep the expanded pen properties panel clearly below the ~44 px top-left slot. */
+/*
+ * Keep the expanded pen properties panel below the ~44 px slot. Excalidraw's column starts with
+ * the menu wrapper and a 24 px gap, so without the menu less padding is needed.
+ */
 .tutor-board[data-has-top-left='true'] .App-menu_top__left {
   padding-top: var(--tutor-top-left-clearance, 56px);
+}
+
+.tutor-board[data-has-top-left='true'][data-show-menu='false'] .App-menu_top__left {
+  padding-top: var(--tutor-top-left-clearance, 40px);
 }
 
 /*
@@ -240,17 +247,17 @@
 
 /*
  * When the board is narrower than ~960 px (down to 660 px), move Excalidraw's centered toolbar
- * to the right side of the top row so it never collides with the top-left slot.
+ * to the right side of the top row so it never collides with the top-left slot. The toolbar keeps
+ * its own width (about 590 px), which leaves a slot of up to ~130 px on a 760 px board.
  */
 @container tutor-board (max-width: 960px) {
   .tutor-board[data-has-top-left='true'] .App-menu_top {
-    grid-template-columns: minmax(var(--tutor-top-left-reserve, 152px), 1fr) auto auto;
-    column-gap: 8px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: 0;
   }
 
   .tutor-board[data-has-top-left='true'] .shapes-section {
     justify-self: end;
-    max-width: 100%;
   }
 
   .tutor-board[data-has-top-left='true'] .App-toolbar-container {
@@ -258,8 +265,10 @@
     margin-left: auto;
   }
 
-  .tutor-board[data-has-top-left='true'] .App-toolbar {
-    max-width: 100%;
+  /* Narrow (mobile) layout, below about 730 px. */
+  .tutor-board[data-has-top-left='true'] .App-top-bar .App-toolbar-container {
+    align-self: flex-end;
+    margin-right: 0;
   }
 }
 

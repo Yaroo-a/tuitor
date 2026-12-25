@@ -395,10 +395,26 @@ function roundedOutline(
     const r = Math.min(getCornerRadius(2 * Math.min(hw, hh), el), hw, hh);
     if (r <= 0) return null;
     const corners: readonly (readonly [Point, Point, Point])[] = [
-      [[hw - r, -hh], [hw, -hh], [hw, -hh + r]],
-      [[hw, hh - r], [hw, hh], [hw - r, hh]],
-      [[-hw + r, hh], [-hw, hh], [-hw, hh - r]],
-      [[-hw, -hh + r], [-hw, -hh], [-hw + r, -hh]],
+      [
+        [hw - r, -hh],
+        [hw, -hh],
+        [hw, -hh + r],
+      ],
+      [
+        [hw, hh - r],
+        [hw, hh],
+        [hw - r, hh],
+      ],
+      [
+        [-hw + r, hh],
+        [-hw, hh],
+        [-hw, hh - r],
+      ],
+      [
+        [-hw, -hh + r],
+        [-hw, -hh],
+        [-hw + r, -hh],
+      ],
     ];
     for (const corner of corners) sampleBezier(local, corner);
   } else if (type === 'diamond') {

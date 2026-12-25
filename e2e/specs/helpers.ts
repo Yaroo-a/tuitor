@@ -31,12 +31,18 @@ function processTable(): Proc[] {
   return parseTable(execFileSync('ps', ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'utf8' }));
 }
 
+/**
+ * PowerShell ends lines with CRLF. An empty table is an error: with it `descendants` finds nothing
+ * and `waitGone` reports every process as gone, so the checks would pass without checking.
+ */
 function parseTable(out: string): Proc[] {
-  return out
-    .split('\n')
+  const table = out
+    .split(/\r?\n/)
     .map((line) => /^\s*(\d+)\s+(\d+)\s?(.*)$/.exec(line))
     .filter((m): m is RegExpExecArray => m !== null)
     .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), args: m[3] ?? '' }));
+  if (table.length === 0) throw new Error('could not read the process table');
+  return table;
 }
 
 /** Every process below `root` (children, grandchildren, ...). */

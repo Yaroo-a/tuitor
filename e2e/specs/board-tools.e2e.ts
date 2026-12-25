@@ -2,7 +2,7 @@
 // server, and the student sees them on the board of the built app. No model, no network.
 import { launchTutorApp, type TutorApp } from '@tutor/testkit/electron';
 import { logEntries, type ScenarioInput } from '@tutor/testkit';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { courseConfig } from './helpers.js';
 import { answerFrames, inWindow, newFrameId, startButton, useDefaultWindowSize } from './ui.js';
 
@@ -153,14 +153,26 @@ describe('board tools seen in the window (AGENT-04)', () => {
       const read = ${readBoard.toString()};
       const seen = new Set();
       window.__curveShapes = seen;
+      let last;
       window.__sampler = setInterval(() => {
         const curve = read()?.elements.find((e) => e.part === 'curve');
-        if (curve) seen.add(JSON.stringify(curve.rect));
+        if (!curve) return;
+        const shape = JSON.stringify(curve.rect);
+        if (shape !== last) window.__curveChangedAt = Date.now();
+        last = shape;
+        seen.add(shape);
       }, 40);
     })()`);
     await startButton(tutor).click();
     await newFrameId(tutor);
-    await new Promise((r) => setTimeout(r, 2500));
+    // Every tool call has returned and the curve has stopped moving.
+    await vi.waitFor(() => expect(logEntries(tutor.agent!.log(), 'mcp_call')).toHaveLength(5), {
+      timeout: 30_000,
+      interval: 100,
+    });
+    await tutor.page.waitForFunction(
+      () => Date.now() - (window as unknown as { __curveChangedAt: number }).__curveChangedAt > 500,
+    );
     curveShapes = await tutor.page.evaluate(() => {
       const w = window as unknown as { __curveShapes: Set<string>; __sampler: number };
       clearInterval(w.__sampler);
@@ -186,14 +198,32 @@ describe('board tools seen in the window (AGENT-04)', () => {
 
   it('the answer frame is in view with «Перевір» right after it appears', async () => {
     expect(await answerFrames(tutor).count()).toBe(1);
-    expect(await inWindow(tutor, '[data-submit-frame-id]')).toBe(true);
+    await expect.poll(() => inWindow(tutor, '[data-submit-frame-id]')).toBe(true);
   });
 
   it('the frame, the formula, the curve and the answer frame are painted, without overlaps', async () => {
     // What a student does to see the whole board at once.
     await tutor.page.keyboard.press('Shift+1');
-    await new Promise((r) => setTimeout(r, 800));
-    board = (await tutor.page.evaluate(readBoard))!;
+    // Read until the zoom is over and the canvas is repainted: two equal reads with every element
+    // on it and painted.
+    let previous = '';
+    await expect
+      .poll(async () => {
+        board = (await tutor.page.evaluate(readBoard))!;
+        const current = JSON.stringify(board);
+        const settled = current === previous;
+        previous = current;
+        const painted = board.elements.every(
+          ({ rect, ink }) =>
+            ink > 0 &&
+            rect.x >= -1 &&
+            rect.y >= -1 &&
+            rect.x + rect.w <= board.canvas.w + 1 &&
+            rect.y + rect.h <= board.canvas.h + 1,
+        );
+        return settled && painted;
+      })
+      .toBe(true);
     const of = (part: string) => board.elements.filter((e) => e.part === part);
     for (const part of ['frame', 'formula', 'axes', 'curve', 'answer']) {
       const found = of(part);

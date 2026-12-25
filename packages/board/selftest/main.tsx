@@ -1029,6 +1029,42 @@ const rt = {
       comments,
     };
   },
+  verdictPanelInBoard: (frameId: string) => {
+    const board = document.querySelector<HTMLElement>('.tutor-board');
+    const panel = [...document.querySelectorAll<HTMLElement>('[data-verdict-panel-for]')].find(
+      (el) => el.getAttribute('data-verdict-panel-for') === frameId,
+    );
+    if (!board || !panel) return null;
+    const b = board.getBoundingClientRect();
+    const p = panel.getBoundingClientRect();
+    const eps = 1;
+    const inside =
+      p.width > 0 &&
+      p.height > 0 &&
+      p.left >= b.left - eps &&
+      p.top >= b.top - eps &&
+      p.right <= b.right + eps &&
+      p.bottom <= b.bottom + eps;
+    return {
+      inside,
+      panel: {
+        left: p.left,
+        top: p.top,
+        right: p.right,
+        bottom: p.bottom,
+        w: p.width,
+        h: p.height,
+      },
+      board: {
+        left: b.left,
+        top: b.top,
+        right: b.right,
+        bottom: b.bottom,
+        w: b.width,
+        h: b.height,
+      },
+    };
+  },
   verdictRegionDelta: (
     frameId: string,
     regionIndex: number,

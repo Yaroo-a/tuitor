@@ -25,6 +25,7 @@ import {
   parseVerdictInput,
   reconcileVerdicts,
   resolveVerdictLabels,
+  verdictPanelToSceneRect,
   verdictRegionToContainerRect,
   verdictRegionToSceneRect,
   type FingerprintElement,
@@ -173,6 +174,18 @@ describe('verdict region geometry', () => {
       width: 320,
     });
   });
+
+  it.each([0.5, 1, 2])(
+    'maps a rendered verdict panel back to scene coordinates at zoom %d',
+    (zoom) => {
+      const panelSize = { width: 440, height: 180 };
+      const sceneRect = verdictPanelToSceneRect(frameScene, zoom, panelSize);
+      expect(sceneRect.x).toBeCloseTo(frameScene.x, 6);
+      expect(sceneRect.y).toBeCloseTo(frameScene.y + frameScene.h + VERDICT_PANEL_GAP_PX / zoom, 6);
+      expect(sceneRect.w).toBeCloseTo(panelSize.width / zoom, 6);
+      expect(sceneRect.h).toBeCloseTo(panelSize.height / zoom, 6);
+    },
+  );
 });
 
 describe('parseVerdictInput and reconcileVerdicts', () => {

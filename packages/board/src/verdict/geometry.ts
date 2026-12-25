@@ -4,7 +4,7 @@
 // `VerdictRegion` (QUESTIONS п.18) is normalized `[0..1]` on the exact answer-frame rectangle
 // without padding, matching `snapshotFrame(id)` PNGs.
 import type { VerdictRegion } from '@tutor/contracts';
-import type { ViewportTransform } from '../answer/geometry';
+import { sceneRectToContainerRect, type ViewportTransform } from '../answer/geometry';
 import type { Rect } from '../layout';
 
 /** Minimum rendered width/height (CSS px) so tiny regions stay visible without hiding the frame. */
@@ -64,6 +64,11 @@ export interface VerdictPanelRect {
   readonly x: number;
   readonly y: number;
   readonly width: number;
+}
+
+export interface VerdictPanelSize {
+  readonly width: number;
+  readonly height: number;
 }
 
 const clamp = (value: number, min: number, max: number): number =>
@@ -207,5 +212,24 @@ export function computeVerdictPanelRect(frameContainerRect: Rect): VerdictPanelR
     x: frameContainerRect.x,
     y: frameContainerRect.y + frameContainerRect.h + VERDICT_PANEL_GAP_PX,
     width: clamp(frameContainerRect.w, VERDICT_PANEL_MIN_WIDTH_PX, VERDICT_PANEL_MAX_WIDTH_PX),
+  };
+}
+
+/**
+ * Map a rendered verdict panel (gap and measured size in CSS px) into scene coordinates directly
+ * below `frameSceneRect`, reusing `computeVerdictPanelRect` geometry.
+ */
+export function verdictPanelToSceneRect(
+  frameSceneRect: Rect,
+  zoom: number,
+  panelSize: VerdictPanelSize,
+): Rect {
+  const frameAtOrigin = sceneRectToContainerRect(frameSceneRect, { scrollX: 0, scrollY: 0, zoom });
+  const panelCss = computeVerdictPanelRect(frameAtOrigin);
+  return {
+    x: panelCss.x / zoom,
+    y: panelCss.y / zoom,
+    w: panelSize.width / zoom,
+    h: panelSize.height / zoom,
   };
 }

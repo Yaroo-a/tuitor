@@ -1,16 +1,17 @@
 // How far Excalidraw 0.18.1's own UI reaches into the board, measured from the DOM:
-// - left: the desktop layout's column: the properties panel `.App-menu__left` and, under it, the
-//   zoom and undo buttons. The buttons stay when the panel goes (eraser, hand, selection), so the
-//   inset, and with it the placement of frames, does not depend on the current tool;
-// - top: the tool bar `.App-toolbar-container` (both layouts);
+// - left: the desktop layout's column: the properties panel `.App-menu__left`, the zoom and undo
+//   buttons under it, and the optional host `renderTopLeft` slot. The buttons stay when the panel
+//   goes (eraser, hand, selection), so the inset, and with it the placement of frames, does not
+//   depend on the current tool;
+// - top: the tool bar `.App-toolbar-container` and the optional host `renderTopLeft` slot;
 // - bottom: the mobile layout's bar (`.App-bottom-bar footer`, without the style menu the student
 //   opens above it).
 // Nothing there reaches in from the right as a full-height strip.
 import type { ViewInsets } from './layout';
 
 export const PANEL_SELECTORS = {
-  left: ['.App-menu__left', '.layer-ui__wrapper__footer-left'],
-  top: ['.App-toolbar-container'],
+  left: ['.App-menu__left', '.layer-ui__wrapper__footer-left', '.tutor-board-top-left-inner'],
+  top: ['.App-toolbar-container', '.tutor-board-top-left-inner'],
   bottom: ['.App-bottom-bar footer.App-toolbar'],
 } as const;
 

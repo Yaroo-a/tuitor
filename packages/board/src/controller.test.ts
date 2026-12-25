@@ -147,7 +147,12 @@ vi.mock('@excalidraw/excalidraw', () => ({
   exportToBlob: vi.fn(() => Promise.resolve(new Blob())),
 }));
 
-import { BoardController, VOID_CHECK_GUARD_MS, type ExcalidrawHost } from './controller';
+import {
+  BoardController,
+  DEFAULT_CANVAS_BACKGROUND,
+  VOID_CHECK_GUARD_MS,
+  type ExcalidrawHost,
+} from './controller';
 import { curveElementIds } from './curves';
 import { BoardApiError } from './errors';
 import { TutorDocument } from './tutor/document';
@@ -3827,5 +3832,287 @@ describe('BoardController frozen layout width, auto-scroll, and init guard (BOAR
         scrollAfterVerdict,
       );
     });
+  });
+});
+
+describe('BOARD-15 host check, answerStatus stability, and menu handle actions', () => {
+  function createBoard15Host() {
+    let scene: ExcalidrawElement[] = [];
+    let editingTextElement: ExcalidrawElement | null = null;
+    let selectedElementIds: Record<string, true> = {};
+    let viewBackgroundColor = DEFAULT_CANVAS_BACKGROUND;
+    const files: BinaryFiles = {};
+    const calls: {
+      elements?: readonly ExcalidrawElement[];
+      appState?: Partial<AppState>;
+      captureUpdate?: unknown;
+    }[] = [];
+
+    const host: ExcalidrawHost = {
+      addFiles: vi.fn((incoming: Parameters<ExcalidrawHost['addFiles']>[0]) => {
+        for (const f of incoming) files[f.id] = f;
+      }),
+      getAppState: () =>
+        ({
+          selectedElementIds,
+          newElement: null,
+          editingTextElement,
+          viewBackgroundColor,
+        }) as unknown as AppState,
+      getFiles: () => files,
+      getSceneElements: () =>
+        scene.filter((e) => !e.isDeleted) as unknown as ReturnType<
+          ExcalidrawHost['getSceneElements']
+        >,
+      getSceneElementsIncludingDeleted: () =>
+        scene as unknown as ReturnType<ExcalidrawHost['getSceneElementsIncludingDeleted']>,
+      updateScene: vi.fn(
+        (data: {
+          elements?: readonly ExcalidrawElement[] | null;
+          appState?: Partial<AppState> | null;
+          captureUpdate?: unknown;
+        }) => {
+          if (data.elements) scene = [...data.elements];
+          if (data.appState?.selectedElementIds) {
+            selectedElementIds = data.appState.selectedElementIds as Record<string, true>;
+          }
+          if (typeof data.appState?.viewBackgroundColor === 'string') {
+            viewBackgroundColor = data.appState.viewBackgroundColor;
+          }
+          calls.push({
+            elements: data.elements ?? undefined,
+            appState: data.appState ?? undefined,
+            captureUpdate: data.captureUpdate,
+          });
+        },
+      ),
+    };
+
+    const pushStudent = (el: MockElement) => {
+      scene = [...scene, el as unknown as ExcalidrawElement];
+    };
+    const removeById = (id: string) => {
+      scene = scene.filter((e) => e.id !== id);
+    };
+    const replaceById = (id: string, next: MockElement) => {
+      scene = scene.map((e) => (e.id === id ? (next as unknown as ExcalidrawElement) : e));
+    };
+
+    return {
+      host,
+      calls,
+      scene: () => scene,
+      background: () => viewBackgroundColor,
+      setEditingText: (el: ExcalidrawElement | null) => {
+        editingTextElement = el;
+      },
+      setSelected: (ids: Record<string, true>) => {
+        selectedElementIds = ids;
+      },
+      pushStudent,
+      removeById,
+      replaceById,
+    };
+  }
+
+  function makeStroke(id: string, frameId: string, x: number, y: number): MockElement {
+    return {
+      id,
+      type: 'freedraw',
+      x,
+      y,
+      width: 40,
+      height: 10,
+      angle: 0,
+      version: 1,
+      versionNonce: 1,
+      updated: 1,
+      index: null,
+      isDeleted: false,
+      locked: false,
+      strokeColor: '#2B568F',
+      backgroundColor: 'transparent',
+      fillStyle: 'solid',
+      strokeWidth: 2,
+      strokeStyle: 'solid',
+      roughness: 1,
+      opacity: 100,
+      frameId,
+      groupIds: [],
+      link: null,
+      points: [
+        [0, 0],
+        [40, 10],
+      ],
+    };
+  }
+
+  it('tracks answerStatus with stable snapshot references across all state transitions', async () => {
+    const fake = createBoard15Host();
+    const controller = new BoardController(fake.host);
+    const notifications = vi.fn();
+    controller.subscribeAnswers(notifications);
+
+    // No answer frames yet -> null
+    expect(controller.answerStatus()).toBeNull();
+
+    const f = controller.doc.add({ element: { frame: 'Крок 1' } });
+    const a = controller.doc.add({
+      frameId: f.id,
+      element: { answer: 'mt-1', check: 'freehand' },
+    });
+    const spec = controller.sync();
+    const rect = spec.frames[a.id]!;
+
+    const s0 = controller.answerStatus();
+    expect(s0).toEqual({ frameId: a.id, ready: false, pending: false });
+    // Exact same object reference when nothing changed (useSyncExternalStore requirement).
+    expect(controller.answerStatus()).toBe(s0);
+
+    // Adding a mark makes it ready without requiring confidence.
+    fake.pushStudent(makeStroke('st-1', a.id, rect.x + 20, rect.y + 40));
+    controller.notifyIfAnswerMarksChanged();
+    const s1 = controller.answerStatus();
+    expect(s1).toEqual({ frameId: a.id, ready: true, pending: false });
+    expect(s1).not.toBe(s0);
+    expect(controller.answerStatus()).toBe(s1);
+
+    // Text editing blocks readiness; ending text editing restores it.
+    fake.setEditingText({ id: 'txt-edit', type: 'text' } as unknown as ExcalidrawElement);
+    controller.notifyIfAnswerMarksChanged();
+    const sEdit = controller.answerStatus();
+    expect(sEdit).toEqual({ frameId: a.id, ready: false, pending: false });
+    fake.setEditingText(null);
+    controller.notifyIfAnswerMarksChanged();
+    expect(controller.answerStatus()).toEqual({ frameId: a.id, ready: true, pending: false });
+
+    // Submit with explicit confidence enters pending/inFlight and does not mutate stored confidence.
+    let finishCheck: () => void = () => {};
+    const onCheck = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishCheck = resolve;
+        }),
+    );
+    expect(controller.submitCheck(a.id, onCheck)).toBe(false);
+    expect(onCheck).not.toHaveBeenCalled();
+
+    expect(controller.submitCheck(a.id, onCheck, { confidence: 'unsure' })).toBe(true);
+    expect(onCheck).toHaveBeenCalledTimes(1);
+    expect(onCheck).toHaveBeenCalledWith({
+      frameId: a.id,
+      taskId: 'mt-1',
+      confidence: 'unsure',
+      answer: null,
+    });
+    expect(controller.answerState(a.id).confidence).toBeNull();
+    expect(controller.answerStatus(a.id)).toEqual({ frameId: a.id, ready: false, pending: true });
+
+    // Duplicate submit while in flight is refused.
+    expect(controller.submitCheck(a.id, onCheck, { confidence: 'confident' })).toBe(false);
+
+    finishCheck();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(controller.answerStatus(a.id)).toEqual({ frameId: a.id, ready: true, pending: false });
+
+    // Erasing the mark drops readiness back to false.
+    fake.removeById('st-1');
+    controller.notifyIfAnswerMarksChanged();
+    expect(controller.answerStatus(a.id)).toEqual({ frameId: a.id, ready: false, pending: false });
+
+    // Replacing the question resets readiness and updates notifications.
+    const callsBeforeReset = notifications.mock.calls.length;
+    controller.doc.update({
+      id: a.id,
+      element: { answer: 'mt-2', check: 'number', unit: 'грн' },
+    });
+    controller.sync();
+    expect(notifications.mock.calls.length).toBeGreaterThan(callsBeforeReset);
+    expect(controller.answerStatus(a.id)).toEqual({ frameId: a.id, ready: false, pending: false });
+
+    controller.setAnswerRawNumber(a.id, '42');
+    expect(controller.answerStatus(a.id)).toEqual({ frameId: a.id, ready: true, pending: false });
+    expect(controller.submitCheck(undefined, onCheck)).toBe(false);
+    expect(controller.submitCheck(undefined, onCheck, { confidence: 'guessing' })).toBe(true);
+    expect(onCheck).toHaveBeenLastCalledWith({
+      frameId: a.id,
+      taskId: 'mt-2',
+      confidence: 'guessing',
+      answer: { check: 'number', value: 42, raw: '42' },
+    });
+    controller.dispose();
+  });
+
+  it('notifies subscribers when active frame switches by editing an existing mark without count change', () => {
+    const fake = createBoard15Host();
+    const controller = new BoardController(fake.host);
+    const f = controller.doc.add({ element: { frame: 'Крок 1' } });
+    const a1 = controller.doc.add({ frameId: f.id, element: { answer: 't1', check: 'freehand' } });
+    const a2 = controller.doc.add({ frameId: f.id, element: { answer: 't2', check: 'freehand' } });
+    const spec = controller.sync();
+    const r1 = spec.frames[a1.id]!;
+    const r2 = spec.frames[a2.id]!;
+
+    fake.pushStudent(makeStroke('s1', a1.id, r1.x + 10, r1.y + 10));
+    fake.pushStudent(makeStroke('s2', a2.id, r2.x + 10, r2.y + 10));
+    controller.notifyIfAnswerMarksChanged();
+    controller.markInteraction(a1.id);
+    expect(controller.answerStatus()?.frameId).toBe(a1.id);
+
+    const listener = vi.fn();
+    controller.subscribeAnswers(listener);
+    // Move s2 slightly (count of a2 stays 1, but active frame switches from a1 to a2).
+    const prev = fake.scene().find((e) => e.id === 's2') as unknown as MockElement;
+    fake.replaceById('s2', {
+      ...prev,
+      x: r2.x + 25,
+      version: prev.version + 1,
+      versionNonce: prev.versionNonce + 1,
+    });
+    controller.notifyIfAnswerMarksChanged();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(controller.answerStatus()?.frameId).toBe(a2.id);
+  });
+
+  it('clears the student layer undoably while keeping tutor elements intact, and updates canvas background', () => {
+    const fake = createBoard15Host();
+    const controller = new BoardController(fake.host);
+    const f = controller.doc.add({ element: { frame: 'Крок 1' } });
+    const a = controller.doc.add({ frameId: f.id, element: { answer: 't1', check: 'freehand' } });
+    const spec = controller.sync();
+    const rect = spec.frames[a.id]!;
+
+    // Clearing an empty student layer does nothing (no undo entry).
+    const callsEmpty = fake.calls.length;
+    expect(controller.clearStudentLayer()).toBe(0);
+    expect(fake.calls).toHaveLength(callsEmpty);
+
+    fake.pushStudent(makeStroke('s1', a.id, rect.x + 10, rect.y + 10));
+    fake.setSelected({ s1: true });
+    controller.notifyIfAnswerMarksChanged();
+    expect(controller.answerStatus(a.id)?.ready).toBe(true);
+
+    const listener = vi.fn();
+    controller.subscribeAnswers(listener);
+    const tutorCountBefore = controller.tutorElements().length;
+    const cleared = controller.clearStudentLayer();
+    expect(cleared).toBe(1);
+    expect(controller.tutorElements()).toHaveLength(tutorCountBefore);
+    expect(controller.tutorElements().every((e) => !e.isDeleted && e.locked)).toBe(true);
+    expect(fake.scene().find((e) => e.id === 's1')?.isDeleted).toBe(true);
+    expect(fake.calls.at(-1)?.captureUpdate).toBe('IMMEDIATELY');
+    expect(fake.calls.at(-1)?.appState?.selectedElementIds).toEqual({});
+    expect(controller.answerStatus(a.id)?.ready).toBe(false);
+    expect(listener).toHaveBeenCalled();
+
+    // Canvas background set & reset without entering undo history.
+    controller.setCanvasBackground('#f4f7f2');
+    expect(fake.background()).toBe('#f4f7f2');
+    expect(fake.calls.at(-1)?.captureUpdate).toBe('NEVER');
+
+    controller.setCanvasBackground(null);
+    expect(fake.background()).toBe(DEFAULT_CANVAS_BACKGROUND);
+    expect(fake.calls.at(-1)?.captureUpdate).toBe('NEVER');
   });
 });

@@ -50,4 +50,23 @@ describe('measureInsets (BOARD-14)', () => {
     expect(measureInsets(board({ [panel]: box(-700, 170, 200, 400) }))).toEqual(none);
     expect(measureInsets(board({ [footer]: box(316, 740, 220, 36) }))).toEqual(none);
   });
+
+  it('accounts for the top-left slot alongside the properties panel and toolbar (BOARD-15)', () => {
+    const topLeft = '.tutor-board-top-left-inner';
+    expect(PANEL_SELECTORS.left).toContain(topLeft);
+    expect(PANEL_SELECTORS.top).toContain(topLeft);
+
+    // Slot alone (e.g. mobile layout without properties panel or top toolbar).
+    const slotOnly = measureInsets(board({ [topLeft]: box(316, 116, 140, 44) }));
+    expect(slotOnly).toEqual({ left: 156, top: 60, right: 0, bottom: 0 });
+
+    // Slot + wider properties panel: max wins on left, slot/toolbar on top.
+    const slotAndPanel = measureInsets(
+      board({
+        [topLeft]: box(316, 116, 140, 44),
+        [panel]: box(316, 172, 202, 400),
+      }),
+    );
+    expect(slotAndPanel).toEqual({ left: 218, top: 60, right: 0, bottom: 0 });
+  });
 });

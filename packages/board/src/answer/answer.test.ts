@@ -1,13 +1,21 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AnswerFramePrimitive, BoardElement, Confidence } from '@tutor/contracts';
+import type { BoardController } from '../controller';
 import {
+  AnswerFramesOverlay,
   DEFAULT_ANSWER_FRAME_LABELS,
   bboxOverlapsRect,
   buildCheckPayload,
   buildNumberAnswerValue,
   canSubmitAnswer,
+  canSubmitAnswerWithoutConfidence,
   closedShapeOutlineInRect,
   createEmptyAnswerState,
+  frameHitsClosedLineInterior,
+  getCornerRadius,
+  isClosedLine,
   isElementInFrameSnapshot,
   isFillVisible,
   isStrokeVisible,
@@ -951,5 +959,298 @@ describe('resolveAnswerFrameLabels', () => {
       ...DEFAULT_ANSWER_FRAME_LABELS.directions,
       left: 'Left',
     });
+  });
+});
+
+describe('BOARD-15 host check mode and overlay rendering', () => {
+  const numPrimitive: AnswerFramePrimitive = { answer: 'mt-num', check: 'number', unit: 'грн' };
+  const dirPrimitive: AnswerFramePrimitive = {
+    answer: 'mt-dir',
+    check: 'direction',
+    directions: ['left', 'right'],
+  };
+  const choicePrimitive: AnswerFramePrimitive = {
+    answer: 'mt-ch',
+    check: 'choice',
+    options: [
+      { id: 'a', label: 'Зросте' },
+      { id: 'b', label: 'Зменшиться' },
+    ],
+  };
+
+  it('checks readiness without confidence while keeping confidence mandatory for payloads', () => {
+    const noConfValidNumber: AnswerFrameState = {
+      confidence: null,
+      rawNumber: '12',
+      numberStatus: 'valid',
+      numberError: null,
+      value: { check: 'number', value: 12 },
+    };
+    const ctx = {
+      primitive: numPrimitive,
+      state: noConfValidNumber,
+      answerMarkCount: 0,
+      pending: false,
+    };
+    expect(canSubmitAnswer(ctx)).toBe(false);
+    expect(canSubmitAnswerWithoutConfidence(ctx)).toBe(true);
+    expect(buildCheckPayload('a1', ctx)).toBeNull();
+    expect(buildCheckPayload('a1', ctx, { confidence: 'unsure' })).toEqual({
+      frameId: 'a1',
+      taskId: 'mt-num',
+      confidence: 'unsure',
+      answer: { check: 'number', value: 12 },
+    });
+    expect(canSubmitAnswerWithoutConfidence({ ...ctx, pending: true })).toBe(false);
+    expect(
+      buildCheckPayload('a1', { ...ctx, pending: true }, { confidence: 'confident' }),
+    ).toBeNull();
+    expect(
+      canSubmitAnswerWithoutConfidence({
+        primitive: { answer: 'mt-f', check: 'freehand' },
+        state: createEmptyAnswerState(),
+        answerMarkCount: 2,
+        isEditingText: true,
+        pending: false,
+      }),
+    ).toBe(false);
+  });
+
+  function mockOverlayController(
+    primitives: readonly { id: string; primitive: AnswerFramePrimitive }[],
+  ) {
+    const docs: BoardElement[] = primitives.map((item) => ({
+      id: item.id,
+      author: 'tutor',
+      parentId: 'f1',
+      primitive: item.primitive,
+    }));
+    const frames: Record<string, { x: number; y: number; w: number; h: number }> = {};
+    primitives.forEach((item, idx) => {
+      frames[item.id] = { x: 40, y: 40 + idx * 240, w: 320, h: 180 };
+    });
+    return {
+      subscribeAnswers: () => () => {},
+      tryScene: () => ({ frames }),
+      documentElements: () => docs,
+      answerState: () => createEmptyAnswerState(),
+      canSubmitAnswer: () => false,
+      isCheckPending: () => false,
+      isCheckInFlight: () => false,
+      markInteraction: () => {},
+      setAnswerRawNumber: () => {},
+      setAnswerDirection: () => {},
+      setAnswerChoice: () => {},
+      setAnswerConfidence: () => {},
+      submitCheck: () => false,
+    } as unknown as BoardController;
+  }
+
+  it('keeps «Перевір», confidence radios, and «Твоя відповідь» label in default frame mode', () => {
+    const controller = mockOverlayController([{ id: 'a1', primitive: numPrimitive }]);
+    const html = renderToStaticMarkup(
+      createElement(AnswerFramesOverlay, {
+        controller,
+        viewport: { scrollX: 0, scrollY: 0, zoom: 1 },
+        offset: { x: 0, y: 0 },
+      }),
+    );
+    expect(html).toContain('data-check-controls="frame"');
+    expect(html).toContain('tutor-answer-frame-label');
+    expect(html).toContain(DEFAULT_ANSWER_FRAME_LABELS.answerFrameAria);
+    expect(html).toContain(DEFAULT_ANSWER_FRAME_LABELS.checkButton);
+    expect(html).toContain('tutor-answer-confidence');
+    expect(html).toContain('tutor-answer-footer');
+    expect(html).toContain('tutor-answer-input');
+  });
+
+  it('omits «Перевір», confidence radios, and footer in host mode while keeping answer inputs', () => {
+    const controller = mockOverlayController([
+      { id: 'a1', primitive: numPrimitive },
+      { id: 'a2', primitive: dirPrimitive },
+      { id: 'a3', primitive: choicePrimitive },
+    ]);
+    const html = renderToStaticMarkup(
+      createElement(AnswerFramesOverlay, {
+        controller,
+        viewport: { scrollX: 0, scrollY: 0, zoom: 1 },
+        offset: { x: 0, y: 0 },
+        checkControls: 'host',
+      }),
+    );
+    expect(html).toContain('data-check-controls="host"');
+    expect(html).toContain('tutor-answer-frame-label');
+    expect(html).not.toContain(DEFAULT_ANSWER_FRAME_LABELS.checkButton);
+    expect(html).not.toContain('tutor-answer-confidence');
+    expect(html).not.toContain('tutor-answer-footer');
+    expect(html).not.toContain('data-submit-frame-id');
+    expect(html).toContain('tutor-answer-input');
+    expect(html).toContain('data-direction="left"');
+    expect(html).toContain('data-direction="right"');
+    expect(html).toContain('tutor-answer-choice-option');
+  });
+});
+
+describe('BOARD-15 geometry follow-ups (roundness and closed filled line)', () => {
+  it('computes Excalidraw 0.18 corner radii for proportional (1/2) and adaptive (3) roundness', () => {
+    expect(getCornerRadius(200, {})).toBe(0);
+    expect(getCornerRadius(200, { roundness: null })).toBe(0);
+    expect(getCornerRadius(200, { roundness: { type: 1 } })).toBe(50);
+    expect(getCornerRadius(200, { roundness: { type: 2 } })).toBe(50);
+    // Adaptive cutoff = 32 / 0.25 = 128
+    expect(getCornerRadius(100, { roundness: { type: 3 } })).toBe(25);
+    expect(getCornerRadius(128, { roundness: { type: 3 } })).toBe(32);
+    expect(getCornerRadius(200, { roundness: { type: 3 } })).toBe(32);
+    expect(getCornerRadius(200, { roundness: { type: 3, value: 20 } })).toBe(20);
+    expect(getCornerRadius(60, { roundness: { type: 3, value: 20 } })).toBe(15);
+  });
+
+  it('excludes bare rounded-rectangle corners entering the frame by a few pixels', () => {
+    // 200x200 rect at (0, 0): corner at (200, 200). With adaptive r = 32, arc leaves a ~9.37 px gap.
+    const cornerFrame = { id: 'f', x: 196, y: 196, width: 100, height: 100 };
+    const sharp = {
+      id: 'rect-sharp',
+      type: 'rectangle',
+      frameId: null,
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 200,
+      strokeColor: '#2B568F',
+      backgroundColor: '#DCE6F0',
+    };
+    const roundedAdaptive = { ...sharp, roundness: { type: 3 } };
+    const roundedProp = { ...sharp, roundness: { type: 2 } };
+
+    expect(closedShapeOutlineInRect(sharp, cornerFrame)).toBe(true);
+    expect(isStudentAnswerMarkInFrame(sharp, cornerFrame)).toBe(true);
+
+    expect(closedShapeOutlineInRect(roundedAdaptive, cornerFrame)).toBe(false);
+    expect(isStudentAnswerMarkInFrame(roundedAdaptive, cornerFrame)).toBe(false);
+    expect(closedShapeOutlineInRect(roundedProp, cornerFrame)).toBe(false);
+    expect(isStudentAnswerMarkInFrame(roundedProp, cornerFrame)).toBe(false);
+
+    // A frame reaching past the arc IS counted.
+    const hittingFrame = { id: 'f', x: 185, y: 185, width: 100, height: 100 };
+    expect(closedShapeOutlineInRect(roundedAdaptive, hittingFrame)).toBe(true);
+    expect(isStudentAnswerMarkInFrame(roundedAdaptive, hittingFrame)).toBe(true);
+  });
+
+  it('excludes bare rounded-diamond tips entering the frame while keeping real hits', () => {
+    // 200x200 diamond at (0, 0): top tip at (100, 0).
+    // With proportional type 2 (t = 0.25), midpoint of top arc is at (100, 12.5).
+    // With adaptive type 3 (r = 32, t = 0.16), midpoint of top arc is at (100, 8).
+    const tipFrame = { id: 'f', x: 95, y: -20, width: 10, height: 25 };
+    const sharp = {
+      id: 'dia-sharp',
+      type: 'diamond',
+      frameId: null,
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 200,
+      strokeColor: '#2B568F',
+      backgroundColor: '#DCE6F0',
+    };
+    const roundedProp = { ...sharp, roundness: { type: 2 } };
+    const roundedAdaptive = { ...sharp, roundness: { type: 3 } };
+
+    expect(closedShapeOutlineInRect(sharp, tipFrame)).toBe(true);
+    expect(isStudentAnswerMarkInFrame(sharp, tipFrame)).toBe(true);
+
+    expect(closedShapeOutlineInRect(roundedProp, tipFrame)).toBe(false);
+    expect(isStudentAnswerMarkInFrame(roundedProp, tipFrame)).toBe(false);
+
+    expect(closedShapeOutlineInRect(roundedAdaptive, tipFrame)).toBe(false);
+    expect(isStudentAnswerMarkInFrame(roundedAdaptive, tipFrame)).toBe(false);
+
+    const deeperFrame = { id: 'f', x: 95, y: -20, width: 10, height: 35 };
+    expect(closedShapeOutlineInRect(roundedProp, deeperFrame)).toBe(true);
+    expect(isStudentAnswerMarkInFrame(roundedProp, deeperFrame)).toBe(true);
+  });
+
+  it('counts closed filled lines with transparent stroke around the frame and rejects unfilled/open ones', () => {
+    const frame = { id: 'target', x: 100, y: 100, width: 200, height: 100 };
+    const loopPoints = [
+      [0, 0],
+      [320, 0],
+      [320, 220],
+      [0, 220],
+      [0, 0],
+    ] as const;
+    const closedFilled = {
+      id: 'l-filled',
+      type: 'line',
+      frameId: null,
+      x: 40,
+      y: 40,
+      width: 320,
+      height: 220,
+      points: loopPoints,
+      strokeColor: 'transparent',
+      backgroundColor: '#DCE6F0',
+      opacity: 100,
+    };
+
+    expect(isClosedLine(closedFilled)).toBe(true);
+    expect(frameHitsClosedLineInterior(closedFilled, frame)).toBe(true);
+    expect(isStudentAnswerMarkInFrame(closedFilled, frame)).toBe(true);
+
+    // Unfilled closed line around the frame does NOT count.
+    expect(
+      isStudentAnswerMarkInFrame(
+        { ...closedFilled, strokeColor: '#2B568F', backgroundColor: 'transparent' },
+        frame,
+      ),
+    ).toBe(false);
+
+    // Open loop (missing closing segment) does NOT count.
+    const openLoop = {
+      ...closedFilled,
+      points: [
+        [0, 0],
+        [320, 0],
+        [320, 220],
+        [0, 220],
+      ] as const,
+    };
+    expect(isClosedLine(openLoop)).toBe(false);
+    expect(isStudentAnswerMarkInFrame(openLoop, frame)).toBe(false);
+
+    // Zero opacity disables even a closed filled line.
+    expect(isStudentAnswerMarkInFrame({ ...closedFilled, opacity: 0 }, frame)).toBe(false);
+
+    // Small closed filled line wholly inside the frame with transparent stroke counts.
+    const smallFilled = {
+      ...closedFilled,
+      x: 120,
+      y: 120,
+      width: 40,
+      height: 30,
+      points: [
+        [0, 0],
+        [40, 0],
+        [20, 30],
+        [0, 0],
+      ] as const,
+    };
+    expect(isStudentAnswerMarkInFrame(smallFilled, frame)).toBe(true);
+
+    // Degenerate collinear closed line with transparent stroke has zero area and does NOT count.
+    const degenerate = {
+      ...closedFilled,
+      x: 120,
+      y: 120,
+      width: 40,
+      height: 0,
+      points: [
+        [0, 0],
+        [40, 0],
+        [20, 0],
+        [0, 0],
+      ] as const,
+    };
+    expect(frameHitsClosedLineInterior(degenerate, frame)).toBe(false);
+    expect(isStudentAnswerMarkInFrame(degenerate, frame)).toBe(false);
   });
 });

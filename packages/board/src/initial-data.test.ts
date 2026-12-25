@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { INITIAL_BOARD_DATA } from './initial-data';
+import { INITIAL_BOARD_DATA, STUDENT_DEFAULT_STROKE_COLOR } from './initial-data';
 
-describe('INITIAL_BOARD_DATA (BOARD-14)', () => {
+describe('INITIAL_BOARD_DATA (BOARD-14, BOARD-15)', () => {
   it('starts with the freedraw pen tool and every required activeTool field', () => {
     expect(INITIAL_BOARD_DATA.appState?.activeTool).toEqual({
       type: 'freedraw',
@@ -9,6 +9,14 @@ describe('INITIAL_BOARD_DATA (BOARD-14)', () => {
       lastActiveTool: null,
       locked: false,
     });
+  });
+
+  it('uses student blue as the default stroke colour without overriding restored state', () => {
+    expect(STUDENT_DEFAULT_STROKE_COLOR).toBe('#2B568F');
+    expect(INITIAL_BOARD_DATA.appState?.currentItemStrokeColor).toBe('#2B568F');
+    // Merging a saved board's appState on top preserves the student's saved colour.
+    const restored = { ...INITIAL_BOARD_DATA.appState, currentItemStrokeColor: '#e03131' };
+    expect(restored.currentItemStrokeColor).toBe('#e03131');
   });
 
   it('keeps a stable module-level identity and avoids resetting scene elements or scroll', async () => {

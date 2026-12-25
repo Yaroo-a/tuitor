@@ -714,3 +714,60 @@ Excalidraw) p95 ≤ 8 мс і 0 long tasks, fps лише звітується. �
   на `canvas.interactive` без циклу й із прибиранням на розмонтуванні. `VerdictOverlay` повністю має
   `pointer-events: none` і не блокує колесо; числове поле використовує
   `type="text" inputMode="decimal"`, тому колесо не змінює його значення.
+
+### BOARD-15: хром дошки під макет уроку (opt-in, сумісно з поточним UI)
+
+Поки не готовий новий чат із кнопкою перевірки (`UI-03`), усі зміни хрому винесені в opt-in пропси
+з типовими значеннями, які повністю зберігають поточну поведінку, «Перевір», радіо впевненості й
+меню Excalidraw.
+
+- **Нові пропси `<Board/>`:**
+  - `checkControls?: 'frame' | 'host'` (типово `'frame'`). У режимі `'host'` фрейм відповіді не
+    рендерить ні «Перевір», ні вибір впевненості, і не резервує під них місце; поля `number`,
+    `direction` і `choice` лишаються у фреймі.
+  - `showMenu?: boolean` (типово `true`). При `false` кнопка меню Excalidraw і її порожній
+    контейнер сховані й недоступні для фокусу в десктопній і вузькій/мобільній розкладці;
+    `<BoardMainMenu />` лишається змонтованим, щоб Excalidraw не підставляв стандартні пункти із
+    зовнішніми посиланнями.
+  - `renderTopLeft?: () => ReactNode` — слот у лівому верхньому куті рядка панелі (кнопка на кшталт
+    «Кейс 3/6 ▾», ~44 px). Обгортка тримає `pointer-events: none`, щоб перо проходило повз кнопку;
+    розгорнутий список позиціонує хост (`position: absolute`). На ширині `< 960 px` container query
+    `@container tutor-board` переносить тулбар Excalidraw праворуч, щоб не було перетину на
+    660–1200 px; панель властивостей пера лишається розгорнутою під слотом (`padding-top: 56px`).
+    `panel-inset.ts` враховує `.tutor-board-top-left-inner` ліворуч і зверху.
+- **API `BoardHandle`:**
+  - `answerStatus(frameId?) → { frameId, ready, pending } | null` — готовність відповіді **без**
+    вимоги впевненості; кешоване стабільне посилання для `useSyncExternalStore`. Оновлюється при
+    додаванні/стиранні позначок, зміні полів, перемиканні активного фрейму, старті/завершенні
+    редагування тексту, `pending`/in-flight і заміні питання.
+  - `subscribeAnswers(listener)` — підписка на зміни стану відповідей і `answerStatus`.
+  - `submitCheck(frameId?, options?)` — зворотно сумісне розширення з `{ confidence }`.
+    Впевненість лишається обовʼязковою (без неї повертає `false`). У режимі `checkControls="host"`
+    виклик без `options.confidence` (зокрема старий хоткей) **завжди** повертає `false` і нічого
+    не надсилає мовчки.
+  - `clearStudentLayer()` — очищає лише студентські елементи (`CaptureUpdateAction.IMMEDIATELY`,
+    відміняється через `Ctrl+Z`, після чого запускається `guard()`).
+  - `setCanvasBackground(color: string | null)` — змінює/скидає (`#ffffff`) фон полотна з
+    `CaptureUpdateAction.NEVER`.
+- **Правило палітри (зелений тютор, синій студент):**
+  - Усі кольори — через CSS custom properties `--tutor-*` на `.tutor-board` і
+    `.tutor-board[data-theme='dark']` з фолбеками; змінні Excalidraw перекрито зі специфічністю
+    вищою за `.excalidraw` і `.excalidraw.theme--dark` (включно з порталами
+    `.excalidraw.excalidraw-modal-container`). Текстові пари тримають контраст ≥ 4.5:1 в обох темах,
+    фіолетовий колір прибрано.
+  - Фрейм відповіді має синю пунктирну рамку й мітку «Твоя відповідь». Оверлей вердикту використовує
+    кольори `ok` / «ще ні» (не червоний — червоний лишається лише для помилок полів) і зберігає
+    текст/символи/стиль рамки.
+  - Типовий колір пера, тексту й фігур студента — `#2B568F` через `INITIAL_BOARD_DATA`
+    (`currentItemStrokeColor`), не перебиває вибір студента або збережену дошку.
+  - `CURVE_COLORS` без синього: `#8F6200` (primary), `#2D6B52` (secondary), `#7A3E6B` (tertiary),
+    `#495057` (reference) — контраст кожного до білого ≥ 4.5:1; темну тему дає інверсія Excalidraw.
+- **Геометрія `freehand`:** `closedShapeOutlineInRect` і перевірка заливки враховують скруглені
+  кути `rectangle` та `diamond` (типи 1/2 — 25 % меншої сторони, тип 3 — фікс 32 з порогом
+  `32 / 0.25 = 128`); замкнена `line` із видимою заливкою та прозорою обводкою навколо фрейму
+  зараховується через point-in-polygon (незалита або незамкнена — ні).
+- **Що має увімкнути `UI-03`:** передати у `<Board/>` `checkControls="host"`, `showMenu={false}` і
+  `renderTopLeft`, підписати кнопку перевірки в чаті на `handle.subscribeAnswers` +
+  `handle.answerStatus()`, надсилати відповідь через `handle.submitCheck(status.frameId, { confidence })`
+  (і оновити хоткей), а дії очищення дошки/фону викликати через `handle.clearStudentLayer()` та
+  `handle.setCanvasBackground()`.

@@ -17,6 +17,12 @@ export interface FrameBounds {
   readonly height: number;
 }
 
+/** Excalidraw roundness descriptor (types 1/2 proportional, type 3 adaptive). */
+export interface RoundnessLike {
+  readonly type: number;
+  readonly value?: number | undefined;
+}
+
 export interface SceneElementBounds {
   readonly id: string;
   readonly type: string;
@@ -28,6 +34,8 @@ export interface SceneElementBounds {
   readonly height: number;
   /** Rotation in radians around the bbox center. */
   readonly angle?: number | undefined;
+  /** Corner roundness descriptor for closed shapes (`rectangle`, `diamond`). */
+  readonly roundness?: RoundnessLike | null | undefined;
   /**
    * Freedraw / line / arrow points relative to `(x, y)`. `(x, y)` is where the stroke STARTED,
    * not the top-left corner: a stroke drawn leftwards or upwards has negative points.
@@ -73,6 +81,38 @@ function isZeroSizeLinear(
 }
 
 const ELLIPSE_SEGMENTS = 32;
+const ROUNDED_CORNER_SEGMENTS = 8;
+const DEFAULT_PROPORTIONAL_RADIUS = 0.25;
+const DEFAULT_ADAPTIVE_RADIUS = 32;
+const CLOSED_LINE_SNAP_EPS = 1;
+
+/**
+ * Corner radius using Excalidraw 0.18.1 rules:
+ * - type 1 (legacy) and type 2 (proportional): 25% of the smaller side.
+ * - type 3 (adaptive): fixed radius (default 32) with cutoff `fixedRadius / 0.25` (128).
+ */
+export function getCornerRadius(
+  minSide: number,
+  el: Pick<SceneElementBounds, 'roundness'>,
+): number {
+  const roundness = el.roundness;
+  if (!roundness || !Number.isFinite(minSide) || minSide <= 0) return 0;
+  if (roundness.type === 1 || roundness.type === 2) {
+    return minSide * DEFAULT_PROPORTIONAL_RADIUS;
+  }
+  if (roundness.type === 3) {
+    const fixedRadius =
+      roundness.value !== undefined && Number.isFinite(roundness.value) && roundness.value >= 0
+        ? roundness.value
+        : DEFAULT_ADAPTIVE_RADIUS;
+    const cutoff = fixedRadius / DEFAULT_PROPORTIONAL_RADIUS;
+    if (minSide <= cutoff) {
+      return minSide * DEFAULT_PROPORTIONAL_RADIUS;
+    }
+    return Math.min(fixedRadius, minSide / 2);
+  }
+  return 0;
+}
 
 /** True when `type` is a closed geometric shape (`rectangle`, `ellipse`, `diamond`). */
 export function isClosedShapeType(type: string): boolean {
@@ -318,12 +358,112 @@ function edgeOrEndpointsInRect(
   return segmentCrossesRect(ax, ay, bx, by, left, top, right, bottom);
 }
 
+/** Build world-space vertices for a rounded rectangle centered at `(cx, cy)`. */
+function roundedRectanglePolygon(
+  hw: number,
+  hh: number,
+  r: number,
+  wx: (lx: number, ly: number) => number,
+  wy: (lx: number, ly: number) => number,
+): [number, number][] {
+  const pts: [number, number][] = [];
+  const corners: readonly { cx: number; cy: number; start: number }[] = [
+    { cx: hw - r, cy: -hh + r, start: -Math.PI / 2 },
+    { cx: hw - r, cy: hh - r, start: 0 },
+    { cx: -hw + r, cy: hh - r, start: Math.PI / 2 },
+    { cx: -hw + r, cy: -hh + r, start: Math.PI },
+  ];
+  for (const corner of corners) {
+    for (let i = 0; i <= ROUNDED_CORNER_SEGMENTS; i++) {
+      const a = corner.start + (i * (Math.PI / 2)) / ROUNDED_CORNER_SEGMENTS;
+      const lx = corner.cx + r * Math.cos(a);
+      const ly = corner.cy + r * Math.sin(a);
+      pts.push([wx(lx, ly), wy(lx, ly)]);
+    }
+  }
+  return pts;
+}
+
+/** Build world-space vertices for a rounded diamond centered at `(cx, cy)` using quadratic arcs. */
+function roundedDiamondPolygon(
+  hw: number,
+  hh: number,
+  t: number,
+  wx: (lx: number, ly: number) => number,
+  wy: (lx: number, ly: number) => number,
+): [number, number][] {
+  const verts: readonly [number, number][] = [
+    [0, -hh],
+    [hw, 0],
+    [0, hh],
+    [-hw, 0],
+  ];
+  const pts: [number, number][] = [];
+  for (let k = 0; k < 4; k++) {
+    const prev = verts[(k + 3) % 4] as readonly [number, number];
+    const curr = verts[k] as readonly [number, number];
+    const next = verts[(k + 1) % 4] as readonly [number, number];
+    const p0x = curr[0] + (prev[0] - curr[0]) * t;
+    const p0y = curr[1] + (prev[1] - curr[1]) * t;
+    const p2x = curr[0] + (next[0] - curr[0]) * t;
+    const p2y = curr[1] + (next[1] - curr[1]) * t;
+    for (let i = 0; i <= ROUNDED_CORNER_SEGMENTS; i++) {
+      const u = i / ROUNDED_CORNER_SEGMENTS;
+      const m = 1 - u;
+      const lx = m * m * p0x + 2 * m * u * curr[0] + u * u * p2x;
+      const ly = m * m * p0y + 2 * m * u * curr[1] + u * u * p2y;
+      pts.push([wx(lx, ly), wy(lx, ly)]);
+    }
+  }
+  return pts;
+}
+
+function polygonOutlineInRect(
+  poly: readonly (readonly [number, number])[],
+  left: number,
+  top: number,
+  right: number,
+  bottom: number,
+): boolean {
+  const n = poly.length;
+  if (n < 2) return false;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i] as readonly [number, number];
+    const b = poly[(i + 1) % n] as readonly [number, number];
+    if (edgeOrEndpointsInRect(a[0], a[1], b[0], b[1], left, top, right, bottom)) return true;
+  }
+  return false;
+}
+
+/** Standard ray-casting point-in-polygon check (horizontal edges skipped to avoid /0). */
+function pointInPolygon(
+  px: number,
+  py: number,
+  poly: readonly (readonly [number, number])[],
+): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const pi = poly[i];
+    const pj = poly[j];
+    if (!pi || !pj) continue;
+    const xi = pi[0];
+    const yi = pi[1];
+    const xj = pj[0];
+    const yj = pj[1];
+    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
 /**
  * True when the closed outline of a `rectangle`, `diamond`, or `ellipse` (32 segments) crosses
- * or lies inside `frame`, respecting rotation (`angle`) around the shape center. Allocation-free.
+ * or lies inside `frame`, respecting rotation (`angle`) around the shape center and Excalidraw
+ * corner roundness (types 1/2 proportional, type 3 adaptive) for `rectangle` and `diamond`.
  */
 export function closedShapeOutlineInRect(
-  el: Pick<SceneElementBounds, 'type' | 'x' | 'y' | 'width' | 'height' | 'angle'>,
+  el: Pick<SceneElementBounds, 'type' | 'x' | 'y' | 'width' | 'height' | 'angle' | 'roundness'>,
   frame: Pick<FrameBounds, 'x' | 'y' | 'width' | 'height'>,
 ): boolean {
   const w = Math.abs(el.width);
@@ -349,6 +489,16 @@ export function closedShapeOutlineInRect(
   const wy = (lx: number, ly: number) => cy + lx * sin + ly * cos;
 
   if (el.type === 'rectangle') {
+    const r = Math.min(getCornerRadius(Math.min(w, h), el), hw, hh);
+    if (r > 0) {
+      return polygonOutlineInRect(
+        roundedRectanglePolygon(hw, hh, r, wx, wy),
+        left,
+        top,
+        right,
+        bottom,
+      );
+    }
     const x0 = wx(-hw, -hh);
     const y0 = wy(-hw, -hh);
     const x1 = wx(hw, -hh);
@@ -366,6 +516,18 @@ export function closedShapeOutlineInRect(
   }
 
   if (el.type === 'diamond') {
+    const minSide = Math.min(w, h);
+    const r = getCornerRadius(minSide, el);
+    if (r > 0) {
+      const t = Math.min(0.5, r / minSide);
+      return polygonOutlineInRect(
+        roundedDiamondPolygon(hw, hh, t, wx, wy),
+        left,
+        top,
+        right,
+        bottom,
+      );
+    }
     const x0 = wx(0, -hh);
     const y0 = wy(0, -hh);
     const x1 = wx(hw, 0);
@@ -416,13 +578,27 @@ function pointInClosedShape(
   hh: number,
   cos: number,
   sin: number,
+  cornerRadius: number,
+  diamondPoly: readonly (readonly [number, number])[] | null,
 ): boolean {
+  if (diamondPoly !== null) {
+    return pointInPolygon(px, py, diamondPoly);
+  }
   const dx = px - cx;
   const dy = py - cy;
   const lx = dx * cos + dy * sin;
   const ly = -dx * sin + dy * cos;
   if (type === 'rectangle') {
-    return Math.abs(lx) <= hw && Math.abs(ly) <= hh;
+    const ax = Math.abs(lx);
+    const ay = Math.abs(ly);
+    if (ax > hw || ay > hh) return false;
+    if (cornerRadius <= 0) return true;
+    const innerX = hw - cornerRadius;
+    const innerY = hh - cornerRadius;
+    if (ax <= innerX || ay <= innerY) return true;
+    const cxCorner = ax - innerX;
+    const cyCorner = ay - innerY;
+    return cxCorner * cxCorner + cyCorner * cyCorner <= cornerRadius * cornerRadius;
   }
   if (type === 'diamond') {
     return Math.abs(lx) / hw + Math.abs(ly) / hh <= 1;
@@ -433,7 +609,7 @@ function pointInClosedShape(
 }
 
 function frameHitsClosedShapeInterior(
-  el: Pick<SceneElementBounds, 'type' | 'x' | 'y' | 'width' | 'height' | 'angle'>,
+  el: Pick<SceneElementBounds, 'type' | 'x' | 'y' | 'width' | 'height' | 'angle' | 'roundness'>,
   frame: Pick<FrameBounds, 'x' | 'y' | 'width' | 'height'>,
 ): boolean {
   const w = Math.abs(el.width);
@@ -453,15 +629,136 @@ function frameHitsClosedShapeInterior(
   }
   const cos = angle === 0 ? 1 : Math.cos(angle);
   const sin = angle === 0 ? 0 : Math.sin(angle);
+  const minSide = Math.min(w, h);
+  const rawRadius = getCornerRadius(minSide, el);
+  const cornerRadius = el.type === 'rectangle' ? Math.min(rawRadius, hw, hh) : 0;
+  const diamondPoly =
+    el.type === 'diamond' && rawRadius > 0
+      ? roundedDiamondPolygon(
+          hw,
+          hh,
+          Math.min(0.5, rawRadius / minSide),
+          (lx, ly) => cx + lx * cos - ly * sin,
+          (lx, ly) => cy + lx * sin + ly * cos,
+        )
+      : null;
   const fcx = (left + right) / 2;
   const fcy = (top + bottom) / 2;
   return (
-    pointInClosedShape(el.type, fcx, fcy, cx, cy, hw, hh, cos, sin) ||
-    pointInClosedShape(el.type, left, top, cx, cy, hw, hh, cos, sin) ||
-    pointInClosedShape(el.type, right, top, cx, cy, hw, hh, cos, sin) ||
-    pointInClosedShape(el.type, right, bottom, cx, cy, hw, hh, cos, sin) ||
-    pointInClosedShape(el.type, left, bottom, cx, cy, hw, hh, cos, sin)
+    pointInClosedShape(el.type, fcx, fcy, cx, cy, hw, hh, cos, sin, cornerRadius, diamondPoly) ||
+    pointInClosedShape(el.type, left, top, cx, cy, hw, hh, cos, sin, cornerRadius, diamondPoly) ||
+    pointInClosedShape(el.type, right, top, cx, cy, hw, hh, cos, sin, cornerRadius, diamondPoly) ||
+    pointInClosedShape(
+      el.type,
+      right,
+      bottom,
+      cx,
+      cy,
+      hw,
+      hh,
+      cos,
+      sin,
+      cornerRadius,
+      diamondPoly,
+    ) ||
+    pointInClosedShape(el.type, left, bottom, cx, cy, hw, hh, cos, sin, cornerRadius, diamondPoly)
   );
+}
+
+/** True when a `line` forms a closed polygon (at least 3 edges, end snapped to start). */
+export function isClosedLine(el: Pick<SceneElementBounds, 'type' | 'points'>): boolean {
+  if (el.type !== 'line') return false;
+  const points = el.points;
+  if (!points || points.length < 4) return false;
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (!first || !last) return false;
+  return Math.hypot(last[0] - first[0], last[1] - first[1]) <= CLOSED_LINE_SNAP_EPS;
+}
+
+/** Transform `line` points to world space (rotating around the unrotated point bbox center). */
+function worldLinePolygon(
+  el: Pick<SceneElementBounds, 'x' | 'y' | 'angle' | 'points'>,
+): [number, number][] {
+  const points = el.points;
+  if (!points || points.length < 4) return [];
+  const count = points.length - 1;
+  let cx = 0;
+  let cy = 0;
+  let cos = 1;
+  let sin = 0;
+  if (el.angle) {
+    let x1 = Infinity;
+    let y1 = Infinity;
+    let x2 = -Infinity;
+    let y2 = -Infinity;
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
+      if (!p) continue;
+      if (p[0] < x1) x1 = p[0];
+      if (p[0] > x2) x2 = p[0];
+      if (p[1] < y1) y1 = p[1];
+      if (p[1] > y2) y2 = p[1];
+    }
+    cx = el.x + (x1 + x2) / 2;
+    cy = el.y + (y1 + y2) / 2;
+    cos = Math.cos(el.angle);
+    sin = Math.sin(el.angle);
+  }
+  const poly: [number, number][] = [];
+  for (let i = 0; i < count; i++) {
+    const p = points[i];
+    if (!p) continue;
+    let px = el.x + p[0];
+    let py = el.y + p[1];
+    if (el.angle) {
+      const dx = px - cx;
+      const dy = py - cy;
+      px = cx + dx * cos - dy * sin;
+      py = cy + dx * sin + dy * cos;
+    }
+    poly.push([px, py]);
+  }
+  return poly;
+}
+
+function polygonHasArea(poly: readonly (readonly [number, number])[]): boolean {
+  let sum = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i] as readonly [number, number];
+    const b = poly[(i + 1) % poly.length] as readonly [number, number];
+    sum += a[0] * b[1] - b[0] * a[1];
+  }
+  return Math.abs(sum) > 1e-6;
+}
+
+/**
+ * True when a closed filled `line` overlaps `frame` by area (frame center/corners inside the
+ * polygon, or a non-degenerate filled polygon touching/inside the frame).
+ */
+export function frameHitsClosedLineInterior(
+  el: Pick<SceneElementBounds, 'type' | 'x' | 'y' | 'width' | 'height' | 'angle' | 'points'>,
+  frame: Pick<FrameBounds, 'x' | 'y' | 'width' | 'height'>,
+): boolean {
+  if (!isClosedLine(el)) return false;
+  const poly = worldLinePolygon(el);
+  if (poly.length < 3 || !polygonHasArea(poly)) return false;
+  const left = frame.x;
+  const top = frame.y;
+  const right = frame.x + frame.width;
+  const bottom = frame.y + frame.height;
+  const fcx = (left + right) / 2;
+  const fcy = (top + bottom) / 2;
+  if (
+    pointInPolygon(fcx, fcy, poly) ||
+    pointInPolygon(left, top, poly) ||
+    pointInPolygon(right, top, poly) ||
+    pointInPolygon(right, bottom, poly) ||
+    pointInPolygon(left, bottom, poly)
+  ) {
+    return true;
+  }
+  return polygonOutlineInRect(poly, left, top, right, bottom);
 }
 
 /**
@@ -481,6 +778,14 @@ export function isStudentAnswerContentInFrame(el: SceneElementBounds, frame: Fra
     if (closedShapeOutlineInRect(el, frame)) return true;
     return fillVisible && frameHitsClosedShapeInterior(el, frame);
   }
+  if (el.type === 'line') {
+    if (isZeroSizeLinear(el)) return false;
+    const strokeVisible = isStrokeVisible(el);
+    const fillVisible = isFillVisible(el) && isClosedLine(el);
+    if (!strokeVisible && !fillVisible) return false;
+    if (strokeVisible && strokeInkInRect(el, frame)) return true;
+    return fillVisible && frameHitsClosedLineInterior(el, frame);
+  }
   if (!isStrokeVisible(el)) return false;
   if (el.type === 'text') {
     if ((el.text ?? '').trim().length === 0) return false;
@@ -489,7 +794,7 @@ export function isStudentAnswerContentInFrame(el: SceneElementBounds, frame: Fra
   if (el.type === 'freedraw') {
     return strokeInkInRect(el, frame);
   }
-  // line or arrow
+  // arrow
   if (isZeroSizeLinear(el)) return false;
   return strokeInkInRect(el, frame);
 }

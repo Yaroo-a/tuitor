@@ -2054,6 +2054,108 @@ async function runSelfTest(win) {
       );
     }
 
+    // 11p. BOARD-15: host checkControls mode, hidden menu, non-overlapping top-left slot
+    //      at 660 / 760 / 1160 px, and computed --color-primary matching accent in both themes.
+    await B('setHostMode(true)');
+    await B('resetTutorDoc()');
+    await B('setBoardWidth(1160)');
+    await B('setBoardHeight(800)');
+    await B('setZoom(1)');
+    await B('setScroll(0, 0)');
+    await B("setTool('freedraw')");
+    await frames(wc, 8);
+    const b15Demo = await B(`addAnswerDemoFrame('freehand')`);
+    await frames(wc, 6);
+    const b15Area = await B(`freeArea(${JSON.stringify(b15Demo.answerId)})`);
+    await penStroke(
+      wc,
+      wave({ x: b15Area.x, y: b15Area.y - 20, w: Math.min(120, b15Area.w), h: 40 }, 24),
+      () => 0.5,
+    );
+    await frames(wc, 4);
+    await B('clearCheckPayloads()');
+    const b15Audit = await B(`chromeAudit(${JSON.stringify(b15Demo.answerId)})`);
+    const b15Status = await B('answerStatus()');
+    const b15WithoutConf = await B(`submitCheck(${JSON.stringify(b15Demo.answerId)})`);
+    const b15WithConf = await B(
+      `submitCheckWithConfidence(${JSON.stringify(b15Demo.answerId)}, 'confident')`,
+    );
+    const b15Payloads = await B('checkPayloads()');
+    M.board15Host = { b15Audit, b15Status, b15WithoutConf, b15WithConf, b15Payloads };
+    check(
+      'BOARD-15 host mode: no «Перевір»/confidence in frame, submit without confidence returns false, submit with confidence reaches onCheck once, menu hidden',
+      b15Audit.frameControls &&
+        b15Audit.frameControls.hasSubmit === false &&
+        b15Audit.frameControls.hasConfidence === false &&
+        b15Audit.frameControls.hasFooter === false &&
+        b15Audit.frameControls.hasLabel === true &&
+        b15Audit.menuVisible === false &&
+        b15Audit.menuFocusable === false &&
+        b15Status &&
+        b15Status.frameId === b15Demo.answerId &&
+        b15Status.ready === true &&
+        b15WithoutConf === false &&
+        b15WithConf === true &&
+        b15Payloads.length === 1 &&
+        b15Payloads[0].confidence === 'confident',
+      M.board15Host,
+    );
+
+    const rectsIntersect = (a, b) => {
+      if (!a || !b) return false;
+      const eps = 1;
+      return (
+        a.x < b.right - eps && b.x < a.right - eps && a.y < b.bottom - eps && b.y < a.bottom - eps
+      );
+    };
+    const widthChecks = {};
+    for (const width of [660, 760, 1160]) {
+      await B(`setBoardWidth(${width})`);
+      await frames(wc, 8);
+      const layoutAudit = await B('chromeAudit()');
+      widthChecks[width] = {
+        slotRect: layoutAudit.slotRect,
+        toolbarRect: layoutAudit.toolbarRect,
+        panelRect: layoutAudit.panelRect,
+        slotToolbar: rectsIntersect(layoutAudit.slotRect, layoutAudit.toolbarRect),
+        slotPanel: rectsIntersect(layoutAudit.slotRect, layoutAudit.panelRect),
+        toolbarPanel: rectsIntersect(layoutAudit.toolbarRect, layoutAudit.panelRect),
+      };
+    }
+    M.board15Widths = widthChecks;
+    check(
+      'BOARD-15 layout: slot, toolbar, and properties panel do not intersect at 660, 760, and 1160 px',
+      Object.values(widthChecks).every(
+        (w) => Boolean(w.slotRect) && !w.slotToolbar && !w.slotPanel && !w.toolbarPanel,
+      ),
+      widthChecks,
+    );
+
+    const themePrimary = {};
+    for (const [theme, expected] of [
+      ['light', '#2d5047'],
+      ['dark', '#aaca82'],
+    ]) {
+      nativeTheme.themeSource = theme;
+      await wait(150);
+      await frames(wc, 6);
+      const themeAudit = await B('chromeAudit()');
+      themePrimary[theme] = { actual: themeAudit.primaryVar, expected };
+    }
+    nativeTheme.themeSource = 'system';
+    M.board15ThemePrimary = themePrimary;
+    check(
+      'BOARD-15 theme: computed --color-primary equals accent in light and dark themes',
+      themePrimary.light.actual === themePrimary.light.expected &&
+        themePrimary.dark.actual === themePrimary.dark.expected,
+      themePrimary,
+    );
+
+    await B('setHostMode(false)');
+    await B('setBoardWidth(null)');
+    await B('setBoardHeight(null)');
+    await frames(wc, 6);
+
     // 12. Offline: zero network, Xiaolai neither shipped nor requested.
     const shipped = existsSync(join(distDir, 'fonts')) ? readdirSync(join(distDir, 'fonts')) : [];
     M.fonts = { shipped, requested: [...new Set(localFonts)] };

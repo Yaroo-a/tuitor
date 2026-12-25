@@ -31,6 +31,7 @@ import { AppConfigPatch, RedactedAppConfig } from './config.js';
 import { AppEvent } from './events.js';
 import { Confidence } from './learning.js';
 import { LessonId, LessonMode, LessonTemplateId, StageId, Verdict } from './lesson.js';
+import { LessonViewState } from './lesson-view.js';
 import { CourseId } from './mcp.js';
 import { AgentSessionEvent, PromptResult, StopReason } from './provider.js';
 
@@ -256,7 +257,9 @@ export const LessonStopResponse = z.strictObject({
 export type LessonStopResponse = z.infer<typeof LessonStopResponse>;
 
 /**
- * Submitted when the student presses "Check" (button or hotkey).
+ * Sent after the student presses "Check" (chat button or hotkey) and then picks a confidence
+ * level in the chat: that click submits. `taskId` and `frameId` come from `lesson:state.task`;
+ * a request about an older task is refused with `task_mismatch` / `frame_mismatch`.
  * Main checks structured answers locally with `checkers`; for `freehand`, main fetches the
  * single answer-frame PNG via `board:command (snapshotFrame)` and sends it to the model.
  */
@@ -382,6 +385,13 @@ export const ipcChannels = {
       'Submit an answer for checking. Structured answers are checked by code; freehand snapshots are attached by main.',
     request: LessonCheckRequest,
     response: LessonCheckResponse,
+  },
+  'lesson:state': {
+    kind: 'push',
+    description:
+      'Full lesson screen snapshot: plan stages, step of the current stage, the task "Check" is about and its hint step. No reference answers, hint texts or rubrics.',
+    request: LessonViewState,
+    response: null,
   },
   'lesson:verdict': {
     kind: 'push',

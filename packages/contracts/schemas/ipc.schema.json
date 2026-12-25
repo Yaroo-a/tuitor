@@ -390,6 +390,10 @@
             "system"
           ]
         },
+        "penless": {
+          "description": "Always sent by main; absent means false.",
+          "type": "boolean"
+        },
         "board": {
           "type": "object",
           "properties": {
@@ -863,6 +867,9 @@
                 "dark",
                 "system"
               ]
+            },
+            "penless": {
+              "type": "boolean"
             },
             "board": {
               "type": "object",
@@ -1344,6 +1351,10 @@
             "dark",
             "system"
           ]
+        },
+        "penless": {
+          "description": "Always sent by main; absent means false.",
+          "type": "boolean"
         },
         "board": {
           "type": "object",
@@ -4490,6 +4501,169 @@
       ],
       "additionalProperties": false
     }
+  },
+  "lesson:state": {
+    "kind": "push",
+    "description": "Full lesson screen snapshot: plan stages, step of the current stage, the task \"Check\" is about and its hint step. No reference answers, hint texts or rubrics.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "lessonId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of a lesson instance."
+        },
+        "courseId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Course id from the user configuration."
+        },
+        "stages": {
+          "minItems": 1,
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                "description": "Stage id from the active lesson template, e.g. \"recap\", \"overview\", \"case\"."
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "shortTitle": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 24
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "current",
+                  "upcoming"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "status"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "step": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "current": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 50
+                },
+                "total": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 50
+                }
+              },
+              "required": [
+                "current",
+                "total"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Step of the current stage; null when the stage has no steps."
+        },
+        "task": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "taskId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                  "description": "Id of the micro-task this answer frame belongs to."
+                },
+                "frameId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                  "description": "Id of a board element, as returned by the board when it was added."
+                },
+                "check": {
+                  "type": "string",
+                  "enum": [
+                    "number",
+                    "direction",
+                    "choice",
+                    "freehand"
+                  ]
+                },
+                "hints": {
+                  "type": "object",
+                  "properties": {
+                    "levels": {
+                      "maxItems": 3,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "hint",
+                          "direction",
+                          "solved_step"
+                        ]
+                      },
+                      "description": "Levels this task has, in ladder order. Empty when it has no hints."
+                    },
+                    "opened": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 3,
+                      "description": "How many of `levels` the student has opened."
+                    }
+                  },
+                  "required": [
+                    "levels",
+                    "opened"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "taskId",
+                "frameId",
+                "check",
+                "hints"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "lessonId",
+        "courseId",
+        "stages",
+        "step",
+        "task"
+      ],
+      "additionalProperties": false
+    },
+    "response": null
   },
   "lesson:verdict": {
     "kind": "push",

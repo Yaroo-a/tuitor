@@ -476,6 +476,7 @@ function mergeConfig(current: AppConfig, patch: AppConfigPatch): unknown {
     providers,
     hotkeys,
     theme: patch.theme ?? current.theme,
+    penless: patch.penless ?? current.penless,
     board,
     dataSources: fredApiKey !== undefined ? { fredApiKey } : {},
     learning,

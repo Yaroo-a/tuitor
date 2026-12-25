@@ -163,6 +163,14 @@ describe('ConfigStore update & atomic persistence', () => {
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps penless across a patch of another field', () => {
+    const store = new ConfigStore(makeConfigPath(), { logError: vi.fn() });
+    store.load();
+    store.update({ penless: true });
+    expect(store.update({ theme: 'dark' }).penless).toBe(true);
+    expect(store.update({ penless: false }).penless).toBe(false);
+  });
+
   it('rejects cross-field invariant violations without mutating memory or disk', () => {
     const file = makeConfigPath();
     const store = new ConfigStore(file, { logError: vi.fn() });

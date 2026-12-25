@@ -32,6 +32,13 @@ describe('createBridge', () => {
     await expect(bridge.grantDroppedFiles(files)).resolves.toEqual(grants);
     expect(ipc.invoke).toHaveBeenCalledWith('source:grant-drop', { paths: ['/home/s/a.pdf'] });
     await expect(bridge.grantDroppedFiles([files[1]!])).resolves.toEqual([]);
+    const strict = createBridge(ipc, 'linux', (file) => {
+      if (!(file instanceof File)) throw new TypeError('not a File');
+      return paths.get(file) ?? '';
+    });
+    for (const forged of ['/etc/passwd', ['/etc/passwd'], { path: '/etc/passwd' }, [{}]]) {
+      await expect(strict.grantDroppedFiles(forged as File[])).resolves.toEqual([]);
+    }
     expect(ipc.invoke).toHaveBeenCalledOnce();
     await expect(bridge.invoke('source:grant-drop' as 'config:get', {})).rejects.toThrow(
       '[unknown_channel]',

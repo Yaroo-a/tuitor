@@ -99,7 +99,17 @@ export function createBridge(
     },
 
     async grantDroppedFiles(files) {
-      const paths = [...files].map(pathForFile).filter((path) => path !== '');
+      // The page is not trusted to pass `File` objects: anything else gives no path.
+      const pathOf = (file: File): string => {
+        try {
+          return pathForFile(file);
+        } catch {
+          return '';
+        }
+      };
+      const paths = (Array.isArray(files) ? (files as File[]) : [])
+        .map(pathOf)
+        .filter((path) => path !== '');
       if (paths.length === 0) return [];
       const raw = await ipc.invoke(DROP_GRANT_CHANNEL, { paths: paths.slice(0, 500) });
       return DropGrantResponse.parse(raw).grants;

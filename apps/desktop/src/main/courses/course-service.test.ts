@@ -198,7 +198,9 @@ describe('courses', () => {
   });
 
   it('refuses with course error codes', async () => {
-    const t = setup();
+    // One short of the limit, from the file: fifty creations are slow on Windows.
+    const courses = Array.from({ length: 48 }, (_, n) => ({ id: `c${String(n)}`, title: 'C' }));
+    const t = setup({ config: { libraryPath, courses } });
     await expect(t.call('course:update', { courseId: 'none' })).rejects.toThrow('[unknown_course]');
     await expect(t.call('material:list', { courseId: 'none' })).rejects.toThrow('[unknown_course]');
     const { id } = await t.createCourse();
@@ -208,7 +210,7 @@ describe('courses', () => {
     await expect(
       t.call('material:update', { courseId: id, path: 'a.pdf', hidden: true }),
     ).rejects.toThrow('[unknown_material]');
-    for (let n = 1; n < 50; n++) await t.createCourse(`c${String(n)}`);
+    await t.createCourse();
     await expect(t.createCourse()).rejects.toThrow('[course_limit]');
   });
 

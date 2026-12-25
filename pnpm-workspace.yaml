@@ -1,3 +1,7 @@
 packages:
   - apps/*
   - packages/*
+
+# pdf.js uses it only to draw pages; Tuitor reads text only, so no native addon is needed.
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'

@@ -18,9 +18,11 @@ import {
   CourseColor,
   MaterialPath,
   MoodleCourseId,
+  SourceFileName,
   SourceId,
   SourceKind,
   SourceLinkUrl,
+  toSourceFileName,
 } from './source.js';
 
 const CourseTitle = z.string().trim().min(1).max(200);
@@ -43,6 +45,7 @@ export const SKIP_REASONS = [
   'unreadable',
   'outside_source',
   'download_failed',
+  'unsupported_name',
 ] as const;
 export const SkipReason = z.enum(SKIP_REASONS);
 export type SkipReason = z.infer<typeof SkipReason>;
@@ -51,22 +54,66 @@ export const SyncedItem = z.strictObject({ path: MaterialPath, kind: MaterialKin
 export type SyncedItem = z.infer<typeof SyncedItem>;
 
 export const SkippedItem = z.strictObject({
-  name: SafeMaterialPath.describe('Name relative to the source, never an absolute path.'),
+  name: SourceFileName.describe('Name relative to the source, never an absolute path.'),
   reason: SkipReason,
 });
 export type SkippedItem = z.infer<typeof SkippedItem>;
 
-const reportList = <T extends z.ZodType>(item: T) => z.array(item).max(2000);
+export const MAX_REPORT_ITEMS = 2000;
 
-/** What the last finished sync of one source did. */
+const reportList = <T extends z.ZodType>(item: T) => z.array(item).max(MAX_REPORT_ITEMS);
+const omittedCount = z.int().min(0);
+
+/**
+ * What the last finished sync of one source did. Lists are cut to `MAX_REPORT_ITEMS`; `omitted`
+ * counts what did not fit. Build it with `capSyncReport`.
+ */
 export const SyncReport = z.strictObject({
   finishedAt: IsoTimestamp,
   added: reportList(SyncedItem),
   updated: reportList(SyncedItem),
   removed: reportList(SyncedItem),
   skipped: reportList(SkippedItem),
+  omitted: z.strictObject({
+    added: omittedCount,
+    updated: omittedCount,
+    removed: omittedCount,
+    skipped: omittedCount,
+  }),
 });
 export type SyncReport = z.infer<typeof SyncReport>;
+
+/**
+ * A valid report from the full lists of a sync: cuts each list, counts the rest (items with an
+ * unusable path too) and makes skipped names safe.
+ */
+export function capSyncReport(full: Omit<SyncReport, 'omitted'>): SyncReport {
+  const cut = <T>(items: readonly T[], valid: (item: T) => boolean) => {
+    const list = items.filter(valid).slice(0, MAX_REPORT_ITEMS);
+    return { list, omitted: items.length - list.length };
+  };
+  const synced = (item: SyncedItem): boolean => SyncedItem.safeParse(item).success;
+  const added = cut(full.added, synced);
+  const updated = cut(full.updated, synced);
+  const removed = cut(full.removed, synced);
+  const skipped = cut(
+    full.skipped.map((item) => ({ ...item, name: toSourceFileName(item.name) })),
+    () => true,
+  );
+  return {
+    finishedAt: full.finishedAt,
+    added: added.list,
+    updated: updated.list,
+    removed: removed.list,
+    skipped: skipped.list,
+    omitted: {
+      added: added.omitted,
+      updated: updated.omitted,
+      removed: removed.omitted,
+      skipped: skipped.omitted,
+    },
+  };
+}
 
 const syncStateShape = {
   status: SourceStatus,
@@ -120,6 +167,17 @@ export const CourseView = z.strictObject({
   sources: z.array(SourceView).max(50),
 });
 export type CourseView = z.infer<typeof CourseView>;
+
+/** Refusals of the course, source and material channels; SHELL-10 sends them as `[code]`. */
+export const COURSE_ERROR_CODES = [
+  'unknown_course',
+  'unknown_source',
+  'unknown_material',
+  'invalid_grant',
+  'course_limit',
+] as const;
+export const CourseErrorCode = z.enum(COURSE_ERROR_CODES);
+export type CourseErrorCode = z.infer<typeof CourseErrorCode>;
 
 // ---------------------------------------------------------------------------
 // Courses

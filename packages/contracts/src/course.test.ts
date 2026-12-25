@@ -7,11 +7,26 @@ import {
   migrateCourseConfig,
   redactConfigSecrets,
 } from './config.js';
-import { CourseView, NewSource, SourceStatePayload, SourceView } from './course.js';
+import {
+  capSyncReport,
+  CourseView,
+  NewSource,
+  SourceStatePayload,
+  SourceView,
+  SyncReport,
+} from './course.js';
+import { MaterialSourceRow } from './db/rows.js';
 import { sampleCourseView } from './fixtures/course.js';
 import { ipcChannels, parseIpcRequest } from './ipc.js';
 import { ipcJsonSchemas } from './json-schema.js';
-import { CourseSource, MaterialPath, SourceLinkUrl, toMaterialPath } from './source.js';
+import {
+  CourseSource,
+  MaterialPath,
+  placeMaterial,
+  SourceLinkUrl,
+  toMaterialPath,
+  type LibraryFile,
+} from './source.js';
 
 const folder = { id: 'f', kind: 'folder', path: '/home/student/course' } as const;
 
@@ -86,9 +101,105 @@ describe('sources', () => {
       expect(SourceLinkUrl.safeParse(url).success).toBe(false);
     }
   });
+
+  it.each([
+    'https:///user:pass@example.org/',
+    'https:////user@example.org',
+    'https:/\\user:p@example.org',
+    'https://\\user:p@example.org',
+    'https://\tuser:p@example.org',
+    'https://\nuser:p@example.org',
+    'https:\n//user:p@example.org',
+    'HTTPS://User:p@Example.org',
+    'https://user%40host:p@example.org',
+    'https://:p@example.org',
+    'https://example.org%40evil.org/',
+  ])('refuses credentials hidden as %j', (url) => {
+    expect(SourceLinkUrl.safeParse(url).success).toBe(false);
+  });
+
+  it('stores the URL a browser would open', () => {
+    expect(SourceLinkUrl.parse('HTTPS:////Example.org\\a b')).toBe('https://example.org/a%20b');
+  });
+});
+
+describe('two sources, one library', () => {
+  const link = (sourceId: string) => ({ sourceId, externalKey: 'notes.pdf' });
+  const moodle = { path: 'notes/notes.pdf', sha256: 'a'.repeat(64), links: [link('moodle')] };
+  const folder = { ...link('folder'), wanted: 'notes/notes.pdf', sha256: 'b'.repeat(64) };
+
+  it('never lets different content take a path in use, ignoring case', () => {
+    expect(placeMaterial(folder, [moodle])).toBe('notes/notes~bbbbbbbb.pdf');
+    expect(placeMaterial({ ...folder, wanted: 'notes/Notes.pdf' }, [moodle])).toBe(
+      'notes/Notes~bbbbbbbb.pdf',
+    );
+    const occupied = { ...moodle, path: 'notes/notes~bbbbbbbb.pdf', sha256: 'c'.repeat(64) };
+    expect(placeMaterial(folder, [moodle, occupied])).toBe('notes/notes~bbbbbbbb-2.pdf');
+  });
+
+  it('is stable on resync and shares one path for the same content', () => {
+    const own: LibraryFile = {
+      path: 'notes/notes~bbbbbbbb.pdf',
+      sha256: folder.sha256,
+      links: [link('folder')],
+    };
+    expect(placeMaterial(folder, [moodle, own])).toBe(own.path);
+    expect(placeMaterial({ ...folder, sha256: moodle.sha256 }, [moodle])).toBe(moodle.path);
+    // A new version replaces its own file, but not one another source still uses.
+    const changed = { ...folder, sha256: 'd'.repeat(64) };
+    expect(placeMaterial(changed, [moodle, own])).toBe(own.path);
+    const shared = { ...moodle, links: [link('moodle'), link('folder')] };
+    expect(placeMaterial(changed, [shared])).toBe('notes/notes~dddddddd.pdf');
+  });
+
+  it('checks the paths of the rows', () => {
+    const row = { course_id: 'c', source_id: 'f', external_key: 'a.pdf', rel_path: 'a.pdf' };
+    expect(MaterialSourceRow.safeParse(row).success).toBe(true);
+    expect(MaterialSourceRow.safeParse({ ...row, rel_path: './a.pdf' }).success).toBe(false);
+    expect(MaterialSourceRow.safeParse({ ...row, external_key: '/home/a' }).success).toBe(false);
+  });
+});
+
+describe('sync report', () => {
+  const item = (i: number) => ({ path: `slides/${i}.pdf`, kind: 'slide' as const });
+  const report = capSyncReport({
+    finishedAt: '2026-02-01T10:00:00.000Z',
+    added: Array.from({ length: 2001 }, (_, i) => item(i)),
+    updated: [{ path: '/abs.pdf', kind: 'slide' }, item(1)],
+    removed: [],
+    skipped: [
+      { name: 'deck: v2.key', reason: 'unsupported_format' },
+      { name: '/home/student/x.key', reason: 'unsupported_name' },
+      { name: 'a:b/' + 'я'.repeat(400), reason: 'unsupported_name' },
+    ],
+  });
+
+  it('is cut with a count of the rest and keeps the state valid', () => {
+    expect(report.added).toHaveLength(2000);
+    expect(report.updated).toEqual([item(1)]);
+    expect(report.omitted).toEqual({ added: 1, updated: 1, removed: 0, skipped: 0 });
+    expect(SyncReport.parse(report)).toEqual(report);
+    expect(
+      parseIpcRequest('source:state', { courseId: 'c', sourceId: 'f', status: 'ok', report }).ok,
+    ).toBe(true);
+  });
+
+  it('shows odd names without ever giving an absolute path', () => {
+    expect(report.skipped.map((s) => s.name.slice(0, 20))).toEqual([
+      'deck: v2.key',
+      'home/student/x.key',
+      'a:b/' + 'я'.repeat(16),
+    ]);
+  });
 });
 
 describe('material paths', () => {
+  it('makes a portable path of a name with a colon', () => {
+    expect(toMaterialPath('Lecture: demand.pdf')).toBe('Lecture_ demand.pdf');
+    expect(toMaterialPath('slides/a?b.pdf')).toBe('slides/a_b.pdf');
+    expect(MaterialPath.safeParse('slides/a:b.pdf').success).toBe(false);
+  });
+
   it('gives one spelling to one file', () => {
     const nfc = 'слайди/йод.pdf'.normalize('NFC');
     for (const raw of [
@@ -107,7 +218,7 @@ describe('material paths', () => {
   });
 
   it('refuses absolute paths, "..", schemes and nothing', () => {
-    for (const raw of ['/etc/passwd', 'C:\\a.pdf', '\\\\srv\\a', '../a', 'file:a', '.', './/']) {
+    for (const raw of ['/etc/passwd', 'C:\\a.pdf', '\\\\srv\\a', '../a', 'file:///a', '.', './/']) {
       expect(toMaterialPath(raw)).toBeNull();
     }
     expect(toMaterialPath('..foo/a.pdf')).toBe('..foo/a.pdf');
@@ -144,6 +255,25 @@ describe('course channels', () => {
     const dropped = parseIpcRequest('source:grant-drop', { paths: ['/a'] });
     expect(dropped.ok).toBe(false);
     if (!dropped.ok) expect(dropped.error.code).toBe('unknown_channel');
+  });
+
+  it('has no request that accepts a path field', () => {
+    const valid: Record<string, object> = {
+      'course:list': {},
+      'course:create': { title: 'T' },
+      'course:update': { courseId: 'c' },
+      'course:archive': { courseId: 'c', archived: true },
+      'source:pick': { kind: 'folder' },
+      'source:add': { courseId: 'c', source: { kind: 'folder', grantId: 'g' } },
+      'source:update': { courseId: 'c', sourceId: 'f', autosync: true },
+      'source:remove': { courseId: 'c', sourceId: 'f', files: 'keep' },
+      'source:sync': { courseId: 'c' },
+      'material:list': { courseId: 'c' },
+    };
+    for (const [channel, request] of Object.entries(valid)) {
+      expect(parseIpcRequest(channel, request).ok).toBe(true);
+      expect(parseIpcRequest(channel, { ...request, path: '/a' }).ok).toBe(false);
+    }
   });
 
   it('asks what to do with copies when a source is removed', () => {

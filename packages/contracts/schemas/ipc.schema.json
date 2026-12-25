@@ -5080,7 +5080,8 @@
                                   "duplicate",
                                   "unreadable",
                                   "outside_source",
-                                  "download_failed"
+                                  "download_failed",
+                                  "unsupported_name"
                                 ]
                               }
                             },
@@ -5090,6 +5091,38 @@
                             ],
                             "additionalProperties": false
                           }
+                        },
+                        "omitted": {
+                          "type": "object",
+                          "properties": {
+                            "added": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "updated": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "removed": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "skipped": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "added",
+                            "updated",
+                            "removed",
+                            "skipped"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -5097,7 +5130,8 @@
                         "added",
                         "updated",
                         "removed",
-                        "skipped"
+                        "skipped",
+                        "omitted"
                       ],
                       "additionalProperties": false
                     }
@@ -5404,7 +5438,8 @@
                                 "duplicate",
                                 "unreadable",
                                 "outside_source",
-                                "download_failed"
+                                "download_failed",
+                                "unsupported_name"
                               ]
                             }
                           },
@@ -5414,6 +5449,38 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "omitted": {
+                        "type": "object",
+                        "properties": {
+                          "added": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "updated": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "removed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "skipped": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "added",
+                          "updated",
+                          "removed",
+                          "skipped"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -5421,7 +5488,8 @@
                       "added",
                       "updated",
                       "removed",
-                      "skipped"
+                      "skipped",
+                      "omitted"
                     ],
                     "additionalProperties": false
                   }
@@ -5785,7 +5853,8 @@
                                 "duplicate",
                                 "unreadable",
                                 "outside_source",
-                                "download_failed"
+                                "download_failed",
+                                "unsupported_name"
                               ]
                             }
                           },
@@ -5795,6 +5864,38 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "omitted": {
+                        "type": "object",
+                        "properties": {
+                          "added": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "updated": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "removed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "skipped": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "added",
+                          "updated",
+                          "removed",
+                          "skipped"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -5802,7 +5903,8 @@
                       "added",
                       "updated",
                       "removed",
-                      "skipped"
+                      "skipped",
+                      "omitted"
                     ],
                     "additionalProperties": false
                   }
@@ -6108,7 +6210,8 @@
                                 "duplicate",
                                 "unreadable",
                                 "outside_source",
-                                "download_failed"
+                                "download_failed",
+                                "unsupported_name"
                               ]
                             }
                           },
@@ -6118,6 +6221,38 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "omitted": {
+                        "type": "object",
+                        "properties": {
+                          "added": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "updated": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "removed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "skipped": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "added",
+                          "updated",
+                          "removed",
+                          "skipped"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -6125,7 +6260,8 @@
                       "added",
                       "updated",
                       "removed",
-                      "skipped"
+                      "skipped",
+                      "omitted"
                     ],
                     "additionalProperties": false
                   }
@@ -6576,7 +6712,8 @@
                                 "duplicate",
                                 "unreadable",
                                 "outside_source",
-                                "download_failed"
+                                "download_failed",
+                                "unsupported_name"
                               ]
                             }
                           },
@@ -6586,6 +6723,38 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "omitted": {
+                        "type": "object",
+                        "properties": {
+                          "added": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "updated": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "removed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "skipped": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "added",
+                          "updated",
+                          "removed",
+                          "skipped"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -6593,7 +6762,8 @@
                       "added",
                       "updated",
                       "removed",
-                      "skipped"
+                      "skipped",
+                      "omitted"
                     ],
                     "additionalProperties": false
                   }
@@ -6905,7 +7075,8 @@
                                 "duplicate",
                                 "unreadable",
                                 "outside_source",
-                                "download_failed"
+                                "download_failed",
+                                "unsupported_name"
                               ]
                             }
                           },
@@ -6915,6 +7086,38 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "omitted": {
+                        "type": "object",
+                        "properties": {
+                          "added": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "updated": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "removed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "skipped": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "added",
+                          "updated",
+                          "removed",
+                          "skipped"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -6922,7 +7125,8 @@
                       "added",
                       "updated",
                       "removed",
-                      "skipped"
+                      "skipped",
+                      "omitted"
                     ],
                     "additionalProperties": false
                   }
@@ -7238,7 +7442,8 @@
                                 "duplicate",
                                 "unreadable",
                                 "outside_source",
-                                "download_failed"
+                                "download_failed",
+                                "unsupported_name"
                               ]
                             }
                           },
@@ -7248,6 +7453,38 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "omitted": {
+                        "type": "object",
+                        "properties": {
+                          "added": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "updated": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "removed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "skipped": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "added",
+                          "updated",
+                          "removed",
+                          "skipped"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -7255,7 +7492,8 @@
                       "added",
                       "updated",
                       "removed",
-                      "skipped"
+                      "skipped",
+                      "omitted"
                     ],
                     "additionalProperties": false
                   }
@@ -7491,7 +7729,8 @@
                       "duplicate",
                       "unreadable",
                       "outside_source",
-                      "download_failed"
+                      "download_failed",
+                      "unsupported_name"
                     ]
                   }
                 },
@@ -7501,6 +7740,38 @@
                 ],
                 "additionalProperties": false
               }
+            },
+            "omitted": {
+              "type": "object",
+              "properties": {
+                "added": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "updated": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "removed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "skipped": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "added",
+                "updated",
+                "removed",
+                "skipped"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -7508,7 +7779,8 @@
             "added",
             "updated",
             "removed",
-            "skipped"
+            "skipped",
+            "omitted"
           ],
           "additionalProperties": false
         }

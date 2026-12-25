@@ -26,6 +26,7 @@ import {
 import { HintLevel, LessonId, LessonStatus, StageId, VerdictStatus } from '../lesson.js';
 import { MaterialKind } from '../material.js';
 import { CourseId, SafeMaterialPath } from '../mcp.js';
+import { MaterialPath } from '../source.js';
 
 // ---------------------------------------------------------------------------
 // Shared column atoms
@@ -536,12 +537,16 @@ export type SeriesCacheRow = z.infer<typeof SeriesCacheRow>;
 // Rules for `materials` rows of one file: `rel_path` is the `toMaterialPath` spelling, and a new
 // version of a file replaces ALL rows of (course_id, rel_path) in one transaction, so a shorter
 // version leaves no old pages behind.
+//
+// A source file is identified by (course_id, source_id, external_key), not by its library path.
+// `rel_path` comes from `placeMaterial`: the same content from two sources shares one path, and
+// different content never takes a path that is in use, ignoring case.
 // ---------------------------------------------------------------------------
 
 /** One file of a course, whatever sources it came from. Primary key (course_id, rel_path). */
 export const MaterialFileRow = z.strictObject({
   course_id: CourseId,
-  rel_path: SafeMaterialPath,
+  rel_path: MaterialPath,
   sha256: z.string().min(1).describe('Content hash; the same content is one file.'),
   kind: MaterialKind.describe('Detected kind.'),
   kind_override: MaterialKind.nullable().describe('Kind set by the student; survives resync.'),
@@ -557,8 +562,9 @@ export const MaterialSourceRow = z.strictObject({
   external_key: z
     .string()
     .min(1)
+    .refine((key) => !/^([/\\]|[A-Za-z]:[/\\])/.test(key), 'external_key must not be absolute')
     .describe('Name inside the source (relative path or remote id), never an absolute path.'),
-  rel_path: SafeMaterialPath,
+  rel_path: MaterialPath,
 });
 export type MaterialSourceRow = z.infer<typeof MaterialSourceRow>;
 

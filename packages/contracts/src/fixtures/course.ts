@@ -24,6 +24,7 @@ export const sampleCourseView: CourseView = {
         updated: [],
         removed: [],
         skipped: [{ name: 'deck.key', reason: 'unsupported_format' }],
+        omitted: { added: 0, updated: 0, removed: 0, skipped: 0 },
       },
     },
   ],

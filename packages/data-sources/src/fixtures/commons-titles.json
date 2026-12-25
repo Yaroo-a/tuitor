@@ -1,0 +1,155 @@
+{
+  "batchcomplete": true,
+  "query": {
+    "pages": [
+      {
+        "pageid": 741993,
+        "ns": 6,
+        "title": "File:Supply-and-demand.svg",
+        "imagerepository": "local",
+        "imageinfo": [
+          {
+            "size": 13094,
+            "width": 500,
+            "height": 500,
+            "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7a/Supply-and-demand.svg/1280px-Supply-and-demand.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+            "thumbwidth": 1280,
+            "thumbheight": 1280,
+            "url": "https://upload.wikimedia.org/wikipedia/commons/7/7a/Supply-and-demand.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Supply-and-demand.svg",
+            "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/741993",
+            "extmetadata": {
+              "Artist": {
+                "value": "Paweł Zdziarski (faxe), Astarot",
+                "source": "commons-desc-page"
+              },
+              "LicenseShortName": {
+                "value": "CC BY-SA 3.0",
+                "source": "commons-desc-page",
+                "hidden": ""
+              },
+              "LicenseUrl": {
+                "value": "http://creativecommons.org/licenses/by-sa/3.0/",
+                "source": "commons-desc-page"
+              },
+              "License": {
+                "value": "cc-by-sa-3.0",
+                "source": "commons-templates",
+                "hidden": ""
+              }
+            },
+            "mime": "image/svg+xml"
+          }
+        ]
+      },
+      {
+        "pageid": 4681584,
+        "ns": 6,
+        "title": "File:Supply-demand-equilibrium.svg",
+        "imagerepository": "local",
+        "imageinfo": [
+          {
+            "size": 34889,
+            "width": 217,
+            "height": 217,
+            "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8c/Supply-demand-equilibrium.svg/1280px-Supply-demand-equilibrium.svg.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+            "thumbwidth": 1280,
+            "thumbheight": 1280,
+            "url": "https://upload.wikimedia.org/wikipedia/commons/8/8c/Supply-demand-equilibrium.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Supply-demand-equilibrium.svg",
+            "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/4681584",
+            "extmetadata": {
+              "Artist": {
+                "value": "<a href=\"https://en.wikipedia.org/wiki/User:SilverStar\" class=\"extiw\" title=\"wikipedia:User:SilverStar\">SilverStar</a> at <a href=\"https://en.wikipedia.org/wiki/\" class=\"extiw\" title=\"wikipedia:\">English Wikipedia</a>",
+                "source": "commons-desc-page"
+              },
+              "LicenseShortName": {
+                "value": "Public domain",
+                "source": "commons-desc-page",
+                "hidden": ""
+              },
+              "License": {
+                "value": "pd",
+                "source": "commons-templates",
+                "hidden": ""
+              }
+            },
+            "mime": "image/svg+xml"
+          }
+        ]
+      },
+      {
+        "pageid": 20413810,
+        "ns": 6,
+        "title": "File:Adam Smith The Muir portrait.jpg",
+        "imagerepository": "local",
+        "imageinfo": [
+          {
+            "size": 2769633,
+            "width": 1893,
+            "height": 2307,
+            "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/43/Adam_Smith_The_Muir_portrait.jpg/1280px-Adam_Smith_The_Muir_portrait.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+            "thumbwidth": 1280,
+            "thumbheight": 1560,
+            "url": "https://upload.wikimedia.org/wikipedia/commons/4/43/Adam_Smith_The_Muir_portrait.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Adam_Smith_The_Muir_portrait.jpg",
+            "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/20413810",
+            "extmetadata": {
+              "Artist": {
+                "value": "<div class=\"fn value\">\nUnknown author<span style=\"display: none;\">Unknown author</span></div>",
+                "source": "commons-desc-page"
+              },
+              "LicenseShortName": {
+                "value": "Public domain",
+                "source": "commons-desc-page",
+                "hidden": ""
+              },
+              "License": {
+                "value": "pd",
+                "source": "commons-templates",
+                "hidden": ""
+              }
+            },
+            "mime": "image/jpeg"
+          }
+        ]
+      },
+      {
+        "pageid": 36729583,
+        "ns": 6,
+        "title": "File:Keynes 1933.jpg",
+        "imagerepository": "local",
+        "imageinfo": [
+          {
+            "size": 86401,
+            "width": 289,
+            "height": 300,
+            "thumburl": "https://upload.wikimedia.org/wikipedia/commons/0/04/Keynes_1933.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+            "thumbwidth": 1280,
+            "thumbheight": 1329,
+            "url": "https://upload.wikimedia.org/wikipedia/commons/0/04/Keynes_1933.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Keynes_1933.jpg",
+            "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/36729583",
+            "extmetadata": {
+              "Artist": {
+                "value": "Unknown author<span style=\"display: none;\">Unknown author</span>",
+                "source": "commons-desc-page"
+              },
+              "LicenseShortName": {
+                "value": "Public domain",
+                "source": "commons-desc-page",
+                "hidden": ""
+              },
+              "License": {
+                "value": "pd",
+                "source": "commons-templates",
+                "hidden": ""
+              }
+            },
+            "mime": "image/jpeg"
+          }
+        ]
+      }
+    ]
+  }
+}

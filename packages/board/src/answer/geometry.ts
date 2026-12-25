@@ -17,6 +17,12 @@ export interface FrameBounds {
   readonly height: number;
 }
 
+/** Excalidraw roundness descriptor (types 1/2 proportional, type 3 adaptive). */
+export interface RoundnessLike {
+  readonly type: number;
+  readonly value?: number | undefined;
+}
+
 export interface SceneElementBounds {
   readonly id: string;
   readonly type: string;
@@ -28,6 +34,8 @@ export interface SceneElementBounds {
   readonly height: number;
   /** Rotation in radians around the bbox center. */
   readonly angle?: number | undefined;
+  /** Corner roundness descriptor for closed shapes (`rectangle`, `diamond`). */
+  readonly roundness?: RoundnessLike | null | undefined;
   /**
    * Freedraw / line / arrow points relative to `(x, y)`. `(x, y)` is where the stroke STARTED,
    * not the top-left corner: a stroke drawn leftwards or upwards has negative points.
@@ -73,6 +81,39 @@ function isZeroSizeLinear(
 }
 
 const ELLIPSE_SEGMENTS = 32;
+const ROUNDED_CORNER_SEGMENTS = 8;
+const DEFAULT_PROPORTIONAL_RADIUS = 0.25;
+const DEFAULT_ADAPTIVE_RADIUS = 32;
+/** Excalidraw's `LINE_CONFIRM_THRESHOLD`: ends this close make a `line` a filled loop. */
+const LINE_LOOP_DISTANCE = 8;
+
+/**
+ * Corner radius of a side of length `minSide`, as Excalidraw 0.18.1 `getCornerRadius`:
+ * - type 1 (legacy) and type 2 (proportional): 25% of the smaller side.
+ * - type 3 (adaptive): fixed radius (default 32) with cutoff `fixedRadius / 0.25` (128).
+ */
+export function getCornerRadius(
+  minSide: number,
+  el: Pick<SceneElementBounds, 'roundness'>,
+): number {
+  const roundness = el.roundness;
+  if (!roundness || !Number.isFinite(minSide) || minSide <= 0) return 0;
+  if (roundness.type === 1 || roundness.type === 2) {
+    return minSide * DEFAULT_PROPORTIONAL_RADIUS;
+  }
+  if (roundness.type === 3) {
+    const fixedRadius =
+      roundness.value !== undefined && Number.isFinite(roundness.value) && roundness.value >= 0
+        ? roundness.value
+        : DEFAULT_ADAPTIVE_RADIUS;
+    const cutoff = fixedRadius / DEFAULT_PROPORTIONAL_RADIUS;
+    if (minSide <= cutoff) {
+      return minSide * DEFAULT_PROPORTIONAL_RADIUS;
+    }
+    return fixedRadius;
+  }
+  return 0;
+}
 
 /** True when `type` is a closed geometric shape (`rectangle`, `ellipse`, `diamond`). */
 export function isClosedShapeType(type: string): boolean {
@@ -318,12 +359,133 @@ function edgeOrEndpointsInRect(
   return segmentCrossesRect(ax, ay, bx, by, left, top, right, bottom);
 }
 
+type Point = readonly [number, number];
+
+/** Sample a Bézier curve (quadratic: 3 control points, cubic: 4) into `into`. */
+function sampleBezier(into: Point[], controls: readonly Point[]): void {
+  for (let i = 0; i <= ROUNDED_CORNER_SEGMENTS; i++) {
+    const u = i / ROUNDED_CORNER_SEGMENTS;
+    let level = controls;
+    while (level.length > 1) {
+      level = level.slice(1).map((b, k): Point => {
+        const a = level[k] as Point;
+        return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+      });
+    }
+    into.push(level[0] as Point);
+  }
+}
+
+/**
+ * World-space outline of a rounded `rectangle` or `diamond`, or `null` when the shape has sharp
+ * corners. Mirrors the paths Excalidraw 0.18.1 draws (`generateElementShape`):
+ * - rectangle: one radius from the smaller side, each corner a quadratic curve through the corner;
+ * - diamond: radii from the half-width and the half-height separately (`getDiamondPoints`), each
+ *   corner a cubic curve with both control points in the vertex.
+ */
+function roundedOutline(
+  type: string,
+  hw: number,
+  hh: number,
+  el: Pick<SceneElementBounds, 'roundness'>,
+  toWorld: (lx: number, ly: number) => Point,
+): Point[] | null {
+  const local: Point[] = [];
+  if (type === 'rectangle') {
+    const r = Math.min(getCornerRadius(2 * Math.min(hw, hh), el), hw, hh);
+    if (r <= 0) return null;
+    const corners: readonly (readonly [Point, Point, Point])[] = [
+      [
+        [hw - r, -hh],
+        [hw, -hh],
+        [hw, -hh + r],
+      ],
+      [
+        [hw, hh - r],
+        [hw, hh],
+        [hw - r, hh],
+      ],
+      [
+        [-hw + r, hh],
+        [-hw, hh],
+        [-hw, hh - r],
+      ],
+      [
+        [-hw, -hh + r],
+        [-hw, -hh],
+        [-hw + r, -hh],
+      ],
+    ];
+    for (const corner of corners) sampleBezier(local, corner);
+  } else if (type === 'diamond') {
+    // Excalidraw puts the side vertices at floor(size / 2) + 1.
+    const midX = Math.floor(hw) + 1;
+    const midY = Math.floor(hh) + 1;
+    const rx = getCornerRadius(midX, el);
+    const ry = getCornerRadius(midY, el);
+    if (rx <= 0 && ry <= 0) return null;
+    const x = midX - hw;
+    const y = midY - hh;
+    const top: Point = [x, -hh];
+    const right: Point = [hw, y];
+    const bottom: Point = [x, hh];
+    const left: Point = [-hw, y];
+    sampleBezier(local, [[hw - rx, y - ry], right, right, [hw - rx, y + ry]]);
+    sampleBezier(local, [[x + rx, hh - ry], bottom, bottom, [x - rx, hh - ry]]);
+    sampleBezier(local, [[-hw + rx, y + ry], left, left, [-hw + rx, y - ry]]);
+    sampleBezier(local, [[x - rx, -hh + ry], top, top, [x + rx, -hh + ry]]);
+  } else {
+    return null;
+  }
+  return local.map(([lx, ly]) => toWorld(lx, ly));
+}
+
+function polygonOutlineInRect(
+  poly: readonly (readonly [number, number])[],
+  left: number,
+  top: number,
+  right: number,
+  bottom: number,
+): boolean {
+  const n = poly.length;
+  if (n < 2) return false;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i] as readonly [number, number];
+    const b = poly[(i + 1) % n] as readonly [number, number];
+    if (edgeOrEndpointsInRect(a[0], a[1], b[0], b[1], left, top, right, bottom)) return true;
+  }
+  return false;
+}
+
+/** Standard ray-casting point-in-polygon check (horizontal edges skipped to avoid /0). */
+function pointInPolygon(
+  px: number,
+  py: number,
+  poly: readonly (readonly [number, number])[],
+): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const pi = poly[i];
+    const pj = poly[j];
+    if (!pi || !pj) continue;
+    const xi = pi[0];
+    const yi = pi[1];
+    const xj = pj[0];
+    const yj = pj[1];
+    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
 /**
  * True when the closed outline of a `rectangle`, `diamond`, or `ellipse` (32 segments) crosses
- * or lies inside `frame`, respecting rotation (`angle`) around the shape center. Allocation-free.
+ * or lies inside `frame`, respecting rotation (`angle`) around the shape center and Excalidraw
+ * corner roundness (types 1/2 proportional, type 3 adaptive) for `rectangle` and `diamond`.
  */
 export function closedShapeOutlineInRect(
-  el: Pick<SceneElementBounds, 'type' | 'x' | 'y' | 'width' | 'height' | 'angle'>,
+  el: Pick<SceneElementBounds, 'type' | 'x' | 'y' | 'width' | 'height' | 'angle' | 'roundness'>,
   frame: Pick<FrameBounds, 'x' | 'y' | 'width' | 'height'>,
 ): boolean {
   const w = Math.abs(el.width);
@@ -347,6 +509,9 @@ export function closedShapeOutlineInRect(
   const sin = angle === 0 ? 0 : Math.sin(angle);
   const wx = (lx: number, ly: number) => cx + lx * cos - ly * sin;
   const wy = (lx: number, ly: number) => cy + lx * sin + ly * cos;
+
+  const rounded = roundedOutline(el.type, hw, hh, el, (lx, ly) => [wx(lx, ly), wy(lx, ly)]);
+  if (rounded !== null) return polygonOutlineInRect(rounded, left, top, right, bottom);
 
   if (el.type === 'rectangle') {
     const x0 = wx(-hw, -hh);
@@ -416,7 +581,9 @@ function pointInClosedShape(
   hh: number,
   cos: number,
   sin: number,
+  rounded: readonly Point[] | null,
 ): boolean {
+  if (rounded !== null) return pointInPolygon(px, py, rounded);
   const dx = px - cx;
   const dy = py - cy;
   const lx = dx * cos + dy * sin;
@@ -433,7 +600,7 @@ function pointInClosedShape(
 }
 
 function frameHitsClosedShapeInterior(
-  el: Pick<SceneElementBounds, 'type' | 'x' | 'y' | 'width' | 'height' | 'angle'>,
+  el: Pick<SceneElementBounds, 'type' | 'x' | 'y' | 'width' | 'height' | 'angle' | 'roundness'>,
   frame: Pick<FrameBounds, 'x' | 'y' | 'width' | 'height'>,
 ): boolean {
   const w = Math.abs(el.width);
@@ -453,15 +620,115 @@ function frameHitsClosedShapeInterior(
   }
   const cos = angle === 0 ? 1 : Math.cos(angle);
   const sin = angle === 0 ? 0 : Math.sin(angle);
+  const rounded = roundedOutline(el.type, hw, hh, el, (lx, ly) => [
+    cx + lx * cos - ly * sin,
+    cy + lx * sin + ly * cos,
+  ]);
+  const inside = (px: number, py: number) =>
+    pointInClosedShape(el.type, px, py, cx, cy, hw, hh, cos, sin, rounded);
+  return (
+    inside((left + right) / 2, (top + bottom) / 2) ||
+    inside(left, top) ||
+    inside(right, top) ||
+    inside(right, bottom) ||
+    inside(left, bottom)
+  );
+}
+
+/** True when a `line` is a loop Excalidraw fills (`isPathALoop` at zoom 1). */
+export function isClosedLine(el: Pick<SceneElementBounds, 'type' | 'points'>): boolean {
+  if (el.type !== 'line') return false;
+  const points = el.points;
+  if (!points || points.length < 3) return false;
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (!first || !last) return false;
+  return Math.hypot(last[0] - first[0], last[1] - first[1]) <= LINE_LOOP_DISTANCE;
+}
+
+/** Transform `line` points to world space (rotating around the unrotated point bbox center). */
+function worldLinePolygon(
+  el: Pick<SceneElementBounds, 'x' | 'y' | 'angle' | 'points'>,
+): [number, number][] {
+  const points = el.points;
+  if (!points || points.length < 3) return [];
+  const count = points.length;
+  let cx = 0;
+  let cy = 0;
+  let cos = 1;
+  let sin = 0;
+  if (el.angle) {
+    let x1 = Infinity;
+    let y1 = Infinity;
+    let x2 = -Infinity;
+    let y2 = -Infinity;
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
+      if (!p) continue;
+      if (p[0] < x1) x1 = p[0];
+      if (p[0] > x2) x2 = p[0];
+      if (p[1] < y1) y1 = p[1];
+      if (p[1] > y2) y2 = p[1];
+    }
+    cx = el.x + (x1 + x2) / 2;
+    cy = el.y + (y1 + y2) / 2;
+    cos = Math.cos(el.angle);
+    sin = Math.sin(el.angle);
+  }
+  const poly: [number, number][] = [];
+  for (let i = 0; i < count; i++) {
+    const p = points[i];
+    if (!p) continue;
+    let px = el.x + p[0];
+    let py = el.y + p[1];
+    if (el.angle) {
+      const dx = px - cx;
+      const dy = py - cy;
+      px = cx + dx * cos - dy * sin;
+      py = cy + dx * sin + dy * cos;
+    }
+    poly.push([px, py]);
+  }
+  return poly;
+}
+
+function polygonHasArea(poly: readonly (readonly [number, number])[]): boolean {
+  let sum = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i] as readonly [number, number];
+    const b = poly[(i + 1) % poly.length] as readonly [number, number];
+    sum += a[0] * b[1] - b[0] * a[1];
+  }
+  return Math.abs(sum) > 1e-6;
+}
+
+/**
+ * True when a closed filled `line` overlaps `frame` by area (frame center/corners inside the
+ * polygon, or a non-degenerate filled polygon touching/inside the frame).
+ */
+export function frameHitsClosedLineInterior(
+  el: Pick<SceneElementBounds, 'type' | 'x' | 'y' | 'width' | 'height' | 'angle' | 'points'>,
+  frame: Pick<FrameBounds, 'x' | 'y' | 'width' | 'height'>,
+): boolean {
+  if (!isClosedLine(el)) return false;
+  const poly = worldLinePolygon(el);
+  if (poly.length < 3 || !polygonHasArea(poly)) return false;
+  const left = frame.x;
+  const top = frame.y;
+  const right = frame.x + frame.width;
+  const bottom = frame.y + frame.height;
   const fcx = (left + right) / 2;
   const fcy = (top + bottom) / 2;
-  return (
-    pointInClosedShape(el.type, fcx, fcy, cx, cy, hw, hh, cos, sin) ||
-    pointInClosedShape(el.type, left, top, cx, cy, hw, hh, cos, sin) ||
-    pointInClosedShape(el.type, right, top, cx, cy, hw, hh, cos, sin) ||
-    pointInClosedShape(el.type, right, bottom, cx, cy, hw, hh, cos, sin) ||
-    pointInClosedShape(el.type, left, bottom, cx, cy, hw, hh, cos, sin)
-  );
+  if (
+    pointInPolygon(fcx, fcy, poly) ||
+    pointInPolygon(left, top, poly) ||
+    pointInPolygon(right, top, poly) ||
+    pointInPolygon(right, bottom, poly) ||
+    pointInPolygon(left, bottom, poly)
+  ) {
+    return true;
+  }
+  return polygonOutlineInRect(poly, left, top, right, bottom);
 }
 
 /**
@@ -481,6 +748,14 @@ export function isStudentAnswerContentInFrame(el: SceneElementBounds, frame: Fra
     if (closedShapeOutlineInRect(el, frame)) return true;
     return fillVisible && frameHitsClosedShapeInterior(el, frame);
   }
+  if (el.type === 'line') {
+    if (isZeroSizeLinear(el)) return false;
+    const strokeVisible = isStrokeVisible(el);
+    const fillVisible = isFillVisible(el) && isClosedLine(el);
+    if (!strokeVisible && !fillVisible) return false;
+    if (strokeVisible && strokeInkInRect(el, frame)) return true;
+    return fillVisible && frameHitsClosedLineInterior(el, frame);
+  }
   if (!isStrokeVisible(el)) return false;
   if (el.type === 'text') {
     if ((el.text ?? '').trim().length === 0) return false;
@@ -489,7 +764,7 @@ export function isStudentAnswerContentInFrame(el: SceneElementBounds, frame: Fra
   if (el.type === 'freedraw') {
     return strokeInkInRect(el, frame);
   }
-  // line or arrow
+  // arrow
   if (isZeroSizeLinear(el)) return false;
   return strokeInkInRect(el, frame);
 }

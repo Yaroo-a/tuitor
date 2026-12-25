@@ -2054,6 +2054,403 @@ async function runSelfTest(win) {
       );
     }
 
+    // 11p. BOARD-15: host checkControls mode, hidden menu, non-overlapping top-left slot
+    //      at 660 / 760 / 1160 px, and computed --color-primary matching accent in both themes.
+    await B('setHostMode(true)');
+    await B('resetTutorDoc()');
+    await B('setBoardWidth(1160)');
+    await B('setBoardHeight(800)');
+    await B('setZoom(1)');
+    await B('setScroll(0, 0)');
+    await B("setTool('freedraw')");
+    await frames(wc, 8);
+    const b15Demo = await B(`addAnswerDemoFrame('freehand')`);
+    await frames(wc, 6);
+    const b15Area = await B(`freeArea(${JSON.stringify(b15Demo.answerId)})`);
+    await penStroke(
+      wc,
+      wave({ x: b15Area.x, y: b15Area.y - 20, w: Math.min(120, b15Area.w), h: 40 }, 24),
+      () => 0.5,
+    );
+    await frames(wc, 4);
+    const b15StrokeColor = await B('lastStudentStrokeColor()');
+    await B('clearCheckPayloads()');
+    const b15Audit = await B(`chromeAudit(${JSON.stringify(b15Demo.answerId)})`);
+    const b15Status = await B('answerStatus()');
+    const b15WithoutConf = await B(`submitCheck(${JSON.stringify(b15Demo.answerId)})`);
+    const b15WithConf = await B(
+      `submitCheckWithConfidence(${JSON.stringify(b15Demo.answerId)}, 'confident')`,
+    );
+    const b15Payloads = await B('checkPayloads()');
+    M.board15Host = { b15Audit, b15Status, b15WithoutConf, b15WithConf, b15Payloads };
+    check(
+      'BOARD-15 host mode: no «Перевір»/confidence in frame, submit without confidence returns false, submit with confidence reaches onCheck once, menu hidden',
+      b15Audit.frameControls &&
+        b15Audit.frameControls.hasSubmit === false &&
+        b15Audit.frameControls.hasConfidence === false &&
+        b15Audit.frameControls.hasFooter === false &&
+        b15Audit.frameControls.hasLabel === true &&
+        b15Audit.menuVisible === false &&
+        b15Audit.menuFocusable === false &&
+        b15Status &&
+        b15Status.frameId === b15Demo.answerId &&
+        b15Status.ready === true &&
+        b15WithoutConf === false &&
+        b15WithConf === true &&
+        b15Payloads.length === 1 &&
+        b15Payloads[0].confidence === 'confident',
+      M.board15Host,
+    );
+
+    const rectsIntersect = (a, b) => {
+      if (!a || !b) return false;
+      const eps = 1;
+      return (
+        a.x < b.right - eps && b.x < a.right - eps && a.y < b.bottom - eps && b.y < a.bottom - eps
+      );
+    };
+    const widthChecks = {};
+    const sizes = [
+      [660, 700],
+      [760, 644],
+      [760, 700],
+      [1160, 644],
+      [1160, 700],
+    ];
+    const layouts = sizes.flatMap(([w, h]) =>
+      ['freedraw', 'rectangle', 'text'].map((t) => [w, h, t]),
+    );
+    for (const [width, height, tool] of layouts) {
+      await B(`setBoardWidth(${width})`);
+      await B(`setBoardHeight(${height})`);
+      await B(`setTool('${tool}')`);
+      await frames(wc, 12);
+      const r = await B('chromeRects()');
+      const board = r.board[0];
+      const hits = (as, bs) => as.some((a) => bs.some((b) => rectsIntersect(a, b)));
+      const outside = [...r.slot, ...r.tools, ...r.panel, ...r.footer].filter(
+        (e) =>
+          e.x < board.x - 1 ||
+          e.right > board.right + 1 ||
+          e.y < board.y - 1 ||
+          e.bottom > board.bottom + 1,
+      );
+      widthChecks[`${width}x${height} ${tool}`] = {
+        slot: r.slot[0] ?? null,
+        tools: r.tools.length,
+        panel: r.panel[0] ?? null,
+        slotTools: hits(r.slot, r.tools) || hits(r.slot, r.toolbar),
+        slotPanel: hits(r.slot, r.panel),
+        toolsPanel: hits(r.toolbar, r.panel),
+        panelFooter: hits(r.panel, r.footer),
+        outside,
+      };
+    }
+    M.board15Widths = widthChecks;
+    check(
+      'BOARD-15 layout: slot, tools, pen panel and footer do not intersect at 660–1160 px, height up to 700',
+      Object.values(widthChecks).every(
+        (w) =>
+          w.slot &&
+          w.tools > 0 &&
+          !w.slotTools &&
+          !w.slotPanel &&
+          !w.toolsPanel &&
+          !w.panelFooter &&
+          w.outside.length === 0,
+      ),
+      widthChecks,
+    );
+
+    // An expanded lesson plan is the host's list, positioned from the slot: it stays under the
+    // tool bar, takes the pointer above Excalidraw's UI and does not move the slot itself.
+    const openPlan = {};
+    for (const width of [760, 1160]) {
+      await B(`setBoardWidth(${width})`);
+      await B('setBoardHeight(644)');
+      await B("setTool('freedraw')");
+      await frames(wc, 12);
+      const slotBefore = (await B('chromeRects()')).slot[0];
+      const onTop = await js(
+        wc,
+        `(() => {
+          const list = document.createElement('div');
+          list.id = 'open-plan';
+          list.style.cssText = 'position:absolute;top:calc(100% + 8px);left:0;width:320px;height:400px;background:#fff;pointer-events:auto';
+          document.querySelector('.tutor-board-top-left-inner').append(list);
+          const r = list.getBoundingClientRect();
+          return [0.1, 0.5, 0.9].every((f) => document.elementFromPoint(r.x + r.width * f, r.y + r.height * f) === list);
+        })()`,
+      );
+      const r = await B('chromeRects()');
+      const list = await js(
+        wc,
+        `(() => { const r = document.getElementById('open-plan').getBoundingClientRect(); document.getElementById('open-plan').remove(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom }; })()`,
+      );
+      openPlan[width] = {
+        onTop,
+        list,
+        overTools: r.tools.some((t) => rectsIntersect(list, t)),
+        slotMoved: JSON.stringify(r.slot[0]) !== JSON.stringify(slotBefore),
+      };
+    }
+    M.board15OpenPlan = openPlan;
+    check(
+      'BOARD-15: an expanded list from the slot stays clear of the tools and takes the pointer',
+      Object.values(openPlan).every((p) => p.onTop && !p.overTools && !p.slotMoved),
+      openPlan,
+    );
+
+    // The pen draws right next to the slot, and a focused frame lands below it.
+    const besideSlot = {};
+    for (const width of [760, 1160]) {
+      await B(`setBoardWidth(${width})`);
+      await B('setBoardHeight(700)');
+      await B("setTool('freedraw')");
+      await frames(wc, 10);
+      const slot = (await B('chromeRects()')).slot[0];
+      const before = (await B('strokes()')).length;
+      const y = (slot.y + slot.bottom) / 2;
+      await drawNewStroke(() =>
+        penStroke(wc, wave({ x: slot.right + 6, y: y - 10, w: 40, h: 20 }, 16), () => 0.6),
+      );
+      const drawn = (await B('strokes()')).length - before;
+      await B(`focus(${JSON.stringify(b15Demo.answerId)})`);
+      await frames(wc, 8);
+      const chrome = await B('chromeRects()');
+      const frame = await B(`rect(${JSON.stringify(b15Demo.answerId)})`);
+      besideSlot[width] = { drawn, slotBottom: chrome.slot[0].bottom, frameTop: frame.y };
+    }
+    M.board15Beside = besideSlot;
+    check(
+      'BOARD-15: the pen draws beside the slot and a focused answer frame stays below it',
+      Object.values(besideSlot).every((b) => b.drawn === 1 && b.frameTop >= b.slotBottom - 1),
+      besideSlot,
+    );
+    await B('setBoardWidth(1160)');
+    await B('setBoardHeight(800)');
+
+    const themePrimary = {};
+    for (const [theme, expected] of [
+      ['light', '#2d5047'],
+      ['dark', '#aaca82'],
+    ]) {
+      nativeTheme.themeSource = theme;
+      await wait(150);
+      await frames(wc, 6);
+      const own = await B(`computedVar('.tutor-board .excalidraw', '--color-primary')`);
+      // A host rule of the shape `@tutor/ui` uses must win over the package palette.
+      await B(
+        `injectCss(':root .excalidraw.excalidraw { --color-primary: rgb(1, 2, 3); --button-hover-bg: rgb(4, 5, 6); }')`,
+      );
+      const hosted = await B(`computedVar('.tutor-board .excalidraw', '--color-primary')`);
+      await B('injectCss(null)');
+      themePrimary[theme] = { own, expected, hosted };
+    }
+    M.board15ThemePrimary = themePrimary;
+    check(
+      'BOARD-15 theme: --color-primary is the accent in both themes and a host rule overrides it',
+      Object.values(themePrimary).every((t) => t.own === t.expected && t.hosted === 'rgb(1, 2, 3)'),
+      themePrimary,
+    );
+
+    // No purple chrome: idle, hovered tool, colour picker, context menu, help dialog.
+    const purple = {};
+    await B('setBoardHeight(null)');
+    await B('setBoardWidth(null)');
+    await frames(wc, 8);
+    for (const theme of ['light', 'dark']) {
+      nativeTheme.themeSource = theme;
+      await wait(150);
+      await frames(wc, 6);
+      await B("setTool('freedraw')");
+      await frames(wc, 4);
+      const found = { idle: await B('purpleAudit()') };
+      const tool = (await B('chromeRects()')).tools[2];
+      wc.sendInputEvent({
+        type: 'mouseMove',
+        x: Math.round((tool.x + tool.right) / 2),
+        y: Math.round((tool.y + tool.bottom) / 2),
+      });
+      await wait(200);
+      found.hover = await B('purpleAudit()');
+      await js(
+        wc,
+        `document.querySelector('.App-menu__left .color-picker__button.active-color, .App-menu__left [aria-haspopup="dialog"]')?.click()`,
+      );
+      await wait(250);
+      found.picker = await B('purpleAudit()');
+      await key(wc, 'Escape', 'Escape', 27);
+      await wait(150);
+      await B("setTool('selection')");
+      await frames(wc, 4);
+      const spot = { x: 700, y: 560 };
+      await click(wc, spot, 'right');
+      await wait(250);
+      found.contextMenu = await B('purpleAudit()');
+      found.contextMenuRects = (await B('chromeRects()')).contextMenu;
+      found.contextMenuAt = spot;
+      await key(wc, 'Escape', 'Escape', 27);
+      await wait(150);
+      await key(wc, '?', 'Slash', 191, 8, '?');
+      await wait(350);
+      found.help = await B('purpleAudit()');
+      found.helpOpen = (await B('chromeRects()')).dialog.length;
+      // Excalidraw closes the dialog on Escape only while the focus is inside it.
+      await js(
+        wc,
+        `document.querySelector('.excalidraw-modal-container .Modal__content')?.focus()`,
+      );
+      await key(wc, 'Escape', 'Escape', 27);
+      await wait(300);
+      found.helpLeft = (await B('chromeRects()')).dialog.length;
+      purple[theme] = found;
+    }
+    M.board15Purple = purple;
+    check(
+      'BOARD-15: no purple chrome (idle, hover, colour picker, context menu, help) in both themes',
+      Object.values(purple).every(
+        (t) =>
+          t.helpOpen > 0 &&
+          t.helpLeft === 0 &&
+          t.contextMenuRects.length > 0 &&
+          [t.idle, t.hover, t.picker, t.contextMenu, t.help].every((list) => list.length === 0),
+      ),
+      purple,
+    );
+    nativeTheme.themeSource = 'light';
+    await wait(150);
+
+    // A board below a host header: the query container must not displace Excalidraw's popups.
+    await js(wc, `document.getElementById('root').style.margin = '56px 0 0 40px'`);
+    await B('setBoardWidth(900)');
+    await B('setBoardHeight(644)');
+    await frames(wc, 10);
+    const offsetSpot = { x: 640, y: 320 };
+    await click(wc, offsetSpot, 'right');
+    await wait(250);
+    const offsetMenu = (await B('chromeRects()')).contextMenu[0] ?? null;
+    await key(wc, 'Escape', 'Escape', 27);
+    await js(wc, `document.getElementById('root').style.margin = ''`);
+    M.board15OffsetMenu = { at: offsetSpot, menu: offsetMenu };
+    check(
+      'BOARD-15: context menu opens at the pointer on an offset board with the top-left slot',
+      offsetMenu !== null &&
+        Math.abs(offsetMenu.x - offsetSpot.x) <= 4 &&
+        offsetMenu.y <= offsetSpot.y + 4 &&
+        offsetMenu.bottom >= offsetSpot.y - 4,
+      M.board15OffsetMenu,
+    );
+
+    // Default pen colour is the student's blue; a chosen colour survives theme and prop changes.
+    await B("setTool('freedraw')");
+    const chosen = await B('currentStrokeColor()');
+    await B("setStrokeColor('#e03131')");
+    nativeTheme.themeSource = 'dark';
+    await wait(150);
+    await B('setHostMode(false)');
+    await frames(wc, 4);
+    await B('setHostMode(true)');
+    await frames(wc, 6);
+    const kept = await B('currentStrokeColor()');
+    await B(`setStrokeColor(${JSON.stringify(chosen)})`);
+    nativeTheme.themeSource = 'light';
+    await wait(150);
+    M.board15Colour = { initialStroke: b15StrokeColor, chosen, kept };
+    check(
+      'BOARD-15: the first pen stroke is student blue and a chosen colour is not overwritten',
+      b15StrokeColor?.toLowerCase() === '#2b568f' && kept === '#e03131',
+      M.board15Colour,
+    );
+
+    // The model's PNG does not depend on the theme (the «Твоя відповідь» label is HTML).
+    const snapExpr = `window.boardTest.snapshot(${JSON.stringify(b15Demo.answerId)})`;
+    const snapLight = await js(wc, snapExpr);
+    nativeTheme.themeSource = 'dark';
+    await wait(150);
+    await frames(wc, 6);
+    const snapDark = await js(wc, snapExpr);
+    check(
+      'BOARD-15: the answer frame PNG is byte-identical in light and dark themes',
+      snapLight.snapshot.image.data === snapDark.snapshot.image.data,
+      { light: snapLight.snapshot.image.data.length, dark: snapDark.snapshot.image.data.length },
+    );
+    if (evidenceDir)
+      save(
+        evidenceDir,
+        'board15-snapshot.png',
+        Buffer.from(snapLight.snapshot.image.data, 'base64'),
+      );
+    nativeTheme.themeSource = 'light';
+
+    // Screenshots: the lesson screen in host mode (answer frame, verdicts, demand and supply).
+    await B('resetTutorDoc()');
+    await B('clearStudentLayer()');
+    await B('setBoardHeight(700)');
+    const lesson = await B(`addAnswerDemoFrame('freehand')`);
+    await B(`addCurveTo(${JSON.stringify(lesson.frameId)}, 'demand')`);
+    await B(`addCurveTo(${JSON.stringify(lesson.frameId)}, 'supply')`);
+    const shoot = async (name) => {
+      await frames(wc, 10);
+      const shot = await wc.capturePage();
+      const box = (await B('chromeRects()')).board[0];
+      const png = shot
+        .crop({ x: 0, y: 0, width: Math.ceil(box.right), height: Math.ceil(box.bottom) })
+        .toPNG();
+      save(outDir, `${name}.png`, png);
+      if (evidenceDir) save(evidenceDir, `${name}.png`, png);
+    };
+    // One answer stroke, so the verdicts in the shots belong to something.
+    await B(`focus(${JSON.stringify(lesson.answerId)})`);
+    await B("setTool('freedraw')");
+    await frames(wc, 8);
+    const inkRect = await B(`rect(${JSON.stringify(lesson.answerId)})`);
+    await drawNewStroke(() =>
+      penStroke(
+        wc,
+        wave({ x: inkRect.x + 20, y: inkRect.y + 30, w: inkRect.w / 2, h: 60 }, 30),
+        () => 0.6,
+      ),
+    );
+    for (const width of [760, 1160]) {
+      for (const theme of ['light', 'dark']) {
+        nativeTheme.themeSource = theme;
+        await B(`setBoardWidth(${width})`);
+        await B("setTool('freedraw')");
+        await wait(1500);
+        await B('fit()');
+        await B(`clearVerdict(${JSON.stringify(lesson.answerId)})`);
+        await shoot(`board15-lesson-${width}-${theme}`);
+        await B(`focus(${JSON.stringify(lesson.answerId)})`);
+        await shoot(`board15-answer-${width}-${theme}`);
+        for (const [status, checkedBy] of [
+          ['correct', 'code'],
+          ['wrong', 'model'],
+        ]) {
+          await B(
+            `showVerdict(${JSON.stringify({
+              taskId: 'mt-freehand',
+              frameId: lesson.answerId,
+              status,
+              summary:
+                status === 'correct' ? 'Так, попит зсунувся праворуч.' : 'Перевір напрямок зсуву.',
+              comments: [],
+              checkedBy,
+            })})`,
+          );
+          await shoot(`board15-verdict-${status}-${width}-${theme}`);
+        }
+        await B(`clearVerdict(${JSON.stringify(lesson.answerId)})`);
+      }
+    }
+
+    nativeTheme.themeSource = 'system';
+
+    await B('setHostMode(false)');
+    await B('setBoardWidth(null)');
+    await B('setBoardHeight(null)');
+    await frames(wc, 6);
+
     // 12. Offline: zero network, Xiaolai neither shipped nor requested.
     const shipped = existsSync(join(distDir, 'fonts')) ? readdirSync(join(distDir, 'fonts')) : [];
     M.fonts = { shipped, requested: [...new Set(localFonts)] };
@@ -2122,7 +2519,7 @@ void app.whenReady().then(() => {
       'hint: if the page never got an animation frame, the GPU process may not start in this sandbox; rerun with --in-process-gpu (GPU) or --disable-gpu (software)',
     );
     app.exit(2);
-  }, 180000).unref();
+  }, 300000).unref();
   win.webContents.once('did-finish-load', () => void runSelfTest(win));
   void win.loadFile(join(distDir, 'index.html'));
 });

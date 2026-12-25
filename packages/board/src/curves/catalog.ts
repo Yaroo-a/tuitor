@@ -11,11 +11,14 @@ import type {
   CurveStyle,
 } from './types';
 
-/** Fixed light palette: Excalidraw's dark theme inverts canvas colors; PNG snapshots stay light. */
+/**
+ * Fixed light palette (BOARD-15): blue is reserved for the student. Excalidraw's dark theme
+ * inverts canvas colors automatically; PNG snapshots stay light.
+ */
 export const CURVE_COLORS = {
-  primary: '#1971c2',
-  secondary: '#e8590c',
-  tertiary: '#2f9e44',
+  primary: '#8F6200',
+  secondary: '#2D6B52',
+  tertiary: '#7A3E6B',
   reference: '#495057',
 } as const;
 

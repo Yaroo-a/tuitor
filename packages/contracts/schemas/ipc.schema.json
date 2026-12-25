@@ -399,6 +399,47 @@
             "system"
           ]
         },
+        "appLanguage": {
+          "description": "The chosen one; absent when not chosen.",
+          "type": "string",
+          "enum": [
+            "uk",
+            "en"
+          ]
+        },
+        "tutorLanguage": {
+          "description": "The chosen one; absent when not chosen.",
+          "type": "string",
+          "enum": [
+            "uk",
+            "en"
+          ]
+        },
+        "effectiveLanguages": {
+          "description": "Languages in use, defaults applied. Always sent by main.",
+          "type": "object",
+          "properties": {
+            "app": {
+              "type": "string",
+              "enum": [
+                "uk",
+                "en"
+              ]
+            },
+            "tutor": {
+              "type": "string",
+              "enum": [
+                "uk",
+                "en"
+              ]
+            }
+          },
+          "required": [
+            "app",
+            "tutor"
+          ],
+          "additionalProperties": false
+        },
         "penless": {
           "description": "Always sent by main; absent means false.",
           "type": "boolean"
@@ -799,6 +840,36 @@
                 "light",
                 "dark",
                 "system"
+              ]
+            },
+            "appLanguage": {
+              "description": "null: back to \"not chosen\".",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "uk",
+                    "en"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "tutorLanguage": {
+              "description": "null: back to \"not chosen\".",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "uk",
+                    "en"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
               ]
             },
             "penless": {
@@ -1293,6 +1364,47 @@
             "dark",
             "system"
           ]
+        },
+        "appLanguage": {
+          "description": "The chosen one; absent when not chosen.",
+          "type": "string",
+          "enum": [
+            "uk",
+            "en"
+          ]
+        },
+        "tutorLanguage": {
+          "description": "The chosen one; absent when not chosen.",
+          "type": "string",
+          "enum": [
+            "uk",
+            "en"
+          ]
+        },
+        "effectiveLanguages": {
+          "description": "Languages in use, defaults applied. Always sent by main.",
+          "type": "object",
+          "properties": {
+            "app": {
+              "type": "string",
+              "enum": [
+                "uk",
+                "en"
+              ]
+            },
+            "tutor": {
+              "type": "string",
+              "enum": [
+                "uk",
+                "en"
+              ]
+            }
+          },
+          "required": [
+            "app",
+            "tutor"
+          ],
+          "additionalProperties": false
         },
         "penless": {
           "description": "Always sent by main; absent means false.",

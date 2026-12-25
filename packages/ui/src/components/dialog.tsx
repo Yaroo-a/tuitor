@@ -12,20 +12,85 @@ export interface DialogProps {
   footer?: ReactNode;
 }
 
+interface FocusRestoreOptions {
+  opener: HTMLElement | null;
+  dialog: HTMLElement;
+  activeElement: Element | null;
+}
+
+function isFocusableOpener(element: HTMLElement): boolean {
+  if (!element.isConnected) return false;
+  if (element.closest('[inert], [hidden]') !== null) return false;
+  if (element.matches(':disabled')) return false;
+  return true;
+}
+
 /**
- * Modal window on the native <dialog>: the browser keeps the focus inside, makes the rest inert
- * and gives the focus back. A click on the backdrop does not close it: a half-filled form
- * must not be lost by a slip.
+ * Returns focus to the opener when a dialog closes, unless the opener is gone/unfocusable or
+ * focus was deliberately moved somewhere outside the dialog.
+ */
+function restoreDialogFocus({ opener, dialog, activeElement }: FocusRestoreOptions): void {
+  const ownerDocument = dialog.ownerDocument;
+  if (
+    opener === null ||
+    opener === ownerDocument.body ||
+    opener === ownerDocument.documentElement ||
+    !isFocusableOpener(opener)
+  ) {
+    return;
+  }
+  const focusLost =
+    activeElement === null ||
+    activeElement === ownerDocument.body ||
+    activeElement === ownerDocument.documentElement ||
+    dialog.contains(activeElement);
+  if (focusLost) opener.focus();
+}
+
+/**
+ * Modal window on the native <dialog>: the browser keeps the focus inside and makes the rest
+ * inert; focus is explicitly returned to the opener on close or unmount. A click on the backdrop
+ * does not close it: a half-filled form must not be lost by a slip.
  */
 export function Dialog({ open, onClose, title, children, footer }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
 
   useEffect(() => {
     const element = dialog.current;
-    if (!open || !element) return;
-    element.showModal();
-    return () => element.close();
+    if (!open || !element) {
+      openerRef.current = null;
+      return;
+    }
+    const active = document.activeElement;
+    if (
+      openerRef.current === null &&
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      active !== document.documentElement &&
+      !element.contains(active)
+    ) {
+      openerRef.current = active;
+    }
+    const onNativeClose = () => {
+      restoreDialogFocus({
+        opener: openerRef.current,
+        dialog: element,
+        activeElement: document.activeElement,
+      });
+    };
+    element.addEventListener('close', onNativeClose);
+    if (!element.open) element.showModal();
+    return () => {
+      element.removeEventListener('close', onNativeClose);
+      if (element.open) element.close();
+      restoreDialogFocus({
+        opener: openerRef.current,
+        dialog: element,
+        activeElement: document.activeElement,
+      });
+    };
   }, [open]);
 
   if (!open) return null;

@@ -55,7 +55,7 @@
 
   --shadow-float: var(--tt-shadow-float);
   --shadow-outline: inset 0 0 0 1px var(--tt-line);
-  --shadow-field: inset 0 0 0 1px color-mix(in srgb, var(--tt-fg-muted) 55%, var(--tt-line));
+  --shadow-field: inset 0 0 0 1px var(--tt-line-field);
   --shadow-invalid: inset 0 0 0 1.5px var(--tt-danger);
   --shadow-hero: inset 0 0 0 1px color-mix(in srgb, var(--tt-hero-fg) 35%, transparent);
 
@@ -136,6 +136,10 @@
 }
 
 @layer components {
+  /* On the dark hero block the page ring is too dim; swap it for the whole scope. */
+  .bg-hero {
+    --tt-ring: var(--tt-ring-on-hero);
+  }
   .tt-icon {
     flex: none;
     fill: none;

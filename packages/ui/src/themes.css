@@ -13,6 +13,7 @@
   --tt-surface: #fbfcf7;
   --tt-sunken: #e0e7d3;
   --tt-line: #d0dac1;
+  --tt-line-field: #718073;
   --tt-fg: #1b2a28;
   --tt-fg-muted: #53635b;
   --tt-accent: #2d5047;
@@ -21,6 +22,7 @@
   --tt-leaf: #cfe2ae;
   --tt-leaf-fg: #24413f;
   --tt-ring: #2f6f9f;
+  --tt-ring-on-hero: #8fc1e8;
   --tt-student: #2b568f;
   --tt-student-soft: #dce6f0;
   --tt-ok: #33692f;
@@ -62,6 +64,7 @@
   --tt-surface: #222d2a;
   --tt-sunken: #141c1a;
   --tt-line: #34433e;
+  --tt-line-field: #718077;
   --tt-fg: #e7ecdd;
   --tt-fg-muted: #a3b1a6;
   --tt-accent: #aaca82;
@@ -70,6 +73,7 @@
   --tt-leaf: #3a5240;
   --tt-leaf-fg: #e3eebd;
   --tt-ring: #8fc1e8;
+  --tt-ring-on-hero: #8fc1e8;
   --tt-student: #a5c6ec;
   --tt-student-soft: #273a50;
   --tt-ok: #b4d68c;

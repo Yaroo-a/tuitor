@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { StrictMode, useRef, useState } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Icon } from '../icons/icon';
 import { LUCIDE } from '../icons/lucide';
@@ -22,7 +22,9 @@ beforeAll(() => {
     this.open = true;
   };
   HTMLDialogElement.prototype.close = function () {
+    if (!this.open) return;
     this.open = false;
+    this.dispatchEvent(new Event('close'));
   };
 });
 
@@ -204,5 +206,162 @@ describe('Dialog', () => {
     rerender(view(false));
     expect(screen.queryByRole('dialog')).toBeNull();
     document.removeEventListener('keydown', boardKey);
+  });
+
+  function DialogHarness({ onBeforeClose }: { onBeforeClose?: () => void }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <Button onClick={() => setOpen(true)}>Відкрити</Button>
+        <Dialog
+          open={open}
+          onClose={() => {
+            setOpen(false);
+            onBeforeClose?.();
+          }}
+          title="Новий курс"
+        >
+          <Field label="Назва" />
+        </Dialog>
+      </>
+    );
+  }
+
+  it('returns focus to the opener on Escape', async () => {
+    render(<DialogHarness />);
+    const opener = screen.getByRole('button', { name: 'Відкрити' });
+    await userEvent.click(opener);
+    const dialog = screen.getByRole<HTMLDialogElement>('dialog', { name: 'Новий курс' });
+    screen.getByRole('textbox', { name: 'Назва' }).focus();
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('returns focus to the opener on close button click', async () => {
+    render(<DialogHarness />);
+    const opener = screen.getByRole('button', { name: 'Відкрити' });
+    await userEvent.click(opener);
+    await userEvent.click(screen.getByRole('button', { name: 'Закрити' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('returns focus to the opener on programmatic close', () => {
+    const view = (open: boolean) => (
+      <>
+        <Button>Відкрити</Button>
+        <Dialog open={open} onClose={() => undefined} title="Новий курс">
+          <Field label="Назва" />
+        </Dialog>
+      </>
+    );
+    const { rerender } = render(view(false));
+    const opener = screen.getByRole('button', { name: 'Відкрити' });
+    opener.focus();
+    rerender(view(true));
+    screen.getByRole('textbox', { name: 'Назва' }).focus();
+    rerender(view(false));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('returns focus to the opener when closed directly via dialog.close()', () => {
+    const openerView = render(<Button>Відкрити</Button>);
+    const opener = openerView.getByRole('button', { name: 'Відкрити' });
+    opener.focus();
+    render(
+      <Dialog open onClose={() => undefined} title="Новий курс">
+        <Field label="Назва" />
+      </Dialog>,
+    );
+    const dialog = screen.getByRole<HTMLDialogElement>('dialog', { name: 'Новий курс' });
+    screen.getByRole('textbox', { name: 'Назва' }).focus();
+    dialog.close();
+    expect(dialog.open).toBe(false);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('returns focus to the opener when unmounted while open', () => {
+    const openerView = render(<Button>Відкрити</Button>);
+    const opener = openerView.getByRole('button', { name: 'Відкрити' });
+    opener.focus();
+    const dialogView = render(
+      <Dialog open onClose={() => undefined} title="Новий курс">
+        <Field label="Назва" />
+      </Dialog>,
+    );
+    screen.getByRole('textbox', { name: 'Назва' }).focus();
+    dialogView.unmount();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('does not steal focus if the consumer moves it during close', async () => {
+    function RedirectOnClose() {
+      const otherRef = useRef<HTMLButtonElement>(null);
+      return (
+        <>
+          <DialogHarness onBeforeClose={() => otherRef.current?.focus()} />
+          <Button ref={otherRef}>Інше</Button>
+        </>
+      );
+    }
+    render(<RedirectOnClose />);
+    const other = screen.getByRole('button', { name: 'Інше' });
+    await userEvent.click(screen.getByRole('button', { name: 'Відкрити' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Закрити' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('leaves focus alone if the opener is removed or disabled before close', () => {
+    const openerView = render(<Button>Відкрити</Button>);
+    const opener = screen.getByRole<HTMLButtonElement>('button', { name: 'Відкрити' });
+    const focusSpy = vi.spyOn(opener, 'focus');
+
+    opener.focus();
+    focusSpy.mockClear();
+    const disabledDialog = render(
+      <Dialog open onClose={() => undefined} title="Новий курс">
+        <Field label="Назва" />
+      </Dialog>,
+    );
+    screen.getByRole('textbox', { name: 'Назва' }).focus();
+    opener.disabled = true;
+    disabledDialog.unmount();
+    expect(focusSpy).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(document.body);
+
+    opener.disabled = false;
+    opener.focus();
+    focusSpy.mockClear();
+    const removedDialog = render(
+      <Dialog open onClose={() => undefined} title="Новий курс">
+        <Field label="Назва" />
+      </Dialog>,
+    );
+    screen.getByRole('textbox', { name: 'Назва' }).focus();
+    openerView.unmount();
+    removedDialog.unmount();
+    expect(focusSpy).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(document.body);
+    focusSpy.mockRestore();
+  });
+
+  it('keeps the dialog open and restores focus on close under React StrictMode', () => {
+    const openerView = render(<Button>Відкрити</Button>);
+    const opener = openerView.getByRole('button', { name: 'Відкрити' });
+    opener.focus();
+    const dialogView = render(
+      <StrictMode>
+        <Dialog open onClose={() => undefined} title="Новий курс">
+          <Field label="Назва" />
+        </Dialog>
+      </StrictMode>,
+    );
+    expect(screen.getByRole<HTMLDialogElement>('dialog', { name: 'Новий курс' }).open).toBe(true);
+    screen.getByRole('textbox', { name: 'Назва' }).focus();
+    dialogView.unmount();
+    expect(document.activeElement).toBe(opener);
   });
 });

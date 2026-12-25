@@ -70,8 +70,19 @@ describe.each(Object.entries(THEMES))('%s theme', (_, theme) => {
     },
   );
 
-  it.each(['bg', 'surface', 'sunken', 'board', 'leaf'])('the focus ring on %s: 3:1', (surface) => {
-    expect(contrast(theme['ring']!, theme[surface]!)).toBeGreaterThanOrEqual(3);
+  it.each(['bg', 'surface', 'sunken', 'board', 'island', 'island-hover', 'leaf'])(
+    'the focus ring on %s: 3:1',
+    (surface) => {
+      expect(contrast(theme['ring']!, theme[surface]!)).toBeGreaterThanOrEqual(3);
+    },
+  );
+
+  it('the focus ring on hero: 3:1', () => {
+    expect(contrast(theme['ring-on-hero']!, theme['hero']!)).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(['surface', 'bg', 'sunken'])('the field border on %s: 3:1', (surface) => {
+    expect(contrast(theme['line-field']!, theme[surface]!)).toBeGreaterThanOrEqual(3);
   });
 });
 
@@ -86,6 +97,12 @@ it('every --tt- variable in use is defined', () => {
   );
   expect(used.length).toBeGreaterThan(50);
   for (const name of used) expect(tokens, name).toContain(`${name}:`);
+});
+
+it('hero scope swaps the focus ring token and field shadows use the field border token', () => {
+  const styles = read('./styles.css');
+  expect(styles).toMatch(/\.bg-hero\s*\{[^}]*--tt-ring:\s*var\(--tt-ring-on-hero\)/);
+  expect(styles).toMatch(/--shadow-field:\s*inset 0 0 0 1px var\(--tt-line-field\)/);
 });
 
 it('the font is bundled with its licence and has a name no system font has', () => {

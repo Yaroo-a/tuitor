@@ -28,7 +28,7 @@ export function LessonToolbar({ store }: LessonToolbarProps) {
             onChange={(event) => store.selectCourse(event.target.value)}
             className={
               'h-control w-full max-w-select min-w-0 truncate rounded-tt bg-surface px-pad-x text-body text-fg ' +
-              'shadow-outline focus-ring disabled:bg-sunken disabled:text-fg-muted disabled:shadow-none'
+              'shadow-field focus-ring disabled:bg-sunken disabled:text-fg-muted disabled:shadow-none'
             }
           >
             {courses.map((course) => (

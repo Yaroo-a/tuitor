@@ -44,6 +44,7 @@ export type IpcErrorCode =
   | 'invalid_session'
   | 'invalid_path'
   | 'config_error'
+  | 'not_implemented'
   // Lesson flow (SHELL-08, SHELL-09):
   | LessonHostErrorCode
   | 'internal';

@@ -99,6 +99,7 @@ import {
   LessonStepProgress,
   LessonViewState,
 } from './lesson-view.js';
+import { CourseSource } from './source.js';
 import { MCP_TOOL_NAMES, mcpTools } from './mcp.js';
 import type { McpToolDefinition, McpToolName } from './mcp.js';
 
@@ -291,6 +292,7 @@ export const configSchemas = {
   ConfigLoadErrorReason,
   ConfigLoadErrorState,
   CourseConfig,
+  CourseSource,
   ManualDeadlineConfig,
   ProvidersConfig,
   ProvidersConfigPatch,

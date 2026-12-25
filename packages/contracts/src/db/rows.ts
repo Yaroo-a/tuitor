@@ -529,6 +529,50 @@ export const SeriesCacheRow = z
   .refine((r) => r.year_to >= r.year_from, 'year_to must be >= year_from');
 export type SeriesCacheRow = z.infer<typeof SeriesCacheRow>;
 
+// ---------------------------------------------------------------------------
+// Tables of CONTRACT-11 (ADR 0017). Not in `dbRowSchemas` yet: that registry mirrors the applied
+// migrations, and STORE adds these rows to it together with the migration that creates them.
+//
+// Rules for `materials` rows of one file: `rel_path` is the `toMaterialPath` spelling, and a new
+// version of a file replaces ALL rows of (course_id, rel_path) in one transaction, so a shorter
+// version leaves no old pages behind.
+// ---------------------------------------------------------------------------
+
+/** One file of a course, whatever sources it came from. Primary key (course_id, rel_path). */
+export const MaterialFileRow = z.strictObject({
+  course_id: CourseId,
+  rel_path: SafeMaterialPath,
+  sha256: z.string().min(1).describe('Content hash; the same content is one file.'),
+  kind: MaterialKind.describe('Detected kind.'),
+  kind_override: MaterialKind.nullable().describe('Kind set by the student; survives resync.'),
+  hidden: SqliteBool,
+  updated_at: IsoTimestamp,
+});
+export type MaterialFileRow = z.infer<typeof MaterialFileRow>;
+
+/** Which source brought a file. Primary key (course_id, source_id, external_key). */
+export const MaterialSourceRow = z.strictObject({
+  course_id: CourseId,
+  source_id: EntityId,
+  external_key: z
+    .string()
+    .min(1)
+    .describe('Name inside the source (relative path or remote id), never an absolute path.'),
+  rel_path: SafeMaterialPath,
+});
+export type MaterialSourceRow = z.infer<typeof MaterialSourceRow>;
+
+/** Last sync of one source. Primary key (course_id, source_id). */
+export const SourceStateRow = z.strictObject({
+  course_id: CourseId,
+  source_id: EntityId,
+  status: z.enum(['never', 'syncing', 'ok', 'error']),
+  last_synced_at: IsoTimestamp.nullable(),
+  error_code: z.enum(['needs_login', 'not_found', 'unreachable', 'failed']).nullable(),
+  report_json: JsonObjectText.nullable().describe('`SyncReport` of the last finished sync.'),
+});
+export type SourceStateRow = z.infer<typeof SourceStateRow>;
+
 /** Registry of all 16 table row schemas keyed by SQL table name. */
 export const dbRowSchemas = {
   courses: CourseRow,

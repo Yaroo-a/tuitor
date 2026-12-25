@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AppConfig,
+  AppConfigPatch,
+  CourseConfig,
+  courseSources,
+  migrateCourseConfig,
+  redactConfigSecrets,
+} from './config.js';
+import { CourseView, NewSource, SourceStatePayload, SourceView } from './course.js';
+import { sampleCourseView } from './fixtures/course.js';
+import { ipcChannels, parseIpcRequest } from './ipc.js';
+import { ipcJsonSchemas } from './json-schema.js';
+import { CourseSource, MaterialPath, SourceLinkUrl, toMaterialPath } from './source.js';
+
+const folder = { id: 'f', kind: 'folder', path: '/home/student/course' } as const;
+
+/** A config file written before sources existed. */
+const oldFile = {
+  schemaVersion: 1,
+  courses: [{ id: 'c1', title: 'One', moodleCourseId: '101', syllabusPath: 'syllabus.pdf' }],
+};
+
+describe('course config migration', () => {
+  it('reads an old file unchanged and keeps its Moodle link as a source', () => {
+    const course = AppConfig.parse(oldFile).courses[0]!;
+    expect(course).toEqual({ ...oldFile.courses[0], manualDeadlines: [] });
+    const moodle = { id: 'moodle', kind: 'moodle', moodleCourseId: '101', autosync: false };
+    expect(courseSources(course)).toEqual([moodle]);
+
+    const migrated = migrateCourseConfig(course);
+    expect(migrated).toEqual({
+      id: 'c1',
+      title: 'One',
+      syllabusPath: 'syllabus.pdf',
+      manualDeadlines: [],
+      sources: [moodle],
+    });
+    // Written and read again: the same, and migrating twice changes nothing.
+    expect(CourseConfig.parse(JSON.parse(JSON.stringify(migrated)))).toEqual(migrated);
+    expect(migrateCourseConfig(migrated)).toEqual(migrated);
+  });
+
+  it('does not lose the old link next to other sources, nor clash ids', () => {
+    const course = CourseConfig.parse({
+      ...oldFile.courses[0],
+      sources: [{ ...folder, id: 'moodle' }],
+    });
+    expect(courseSources(course).map((s) => [s.id, s.kind])).toEqual([
+      ['moodle-2', 'moodle'],
+      ['moodle', 'folder'],
+    ]);
+  });
+
+  it('adds nothing to a course without sources', () => {
+    const course = CourseConfig.parse({ id: 'c', title: 'T' });
+    expect(migrateCourseConfig(course)).toEqual(course);
+  });
+
+  it('keeps folder paths out of the renderer view and out of config:update', () => {
+    const config = AppConfig.parse({ courses: [{ id: 'c', title: 'T', sources: [folder] }] });
+    expect(JSON.stringify(redactConfigSecrets(config))).not.toContain('/home/student');
+    expect(
+      AppConfigPatch.safeParse({ courses: [{ id: 'c', title: 'T', sources: [folder] }] }).success,
+    ).toBe(false);
+  });
+});
+
+describe('sources', () => {
+  it('have autosync off by default and unique ids', () => {
+    expect(CourseSource.parse(folder).autosync).toBe(false);
+    expect(CourseConfig.safeParse({ id: 'c', title: 'T', sources: [folder, folder] }).success).toBe(
+      false,
+    );
+  });
+
+  it('accept only http(s) links without credentials', () => {
+    expect(SourceLinkUrl.safeParse('https://example.org/a?x=1@2').success).toBe(true);
+    for (const url of [
+      'ftp://example.org/a',
+      'file:///etc/passwd',
+      'javascript:alert(1)',
+      'https://user:pass@example.org/',
+      'http://user@example.org/',
+    ]) {
+      expect(SourceLinkUrl.safeParse(url).success).toBe(false);
+    }
+  });
+});
+
+describe('material paths', () => {
+  it('gives one spelling to one file', () => {
+    const nfc = 'слайди/йод.pdf'.normalize('NFC');
+    for (const raw of [
+      nfc,
+      nfc.normalize('NFD'),
+      `./${nfc}`,
+      'слайди//йод.pdf',
+      'слайди\\йод.pdf',
+      'слайди/./йод.pdf/',
+    ]) {
+      expect(toMaterialPath(raw)).toBe(nfc);
+    }
+    expect(MaterialPath.safeParse(nfc).success).toBe(true);
+    expect(MaterialPath.safeParse('a//b.pdf').success).toBe(false);
+    expect(MaterialPath.safeParse(nfc.normalize('NFD')).success).toBe(false);
+  });
+
+  it('refuses absolute paths, "..", schemes and nothing', () => {
+    for (const raw of ['/etc/passwd', 'C:\\a.pdf', '\\\\srv\\a', '../a', 'file:a', '.', './/']) {
+      expect(toMaterialPath(raw)).toBeNull();
+    }
+    expect(toMaterialPath('..foo/a.pdf')).toBe('..foo/a.pdf');
+  });
+});
+
+describe('course channels', () => {
+  it('accept a view and refuse paths in it', () => {
+    expect(CourseView.parse(sampleCourseView)).toEqual(sampleCourseView);
+    const source = sampleCourseView.sources[0]!;
+    expect(SourceView.safeParse({ ...source, label: '/home/student/course' }).success).toBe(false);
+    expect(SourceView.safeParse({ ...source, path: '/home/student' }).success).toBe(false);
+    expect(SourceView.safeParse({ ...source, status: 'error' }).success).toBe(false);
+    expect(
+      SourceStatePayload.safeParse({
+        courseId: 'c',
+        sourceId: 'f',
+        status: 'error',
+        errorCode: 'ENOENT /home/student',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('never take a path from the renderer', () => {
+    expect(NewSource.safeParse({ kind: 'folder', grantId: 'g1' }).success).toBe(true);
+    expect(NewSource.safeParse({ kind: 'folder', path: '/home/student' }).success).toBe(false);
+    const names = Object.keys(ipcChannels).filter((c) => /^(course|source|material):/.test(c));
+    for (const name of names) {
+      const channel = ipcJsonSchemas()[name as keyof typeof ipcChannels];
+      if (channel.kind !== 'invoke') continue;
+      expect(JSON.stringify(channel.request)).not.toContain('"paths":');
+      expect(JSON.stringify(channel.request)).not.toContain('Absolute directory');
+    }
+    const dropped = parseIpcRequest('source:grant-drop', { paths: ['/a'] });
+    expect(dropped.ok).toBe(false);
+    if (!dropped.ok) expect(dropped.error.code).toBe('unknown_channel');
+  });
+
+  it('asks what to do with copies when a source is removed', () => {
+    const request = { courseId: 'c', sourceId: 'f' };
+    expect(parseIpcRequest('source:remove', request).ok).toBe(false);
+    expect(parseIpcRequest('source:remove', { ...request, files: 'keep' }).ok).toBe(true);
+  });
+});

@@ -29,6 +29,7 @@ import {
 } from './board.js';
 import { AppConfigPatch, RedactedAppConfig } from './config.js';
 import { AppEvent } from './events.js';
+import { LessonHintRequest, LessonHintResponse } from './hint.js';
 import { Confidence } from './learning.js';
 import { LessonId, LessonMode, LessonTemplateId, StageId, Verdict } from './lesson.js';
 import { LessonViewState } from './lesson-view.js';
@@ -385,6 +386,13 @@ export const ipcChannels = {
       'Submit an answer for checking. Structured answers are checked by code; freehand snapshots are attached by main.',
     request: LessonCheckRequest,
     response: LessonCheckResponse,
+  },
+  'lesson:hint': {
+    kind: 'invoke',
+    description:
+      'Open the next hint of the current task. Levels open one by one; no reference answer or rubric.',
+    request: LessonHintRequest,
+    response: LessonHintResponse,
   },
   'lesson:state': {
     kind: 'push',

@@ -12,6 +12,7 @@ import {
   ipcChannels,
   parseIpcRequest,
   parseIpcResponse,
+  type HintErrorCode,
   type IpcInvokeChannelName,
   type IpcPushChannelName,
   type IpcRequest,
@@ -44,8 +45,10 @@ export type IpcErrorCode =
   | 'invalid_session'
   | 'invalid_path'
   | 'config_error'
+  | 'not_implemented'
   // Lesson flow (SHELL-08, SHELL-09):
   | LessonHostErrorCode
+  | HintErrorCode
   | 'internal';
 
 export type RegisterIpcOptions = {

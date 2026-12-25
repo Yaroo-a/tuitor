@@ -761,6 +761,11 @@
           "system"
         ]
       },
+      "penless": {
+        "default": false,
+        "description": "Mode \"without a pen\" (QUESTIONS п.34): the tutor prefers number, direction and choice tasks.",
+        "type": "boolean"
+      },
       "board": {
         "default": {
           "x11Compat": false,
@@ -1212,6 +1217,9 @@
           "dark",
           "system"
         ]
+      },
+      "penless": {
+        "type": "boolean"
       },
       "board": {
         "type": "object",
@@ -1687,6 +1695,10 @@
           "dark",
           "system"
         ]
+      },
+      "penless": {
+        "description": "Always sent by main; absent means false.",
+        "type": "boolean"
       },
       "board": {
         "type": "object",

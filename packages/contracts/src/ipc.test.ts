@@ -32,6 +32,7 @@ describe('ipcChannels registry', () => {
       'lesson:start',
       'lesson:stop',
       'lesson:check',
+      'lesson:state',
       'lesson:verdict',
     ]);
     for (const name of IPC_CHANNEL_NAMES) {

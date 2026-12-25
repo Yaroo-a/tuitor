@@ -338,6 +338,12 @@ export const AppConfig = z
     providers: ProvidersConfig.default({}),
     hotkeys: HotkeysConfig.default(DEFAULT_HOTKEYS),
     theme: ThemeMode.default('system'),
+    penless: z
+      .boolean()
+      .default(false)
+      .describe(
+        'Mode "without a pen" (QUESTIONS п.34): the tutor prefers number, direction and choice tasks.',
+      ),
     board: BoardConfig.default(DEFAULT_BOARD_CONFIG),
     dataSources: DataSourcesConfig.default({}),
     learning: LearningConfig.default(DEFAULT_LEARNING_CONFIG),
@@ -514,6 +520,7 @@ export const RedactedAppConfig = z
     providers: RedactedProvidersConfig,
     hotkeys: HotkeysConfig,
     theme: ThemeMode,
+    penless: z.boolean().optional().describe('Always sent by main; absent means false.'),
     board: BoardConfig,
     dataSources: RedactedDataSourcesConfig,
     learning: LearningConfig,
@@ -537,6 +544,7 @@ export function redactConfigSecrets(config: AppConfig): RedactedAppConfig {
     providers: redactProvidersConfig(config.providers),
     hotkeys: config.hotkeys,
     theme: config.theme,
+    penless: config.penless,
     board: config.board,
     dataSources: {
       hasFredApiKey: config.dataSources.fredApiKey !== undefined,
@@ -662,6 +670,7 @@ export const AppConfigPatch = z
     providers: ProvidersConfigPatch.optional(),
     hotkeys: HotkeysPatch.optional(),
     theme: ThemeMode.optional(),
+    penless: z.boolean().optional(),
     board: BoardConfigPatch.optional(),
     dataSources: DataSourcesPatch.optional(),
     learning: LearningConfigPatch.optional(),

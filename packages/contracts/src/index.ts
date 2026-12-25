@@ -7,6 +7,7 @@ export * from './ipc.js';
 export * from './json-schema.js';
 export * from './learning.js';
 export * from './lesson.js';
+export * from './lesson-view.js';
 export * from './material.js';
 export * from './mcp.js';
 export * from './provider.js';

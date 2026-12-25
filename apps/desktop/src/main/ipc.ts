@@ -12,6 +12,7 @@ import {
   ipcChannels,
   parseIpcRequest,
   parseIpcResponse,
+  type ChatErrorCode,
   type IpcInvokeChannelName,
   type IpcPushChannelName,
   type IpcRequest,
@@ -45,6 +46,8 @@ export type IpcErrorCode =
   | 'invalid_path'
   | 'config_error'
   | 'not_implemented'
+  // Course chat (SHELL-11):
+  | ChatErrorCode
   // Lesson flow (SHELL-08, SHELL-09):
   | LessonHostErrorCode
   | 'internal';

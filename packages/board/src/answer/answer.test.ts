@@ -1106,7 +1106,8 @@ describe('BOARD-15 geometry follow-ups (roundness and closed filled line)', () =
   });
 
   it('excludes bare rounded-rectangle corners entering the frame by a few pixels', () => {
-    // 200x200 rect at (0, 0): corner at (200, 200). With adaptive r = 32, arc leaves a ~9.37 px gap.
+    // 200x200 rect at (0, 0): corner at (200, 200). Excalidraw draws a quadratic curve through the
+    // corner; with adaptive r = 32 its middle is at (192, 192).
     const cornerFrame = { id: 'f', x: 196, y: 196, width: 100, height: 100 };
     const sharp = {
       id: 'rect-sharp',
@@ -1138,8 +1139,8 @@ describe('BOARD-15 geometry follow-ups (roundness and closed filled line)', () =
 
   it('excludes bare rounded-diamond tips entering the frame while keeping real hits', () => {
     // 200x200 diamond at (0, 0): top tip at (100, 0).
-    // With proportional type 2 (t = 0.25), midpoint of top arc is at (100, 12.5).
-    // With adaptive type 3 (r = 32, t = 0.16), midpoint of top arc is at (100, 8).
+    // Both roundness types give a radius of 25.25 for a half-width of 101 (below the adaptive
+    // cutoff of 128), so the middle of the cubic top arc sits about 6 px under the tip.
     const tipFrame = { id: 'f', x: 95, y: -20, width: 10, height: 25 };
     const sharp = {
       id: 'dia-sharp',
@@ -1167,6 +1168,43 @@ describe('BOARD-15 geometry follow-ups (roundness and closed filled line)', () =
     const deeperFrame = { id: 'f', x: 95, y: -20, width: 10, height: 35 };
     expect(closedShapeOutlineInRect(roundedProp, deeperFrame)).toBe(true);
     expect(isStudentAnswerMarkInFrame(roundedProp, deeperFrame)).toBe(true);
+  });
+
+  it('follows the drawn curves: quadratic rectangle corners, per-axis diamond radii', () => {
+    const base = {
+      id: 'r',
+      type: 'rectangle',
+      frameId: null,
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 200,
+      strokeColor: '#2B568F',
+      roundness: { type: 3 },
+    };
+    // A circular arc of radius 32 would stop at 190.6; the quadratic corner reaches 192.
+    expect(closedShapeOutlineInRect(base, { x: 191, y: 191, width: 40, height: 40 })).toBe(true);
+    expect(closedShapeOutlineInRect(base, { x: 193, y: 193, width: 40, height: 40 })).toBe(false);
+
+    // 800x100 diamond: the horizontal radius is 32 (half-width 401), the vertical one 12.75, so
+    // the right tip is cut by only about 8 px, not by a quarter of the smaller side.
+    const wide = { ...base, type: 'diamond', width: 800, height: 100 };
+    expect(closedShapeOutlineInRect(wide, { x: 790, y: 41, width: 40, height: 20 })).toBe(true);
+    expect(closedShapeOutlineInRect(wide, { x: 794, y: 41, width: 40, height: 20 })).toBe(false);
+  });
+
+  it('closes a line by the same distance Excalidraw fills it (8 px)', () => {
+    const line = (gap: number) => ({
+      type: 'line',
+      points: [
+        [0, 0],
+        [100, 0],
+        [50, 80],
+        [gap, 0],
+      ] as const,
+    });
+    expect(isClosedLine(line(8))).toBe(true);
+    expect(isClosedLine(line(9))).toBe(false);
   });
 
   it('counts closed filled lines with transparent stroke around the frame and rejects unfilled/open ones', () => {

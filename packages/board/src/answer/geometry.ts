@@ -84,10 +84,11 @@ const ELLIPSE_SEGMENTS = 32;
 const ROUNDED_CORNER_SEGMENTS = 8;
 const DEFAULT_PROPORTIONAL_RADIUS = 0.25;
 const DEFAULT_ADAPTIVE_RADIUS = 32;
-const CLOSED_LINE_SNAP_EPS = 1;
+/** Excalidraw's `LINE_CONFIRM_THRESHOLD`: ends this close make a `line` a filled loop. */
+const LINE_LOOP_DISTANCE = 8;
 
 /**
- * Corner radius using Excalidraw 0.18.1 rules:
+ * Corner radius of a side of length `minSide`, as Excalidraw 0.18.1 `getCornerRadius`:
  * - type 1 (legacy) and type 2 (proportional): 25% of the smaller side.
  * - type 3 (adaptive): fixed radius (default 32) with cutoff `fixedRadius / 0.25` (128).
  */
@@ -109,7 +110,7 @@ export function getCornerRadius(
     if (minSide <= cutoff) {
       return minSide * DEFAULT_PROPORTIONAL_RADIUS;
     }
-    return Math.min(fixedRadius, minSide / 2);
+    return fixedRadius;
   }
   return 0;
 }
@@ -358,64 +359,69 @@ function edgeOrEndpointsInRect(
   return segmentCrossesRect(ax, ay, bx, by, left, top, right, bottom);
 }
 
-/** Build world-space vertices for a rounded rectangle centered at `(cx, cy)`. */
-function roundedRectanglePolygon(
-  hw: number,
-  hh: number,
-  r: number,
-  wx: (lx: number, ly: number) => number,
-  wy: (lx: number, ly: number) => number,
-): [number, number][] {
-  const pts: [number, number][] = [];
-  const corners: readonly { cx: number; cy: number; start: number }[] = [
-    { cx: hw - r, cy: -hh + r, start: -Math.PI / 2 },
-    { cx: hw - r, cy: hh - r, start: 0 },
-    { cx: -hw + r, cy: hh - r, start: Math.PI / 2 },
-    { cx: -hw + r, cy: -hh + r, start: Math.PI },
-  ];
-  for (const corner of corners) {
-    for (let i = 0; i <= ROUNDED_CORNER_SEGMENTS; i++) {
-      const a = corner.start + (i * (Math.PI / 2)) / ROUNDED_CORNER_SEGMENTS;
-      const lx = corner.cx + r * Math.cos(a);
-      const ly = corner.cy + r * Math.sin(a);
-      pts.push([wx(lx, ly), wy(lx, ly)]);
+type Point = readonly [number, number];
+
+/** Sample a Bézier curve (quadratic: 3 control points, cubic: 4) into `into`. */
+function sampleBezier(into: Point[], controls: readonly Point[]): void {
+  for (let i = 0; i <= ROUNDED_CORNER_SEGMENTS; i++) {
+    const u = i / ROUNDED_CORNER_SEGMENTS;
+    let level = controls;
+    while (level.length > 1) {
+      level = level.slice(1).map((b, k): Point => {
+        const a = level[k] as Point;
+        return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+      });
     }
+    into.push(level[0] as Point);
   }
-  return pts;
 }
 
-/** Build world-space vertices for a rounded diamond centered at `(cx, cy)` using quadratic arcs. */
-function roundedDiamondPolygon(
+/**
+ * World-space outline of a rounded `rectangle` or `diamond`, or `null` when the shape has sharp
+ * corners. Mirrors the paths Excalidraw 0.18.1 draws (`generateElementShape`):
+ * - rectangle: one radius from the smaller side, each corner a quadratic curve through the corner;
+ * - diamond: radii from the half-width and the half-height separately (`getDiamondPoints`), each
+ *   corner a cubic curve with both control points in the vertex.
+ */
+function roundedOutline(
+  type: string,
   hw: number,
   hh: number,
-  t: number,
-  wx: (lx: number, ly: number) => number,
-  wy: (lx: number, ly: number) => number,
-): [number, number][] {
-  const verts: readonly [number, number][] = [
-    [0, -hh],
-    [hw, 0],
-    [0, hh],
-    [-hw, 0],
-  ];
-  const pts: [number, number][] = [];
-  for (let k = 0; k < 4; k++) {
-    const prev = verts[(k + 3) % 4] as readonly [number, number];
-    const curr = verts[k] as readonly [number, number];
-    const next = verts[(k + 1) % 4] as readonly [number, number];
-    const p0x = curr[0] + (prev[0] - curr[0]) * t;
-    const p0y = curr[1] + (prev[1] - curr[1]) * t;
-    const p2x = curr[0] + (next[0] - curr[0]) * t;
-    const p2y = curr[1] + (next[1] - curr[1]) * t;
-    for (let i = 0; i <= ROUNDED_CORNER_SEGMENTS; i++) {
-      const u = i / ROUNDED_CORNER_SEGMENTS;
-      const m = 1 - u;
-      const lx = m * m * p0x + 2 * m * u * curr[0] + u * u * p2x;
-      const ly = m * m * p0y + 2 * m * u * curr[1] + u * u * p2y;
-      pts.push([wx(lx, ly), wy(lx, ly)]);
-    }
+  el: Pick<SceneElementBounds, 'roundness'>,
+  toWorld: (lx: number, ly: number) => Point,
+): Point[] | null {
+  const local: Point[] = [];
+  if (type === 'rectangle') {
+    const r = Math.min(getCornerRadius(2 * Math.min(hw, hh), el), hw, hh);
+    if (r <= 0) return null;
+    const corners: readonly (readonly [Point, Point, Point])[] = [
+      [[hw - r, -hh], [hw, -hh], [hw, -hh + r]],
+      [[hw, hh - r], [hw, hh], [hw - r, hh]],
+      [[-hw + r, hh], [-hw, hh], [-hw, hh - r]],
+      [[-hw, -hh + r], [-hw, -hh], [-hw + r, -hh]],
+    ];
+    for (const corner of corners) sampleBezier(local, corner);
+  } else if (type === 'diamond') {
+    // Excalidraw puts the side vertices at floor(size / 2) + 1.
+    const midX = Math.floor(hw) + 1;
+    const midY = Math.floor(hh) + 1;
+    const rx = getCornerRadius(midX, el);
+    const ry = getCornerRadius(midY, el);
+    if (rx <= 0 && ry <= 0) return null;
+    const x = midX - hw;
+    const y = midY - hh;
+    const top: Point = [x, -hh];
+    const right: Point = [hw, y];
+    const bottom: Point = [x, hh];
+    const left: Point = [-hw, y];
+    sampleBezier(local, [[hw - rx, y - ry], right, right, [hw - rx, y + ry]]);
+    sampleBezier(local, [[x + rx, hh - ry], bottom, bottom, [x - rx, hh - ry]]);
+    sampleBezier(local, [[-hw + rx, y + ry], left, left, [-hw + rx, y - ry]]);
+    sampleBezier(local, [[x - rx, -hh + ry], top, top, [x + rx, -hh + ry]]);
+  } else {
+    return null;
   }
-  return pts;
+  return local.map(([lx, ly]) => toWorld(lx, ly));
 }
 
 function polygonOutlineInRect(
@@ -488,17 +494,10 @@ export function closedShapeOutlineInRect(
   const wx = (lx: number, ly: number) => cx + lx * cos - ly * sin;
   const wy = (lx: number, ly: number) => cy + lx * sin + ly * cos;
 
+  const rounded = roundedOutline(el.type, hw, hh, el, (lx, ly) => [wx(lx, ly), wy(lx, ly)]);
+  if (rounded !== null) return polygonOutlineInRect(rounded, left, top, right, bottom);
+
   if (el.type === 'rectangle') {
-    const r = Math.min(getCornerRadius(Math.min(w, h), el), hw, hh);
-    if (r > 0) {
-      return polygonOutlineInRect(
-        roundedRectanglePolygon(hw, hh, r, wx, wy),
-        left,
-        top,
-        right,
-        bottom,
-      );
-    }
     const x0 = wx(-hw, -hh);
     const y0 = wy(-hw, -hh);
     const x1 = wx(hw, -hh);
@@ -516,18 +515,6 @@ export function closedShapeOutlineInRect(
   }
 
   if (el.type === 'diamond') {
-    const minSide = Math.min(w, h);
-    const r = getCornerRadius(minSide, el);
-    if (r > 0) {
-      const t = Math.min(0.5, r / minSide);
-      return polygonOutlineInRect(
-        roundedDiamondPolygon(hw, hh, t, wx, wy),
-        left,
-        top,
-        right,
-        bottom,
-      );
-    }
     const x0 = wx(0, -hh);
     const y0 = wy(0, -hh);
     const x1 = wx(hw, 0);
@@ -578,27 +565,15 @@ function pointInClosedShape(
   hh: number,
   cos: number,
   sin: number,
-  cornerRadius: number,
-  diamondPoly: readonly (readonly [number, number])[] | null,
+  rounded: readonly Point[] | null,
 ): boolean {
-  if (diamondPoly !== null) {
-    return pointInPolygon(px, py, diamondPoly);
-  }
+  if (rounded !== null) return pointInPolygon(px, py, rounded);
   const dx = px - cx;
   const dy = py - cy;
   const lx = dx * cos + dy * sin;
   const ly = -dx * sin + dy * cos;
   if (type === 'rectangle') {
-    const ax = Math.abs(lx);
-    const ay = Math.abs(ly);
-    if (ax > hw || ay > hh) return false;
-    if (cornerRadius <= 0) return true;
-    const innerX = hw - cornerRadius;
-    const innerY = hh - cornerRadius;
-    if (ax <= innerX || ay <= innerY) return true;
-    const cxCorner = ax - innerX;
-    const cyCorner = ay - innerY;
-    return cxCorner * cxCorner + cyCorner * cyCorner <= cornerRadius * cornerRadius;
+    return Math.abs(lx) <= hw && Math.abs(ly) <= hh;
   }
   if (type === 'diamond') {
     return Math.abs(lx) / hw + Math.abs(ly) / hh <= 1;
@@ -629,51 +604,30 @@ function frameHitsClosedShapeInterior(
   }
   const cos = angle === 0 ? 1 : Math.cos(angle);
   const sin = angle === 0 ? 0 : Math.sin(angle);
-  const minSide = Math.min(w, h);
-  const rawRadius = getCornerRadius(minSide, el);
-  const cornerRadius = el.type === 'rectangle' ? Math.min(rawRadius, hw, hh) : 0;
-  const diamondPoly =
-    el.type === 'diamond' && rawRadius > 0
-      ? roundedDiamondPolygon(
-          hw,
-          hh,
-          Math.min(0.5, rawRadius / minSide),
-          (lx, ly) => cx + lx * cos - ly * sin,
-          (lx, ly) => cy + lx * sin + ly * cos,
-        )
-      : null;
-  const fcx = (left + right) / 2;
-  const fcy = (top + bottom) / 2;
+  const rounded = roundedOutline(el.type, hw, hh, el, (lx, ly) => [
+    cx + lx * cos - ly * sin,
+    cy + lx * sin + ly * cos,
+  ]);
+  const inside = (px: number, py: number) =>
+    pointInClosedShape(el.type, px, py, cx, cy, hw, hh, cos, sin, rounded);
   return (
-    pointInClosedShape(el.type, fcx, fcy, cx, cy, hw, hh, cos, sin, cornerRadius, diamondPoly) ||
-    pointInClosedShape(el.type, left, top, cx, cy, hw, hh, cos, sin, cornerRadius, diamondPoly) ||
-    pointInClosedShape(el.type, right, top, cx, cy, hw, hh, cos, sin, cornerRadius, diamondPoly) ||
-    pointInClosedShape(
-      el.type,
-      right,
-      bottom,
-      cx,
-      cy,
-      hw,
-      hh,
-      cos,
-      sin,
-      cornerRadius,
-      diamondPoly,
-    ) ||
-    pointInClosedShape(el.type, left, bottom, cx, cy, hw, hh, cos, sin, cornerRadius, diamondPoly)
+    inside((left + right) / 2, (top + bottom) / 2) ||
+    inside(left, top) ||
+    inside(right, top) ||
+    inside(right, bottom) ||
+    inside(left, bottom)
   );
 }
 
-/** True when a `line` forms a closed polygon (at least 3 edges, end snapped to start). */
+/** True when a `line` is a loop Excalidraw fills (`isPathALoop` at zoom 1). */
 export function isClosedLine(el: Pick<SceneElementBounds, 'type' | 'points'>): boolean {
   if (el.type !== 'line') return false;
   const points = el.points;
-  if (!points || points.length < 4) return false;
+  if (!points || points.length < 3) return false;
   const first = points[0];
   const last = points[points.length - 1];
   if (!first || !last) return false;
-  return Math.hypot(last[0] - first[0], last[1] - first[1]) <= CLOSED_LINE_SNAP_EPS;
+  return Math.hypot(last[0] - first[0], last[1] - first[1]) <= LINE_LOOP_DISTANCE;
 }
 
 /** Transform `line` points to world space (rotating around the unrotated point bbox center). */
@@ -681,8 +635,8 @@ function worldLinePolygon(
   el: Pick<SceneElementBounds, 'x' | 'y' | 'angle' | 'points'>,
 ): [number, number][] {
   const points = el.points;
-  if (!points || points.length < 4) return [];
-  const count = points.length - 1;
+  if (!points || points.length < 3) return [];
+  const count = points.length;
   let cx = 0;
   let cy = 0;
   let cos = 1;

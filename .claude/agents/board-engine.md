@@ -21,7 +21,9 @@ description: "Дошка: tldraw, тиск і згладжування пера,
 
 - `packages/board/`
 - `spikes/pen/`
+- `spikes/board/`
 - `docs/adr/0001-`
+- `docs/adr/0005-`
 - `pnpm-lock.yaml` (лише через `pnpm add` у своєму пакеті)
 
 ## Як працюєш

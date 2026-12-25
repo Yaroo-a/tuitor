@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { dirname, join, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { DocumentError, throwIfAborted, type DocumentErrorCode } from './errors.js';
@@ -33,6 +33,9 @@ export function extractPdfPages(
     options.pdfjsRoot ?? dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
   const url = (name: string) => pathToFileURL(join(root, 'legacy', 'build', name)).href;
 
+  // pdf.js insists on a trailing forward slash, also on Windows.
+  const assets = (name: string) => `${join(root, name)}/`;
+
   return new Promise((resolve, reject) => {
     const worker = new Worker(PDF_WORKER_SOURCE, {
       eval: true,
@@ -44,8 +47,8 @@ export function extractPdfPages(
         file,
         libUrl: url('pdf.mjs'),
         workerUrl: url('pdf.worker.mjs'),
-        cMapDir: join(root, 'cmaps') + sep,
-        fontDir: join(root, 'standard_fonts') + sep,
+        cMapDir: assets('cmaps'),
+        fontDir: assets('standard_fonts'),
         maxPages: limits.maxPages,
         maxTextChars: limits.maxTextChars,
       },

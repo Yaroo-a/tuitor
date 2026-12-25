@@ -7,6 +7,7 @@ import {
 import type { Db } from '../database.js';
 import { normalizeText } from '../search/text.js';
 import { nowIso } from '../time.js';
+import { MaterialFileRepository } from './material-files.js';
 import { materialPath } from './path.js';
 
 export interface MaterialInput {
@@ -81,6 +82,11 @@ export class MaterialRepository {
   /**
    * Replace every row of one file (all its pages) in one transaction, so that a shorter version
    * leaves no old pages in the table or in the search index.
+   *
+   * With a `sha256` the `material_files` row is written in the same transaction, also for
+   * `no_text`: the file is in the library although nothing of it is indexed. So an equal hash
+   * there does not mean «indexed»; only this method's `unchanged` does. To link sources too,
+   * wrap this call and `MaterialSourceRepository.link` in one `db.transaction`.
    */
   replaceDocument(input: DocumentInput, now: Date = new Date()): ReplaceResult {
     const relPath = materialPath(input.relPath);
@@ -103,6 +109,16 @@ export class MaterialRepository {
     const empty = common.status !== 'missing' && !pages.some((page) => SEARCHABLE.test(page.text));
 
     const replace = this.db.transaction((): ReplaceResult => {
+      if (common.sha256 !== null) {
+        const files = new MaterialFileRepository(this.db);
+        const file = files.get(common.courseId, relPath);
+        if (file?.sha256 !== common.sha256 || file.kind !== common.kind) {
+          files.upsert(
+            { courseId: common.courseId, relPath, sha256: common.sha256, kind: common.kind },
+            now,
+          );
+        }
+      }
       const old = this.db
         .prepare('SELECT * FROM materials WHERE course_id = ? AND rel_path = ?')
         .all(common.courseId, relPath) as StoredRow[];

@@ -28,8 +28,9 @@ const file = { courseId: 'c1', relPath: 'slides/a.pdf', sha256: 'h1', kind: 'sli
 const link = { courseId: 'c1', sourceId: 's1', externalKey: 'a.pdf', relPath: 'slides/a.pdf' };
 
 describe('material files and sources', () => {
-  it('keeps the student choices over a new version', () => {
+  it('keeps the student choices and source links over a new version', () => {
     files.upsert(file);
+    links.link(link);
     expect(files.setHidden('c1', './slides/a.pdf', true)).toBe(true);
     files.setKindOverride('c1', 'slides/a.pdf', 'syllabus');
     expect(files.upsert({ ...file, relPath: 'slides//a.pdf', sha256: 'h2' })).toMatchObject({
@@ -38,7 +39,28 @@ describe('material files and sources', () => {
       kind_override: 'syllabus',
     });
     expect(files.list('c1')).toHaveLength(1);
+    expect(links.list('c1')).toHaveLength(1);
     expect(files.setHidden('c1', 'slides/none.pdf', true)).toBe(false);
+  });
+
+  it('writes the file row and its pages in one transaction', () => {
+    const doc = { ...file, pages: [{ number: 1, text: 'попит' }] };
+    materials.replaceDocument(doc);
+    expect(files.get('c1', 'slides/a.pdf')).toMatchObject({ sha256: 'h1', kind: 'slide' });
+
+    const twice = [doc.pages[0]!, doc.pages[0]!];
+    expect(() => materials.replaceDocument({ ...doc, sha256: 'h2', pages: twice })).toThrow(
+      /UNIQUE/,
+    );
+    expect(files.get('c1', 'slides/a.pdf')?.sha256).toBe('h1');
+    expect(materials.find('c1', 'slides/a.pdf', 1)?.sha256).toBe('h1');
+
+    // A scan is still a file of the course, but nothing of it counts as indexed.
+    const scan = { ...doc, sha256: 'h3', pages: [{ number: 1, text: '' }] };
+    expect(materials.replaceDocument(scan).status).toBe('no_text');
+    expect(files.get('c1', 'slides/a.pdf')?.sha256).toBe('h3');
+    expect(materials.listByCourse('c1')).toEqual([]);
+    expect(materials.replaceDocument(scan).status).toBe('no_text');
   });
 
   it('leaves hidden files out of search and filters by the chosen kind', () => {

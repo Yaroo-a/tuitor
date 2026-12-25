@@ -7,7 +7,7 @@
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
 | ARCH-01 | Monorepo scaffold | architect | M0 | M | — | done | PR #1 |
-| ARCH-02 | Agent definitions & CLAUDE.md | architect | M0 | S | ARCH-01 | review | закладено стартовим набором; architect перевіряє після ARCH-01 |
+| ARCH-02 | Agent definitions & CLAUDE.md | architect | M0 | S | ARCH-01 | in-progress | залишок: e2e у CI, task/ARCH-02-e2e-ci (поверх QA-02) |
 | SPIKE-01 | Pen pressure in Electron + tldraw on Linux/Wayland | board-engine | M0 | M | ARCH-01 | done | PR #4 (tldraw no-go; тиск — у SPIKE-04) |
 | SPIKE-02 | agy acp + MCP roundtrip | agent-bridge | M0 | M | ARCH-01 | done | PR #3 |
 | SPIKE-03 | Claude Code (+Codex) via ACP adapters | agent-bridge | M0 | S | SPIKE-02 | done | PR #6 (Claude go; Codex жовтий — codex login) |
@@ -57,7 +57,7 @@
 | UI-13 | Board bridge: expired commands, curve ids | ui-pet | M1 | S | CONTRACT-09, UI-12 | done | tuitor#20 (Antigravity) |
 | UI-14 | Lesson wiring in the renderer | ui-pet | M1 | M | CONTRACT-09, BOARD-13, UI-13, SHELL-09 | done | tuitor#26 |
 | QA-01 | Testkit: fake ACP agent + e2e harness | qa | M1 | M | CONTRACT-04, SHELL-01 | done | PR #23 |
-| QA-02 | M1 vertical slice e2e | qa | M1 | S | AGENT-05, UI-02, LESSON-01, SHELL-03, UI-12, SHELL-06, SHELL-09, UI-14, BOARD-14 | in-progress | qa → task/QA-02-m1-e2e |
+| QA-02 | M1 vertical slice e2e | qa | M1 | S | AGENT-05, UI-02, LESSON-01, SHELL-03, UI-12, SHELL-06, SHELL-09, UI-14, BOARD-14 | review | tuitor#28 |
 | CONTRACT-10 | Lesson screen contracts | architect | M2 | S | CONTRACT-09 | todo |  |
 | CONTRACT-11 | Courses and sources | architect | M2 | M | CONTRACT-09 | todo |  |
 | CONTRACT-12 | Chat outside a lesson | architect | M2 | S | CONTRACT-10 | todo |  |

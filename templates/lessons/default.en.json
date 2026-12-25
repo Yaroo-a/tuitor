@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 1,
+  "id": "default",
+  "name": "Default lesson template",
+  "description": "Five stages: a recap of fading concepts, the big picture, a running case with micro-tasks, live graphs, and a summary with a preview of the next lesson.",
+  "mode": "standard",
+  "allowQuestionsAnytime": true,
+  "stages": [
+    {
+      "id": "recap",
+      "title": "Recap",
+      "shortTitle": "Recap",
+      "goal": "Briefly recall 2–3 fading concepts and build a bridge to the new topic.",
+      "actions": [
+        {
+          "id": "recap-tasks",
+          "kind": "recap_tasks",
+          "instruction": "Give 2–3 micro-tasks on fading concepts (chosen by code).",
+          "repeat": {
+            "min": 2,
+            "max": 3
+          }
+        },
+        {
+          "id": "recap-bridge",
+          "kind": "bridge_to_topic",
+          "instruction": "Explain the link between the recalled concepts and the new topic."
+        }
+      ],
+      "questionMoments": [
+        {
+          "id": "recap-check",
+          "trigger": "after_action",
+          "afterActionId": "recap-tasks",
+          "promptHint": "Mostly formats that are checked by code.",
+          "checkTypes": ["number", "direction", "choice"],
+          "count": {
+            "min": 2,
+            "max": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "overview",
+      "title": "The big picture",
+      "shortTitle": "Overview",
+      "goal": "Explain what the topic is, how it fits into the course and why it matters.",
+      "actions": [
+        {
+          "id": "overview-explain",
+          "kind": "explain_overview",
+          "instruction": "Outline the key idea of the topic and the motivation with a short example."
+        }
+      ],
+      "questionMoments": [
+        {
+          "id": "overview-questions",
+          "trigger": "anytime",
+          "promptHint": "The student may ask about the context or terms at any moment."
+        }
+      ]
+    },
+    {
+      "id": "case",
+      "title": "A running case, step by step",
+      "shortTitle": "Case",
+      "goal": "Take the student through a series of steps: theory, example, nuances, and a micro-task after each step.",
+      "repeatable": true,
+      "actions": [
+        {
+          "id": "case-theory",
+          "kind": "present_theory",
+          "instruction": "Explain the theory of the current step on the board (text, formula or diagram)."
+        },
+        {
+          "id": "case-example",
+          "kind": "show_example",
+          "instruction": "Show a concrete example for this step."
+        },
+        {
+          "id": "case-nuances",
+          "kind": "highlight_nuances",
+          "instruction": "Point out the nuances and typical pitfalls."
+        }
+      ],
+      "questionMoments": [
+        {
+          "id": "case-check",
+          "trigger": "after_nuances",
+          "promptHint": "Give one micro-task right after the step and add an answer frame next to the frame of the step.",
+          "checkTypes": ["number", "direction", "choice", "freehand"],
+          "count": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "live_graphs",
+      "title": "Live graphs",
+      "shortTitle": "Graphs",
+      "goal": "Reinforce the intuition with real data and animated curve shifts.",
+      "actions": [
+        {
+          "id": "graphs-data",
+          "kind": "show_live_data",
+          "instruction": "Add a series of real data with the board tool (the app fetches the numbers)."
+        },
+        {
+          "id": "graphs-animate",
+          "kind": "animate_curve",
+          "instruction": "Play an animated curve shift to illustrate a shock or a parameter change."
+        }
+      ],
+      "questionMoments": [
+        {
+          "id": "graphs-predict",
+          "trigger": "after_action",
+          "afterActionId": "graphs-data",
+          "promptHint": "Ask the student to predict the direction of the change before the animation.",
+          "checkTypes": ["direction", "choice"],
+          "count": {
+            "min": 1,
+            "max": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "summary",
+      "title": "Summary",
+      "shortTitle": "Summary",
+      "goal": "Sum up the 3 key points of the lesson and give a short preview of the next one.",
+      "actions": [
+        {
+          "id": "summary-points",
+          "kind": "summarize",
+          "instruction": "Write a short summary (“this, this and this”) and save it."
+        },
+        {
+          "id": "summary-preview",
+          "kind": "preview_next",
+          "instruction": "Give a short preview of the next lesson from the course plan."
+        }
+      ],
+      "questionMoments": [
+        {
+          "id": "summary-wrap",
+          "trigger": "stage_end",
+          "promptHint": "Check whether any questions remain before the lesson ends."
+        }
+      ]
+    }
+  ]
+}

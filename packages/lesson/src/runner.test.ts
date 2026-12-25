@@ -1124,6 +1124,7 @@ describe('prompts are driven by template data and contract constants', () => {
     await writeFile(path.join(tmp, 'stage.md'), 'c\r\nd');
     await writeFile(path.join(tmp, 'check.md'), 'e\r\nf\r\n');
     expect(await loadTutorPrompts(tmp)).toEqual({
+      language: 'uk',
       system: 'a\n\nb\n',
       stage: 'c\nd',
       check: 'e\nf\n',

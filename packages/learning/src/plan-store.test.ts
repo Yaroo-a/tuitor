@@ -8,18 +8,20 @@ import path from 'node:path';
 import type * as NodeSqlite from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as FileIo from './file-io.internal.js';
 
 const ioOverrides = vi.hoisted(() => ({
-  failNextWrite: false,
+  failWriteCalls: new Set<number>(),
+  writeCallCount: 0,
 }));
 
 vi.mock('./file-io.internal.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./file-io.internal.js')>();
+  const actual = await importOriginal<typeof FileIo>();
   return {
     ...actual,
     writeFileAtomicBytesSync(filePath: string, payload: Buffer, fallbackLabel: string) {
-      if (ioOverrides.failNextWrite) {
-        ioOverrides.failNextWrite = false;
+      ioOverrides.writeCallCount += 1;
+      if (ioOverrides.failWriteCalls.has(ioOverrides.writeCallCount)) {
         return { ok: false as const, code: 'ENOSPC' };
       }
       return actual.writeFileAtomicBytesSync(filePath, payload, fallbackLabel);
@@ -294,11 +296,13 @@ function assertDbMatchesPlan(raw: SqliteDatabase, plan: CoursePlanFile): void {
 
 let tmpDir: string;
 beforeEach(async () => {
-  ioOverrides.failNextWrite = false;
+  ioOverrides.failWriteCalls.clear();
+  ioOverrides.writeCallCount = 0;
   tmpDir = await mkdtemp(path.join(os.tmpdir(), 'tutor-plan-'));
 });
 afterEach(async () => {
-  ioOverrides.failNextWrite = false;
+  ioOverrides.failWriteCalls.clear();
+  ioOverrides.writeCallCount = 0;
   await rm(tmpDir, { recursive: true, force: true });
 });
 
@@ -441,12 +445,22 @@ describe.skipIf(!sqlite)('syncPlan and applyPlanOperation (node:sqlite)', () => 
       const first = syncPlan(db, samplePlanFile, { now: t1, planRelPath: 'plan.json' });
       expect(first.unchanged).toBe(false);
       expect(first.deadlinesPreserved).toEqual(['dl-moodle-only']);
-      assertDbMatchesPlan(raw, samplePlanFile);
+      expect(first.deadlinesOutdated).toEqual(['dl-hw1']);
+      expect(first.deadlinesUpdated).toEqual([]);
+      assertDbMatchesPlan(raw, {
+        ...samplePlanFile,
+        deadlines: samplePlanFile.deadlines.filter((d) => d.id !== 'dl-hw1'),
+      });
 
       const hw1Row = raw
-        .prepare('SELECT external_id, notes, due_at FROM deadlines WHERE id = ?')
+        .prepare(
+          'SELECT title, kind, source, external_id, notes, due_at FROM deadlines WHERE id = ?',
+        )
         .get('dl-hw1');
       expect(hw1Row ? { ...hw1Row } : undefined).toEqual({
+        title: 'Old HW 1',
+        kind: 'assignment',
+        source: 'moodle',
         external_id: 'ext-101',
         notes: 'From Moodle',
         due_at: '2027-01-10T14:30:00.000Z',
@@ -457,7 +471,7 @@ describe.skipIf(!sqlite)('syncPlan and applyPlanOperation (node:sqlite)', () => 
         .get('dl-moodle-only');
       expect(moodleOnlyRow?.['id']).toBe('dl-moodle-only');
 
-      // Second sync with the exact same plan must perform zero DB writes.
+      // Second sync with the same plan must write nothing even though dl-hw1 differs.
       const beforeChanges = readTotalChanges(raw);
       const beforeHeaderTs = raw
         .prepare('SELECT updated_at FROM course_plan WHERE course_id = ?')
@@ -467,6 +481,7 @@ describe.skipIf(!sqlite)('syncPlan and applyPlanOperation (node:sqlite)', () => 
         planRelPath: 'plan.json',
       });
       expect(second.unchanged).toBe(true);
+      expect(second.deadlinesOutdated).toEqual(['dl-hw1']);
       expect(readTotalChanges(raw)).toBe(beforeChanges);
       expect(
         raw.prepare('SELECT updated_at FROM course_plan WHERE course_id = ?').get('course-1')?.[
@@ -474,7 +489,8 @@ describe.skipIf(!sqlite)('syncPlan and applyPlanOperation (node:sqlite)', () => 
         ],
       ).toBe(beforeHeaderTs);
 
-      // Removing manual deadline removes it from DB; changing date resets time to 23:59:59.000Z.
+      // Removing manual deadline removes it from DB; changing a Moodle deadline date in plan.json
+      // leaves the Moodle row untouched and reports it in deadlinesOutdated.
       const updatedPlan: CoursePlanFile = {
         ...samplePlanFile,
         version: 3,
@@ -504,13 +520,20 @@ describe.skipIf(!sqlite)('syncPlan and applyPlanOperation (node:sqlite)', () => 
       const third = syncPlan(db, updatedPlan, { now: new Date('2026-12-12T10:00:00.000Z') });
       expect(third.deadlinesRemoved).toEqual(['dl-midterm']);
       expect(third.deadlinesPreserved).toEqual(['dl-moodle-only']);
+      expect(third.deadlinesOutdated).toEqual(['dl-hw1']);
+      expect(third.deadlinesUpdated).toEqual([]);
       const updatedHw1 = raw
-        .prepare('SELECT external_id, notes, due_at FROM deadlines WHERE id = ?')
+        .prepare(
+          'SELECT title, kind, source, external_id, notes, due_at FROM deadlines WHERE id = ?',
+        )
         .get('dl-hw1');
       expect(updatedHw1 ? { ...updatedHw1 } : undefined).toEqual({
+        title: 'Old HW 1',
+        kind: 'assignment',
+        source: 'moodle',
         external_id: 'ext-101',
         notes: 'From Moodle',
-        due_at: '2027-01-12T23:59:59.000Z',
+        due_at: '2027-01-10T14:30:00.000Z',
       });
       expect(
         raw.prepare('SELECT id FROM deadlines WHERE id = ?').get('dl-midterm'),
@@ -518,7 +541,10 @@ describe.skipIf(!sqlite)('syncPlan and applyPlanOperation (node:sqlite)', () => 
       expect(
         raw.prepare('SELECT id FROM deadlines WHERE id = ?').get('dl-moodle-only')?.['id'],
       ).toBe('dl-moodle-only');
-      assertDbMatchesPlan(raw, updatedPlan);
+      assertDbMatchesPlan(raw, {
+        ...updatedPlan,
+        deadlines: [],
+      });
     });
   });
 
@@ -674,6 +700,243 @@ describe.skipIf(!sqlite)('syncPlan and applyPlanOperation (node:sqlite)', () => 
     });
   });
 
+  it('keeps Moodle deadlines on applyPlanOperation and skips writes when outdated', async () => {
+    await withMigratedDbAsync(async ({ raw, db }) => {
+      const filePath = path.join(tmpDir, 'plan.json');
+      const planWithTwoMoodle: CoursePlanFile = {
+        ...samplePlanFile,
+        deadlines: [
+          ...samplePlanFile.deadlines,
+          {
+            id: 'dl-alpha',
+            title: 'Quiz 1',
+            kind: 'quiz',
+            source: 'moodle',
+            dueDate: '2027-01-15',
+          },
+        ],
+      };
+      await writeFile(filePath, `${JSON.stringify(planWithTwoMoodle, null, 2)}\n`, 'utf8');
+      syncPlan(db, planWithTwoMoodle, { now: new Date('2026-12-10T10:00:00.000Z') });
+
+      // Simulate Moodle moving both deadlines after the initial plan sync.
+      raw
+        .prepare(
+          `UPDATE deadlines
+           SET title = 'Assignment 1 (moved)', kind = 'quiz', external_id = 'ext-hw1',
+               due_at = '2027-01-25T16:45:00.000Z', notes = 'Moved by Moodle',
+               updated_at = '2026-12-11T09:00:00.000Z'
+           WHERE id = 'dl-hw1'`,
+        )
+        .run();
+      raw
+        .prepare(
+          `UPDATE deadlines
+           SET due_at = '2027-01-22T12:00:00.000Z', updated_at = '2026-12-11T09:00:00.000Z'
+           WHERE id = 'dl-alpha'`,
+        )
+        .run();
+
+      // Re-syncing when only outdated Moodle deadlines differ must write nothing.
+      const beforeChanges = readTotalChanges(raw);
+      const beforeHeaderTs = raw
+        .prepare('SELECT updated_at FROM course_plan WHERE course_id = ?')
+        .get('course-1')?.['updated_at'];
+      const outdatedOnly = syncPlan(db, planWithTwoMoodle, {
+        now: new Date('2026-12-12T10:00:00.000Z'),
+      });
+      expect(outdatedOnly.unchanged).toBe(true);
+      expect(outdatedOnly.deadlinesOutdated).toEqual(['dl-alpha', 'dl-hw1']);
+      expect(outdatedOnly.deadlinesUpdated).toEqual([]);
+      expect(readTotalChanges(raw)).toBe(beforeChanges);
+      expect(
+        raw.prepare('SELECT updated_at FROM course_plan WHERE course_id = ?').get('course-1')?.[
+          'updated_at'
+        ],
+      ).toBe(beforeHeaderTs);
+
+      // Student skips a topic while plan.json still holds the old Moodle dates.
+      const applied = await applyPlanOperation({
+        db,
+        path: filePath,
+        courseId: 'course-1',
+        operation: (p) => skipTopic(p, 'topic-3', 'Postponed'),
+        now: new Date('2026-12-13T10:00:00.000Z'),
+      });
+      expect(applied.changed).toBe(true);
+      expect(applied.report.unchanged).toBe(false);
+      expect(applied.report.deadlinesOutdated).toEqual(['dl-alpha', 'dl-hw1']);
+      expect(applied.report.deadlinesUpdated).toEqual([]);
+      expect(applied.report.itemsUpdated).toEqual(['topic-3']);
+
+      const hw1After = raw
+        .prepare(
+          'SELECT title, kind, source, external_id, due_at, notes FROM deadlines WHERE id = ?',
+        )
+        .get('dl-hw1');
+      expect(hw1After ? { ...hw1After } : undefined).toEqual({
+        title: 'Assignment 1 (moved)',
+        kind: 'quiz',
+        source: 'moodle',
+        external_id: 'ext-hw1',
+        due_at: '2027-01-25T16:45:00.000Z',
+        notes: 'Moved by Moodle',
+      });
+      const alphaAfter = raw.prepare('SELECT due_at FROM deadlines WHERE id = ?').get('dl-alpha');
+      expect(alphaAfter?.['due_at']).toBe('2027-01-22T12:00:00.000Z');
+      expect(
+        raw.prepare('SELECT status FROM plan_items WHERE id = ?').get('topic-3')?.['status'],
+      ).toBe('skipped');
+    });
+  });
+
+  it('upgrades manual to moodle, inserts new moodle deadlines, and resets manual dates', () => {
+    withMigratedDb(({ raw, db }) => {
+      raw
+        .prepare(
+          `INSERT INTO deadlines (id, course_id, title, kind, source, external_id, due_at, notes, created_at, updated_at)
+           VALUES ('dl-midterm', 'course-1', 'Midterm draft', 'midterm', 'manual', 'man-1', '2027-02-01T14:30:00.000Z', 'Student note', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z'),
+                  ('dl-manual-date', 'course-1', 'Manual essay', 'assignment', 'manual', NULL, '2027-03-01T11:15:00.000Z', NULL, '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`,
+        )
+        .run();
+
+      const plan: CoursePlanFile = {
+        ...samplePlanFile,
+        deadlines: [
+          {
+            id: 'dl-hw1',
+            title: 'Assignment 1',
+            kind: 'assignment',
+            source: 'moodle',
+            dueDate: '2027-01-10',
+          },
+          {
+            id: 'dl-midterm',
+            title: 'Midterm (official)',
+            kind: 'midterm',
+            source: 'moodle',
+            dueDate: '2027-02-01',
+          },
+          {
+            id: 'dl-manual-date',
+            title: 'Manual essay',
+            kind: 'assignment',
+            source: 'manual',
+            dueDate: '2027-03-05',
+          },
+        ],
+      };
+
+      const report = syncPlan(db, plan, { now: new Date('2026-12-10T10:00:00.000Z') });
+      expect(report.unchanged).toBe(false);
+      expect(report.deadlinesAdded).toEqual(['dl-hw1']);
+      expect(report.deadlinesUpdated).toEqual(['dl-manual-date', 'dl-midterm']);
+      expect(report.deadlinesOutdated).toEqual([]);
+
+      const midtermRow = raw
+        .prepare(
+          'SELECT title, kind, source, external_id, due_at, notes FROM deadlines WHERE id = ?',
+        )
+        .get('dl-midterm');
+      expect(midtermRow ? { ...midtermRow } : undefined).toEqual({
+        title: 'Midterm (official)',
+        kind: 'midterm',
+        source: 'moodle',
+        external_id: 'man-1',
+        due_at: '2027-02-01T14:30:00.000Z',
+        notes: 'Student note',
+      });
+
+      const manualDateRow = raw
+        .prepare('SELECT due_at FROM deadlines WHERE id = ?')
+        .get('dl-manual-date');
+      expect(manualDateRow?.['due_at']).toBe('2027-03-05T23:59:59.000Z');
+      assertDbMatchesPlan(raw, plan);
+    });
+  });
+
+  it('reparents moved lessons and topic-to-lesson conversions before removing old parents', () => {
+    withMigratedDb(({ raw, db }) => {
+      const v1: CoursePlanFile = {
+        schemaVersion: 1,
+        courseId: 'course-1',
+        version: 1,
+        deadlines: [],
+        topics: [
+          {
+            id: 'topic-old',
+            title: 'Old topic',
+            conceptIds: [],
+            order: 0,
+            status: 'pending',
+            locked: false,
+            lessons: [
+              {
+                id: 'lesson-move',
+                title: 'Moved lesson',
+                conceptIds: [],
+                order: 0,
+                status: 'pending',
+                locked: false,
+              },
+            ],
+          },
+          {
+            id: 'item-convert',
+            title: 'Former topic',
+            conceptIds: [],
+            order: 1,
+            status: 'pending',
+            locked: false,
+            lessons: [],
+          },
+        ],
+      };
+      syncPlan(db, v1, { now: new Date('2026-12-10T10:00:00.000Z') });
+      assertDbMatchesPlan(raw, v1);
+
+      const v2: CoursePlanFile = {
+        schemaVersion: 1,
+        courseId: 'course-1',
+        version: 2,
+        deadlines: [],
+        topics: [
+          {
+            id: 'topic-new',
+            title: 'New topic',
+            conceptIds: [],
+            order: 0,
+            status: 'pending',
+            locked: false,
+            lessons: [
+              {
+                id: 'lesson-move',
+                title: 'Moved lesson',
+                conceptIds: [],
+                order: 0,
+                status: 'pending',
+                locked: false,
+              },
+              {
+                id: 'item-convert',
+                title: 'Now a lesson',
+                conceptIds: [],
+                order: 1,
+                status: 'pending',
+                locked: false,
+              },
+            ],
+          },
+        ],
+      };
+      const report = syncPlan(db, v2, { now: new Date('2026-12-11T10:00:00.000Z') });
+      expect(report.itemsAdded).toEqual(['topic-new']);
+      expect(report.itemsUpdated).toEqual(['item-convert', 'lesson-move']);
+      expect(report.itemsRemoved).toEqual(['topic-old']);
+      assertDbMatchesPlan(raw, v2);
+    });
+  });
+
   it('rolls back DB and leaves file unchanged when file write fails', async () => {
     await withMigratedDbAsync(async ({ raw, db }) => {
       const filePath = path.join(tmpDir, 'plan.json');
@@ -681,7 +944,7 @@ describe.skipIf(!sqlite)('syncPlan and applyPlanOperation (node:sqlite)', () => 
       await writeFile(filePath, initialText, 'utf8');
       syncPlan(db, samplePlanFile);
 
-      ioOverrides.failNextWrite = true;
+      ioOverrides.failWriteCalls.add(1);
       let caught: unknown;
       try {
         await applyPlanOperation({
@@ -732,6 +995,46 @@ describe.skipIf(!sqlite)('syncPlan and applyPlanOperation (node:sqlite)', () => 
       ).rejects.toThrow('simulated commit failure');
 
       expect(await readFile(filePath, 'utf8')).toBe(initialText);
+      assertDbMatchesPlan(raw, samplePlanFile);
+    });
+  });
+
+  it('throws write_failed and rolls back DB when COMMIT and file restore both fail', async () => {
+    await withMigratedDbAsync(async ({ raw }) => {
+      const filePath = path.join(tmpDir, 'plan.json');
+      const initialText = `${JSON.stringify(samplePlanFile, null, 2)}\n`;
+      await writeFile(filePath, initialText, 'utf8');
+      syncPlan(wrapPlanDatabase(raw), samplePlanFile);
+
+      // 1st write replaces plan.json; COMMIT fails; 2nd write (restore) fails with ENOSPC.
+      ioOverrides.failWriteCalls.add(2);
+      const failingDb = wrapPlanDatabase(raw, {
+        failCommit() {
+          return true;
+        },
+      });
+
+      let caught: unknown;
+      try {
+        await applyPlanOperation({
+          db: failingDb,
+          path: filePath,
+          courseId: 'course-1',
+          operation: (p) => completeLesson(p, 'plan-lesson-2', { lessonId: 'lesson-2' }),
+        });
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(PlanError);
+      if (caught instanceof PlanError) {
+        expect(caught.code).toBe('write_failed');
+        expect(caught.cause).toBeInstanceOf(Error);
+        if (caught.cause instanceof Error) {
+          expect(caught.cause.message).toBe('simulated commit failure');
+        }
+        expectNoAbsPath(caught.message, filePath, tmpDir);
+      }
       assertDbMatchesPlan(raw, samplePlanFile);
     });
   });

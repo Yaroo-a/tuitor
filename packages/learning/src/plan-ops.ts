@@ -27,6 +27,11 @@ interface OrderableItem {
   readonly locked: boolean;
 }
 
+interface LocatedTopic {
+  readonly topicIndex: number;
+  readonly topic: PlanTopic;
+}
+
 interface LocatedLesson {
   readonly topicIndex: number;
   readonly lessonIndex: number;
@@ -57,14 +62,15 @@ function withoutSkippedReason(topic: PlanTopic): Omit<PlanTopic, 'skippedReason'
   return rest;
 }
 
-function findTopicIndex(plan: CoursePlanFile, topicId: string): number {
-  const index = plan.topics.findIndex((topic) => topic.id === topicId);
-  if (index === -1) {
+function findTopic(plan: CoursePlanFile, topicId: string): LocatedTopic {
+  const topicIndex = plan.topics.findIndex((topic) => topic.id === topicId);
+  const topic = topicIndex !== -1 ? plan.topics[topicIndex] : undefined;
+  if (topic === undefined) {
     throw new PlanError('item_not_found', `Topic "${topicId}" does not exist in plan.`, {
       itemId: topicId,
     });
   }
-  return index;
+  return { topicIndex, topic };
 }
 
 function findLesson(plan: CoursePlanFile, lessonItemId: string): LocatedLesson {
@@ -225,13 +231,7 @@ export function reorderLessons(
   topicId: string,
   orderedLessonIds: readonly string[],
 ): CoursePlanFile {
-  const topicIndex = findTopicIndex(plan, topicId);
-  const topic = plan.topics[topicIndex];
-  if (topic === undefined) {
-    throw new PlanError('item_not_found', `Topic "${topicId}" does not exist in plan.`, {
-      itemId: topicId,
-    });
-  }
+  const { topicIndex, topic } = findTopic(plan, topicId);
 
   const result = reorderByFixedLockedSlots(topic.lessons, orderedLessonIds, 'lesson');
   if (!result.changed) {
@@ -252,13 +252,7 @@ export function reorderLessons(
  * untouched so locked lessons are never changed and unskipping is lossless.
  */
 export function skipTopic(plan: CoursePlanFile, topicId: string, reason?: string): CoursePlanFile {
-  const topicIndex = findTopicIndex(plan, topicId);
-  const topic = plan.topics[topicIndex];
-  if (topic === undefined) {
-    throw new PlanError('item_not_found', `Topic "${topicId}" does not exist in plan.`, {
-      itemId: topicId,
-    });
-  }
+  const { topicIndex, topic } = findTopic(plan, topicId);
 
   if (topic.status === 'skipped') {
     if (reason === undefined || reason.trim() === topic.skippedReason) {
@@ -280,13 +274,7 @@ export function skipTopic(plan: CoursePlanFile, topicId: string, reason?: string
 
 /** Restores a skipped topic to `pending`, removing `skippedReason`. */
 export function unskipTopic(plan: CoursePlanFile, topicId: string): CoursePlanFile {
-  const topicIndex = findTopicIndex(plan, topicId);
-  const topic = plan.topics[topicIndex];
-  if (topic === undefined) {
-    throw new PlanError('item_not_found', `Topic "${topicId}" does not exist in plan.`, {
-      itemId: topicId,
-    });
-  }
+  const { topicIndex, topic } = findTopic(plan, topicId);
 
   if (topic.status === 'pending') {
     return plan;
@@ -406,13 +394,7 @@ export function completeLesson(
  * Throws `unfinished_lessons` if any lesson inside the topic is still `pending`.
  */
 export function completeTopic(plan: CoursePlanFile, topicId: string): CoursePlanFile {
-  const topicIndex = findTopicIndex(plan, topicId);
-  const topic = plan.topics[topicIndex];
-  if (topic === undefined) {
-    throw new PlanError('item_not_found', `Topic "${topicId}" does not exist in plan.`, {
-      itemId: topicId,
-    });
-  }
+  const { topicIndex, topic } = findTopic(plan, topicId);
 
   if (topic.status === 'done') {
     if (topic.locked) {

@@ -74,6 +74,7 @@ export interface PlanSyncReport {
   readonly deadlinesUpdated: readonly string[];
   readonly deadlinesRemoved: readonly string[];
   readonly deadlinesPreserved: readonly string[];
+  readonly deadlinesOutdated: readonly string[];
   readonly itemsAdded: readonly string[];
   readonly itemsUpdated: readonly string[];
   readonly itemsRemoved: readonly string[];
@@ -151,6 +152,7 @@ const EMPTY_REPORT: PlanSyncReport = {
   deadlinesUpdated: [],
   deadlinesRemoved: [],
   deadlinesPreserved: [],
+  deadlinesOutdated: [],
   itemsAdded: [],
   itemsUpdated: [],
   itemsRemoved: [],
@@ -200,6 +202,7 @@ const UPSERT_COURSE_PLAN_SQL = `
 `;
 
 // Preserves existing `external_id`, `notes`, and `created_at` on update.
+// Never overwrites Moodle-owned rows (defense in depth alongside the JS check).
 const UPSERT_DEADLINE_SQL = `
   INSERT INTO deadlines (id, course_id, title, kind, source, due_at, created_at, updated_at)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -209,6 +212,7 @@ const UPSERT_DEADLINE_SQL = `
     source = excluded.source,
     due_at = excluded.due_at,
     updated_at = excluded.updated_at
+  WHERE deadlines.source = 'manual'
 `;
 
 const DELETE_DEADLINE_SQL = `
@@ -518,71 +522,38 @@ export async function loadPlan(
 }
 
 function assertNoGlobalIdConflicts(db: PlanDb, plan: CoursePlanFile): void {
+  const assertOwnedByCourse = (
+    stmt: PlanStatement,
+    id: string,
+    table: 'deadlines' | 'plan_items',
+    label: string,
+  ): void => {
+    const row = stmt.get(id);
+    if (row === undefined) return;
+    if (!isRecord(row)) {
+      throw new Error(`Expected ${table} owner row object while syncing plan.`);
+    }
+    const ownerCourseId = readString(row, 'course_id');
+    if (ownerCourseId !== plan.courseId) {
+      throw new PlanError('id_conflict', `${label} id "${id}" already belongs to another course.`, {
+        conflictingId: id,
+        table,
+        expectedCourseId: plan.courseId,
+        actualCourseId: ownerCourseId,
+      });
+    }
+  };
+
   const checkDeadlineOwner = db.prepare(SELECT_DEADLINE_OWNER_SQL);
   for (const deadline of plan.deadlines) {
-    const row = checkDeadlineOwner.get(deadline.id);
-    if (row !== undefined) {
-      if (!isRecord(row)) {
-        throw new Error('Expected deadline owner row object while syncing plan.');
-      }
-      const ownerCourseId = readString(row, 'course_id');
-      if (ownerCourseId !== plan.courseId) {
-        throw new PlanError(
-          'id_conflict',
-          `Deadline id "${deadline.id}" already belongs to another course.`,
-          {
-            conflictingId: deadline.id,
-            table: 'deadlines',
-            expectedCourseId: plan.courseId,
-            actualCourseId: ownerCourseId,
-          },
-        );
-      }
-    }
+    assertOwnedByCourse(checkDeadlineOwner, deadline.id, 'deadlines', 'Deadline');
   }
 
   const checkItemOwner = db.prepare(SELECT_PLAN_ITEM_OWNER_SQL);
   for (const topic of plan.topics) {
-    const topicRow = checkItemOwner.get(topic.id);
-    if (topicRow !== undefined) {
-      if (!isRecord(topicRow)) {
-        throw new Error('Expected plan_item owner row object while syncing plan.');
-      }
-      const ownerCourseId = readString(topicRow, 'course_id');
-      if (ownerCourseId !== plan.courseId) {
-        throw new PlanError(
-          'id_conflict',
-          `Plan item id "${topic.id}" already belongs to another course.`,
-          {
-            conflictingId: topic.id,
-            table: 'plan_items',
-            expectedCourseId: plan.courseId,
-            actualCourseId: ownerCourseId,
-          },
-        );
-      }
-    }
-
+    assertOwnedByCourse(checkItemOwner, topic.id, 'plan_items', 'Plan item');
     for (const lesson of topic.lessons) {
-      const lessonRow = checkItemOwner.get(lesson.id);
-      if (lessonRow !== undefined) {
-        if (!isRecord(lessonRow)) {
-          throw new Error('Expected plan_item owner row object while syncing plan.');
-        }
-        const ownerCourseId = readString(lessonRow, 'course_id');
-        if (ownerCourseId !== plan.courseId) {
-          throw new PlanError(
-            'id_conflict',
-            `Plan item id "${lesson.id}" already belongs to another course.`,
-            {
-              conflictingId: lesson.id,
-              table: 'plan_items',
-              expectedCourseId: plan.courseId,
-              actualCourseId: ownerCourseId,
-            },
-          );
-        }
-      }
+      assertOwnedByCourse(checkItemOwner, lesson.id, 'plan_items', 'Plan item');
     }
   }
 }
@@ -618,37 +589,53 @@ function syncPlanInTransaction(
   const deadlinesToUpsert: DesiredDeadline[] = [];
   const deadlinesAdded: string[] = [];
   const deadlinesUpdated: string[] = [];
+  const deadlinesOutdated: string[] = [];
+
+  const toDesiredDeadline = (
+    link: CoursePlanFile['deadlines'][number],
+    dueAt: string,
+  ): DesiredDeadline => ({
+    id: link.id,
+    title: link.title,
+    kind: link.kind,
+    source: link.source,
+    dueAt,
+  });
 
   for (const link of plan.deadlines) {
     desiredDeadlineIds.add(link.id);
     const existing = existingDeadlines.get(link.id);
+
+    if (existing === undefined) {
+      deadlinesToUpsert.push(toDesiredDeadline(link, `${link.dueDate}T23:59:59.000Z`));
+      deadlinesAdded.push(link.id);
+      continue;
+    }
+
+    if (existing.source === 'moodle') {
+      // Moodle takes priority over plan.json; never modify existing Moodle rows.
+      if (
+        existing.title !== link.title ||
+        existing.kind !== link.kind ||
+        existing.dueAt.slice(0, 10) !== link.dueDate
+      ) {
+        deadlinesOutdated.push(link.id);
+      }
+      continue;
+    }
+
     const dueAt =
-      existing !== undefined && existing.dueAt.slice(0, 10) === link.dueDate
+      existing.dueAt.slice(0, 10) === link.dueDate
         ? existing.dueAt
         : `${link.dueDate}T23:59:59.000Z`;
 
-    if (existing === undefined) {
-      deadlinesToUpsert.push({
-        id: link.id,
-        title: link.title,
-        kind: link.kind,
-        source: link.source,
-        dueAt,
-      });
-      deadlinesAdded.push(link.id);
-    } else if (
+    if (
       existing.title !== link.title ||
       existing.kind !== link.kind ||
       existing.source !== link.source ||
       existing.dueAt !== dueAt
     ) {
-      deadlinesToUpsert.push({
-        id: link.id,
-        title: link.title,
-        kind: link.kind,
-        source: link.source,
-        dueAt,
-      });
+      deadlinesToUpsert.push(toDesiredDeadline(link, dueAt));
       deadlinesUpdated.push(link.id);
     }
   }
@@ -769,6 +756,7 @@ function syncPlanInTransaction(
       deadlinesUpdated: [],
       deadlinesRemoved: [],
       deadlinesPreserved: sortIds(deadlinesPreserved),
+      deadlinesOutdated: sortIds(deadlinesOutdated),
       itemsAdded: [],
       itemsUpdated: [],
       itemsRemoved: [],
@@ -798,7 +786,7 @@ function syncPlanInTransaction(
 
   if (topicsToUpsert.length > 0 || lessonsToUpsert.length > 0) {
     const upsertItemStmt = db.prepare(UPSERT_PLAN_ITEM_SQL);
-    for (const item of topicsToUpsert) {
+    const upsertItem = (item: DesiredPlanItem): void => {
       upsertItemStmt.run(
         item.id,
         courseId,
@@ -814,23 +802,12 @@ function syncPlanInTransaction(
         ts,
         ts,
       );
+    };
+    for (const item of topicsToUpsert) {
+      upsertItem(item);
     }
     for (const item of lessonsToUpsert) {
-      upsertItemStmt.run(
-        item.id,
-        courseId,
-        item.parentId,
-        item.kind,
-        item.title,
-        item.position,
-        item.status,
-        item.locked,
-        item.deadlineId,
-        item.conceptIdsJson,
-        item.materialRefsJson,
-        ts,
-        ts,
-      );
+      upsertItem(item);
     }
   }
 
@@ -856,6 +833,7 @@ function syncPlanInTransaction(
     deadlinesUpdated: sortIds(deadlinesUpdated),
     deadlinesRemoved: sortIds(deadlinesRemoved),
     deadlinesPreserved: sortIds(deadlinesPreserved),
+    deadlinesOutdated: sortIds(deadlinesOutdated),
     itemsAdded: sortIds(itemsAdded),
     itemsUpdated: sortIds(itemsUpdated),
     itemsRemoved: sortIds(itemsRemoved),
@@ -867,9 +845,11 @@ function syncPlanInTransaction(
  * Projects a validated `CoursePlanFile` into `course_plan`, `deadlines`, and `plan_items` for
  * `plan.courseId` inside one transaction using `INSERT ... ON CONFLICT DO UPDATE`.
  * - Fails with `id_conflict` without modifying anything if a global PK belongs to another course.
- * - Never deletes Moodle deadlines absent from the plan.
- * - Preserves existing deadline `external_id`, `notes`, and `due_at` time when the date matches.
- * - Writes nothing when nothing changed.
+ * - Never modifies or deletes existing Moodle deadlines; reports differing plan entries in
+ *   `deadlinesOutdated`.
+ * - Preserves existing manual deadline `external_id`, `notes`, and `due_at` time when the date
+ *   matches.
+ * - Writes nothing when nothing changed (including when the only finding is `deadlinesOutdated`).
  */
 export function syncPlan(
   db: PlanDb,

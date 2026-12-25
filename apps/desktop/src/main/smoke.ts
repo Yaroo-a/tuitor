@@ -78,6 +78,12 @@ export async function runSmoke(
   const checks: Check[] = [];
   checks.push({ name: 'ready-to-show', ok: true, detail: `${readyToShowMs - startedAt} ms` });
   checks.push({ name: 'window hidden', ok: !win.isVisible() });
+  const [width = 0, height = 0] = win.getSize();
+  checks.push({
+    name: 'window has a real size',
+    ok: width >= 320 && height >= 240,
+    detail: `${width}x${height}`,
+  });
 
   checks.push(
     await check('renderer has no Node', async () => {

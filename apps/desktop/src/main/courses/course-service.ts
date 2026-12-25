@@ -37,7 +37,7 @@ import type { ConfigStore } from '../config-store.js';
 import type { AppEventInput } from '../event-bus.js';
 import { errorSummary, type Logger } from '../logger.js';
 import { syncCourseRows } from './course-rows.js';
-import { GrantStore, pathLabel, type GrantKind } from './grants.js';
+import { GrantStore, MAX_GRANTS_PER_CALL, pathLabel, type GrantKind } from './grants.js';
 import {
   listMaterials,
   moodleDeadlines,
@@ -79,6 +79,8 @@ export interface CourseServiceDeps {
   readonly emitEvent: (event: AppEventInput) => void;
   readonly logger: Logger;
   readonly now?: () => Date;
+  /** How long an adapter may ignore the abort of its sync. */
+  readonly abortTimeoutMs?: number;
 }
 
 interface Totals {
@@ -114,6 +116,13 @@ function sourceLabel(source: CourseSource): string {
   }
 }
 
+/** An adapter's name for a skipped file; of anything that reaches outside the source, the last part. */
+function skippedName(name: string): string {
+  const parts = name.split(/[/\\]/);
+  const outside = /^([/\\~]|[A-Za-z]:|file:)/i.test(name) || parts.includes('..');
+  return outside ? (parts.findLast((part) => part !== '' && part !== '..') ?? '_') : name;
+}
+
 /** True when both point at the same place, so adding the second would only duplicate the first. */
 function sameOrigin(a: CourseSource, b: CourseSource): boolean {
   switch (a.kind) {
@@ -143,7 +152,13 @@ export class CourseService {
 
   constructor(deps: CourseServiceDeps) {
     this.#deps = deps;
-    this.#queue = new SyncQueue({ run: (job, signal) => this.#runJob(job, signal) });
+    this.#queue = new SyncQueue({
+      run: (job, signal) => this.#runJob(job, signal),
+      onCourseIdle: (courseId) => this.#finishCourse(courseId),
+      onAbandoned: ({ sourceId }) =>
+        deps.logger.warn(LOG, `sync of ${sourceId} ignored the abort and was given up`),
+      ...(deps.abortTimeoutMs === undefined ? {} : { abortTimeoutMs: deps.abortTimeoutMs }),
+    });
     // Covers `config:update` too: a course or the library set there gets its row at once.
     this.#unsubscribe = deps.config.onChange(({ changedKeys }) => {
       if (changedKeys.includes('courses') || changedKeys.includes('libraryPath')) this.#syncRows();
@@ -205,11 +220,19 @@ export class CourseService {
   archive(request: CourseArchiveRequest): CourseView {
     const { courseId, archived } = request;
     this.#changeCourse(courseId, (course) => ({ ...course, archived }));
+    if (archived) {
+      for (const job of this.#queue.cancelCourse(courseId)) this.#push(job);
+      // What the sync brought before it was cancelled is still reported.
+      this.#finishCourse(courseId);
+    }
     return this.#viewOf(courseId);
   }
 
   async pick(kind: GrantKind): Promise<SourceGrant[]> {
-    return this.#grants.issue(await this.#deps.pickPaths(kind), kind);
+    const paths = await this.#deps.pickPaths(kind);
+    // Refused as a whole: a silently shortened choice would look complete.
+    if (paths.length > MAX_GRANTS_PER_CALL) throw new CourseError('course_limit');
+    return this.#grants.issue(paths, kind);
   }
 
   /** Paths of a drag and drop, from the private preload channel. */
@@ -289,7 +312,10 @@ export class CourseService {
     return this.#viewOf(courseId);
   }
 
-  /** `accepted` is false when nothing of the request can be synced (no adapter for its kinds). */
+  /**
+   * `accepted` is false when there is nothing to sync (no sources, or the course is archived).
+   * A named source of a kind without an adapter, or only such sources, is refused.
+   */
   sync(request: SourceSyncRequest): { accepted: boolean } {
     const course = this.#course(request.courseId);
     const sources = courseSources(course);
@@ -298,7 +324,13 @@ export class CourseService {
       if (!source) throw new CourseError('unknown_source');
       return source;
     });
-    return { accepted: this.#enqueue(course.id, wanted ?? sources) };
+    if (course.archived) return { accepted: false };
+    const asked = wanted ?? sources;
+    const supported = asked.filter((source) => this.#adapter(source));
+    if (supported.length < asked.length && (wanted || supported.length === 0)) {
+      throw new CourseError('sync_not_supported');
+    }
+    return { accepted: this.#enqueue(course.id, supported) };
   }
 
   materials(courseId: string): MaterialEntry[] {
@@ -416,7 +448,8 @@ export class CourseService {
         signal,
       });
       const finishedAt = (this.#deps.now?.() ?? new Date()).toISOString();
-      result = SyncReport.parse(capSyncReport({ ...changes, finishedAt }));
+      const skipped = changes.skipped.map((s) => ({ ...s, name: skippedName(s.name) }));
+      result = SyncReport.parse(capSyncReport({ ...changes, skipped, finishedAt }));
     } catch (error) {
       result = error instanceof SourceSyncError ? error.code : 'failed';
       if (!signal.aborted) {
@@ -427,7 +460,6 @@ export class CourseService {
     if (signal.aborted || !this.#find(job)) return;
     this.#record(job, result, source.kind);
     this.#push(job, this.#readRecord(job));
-    if (!this.#queue.hasCourse(courseId)) this.#finishCourse(courseId);
   }
 
   #find(job: SyncJob): CourseSource | undefined {

@@ -135,6 +135,9 @@ async function handleInvoke(
   return response.data;
 }
 
+/** The limit of `DropGrantRequest.paths`. */
+const MAX_DROPPED_PATHS = 500;
+
 /**
  * The private drag and drop channel (ADR 0017): the only message that carries paths. Only preload
  * sends it, with paths of files the student dropped; `window.tutor.invoke` cannot reach it.
@@ -149,6 +152,11 @@ export function registerDropGrantHandler(
   ipcMain.handle(DROP_GRANT_CHANNEL, async (event, raw) => {
     if (!isTrustedSender(event)) {
       throw new IpcError('untrusted_sender', 'drop from a page that is not the app');
+    }
+    // Said apart from a malformed payload, so that a too large drop can be explained.
+    const paths = (raw as { paths?: unknown } | null)?.paths;
+    if (Array.isArray(paths) && paths.length > MAX_DROPPED_PATHS) {
+      throw new IpcError('course_limit', 'too many dropped files');
     }
     const request = DropGrantRequest.safeParse(raw);
     // No zod details: nothing of a path may reach the page.

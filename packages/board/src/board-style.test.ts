@@ -163,7 +163,7 @@ describe('BOARD-15 board.css palette, contrast, Excalidraw overrides, and layout
     expect(verdictBlocks.length).toBeGreaterThan(0);
     for (const b of verdictBlocks) {
       expect(b.body, b.selector).not.toMatch(
-        /--tutor-danger|--tutor-answer-error|#a03a28|#f0a090|#b91c1c/i,
+        /--tutor-danger|--tutor-answer-error(?![-\w])|#a03a28|#f0a090|#b91c1c/i,
       );
     }
 

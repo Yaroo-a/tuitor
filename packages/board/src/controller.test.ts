@@ -3874,7 +3874,7 @@ describe('BOARD-15 host check, answerStatus stability, and menu handle actions',
         }) => {
           if (data.elements) scene = [...data.elements];
           if (data.appState?.selectedElementIds) {
-            selectedElementIds = data.appState.selectedElementIds as Record<string, true>;
+            selectedElementIds = data.appState.selectedElementIds;
           }
           if (typeof data.appState?.viewBackgroundColor === 'string') {
             viewBackgroundColor = data.appState.viewBackgroundColor;
@@ -4047,9 +4047,11 @@ describe('BOARD-15 host check, answerStatus stability, and menu handle actions',
   it('notifies subscribers when active frame switches by editing an existing mark without count change', () => {
     const fake = createBoard15Host();
     const controller = new BoardController(fake.host);
-    const f = controller.doc.add({ element: { frame: 'Крок 1' } });
-    const a1 = controller.doc.add({ frameId: f.id, element: { answer: 't1', check: 'freehand' } });
-    const a2 = controller.doc.add({ frameId: f.id, element: { answer: 't2', check: 'freehand' } });
+    // One answer frame per tutor frame, so the two answer frames need two tutor frames.
+    const f1 = controller.doc.add({ element: { frame: 'Крок 1' } });
+    const f2 = controller.doc.add({ element: { frame: 'Крок 2' } });
+    const a1 = controller.doc.add({ frameId: f1.id, element: { answer: 't1', check: 'freehand' } });
+    const a2 = controller.doc.add({ frameId: f2.id, element: { answer: 't2', check: 'freehand' } });
     const spec = controller.sync();
     const r1 = spec.frames[a1.id]!;
     const r2 = spec.frames[a2.id]!;

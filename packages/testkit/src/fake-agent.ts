@@ -50,9 +50,19 @@ if (scenario.turns.some((t) => t.steps.some((s) => s.do === 'hang' && s.ignoreSi
 if (scenario.session.grandchild) {
   const helper = spawn(
     process.execPath,
-    ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);"],
-    { stdio: 'ignore' },
+    [
+      '-e',
+      "process.on('SIGTERM', () => {}); process.stdout.write('ready'); setInterval(() => {}, 1000);",
+    ],
+    { stdio: ['ignore', 'pipe', 'ignore'] },
   );
+  // Logged only when the handler is installed: an earlier SIGTERM would still kill it.
+  await new Promise<void>((resolve, reject) => {
+    helper.stdout.once('data', () => resolve());
+    helper.once('error', reject);
+    helper.once('exit', () => reject(new Error('the grandchild exited before it was ready')));
+  });
+  helper.stdout.destroy();
   helper.unref();
   if (helper.pid !== undefined) log({ event: 'grandchild', agent: process.pid, pid: helper.pid });
 }

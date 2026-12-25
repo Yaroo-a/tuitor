@@ -334,6 +334,7 @@ describe('lesson flow through the window (M1)', () => {
     expect(wirePrompts().at(-1)!.sessionId).toBe(sessions()[1]);
 
     const second = agentTree();
+    expect(second.length).toBeGreaterThanOrEqual(2); // else the wait below checks nothing
     await stopButton(app).click();
     expect(await waitGone(second)).toEqual([]);
   });
@@ -343,7 +344,8 @@ describe('lesson flow through the window (M1)', () => {
   // the panel below the answer frame, the auto-scroll leaves 8 px there, and
   // `BoardController.showVerdict` does not scroll. `it.fails` keeps the check: it turns red once
   // the defect is fixed, and then `.fails` and the manual scroll above must go.
-  describe('the verdict at the default window size', () => {
+  // Not on macOS: the runner's screen is smaller than the default window (see ui.ts).
+  describe.skipIf(process.platform === 'darwin')('the verdict at the default window size', () => {
     let frameId: string;
     afterAll(cleanup); // also when the setup fails
     // Setup outside the test, so that only the check below is allowed to fail.

@@ -190,8 +190,19 @@ describe('service host (SHELL-03)', () => {
       cancelled: true,
     });
     // Repeating the rejected prompt delivers it exactly once.
-    await prompt(tutor, next, 'Питання в черзі');
+    // The second agent plays the same scenario, so this turn crashes it too.
+    const repeated = await prompt(tutor, next, 'Питання в черзі');
+    expect(['error', 'killed']).toContain(repeated.stopReason);
     expect(received(tutor, 'Питання в черзі')).toBe(1);
+    // The turn can end before the app learns of the exit (the pipe closes first, seen on
+    // Windows); until then the lesson is still active. The UI learns it from `process_exit`.
+    await expect
+      .poll(
+        async () =>
+          (await rendererState(tutor!)).events.filter((e) => e.event.type === 'process_exit')
+            .length,
+      )
+      .toBe(2);
     await startLesson(tutor);
 
     // Quit (app.quit -> graceful shutdown): nothing left behind.

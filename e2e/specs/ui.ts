@@ -1,15 +1,27 @@
 // What a student does in the window (clicks, keys, pointer) and what a test may read from it.
 import type { TutorApp } from '@tutor/testkit/electron';
 
+const DEFAULT_SIZE = { width: 1280, height: 800 };
+
 /**
  * The app's own default window size. Headless Ozone has an 800x600 screen and clamps the window
- * to it, below the smallest size the app is designed for (QUESTIONS п.33).
+ * to it, below the smallest size the app is designed for (QUESTIONS п.33). macOS limits a window
+ * to the screen (the CI runner: 1024x677), so there the window is as large as it gets; checks
+ * that hold only at the default size are skipped on macOS by their own tests.
  */
 export async function useDefaultWindowSize(t: TutorApp): Promise<void> {
-  await t.app.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows()[0]!.setContentSize(1280, 800);
-  });
-  await t.page.waitForFunction(() => innerWidth === 1280 && innerHeight === 800);
+  const size = await t.app.evaluate(({ BrowserWindow }, { width, height }) => {
+    const window = BrowserWindow.getAllWindows()[0]!;
+    window.setContentSize(width, height);
+    const [actualWidth, actualHeight] = window.getContentSize();
+    return process.platform === 'darwin'
+      ? { width: actualWidth!, height: actualHeight! }
+      : { width, height };
+  }, DEFAULT_SIZE);
+  await t.page.waitForFunction(
+    ({ width, height }) => innerWidth === width && innerHeight === height,
+    size,
+  );
 }
 
 export const startButton = (t: TutorApp) => t.page.getByRole('button', { name: 'Почати урок' });

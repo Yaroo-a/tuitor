@@ -2117,7 +2117,9 @@ async function runSelfTest(win) {
       [1160, 644],
       [1160, 700],
     ];
-    const layouts = sizes.flatMap(([w, h]) => ['freedraw', 'rectangle', 'text'].map((t) => [w, h, t]));
+    const layouts = sizes.flatMap(([w, h]) =>
+      ['freedraw', 'rectangle', 'text'].map((t) => [w, h, t]),
+    );
     for (const [width, height, tool] of layouts) {
       await B(`setBoardWidth(${width})`);
       await B(`setBoardHeight(${height})`);
@@ -2255,7 +2257,12 @@ async function runSelfTest(win) {
       await wait(350);
       found.help = await B('purpleAudit()');
       found.helpOpen = (await B('chromeRects()')).dialog.length;
-      await js(wc, `document.querySelector('.excalidraw-modal-container .Dialog__close')?.click()`);
+      // Excalidraw closes the dialog on Escape only while the focus is inside it.
+      await js(
+        wc,
+        `document.querySelector('.excalidraw-modal-container .Modal__content')?.focus()`,
+      );
+      await key(wc, 'Escape', 'Escape', 27);
       await wait(300);
       found.helpLeft = (await B('chromeRects()')).dialog.length;
       purple[theme] = found;
@@ -2318,7 +2325,7 @@ async function runSelfTest(win) {
     );
 
     // The model's PNG does not depend on the theme (the «Твоя відповідь» label is HTML).
-    const snapExpr = `window.boardTest.snapshot(${JSON.stringify(b15Demo.frameId)})`;
+    const snapExpr = `window.boardTest.snapshot(${JSON.stringify(b15Demo.answerId)})`;
     const snapLight = await js(wc, snapExpr);
     nativeTheme.themeSource = 'dark';
     await wait(150);
@@ -2354,6 +2361,18 @@ async function runSelfTest(win) {
       save(outDir, `${name}.png`, png);
       if (evidenceDir) save(evidenceDir, `${name}.png`, png);
     };
+    // One answer stroke, so the verdicts in the shots belong to something.
+    await B(`focus(${JSON.stringify(lesson.answerId)})`);
+    await B("setTool('freedraw')");
+    await frames(wc, 8);
+    const inkRect = await B(`rect(${JSON.stringify(lesson.answerId)})`);
+    await drawNewStroke(() =>
+      penStroke(
+        wc,
+        wave({ x: inkRect.x + 20, y: inkRect.y + 30, w: inkRect.w / 2, h: 60 }, 30),
+        () => 0.6,
+      ),
+    );
     for (const width of [760, 1160]) {
       for (const theme of ['light', 'dark']) {
         nativeTheme.themeSource = theme;

@@ -265,10 +265,9 @@
     margin-left: auto;
   }
 
-  /* Narrow (mobile) layout, below about 730 px. */
-  .tutor-board[data-has-top-left='true'] .App-top-bar .App-toolbar-container {
+  /* Narrow (mobile) layout, below about 730 px: the toolbar is centred in a flex column. */
+  .tutor-board[data-has-top-left='true'] .App-top-bar > section {
     align-self: flex-end;
-    margin-right: 0;
   }
 }
 

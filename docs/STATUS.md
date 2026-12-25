@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **53 / 117**
+Готово: **54 / 117**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -59,10 +59,10 @@
 | UI-14 | Lesson wiring in the renderer | ui-pet | M1 | M | CONTRACT-09, BOARD-13, UI-13, SHELL-09 | done | tuitor#26 |
 | QA-01 | Testkit: fake ACP agent + e2e harness | qa | M1 | M | CONTRACT-04, SHELL-01 | done | PR #23 |
 | QA-02 | M1 vertical slice e2e | qa | M1 | S | AGENT-05, UI-02, LESSON-01, SHELL-03, UI-12, SHELL-06, SHELL-09, UI-14, BOARD-14 | review | tuitor#28 змерджено; лишився ручний урок людини (docs/qa/m1-manual.md) |
-| CONTRACT-10 | Lesson screen contracts | architect | M2 | S | CONTRACT-09 | review | tuitor#32: APPROVE, чекає мерджу |
-| CONTRACT-11 | Courses and sources | architect | M2 | M | CONTRACT-09 | todo |  |
-| CONTRACT-12 | Chat outside a lesson | architect | M2 | S | CONTRACT-10 | todo |  |
-| CONTRACT-13 | Hint request | architect | M2 | S | CONTRACT-10 | todo |  |
+| CONTRACT-10 | Lesson screen contracts | architect | M2 | S | CONTRACT-09 | done | tuitor#32 |
+| CONTRACT-11 | Courses and sources | architect | M2 | M | CONTRACT-09 | in-progress | architect → task/CONTRACT-11-13-courses-chat-hints |
+| CONTRACT-12 | Chat outside a lesson | architect | M2 | S | CONTRACT-10 | in-progress | architect, після CONTRACT-11 |
+| CONTRACT-13 | Hint request | architect | M2 | S | CONTRACT-10 | in-progress | architect, після CONTRACT-11 |
 | SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | todo |  |
 | SHELL-10 | Course and source service | architect | M2 | M | CONTRACT-11, SHELL-03 | todo |  |
 | SHELL-11 | Course chat host | architect | M2 | M | CONTRACT-12, AGENT-06 | todo |  |

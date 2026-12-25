@@ -91,7 +91,7 @@
 | UI-04 | Home screen | ui-pet | M2 | M | UI-15, INGEST-03, SHELL-10 | todo |  |
 | UI-05 | Settings + Moodle relogin + sync | ui-pet | M2 | M | UI-15, SHELL-04, INGEST-02 | todo |  |
 | UI-06 | Materials & lesson history | ui-pet | M2 | M | UI-16, STORE-02, LESSON-04 | todo |  |
-| UI-15 | App shell and navigation | ui-pet | M2 | M | UI-14 | in-progress | ui-pet → task/UI-15-app-shell |
+| UI-15 | App shell and navigation | ui-pet | M2 | M | UI-14 | review | tuitor#33 |
 | UI-16 | Course page | ui-pet | M2 | S | UI-04 | todo |  |
 | UI-17 | New course wizard | ui-pet | M2 | M | UI-04, SHELL-10, INGEST-03, INGEST-04, INGEST-06 | todo |  |
 | UI-18 | Sources tab and new materials | ui-pet | M2 | M | UI-16, SHELL-10, INGEST-05, INGEST-06 | todo |  |

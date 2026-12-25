@@ -53,6 +53,7 @@ logger.info('main', `start: electron ${process.versions.electron}, ${process.pla
 
 const configStore = new ConfigStore(join(userDataDir, 'config.json'), {
   logError: logAs('config'),
+  systemLocale: () => app.getPreferredSystemLanguages()[0],
 });
 // A broken config.json is logged here (code + field paths, no values) and replaced with
 // defaults in memory. Emit `config_load_failed` once after creating the event bus (ADR 0013);

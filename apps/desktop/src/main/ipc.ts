@@ -15,16 +15,13 @@ import {
   ipcChannels,
   parseIpcRequest,
   parseIpcResponse,
-  type HintErrorCode,
-  type ChatErrorCode,
-  type CourseErrorCode,
+  type IpcErrorCode,
   type IpcInvokeChannelName,
   type IpcPushChannelName,
   type IpcRequest,
   type IpcResponse,
 } from '@tutor/contracts';
 import type { z } from 'zod';
-import type { LessonHostErrorCode } from './lesson-errors.js';
 import { errorSummary } from './logger.js';
 
 export type InvokeHandlers = {
@@ -42,23 +39,6 @@ export type PushTarget = {
   send(channel: string, payload: unknown): void;
   isDestroyed(): boolean;
 };
-
-export type IpcErrorCode =
-  | 'untrusted_sender'
-  | 'invalid_request'
-  | 'invalid_response'
-  | 'invalid_session'
-  | 'invalid_path'
-  | 'config_error'
-  | 'not_implemented'
-  // Course chat (SHELL-11):
-  | ChatErrorCode
-  // Lesson flow (SHELL-08, SHELL-09):
-  | LessonHostErrorCode
-  | HintErrorCode
-  // Courses, sources and materials (SHELL-10):
-  | CourseErrorCode
-  | 'internal';
 
 export type RegisterIpcOptions = {
   /** Logger for non-IpcError handler exceptions (defaults to `console.error`). */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BUILTIN_CURVES,
+  CURVE_COLORS,
   createCurveRegistry,
   defaultCurveCatalog,
   validateCurveDef,
@@ -124,5 +125,54 @@ describe('curve catalog', () => {
     expect(defaultCurveCatalog.has('test-parabola')).toBe(false);
     expect(reg.unregister('test-parabola')).toBe(true);
     expect(reg.has('test-parabola')).toBe(false);
+  });
+
+  it('uses BOARD-15 curve colours with >= 4.5:1 contrast on white and no blue in tutor colours', () => {
+    const hexToRgb = (hex: string): [number, number, number] => {
+      const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+      if (!m) throw new Error(`Invalid hex colour: ${hex}`);
+      return [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)];
+    };
+    const relLuminance = (hex: string): number => {
+      const [r, g, b] = hexToRgb(hex).map((v) => {
+        const c = v / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const contrastVsWhite = (hex: string): number => (1 + 0.05) / (relLuminance(hex) + 0.05);
+    const hsl = (hex: string): { h: number; s: number } => {
+      const [r, g, b] = hexToRgb(hex).map((v) => v / 255) as [number, number, number];
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      const d = max - min;
+      if (d === 0) return { h: 0, s: 0 };
+      const l = (max + min) / 2;
+      const s = d / (1 - Math.abs(2 * l - 1));
+      let h: number;
+      if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+      else if (max === g) h = ((b - r) / d + 2) * 60;
+      else h = ((r - g) / d + 4) * 60;
+      return { h, s };
+    };
+
+    expect(CURVE_COLORS).toEqual({
+      primary: '#8F6200',
+      secondary: '#2D6B52',
+      tertiary: '#7A3E6B',
+      reference: '#495057',
+    });
+
+    for (const [name, hex] of Object.entries(CURVE_COLORS)) {
+      expect(contrastVsWhite(hex), `${name} (${hex}) contrast vs white`).toBeGreaterThanOrEqual(
+        4.5,
+      );
+      const { h, s } = hsl(hex);
+      const isBlue = s > 0.2 && h >= 190 && h <= 260;
+      expect(
+        isBlue,
+        `${name} (${hex}, h=${Math.round(h)}, s=${s.toFixed(2)}) must not be blue`,
+      ).toBe(false);
+    }
   });
 });

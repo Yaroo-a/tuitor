@@ -61,18 +61,34 @@ export interface SubmitCheckContext {
   readonly inFlight?: boolean | undefined;
 }
 
+/** Where the confidence selector and «Перевір» button are rendered (BOARD-15). */
+export type CheckControlsMode = 'frame' | 'host';
+
+/** Optional overrides passed to `submitCheck` (e.g. confidence chosen in the host chat UI). */
+export interface SubmitCheckOptions {
+  /**
+   * Explicit confidence level for this submission. Does not mutate the frame's stored confidence.
+   * When omitted, the frame's stored confidence is required (except in `checkControls: 'host'`
+   * mode where `BoardHandle.submitCheck` always refuses calls without explicit confidence).
+   */
+  readonly confidence?: Confidence | undefined;
+}
+
+/** Stable snapshot describing the current answerable frame for host UI (`useSyncExternalStore`). */
+export interface AnswerStatus {
+  readonly frameId: string;
+  /** True when the student has a valid answer and submission is not blocked by pending/editing. */
+  readonly ready: boolean;
+  /** True while a check request is pending or in flight for `frameId`. */
+  readonly pending: boolean;
+}
+
 /**
- * Enabled rule for the «Перевір» button and hotkey submit:
- * - Blocked while `pending` or `inFlight`.
- * - Requires an explicit confidence level (`confident` | `unsure` | `guessing`).
- * - For `freehand`: blocked while `isEditingText` is true; otherwise requires at least one
- *   counted student answer mark (stroke, text, line, arrow, or shape) inside the frame.
- * - For structured checks (`number`, `direction`, `choice`): requires a valid matching value
- *   (and for `number`, `numberStatus === 'valid'`).
+ * Whether the student has entered an answer that can be submitted, ignoring confidence.
+ * Blocked while `pending`, `inFlight`, or while editing text in a `freehand` frame.
  */
-export function canSubmitAnswer(ctx: SubmitCheckContext): boolean {
+export function canSubmitAnswerWithoutConfidence(ctx: SubmitCheckContext): boolean {
   if (ctx.pending || ctx.inFlight) return false;
-  if (ctx.state.confidence === null) return false;
   const { primitive, state, answerMarkCount } = ctx;
   if (primitive.check === 'freehand') {
     if (ctx.isEditingText) return false;
@@ -91,16 +107,35 @@ export function canSubmitAnswer(ctx: SubmitCheckContext): boolean {
   return primitive.options.some((o) => o.id === optionId);
 }
 
-/** Build the `onCheck` payload when `canSubmitAnswer(ctx)` is true; otherwise return `null`. */
+/**
+ * Enabled rule for the «Перевір» button and hotkey submit:
+ * - Blocked while `pending` or `inFlight`.
+ * - Requires an explicit confidence level (`confident` | `unsure` | `guessing`).
+ * - For `freehand`: blocked while `isEditingText` is true; otherwise requires at least one
+ *   counted student answer mark (stroke, text, line, arrow, or shape) inside the frame.
+ * - For structured checks (`number`, `direction`, `choice`): requires a valid matching value
+ *   (and for `number`, `numberStatus === 'valid'`).
+ */
+export function canSubmitAnswer(ctx: SubmitCheckContext): boolean {
+  if (ctx.state.confidence === null) return false;
+  return canSubmitAnswerWithoutConfidence(ctx);
+}
+
+/**
+ * Build the `onCheck` payload when submission is allowed; otherwise return `null`.
+ * Confidence stays mandatory: either `options.confidence` or `ctx.state.confidence` must be set.
+ */
 export function buildCheckPayload(
   frameId: string,
   ctx: SubmitCheckContext,
+  options?: SubmitCheckOptions,
 ): AnswerCheckPayload | null {
-  if (!canSubmitAnswer(ctx) || ctx.state.confidence === null) return null;
+  const confidence = options?.confidence ?? ctx.state.confidence;
+  if (confidence === null || !canSubmitAnswerWithoutConfidence(ctx)) return null;
   return {
     frameId,
     taskId: ctx.primitive.answer,
-    confidence: ctx.state.confidence,
+    confidence,
     answer: ctx.primitive.check === 'freehand' ? null : ctx.state.value,
   };
 }

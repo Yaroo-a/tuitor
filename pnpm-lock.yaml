@@ -330,7 +330,18 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
-  packages/data-sources: {}
+  packages/data-sources:
+    dependencies:
+      '@tutor/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@tutor/storage':
+        specifier: workspace:*
+        version: link:../storage
 
   packages/ingest:
     dependencies:
@@ -338,7 +349,11 @@ importers:
         specifier: 6.5.438
         version: 6.5.438
 
-  packages/learning: {}
+  packages/learning:
+    dependencies:
+      '@tutor/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/lesson:
     dependencies:

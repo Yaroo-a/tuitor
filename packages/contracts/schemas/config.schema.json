@@ -905,6 +905,22 @@
           "system"
         ]
       },
+      "appLanguage": {
+        "description": "Language of the interface (QUESTIONS п.37). Absent: not chosen, follows the system.",
+        "type": "string",
+        "enum": [
+          "uk",
+          "en"
+        ]
+      },
+      "tutorLanguage": {
+        "description": "Language the tutor speaks (QUESTIONS п.37). Absent: not chosen, follows the app.",
+        "type": "string",
+        "enum": [
+          "uk",
+          "en"
+        ]
+      },
       "penless": {
         "default": false,
         "description": "Mode \"without a pen\" (QUESTIONS п.34): the tutor prefers number, direction and choice tasks.",
@@ -1369,6 +1385,36 @@
           "light",
           "dark",
           "system"
+        ]
+      },
+      "appLanguage": {
+        "description": "null: back to \"not chosen\".",
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "uk",
+              "en"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "tutorLanguage": {
+        "description": "null: back to \"not chosen\".",
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "uk",
+              "en"
+            ]
+          },
+          {
+            "type": "null"
+          }
         ]
       },
       "penless": {
@@ -1857,6 +1903,47 @@
           "dark",
           "system"
         ]
+      },
+      "appLanguage": {
+        "description": "The chosen one; absent when not chosen.",
+        "type": "string",
+        "enum": [
+          "uk",
+          "en"
+        ]
+      },
+      "tutorLanguage": {
+        "description": "The chosen one; absent when not chosen.",
+        "type": "string",
+        "enum": [
+          "uk",
+          "en"
+        ]
+      },
+      "effectiveLanguages": {
+        "description": "Languages in use, defaults applied. Always sent by main.",
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "enum": [
+              "uk",
+              "en"
+            ]
+          },
+          "tutor": {
+            "type": "string",
+            "enum": [
+              "uk",
+              "en"
+            ]
+          }
+        },
+        "required": [
+          "app",
+          "tutor"
+        ],
+        "additionalProperties": false
       },
       "penless": {
         "description": "Always sent by main; absent means false.",

@@ -10,8 +10,11 @@ import type { Verdict } from '@tutor/contracts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AnswerFramesOverlay,
+  type AnswerStatus,
+  type CheckControlsMode,
   type OnCheckCallback,
   type PartialAnswerFrameLabels,
+  type SubmitCheckOptions,
   type ViewportTransform,
 } from './answer';
 import { createBoardApi, type ExtendedBoardApi } from './api';
@@ -23,7 +26,7 @@ import { createPointerTracker } from './pointer-tracker';
 import { VerdictOverlay, type PartialVerdictLabels } from './verdict';
 import { installWheelForwarder } from './wheel-forward';
 
-export { INITIAL_BOARD_DATA } from './initial-data';
+export { INITIAL_BOARD_DATA, STUDENT_DEFAULT_STROKE_COLOR } from './initial-data';
 
 export type BoardTheme = 'light' | 'dark';
 
@@ -36,9 +39,24 @@ export interface BoardHandle {
   pen: PenAddon;
   /**
    * Submit an answer frame using the same enabled rule and `onCheck` callback as «Перевір»
-   * (for host-bound hotkeys such as Ctrl/Cmd+Enter). Returns `true` if submitted.
+   * (for host-bound hotkeys such as Ctrl/Cmd+Enter or the host's chat «Check» button).
+   *
+   * Confidence is mandatory: pass `options.confidence` or choose it in the frame. In
+   * `checkControls="host"` mode, calling `submitCheck()` without `options.confidence` (including
+   * the legacy keyboard hotkey path) always returns `false` instead of submitting silently.
    */
-  submitCheck: (frameId?: string) => boolean;
+  submitCheck: (frameId?: string, options?: SubmitCheckOptions) => boolean;
+  /**
+   * Current answerable frame status without requiring confidence. Returns a stable object
+   * reference when unchanged so it works directly with `useSyncExternalStore`.
+   */
+  answerStatus: (frameId?: string) => AnswerStatus | null;
+  /** Subscribe to answer-frame state, mark, editing, pending, or scene-frame updates. */
+  subscribeAnswers: (listener: () => void) => () => void;
+  /** Clear the student's layer (undoable; tutor layer stays intact via guard). */
+  clearStudentLayer: () => number;
+  /** Set the canvas background colour (`null` or empty resets to white). */
+  setCanvasBackground: (color: string | null) => void;
   /** Display a validated contract `Verdict` over an answer frame (HTML tutor layer). */
   showVerdict: (verdict: Verdict, frameId?: string) => string;
   /** Remove any verdict overlay displayed for an answer frame. */
@@ -54,6 +72,24 @@ export interface BoardProps {
   className?: string;
   /** Extra UI rendered top-right (lesson controls). */
   renderTopRightUI?: () => ReactNode;
+  /**
+   * Optional compact control rendered top-left in the toolbar row (e.g. «Кейс 3/6 ▾», ~44 px high).
+   * The wrapper keeps `pointer-events: none` so pen strokes reach the canvas around the control;
+   * expanded menus/popovers should be positioned absolutely by the host.
+   */
+  renderTopLeft?: (() => ReactNode) | undefined;
+  /**
+   * Whether Excalidraw's hamburger menu trigger is shown (default `true`). When `false`, the
+   * trigger and its empty container are hidden and unfocusable in desktop and mobile layouts;
+   * `<BoardMainMenu />` stays mounted so Excalidraw never falls back to external default items.
+   */
+  showMenu?: boolean | undefined;
+  /**
+   * Where confidence radios and the «Перевір» button live (default `'frame'`). With `'host'`,
+   * the answer frame omits them and frees the footer space; number, direction, and choice inputs
+   * stay in the frame.
+   */
+  checkControls?: CheckControlsMode | undefined;
   /** Called when the student submits an answer frame (button or `handle.submitCheck`). */
   onCheck?: OnCheckCallback | undefined;
   /** Host-controlled pending state while a check request is in flight (prevents double submit). */
@@ -120,6 +156,9 @@ export function Board({
   langCode = 'uk-UA',
   className,
   renderTopRightUI,
+  renderTopLeft,
+  showMenu = true,
+  checkControls = 'frame',
   onCheck,
   pending = false,
   labels,
@@ -127,6 +166,7 @@ export function Board({
 }: BoardProps) {
   const systemThemeValue = useSystemTheme();
   const effectiveTheme = theme ?? systemThemeValue;
+  const hasTopLeft = Boolean(renderTopLeft);
   const [excalidraw, setExcalidraw] = useState<ExcalidrawImperativeAPI | null>(null);
   const [activeController, setActiveController] = useState<BoardController | null>(null);
   const [viewport, setViewport] = useState<ViewportTransform>(INITIAL_VIEWPORT);
@@ -140,6 +180,8 @@ export function Board({
   onCheckRef.current = onCheck;
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
+  const checkControlsRef = useRef<CheckControlsMode>(checkControls);
+  checkControlsRef.current = checkControls;
 
   // Measured from the DOM: Excalidraw's own `offsetLeft` lags behind a layout change.
   const measureOffset = () => {
@@ -153,6 +195,10 @@ export function Board({
   useEffect(() => {
     controller.current?.setCheckPending(pending);
   }, [pending]);
+
+  useEffect(() => {
+    controller.current?.syncInsets();
+  }, [hasTopLeft]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -187,7 +233,16 @@ export function Board({
       controller.current = c;
       c.setCheckPending(pendingRef.current);
       c.sync();
-      const submitCheck = (frameId?: string) => c.submitCheck(frameId, onCheckRef.current);
+      const submitCheck = (frameId?: string, options?: SubmitCheckOptions) => {
+        if (checkControlsRef.current === 'host' && options?.confidence === undefined) {
+          return false;
+        }
+        return c.submitCheck(frameId, onCheckRef.current, options);
+      };
+      const answerStatus = (frameId?: string) => c.answerStatus(frameId);
+      const subscribeAnswers = (listener: () => void) => c.subscribeAnswers(listener);
+      const clearStudentLayer = () => c.clearStudentLayer();
+      const setCanvasBackground = (color: string | null) => c.setCanvasBackground(color);
       const showVerdict = (verdict: Verdict, frameId?: string) => c.showVerdict(verdict, frameId);
       const clearVerdict = (frameId: string) => c.clearVerdict(frameId);
       handle.current = {
@@ -196,6 +251,10 @@ export function Board({
         excalidraw,
         pen,
         submitCheck,
+        answerStatus,
+        subscribeAnswers,
+        clearStudentLayer,
+        setCanvasBackground,
         showVerdict,
         clearVerdict,
       };
@@ -296,6 +355,9 @@ export function Board({
       ref={containerRef}
       className={['tutor-board', className].filter(Boolean).join(' ')}
       data-theme={effectiveTheme}
+      data-show-menu={showMenu ? 'true' : 'false'}
+      data-has-top-left={hasTopLeft ? 'true' : 'false'}
+      data-check-controls={checkControls}
     >
       <Excalidraw
         excalidrawAPI={setExcalidraw}
@@ -319,6 +381,13 @@ export function Board({
       >
         <BoardMainMenu />
       </Excalidraw>
+      {renderTopLeft && (
+        <div className="tutor-board-top-left">
+          <div className="tutor-board-top-left-inner" data-tutor-interactive="true">
+            {renderTopLeft()}
+          </div>
+        </div>
+      )}
       {activeController && (
         <AnswerFramesOverlay
           controller={activeController}
@@ -326,6 +395,7 @@ export function Board({
           offset={offset}
           onCheck={onCheck}
           labels={labels}
+          checkControls={checkControls}
         />
       )}
       {activeController && (

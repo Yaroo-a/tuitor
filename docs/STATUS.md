@@ -65,8 +65,8 @@
 | CONTRACT-13 | Hint request | architect | M2 | S | CONTRACT-10 | done | tuitor#38 |
 | CONTRACT-14 | Moodle connection channels | architect | M2 | S | CONTRACT-11, INGEST-02 | todo |  |
 | CONTRACT-15 | Language settings | architect | M2 | S | CONTRACT-10 | done | tuitor#44 |
-| CONTRACT-16 | Tool identity of agy 1.6 | architect | M1 | S | CONTRACT-15 | in-progress | agy 1.6 permission format |
-| SHELL-14 | Window size with enlarged text | architect | M1 | S | SHELL-13 | todo |  |
+| CONTRACT-16 | Tool identity of agy 1.6 | architect | M1 | S | CONTRACT-15 | review | tuitor#53 |
+| SHELL-14 | Window size with enlarged text | architect | M1 | S | SHELL-13 | in-progress |  |
 | SHELL-15 | Tutor language in lessons | architect | M2 | S | LESSON-11, SHELL-14 | todo |  |
 | CONTRACT-17 | Contracts for the approved design | architect | M2 | M | CONTRACT-15, SHELL-13 | in-progress | Antigravity |
 | CONTRACT-18 | Experience contracts | architect | M2 | S | CONTRACT-17 | todo |  |

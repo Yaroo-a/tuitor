@@ -473,6 +473,28 @@ describe('materials and removing a source', () => {
     expect(readdirSync(join(libraryPath, id, 'slides')).sort()).toEqual(['both.pdf', 'own.pdf']);
   });
 
+  it.each(['keep', 'delete'] as const)(
+    '%s forgets everything recorded for the removed source only',
+    async (files) => {
+      const { t, id, first, second } = await withMaterials();
+      const db = t.storage.db;
+      for (const sourceId of [first, second]) {
+        db.prepare('INSERT INTO source_state (course_id, source_id) VALUES (?, ?)').run(
+          id,
+          sourceId,
+        );
+        db.prepare(
+          "INSERT INTO sync_state (course_id, source_id, source_kind, external_key) VALUES (?, ?, 'local_index', 'k')",
+        ).run(id, sourceId);
+      }
+      await t.call('source:remove', { courseId: id, sourceId: first, files });
+      for (const table of ['source_state', 'sync_state', 'material_sources']) {
+        const left = db.prepare(`SELECT source_id FROM ${table}`).pluck().all();
+        expect(left, table).toEqual([second]);
+      }
+    },
+  );
+
   it('delete removes only the copies no other source brought, never the originals', async () => {
     const { t, id, first } = await withMaterials();
     await t.call('source:remove', { courseId: id, sourceId: first, files: 'delete' });

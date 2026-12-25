@@ -951,6 +951,35 @@ const rt = {
       rel: { x: relX, y: relY, w: relW, h: relH },
     };
   },
+  /** Add a free-canvas transparent rectangle wrapping completely around a frame. */
+  addTransparentRectAroundFrame: (frameId: string) => {
+    const fr = H()
+      .excalidraw.getSceneElements()
+      .find((e) => e.id === frameId && e.type === 'frame');
+    if (!fr) throw new Error(`frame not found: ${frameId}`);
+    const pad = 40;
+    const built = convertToExcalidrawElements(
+      [
+        {
+          type: 'rectangle',
+          x: fr.x - pad,
+          y: fr.y - pad,
+          width: fr.width + pad * 2,
+          height: fr.height + pad * 2,
+          strokeColor: '#1e1e1e',
+          backgroundColor: 'transparent',
+        },
+      ],
+      { regenerateIds: true },
+    );
+    const raw = built[0];
+    if (!raw) throw new Error('failed to build transparent rectangle');
+    const next: ExcalidrawElement = { ...raw, frameId: null, locked: false };
+    H().excalidraw.updateScene({
+      elements: [...H().excalidraw.getSceneElementsIncludingDeleted(), next],
+    });
+    return { id: next.id, type: next.type };
+  },
   focusElement: (selector: string) => document.querySelector<HTMLElement>(selector)?.focus(),
   /** Widget overlay vs its scene frame, and every scroll offset that could shift it. */
   overlayAlignment: (frameId: string) => {

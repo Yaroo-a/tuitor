@@ -1,6 +1,17 @@
 // Incremental index of student answer marks per answer frame (BOARD-06, BOARD-16). Excalidraw
 // calls `onChange` on every pointer move, so geometry/content is recomputed only for marks whose
 // version changed; the rest costs one map lookup per element. Pure: no DOM, no Excalidraw imports.
+//
+// Bound text (`containerId`, including arrow labels):
+// Each entry stores `rawIn` (frames where the element itself is non-excluded, visible, and
+// overlaps/enters the frame) and `countedIn` (frames where it actually contributes +1 to `counts`).
+// A reverse map `boundByContainer: containerId → Set<textId>` tracks live bound text elements.
+// For non-bound elements `countedIn === rawIn`. For bound text, `countedIn` keeps only frames in
+// `rawIn` where its container is NOT in `entries` with that frame in `rawIn`. During `update()`,
+// any changed/deleted container or changed/added bound text marks only the affected bound text ids
+// dirty, and those ids are reconciled once after the loop and deletion pass. That handles any
+// update order (container first, text first, or both together) and adds zero work on pointer moves
+// for unrelated elements.
 import { isTutor } from '../tutor/guard';
 import {
   STUDENT_ANSWER_ELEMENT_TYPES,
@@ -10,21 +21,38 @@ import {
   type SceneElementBounds,
 } from './geometry';
 
+export interface RoundnessLike {
+  readonly type: number;
+  readonly value?: number | undefined;
+}
+
 export interface InkElement extends SceneElementBounds {
   readonly version?: number | undefined;
   readonly versionNonce?: number | undefined;
-  readonly strokeColor?: string | undefined;
-  readonly backgroundColor?: string | undefined;
   readonly fillStyle?: string | undefined;
   readonly strokeWidth?: number | undefined;
   readonly strokeStyle?: string | undefined;
+  readonly roughness?: number | undefined;
+  readonly roundness?: RoundnessLike | null | undefined;
+  readonly startArrowhead?: string | null | undefined;
+  readonly endArrowhead?: string | null | undefined;
+  readonly elbowed?: boolean | undefined;
+  readonly pressures?: readonly number[] | undefined;
+  readonly simulatePressure?: boolean | undefined;
+  readonly fontSize?: number | undefined;
+  readonly fontFamily?: number | undefined;
+  readonly textAlign?: string | undefined;
+  readonly verticalAlign?: string | undefined;
 }
 
 interface Entry {
+  type: string;
   version: number;
   versionNonce: number;
-  // Excalidraw mutates elements in place but replaces `points` when a stroke/line/arrow changes.
+  // Excalidraw mutates elements in place but replaces `points`/`pressures` when geometry changes.
   points: InkElement['points'];
+  pressures: InkElement['pressures'];
+  simulatePressure: boolean | undefined;
   x: number;
   y: number;
   width: number;
@@ -38,10 +66,20 @@ interface Entry {
   fillStyle: string | undefined;
   strokeWidth: number | undefined;
   strokeStyle: string | undefined;
-  /** Answer frames where this element counts toward the freehand answer count. */
+  roughness: number | undefined;
+  opacity: number | undefined;
+  roundness: RoundnessLike | null | undefined;
+  startArrowhead: string | null | undefined;
+  endArrowhead: string | null | undefined;
+  elbowed: boolean | undefined;
+  fontSize: number | undefined;
+  fontFamily: number | undefined;
+  textAlign: string | undefined;
+  verticalAlign: string | undefined;
+  /** Answer frames where this element is visible and non-excluded (used for stale tracking). */
+  rawIn: readonly string[];
+  /** Answer frames where this element currently contributes +1 to `counts`. */
   countedIn: readonly string[];
-  /** Answer frames affected when this element changes (includes bound text). */
-  touchedIn: readonly string[];
   seen: number;
 }
 
@@ -55,7 +93,7 @@ export interface InkUpdate {
   readonly touched: readonly string[];
   /**
    * Answer frames that lost a non-excluded mark (or bound text content) because the element's own
-   * geometry/content changed or it was deleted/undone since the previous update. Frame
+   * geometry/content/visibility changed or it was deleted/undone since the previous update. Frame
    * moves/resizes and exclusion updates never report `erased`.
    */
   readonly erased: readonly string[];
@@ -69,6 +107,7 @@ export class InkIndex {
   /** Elements whose frame membership was computed (tests and benchmarks). */
   recomputed = 0;
   private readonly entries = new Map<string, Entry>();
+  private readonly boundByContainer = new Map<string, Set<string>>();
   private readonly counts = new Map<string, number>();
   private frames: readonly FrameBounds[] = [];
   private framesKey = '';
@@ -92,7 +131,9 @@ export class InkIndex {
     const generation = ++this.generation;
     const touched: string[] = [];
     const erasedSet = new Set<string>();
+    let dirtyBound: Set<string> | null = null;
     let present = 0;
+
     for (const el of elements) {
       if (el.isDeleted || isTutor(el) || !STUDENT_ANSWER_ELEMENT_TYPES.has(el.type)) continue;
       present++;
@@ -105,58 +146,89 @@ export class InkIndex {
         if (sameVersion && !framesChanged) continue;
         prev.version = version;
         prev.versionNonce = versionNonce;
-        const sameContent =
-          prev.points === el.points &&
-          prev.x === el.x &&
-          prev.y === el.y &&
-          prev.width === el.width &&
-          prev.height === el.height &&
-          prev.angle === (el.angle ?? 0) &&
-          prev.frameId === el.frameId &&
-          prev.text === el.text &&
-          prev.containerId === el.containerId &&
-          prev.strokeColor === el.strokeColor &&
-          prev.backgroundColor === el.backgroundColor &&
-          prev.fillStyle === el.fillStyle &&
-          prev.strokeWidth === el.strokeWidth &&
-          prev.strokeStyle === el.strokeStyle;
+        const sameContent = hasSameContent(prev, el);
         if (sameContent && !framesChanged) continue;
-        const { countedIn, touchedIn } = this.classify(el, excludedElementIds);
+        const rawIn = this.classify(el, excludedElementIds);
+        const rawChanged = !sameFrameList(prev.rawIn, rawIn);
         if (!sameContent) {
-          for (const id of prev.touchedIn) {
-            if (!touchedIn.includes(id)) erasedSet.add(id);
+          for (const id of prev.rawIn) {
+            if (!rawIn.includes(id)) erasedSet.add(id);
           }
+          touched.push(...rawIn);
         }
-        this.move(prev.countedIn, countedIn);
-        prev.countedIn = countedIn;
-        prev.touchedIn = touchedIn;
+        const prevBound = isBoundEntry(prev);
+        const nextBound = isBoundText(el);
+        const containerChanged = prevBound !== nextBound || prev.containerId !== el.containerId;
+        if (containerChanged) {
+          if (prevBound) this.unlinkBound(el.id, prev.containerId);
+          if (nextBound) this.linkBound(el.id, el.containerId);
+        }
+        prev.rawIn = rawIn;
         if (!sameContent) {
-          touched.push(...touchedIn);
           Object.assign(prev, contentOf(el));
+        }
+        if (nextBound) {
+          if (rawChanged || containerChanged || framesChanged) {
+            dirtyBound = addDirty(dirtyBound, el.id);
+          }
+        } else {
+          this.move(prev.countedIn, rawIn);
+          prev.countedIn = rawIn;
+          if (rawChanged || framesChanged) {
+            dirtyBound = this.markBoundDirty(dirtyBound, el.id);
+          }
         }
         continue;
       }
-      const { countedIn, touchedIn } = this.classify(el, excludedElementIds);
-      this.move(NONE, countedIn);
-      touched.push(...touchedIn);
-      this.entries.set(el.id, {
+
+      const rawIn = this.classify(el, excludedElementIds);
+      const bound = isBoundText(el);
+      touched.push(...rawIn);
+      const entry: Entry = {
         ...contentOf(el),
         version,
         versionNonce,
-        countedIn,
-        touchedIn,
+        rawIn,
+        countedIn: bound ? NONE : rawIn,
         seen: generation,
-      });
+      };
+      this.entries.set(el.id, entry);
+      if (bound) {
+        this.linkBound(el.id, el.containerId);
+        if (rawIn.length > 0) dirtyBound = addDirty(dirtyBound, el.id);
+      } else {
+        this.move(NONE, rawIn);
+        if (rawIn.length > 0) dirtyBound = this.markBoundDirty(dirtyBound, el.id);
+      }
     }
+
     // Erased, undone or removed marks.
     if (this.entries.size !== present) {
       for (const [id, entry] of this.entries) {
         if (entry.seen === generation) continue;
-        for (const frameId of entry.touchedIn) erasedSet.add(frameId);
+        for (const frameId of entry.rawIn) erasedSet.add(frameId);
         this.move(entry.countedIn, NONE);
+        if (isBoundEntry(entry)) {
+          this.unlinkBound(id, entry.containerId);
+        } else if (entry.rawIn.length > 0) {
+          dirtyBound = this.markBoundDirty(dirtyBound, id);
+        }
         this.entries.delete(id);
       }
     }
+
+    if (dirtyBound !== null) {
+      for (const boundId of dirtyBound) {
+        const entry = this.entries.get(boundId);
+        if (!entry || !isBoundEntry(entry)) continue;
+        const nextCountedIn = this.computeBoundCountedIn(entry);
+        if (!sameFrameList(entry.countedIn, nextCountedIn)) {
+          this.move(entry.countedIn, nextCountedIn);
+          entry.countedIn = nextCountedIn;
+        }
+      }
+    }
+
     let changed = before.size !== this.counts.size;
     if (!changed) {
       for (const [id, n] of this.counts) {
@@ -191,21 +263,60 @@ export class InkIndex {
   private classify(
     el: InkElement,
     excludedElementIds?: ReadonlyMap<string, ReadonlySet<string>>,
-  ): { countedIn: readonly string[]; touchedIn: readonly string[] } {
-    const bound = isBoundText(el);
-    let countedIn: string[] | null = null;
-    let touchedIn: string[] | null = null;
+  ): readonly string[] {
+    let rawIn: string[] | null = null;
     for (const frame of this.frames) {
       if (excludedElementIds?.get(frame.id)?.has(el.id)) continue;
       if (!isStudentAnswerContentInFrame(el, frame)) continue;
-      if (!bound) {
-        (countedIn ??= []).push(frame.id);
-        touchedIn = countedIn;
-      } else {
-        (touchedIn ??= []).push(frame.id);
+      (rawIn ??= []).push(frame.id);
+    }
+    return rawIn ?? NONE;
+  }
+
+  private linkBound(textId: string, containerId: string | null | undefined): void {
+    if (containerId === null || containerId === undefined) return;
+    let set = this.boundByContainer.get(containerId);
+    if (!set) {
+      set = new Set<string>();
+      this.boundByContainer.set(containerId, set);
+    }
+    set.add(textId);
+  }
+
+  private unlinkBound(textId: string, containerId: string | null | undefined): void {
+    if (containerId === null || containerId === undefined) return;
+    const set = this.boundByContainer.get(containerId);
+    if (!set) return;
+    set.delete(textId);
+    if (set.size === 0) this.boundByContainer.delete(containerId);
+  }
+
+  private markBoundDirty(dirty: Set<string> | null, containerId: string): Set<string> | null {
+    const set = this.boundByContainer.get(containerId);
+    if (!set) return dirty;
+    const target = dirty ?? new Set<string>();
+    for (const boundId of set) target.add(boundId);
+    return target;
+  }
+
+  private computeBoundCountedIn(entry: Entry): readonly string[] {
+    if (entry.rawIn.length === 0) return NONE;
+    const containerId = entry.containerId;
+    if (containerId === null || containerId === undefined) return entry.rawIn;
+    const container = this.entries.get(containerId);
+    if (!container || container.rawIn.length === 0) return entry.rawIn;
+    let filtered: string[] | null = null;
+    for (let i = 0; i < entry.rawIn.length; i++) {
+      const frameId = entry.rawIn[i];
+      if (frameId === undefined) continue;
+      if (container.rawIn.includes(frameId)) {
+        if (filtered === null) filtered = entry.rawIn.slice(0, i);
+      } else if (filtered !== null) {
+        filtered.push(frameId);
       }
     }
-    return { countedIn: countedIn ?? NONE, touchedIn: touchedIn ?? NONE };
+    if (filtered === null) return entry.rawIn;
+    return filtered.length > 0 ? filtered : NONE;
   }
 
   private move(from: readonly string[], to: readonly string[]): void {
@@ -218,9 +329,78 @@ export class InkIndex {
   }
 }
 
+function isBoundEntry(entry: Entry): boolean {
+  return entry.type === 'text' && entry.containerId !== null && entry.containerId !== undefined;
+}
+
+function addDirty(dirty: Set<string> | null, id: string): Set<string> {
+  const target = dirty ?? new Set<string>();
+  target.add(id);
+  return target;
+}
+
+function sameFrameList(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function sameRoundness(
+  a: RoundnessLike | null | undefined,
+  b: RoundnessLike | null | undefined,
+): boolean {
+  if (a === b) return true;
+  if (a === null || a === undefined) return b === null || b === undefined;
+  if (b === null || b === undefined) return false;
+  return a.type === b.type && a.value === b.value;
+}
+
+function cloneRoundness(r: RoundnessLike | null | undefined): RoundnessLike | null | undefined {
+  if (r === null || r === undefined) return r;
+  return r.value === undefined ? { type: r.type } : { type: r.type, value: r.value };
+}
+
+function hasSameContent(prev: Entry, el: InkElement): boolean {
+  return (
+    prev.type === el.type &&
+    prev.points === el.points &&
+    prev.pressures === el.pressures &&
+    prev.simulatePressure === el.simulatePressure &&
+    prev.x === el.x &&
+    prev.y === el.y &&
+    prev.width === el.width &&
+    prev.height === el.height &&
+    prev.angle === (el.angle ?? 0) &&
+    prev.frameId === el.frameId &&
+    prev.text === el.text &&
+    prev.containerId === el.containerId &&
+    prev.strokeColor === el.strokeColor &&
+    prev.backgroundColor === el.backgroundColor &&
+    prev.fillStyle === el.fillStyle &&
+    prev.strokeWidth === el.strokeWidth &&
+    prev.strokeStyle === el.strokeStyle &&
+    prev.roughness === el.roughness &&
+    (prev.opacity ?? 100) === (el.opacity ?? 100) &&
+    sameRoundness(prev.roundness, el.roundness) &&
+    prev.startArrowhead === el.startArrowhead &&
+    prev.endArrowhead === el.endArrowhead &&
+    prev.elbowed === el.elbowed &&
+    prev.fontSize === el.fontSize &&
+    prev.fontFamily === el.fontFamily &&
+    prev.textAlign === el.textAlign &&
+    prev.verticalAlign === el.verticalAlign
+  );
+}
+
 function contentOf(el: InkElement) {
   return {
+    type: el.type,
     points: el.points,
+    pressures: el.pressures,
+    simulatePressure: el.simulatePressure,
     x: el.x,
     y: el.y,
     width: el.width,
@@ -234,5 +414,15 @@ function contentOf(el: InkElement) {
     fillStyle: el.fillStyle,
     strokeWidth: el.strokeWidth,
     strokeStyle: el.strokeStyle,
+    roughness: el.roughness,
+    opacity: el.opacity,
+    roundness: cloneRoundness(el.roundness),
+    startArrowhead: el.startArrowhead,
+    endArrowhead: el.endArrowhead,
+    elbowed: el.elbowed,
+    fontSize: el.fontSize,
+    fontFamily: el.fontFamily,
+    textAlign: el.textAlign,
+    verticalAlign: el.verticalAlign,
   };
 }

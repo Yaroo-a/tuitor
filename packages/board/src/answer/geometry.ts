@@ -37,6 +37,10 @@ export interface SceneElementBounds {
   readonly text?: string | undefined;
   /** Container element id for bound `text` elements (`null`/`undefined` for standalone text). */
   readonly containerId?: string | null | undefined;
+  readonly strokeColor?: string | undefined;
+  readonly backgroundColor?: string | undefined;
+  /** Element opacity 0..100 (`undefined` counts as 100). */
+  readonly opacity?: number | undefined;
   readonly customData?: Record<string, unknown> | undefined;
 }
 
@@ -66,6 +70,51 @@ function isZeroSizeLinear(
     if (p && (p[0] !== first[0] || p[1] !== first[1])) return false;
   }
   return true;
+}
+
+const ELLIPSE_SEGMENTS = 32;
+
+/** True when `type` is a closed geometric shape (`rectangle`, `ellipse`, `diamond`). */
+export function isClosedShapeType(type: string): boolean {
+  return type === 'rectangle' || type === 'ellipse' || type === 'diamond';
+}
+
+/** True when an element has visible opacity (`undefined` counts as 100). */
+function hasVisibleOpacity(el: Pick<SceneElementBounds, 'opacity'>): boolean {
+  return (el.opacity ?? 100) > 0;
+}
+
+/**
+ * True when a CSS colour string is non-empty and not transparent (also rejects 8-digit `#rrggbb00`
+ * and 4-digit `#rgb0` hex colours with zero alpha).
+ */
+function isOpaqueColor(color: string): boolean {
+  const len = color.length;
+  if (len === 0 || color === 'transparent') return false;
+  if (len === 7 && color.charCodeAt(0) === 35 /* # */) return true;
+  const trimmed = color.trim().toLowerCase();
+  if (trimmed.length === 0 || trimmed === 'transparent') return false;
+  if (trimmed.charCodeAt(0) === 35 /* # */) {
+    if (trimmed.length === 9 && trimmed.charCodeAt(7) === 48 && trimmed.charCodeAt(8) === 48) {
+      return false;
+    }
+    if (trimmed.length === 5 && trimmed.charCodeAt(4) === 48) return false;
+  }
+  return true;
+}
+
+/** True when an element's stroke is visible (`undefined` opacity/colour count as visible). */
+export function isStrokeVisible(el: Pick<SceneElementBounds, 'opacity' | 'strokeColor'>): boolean {
+  if (!hasVisibleOpacity(el)) return false;
+  return el.strokeColor === undefined || isOpaqueColor(el.strokeColor);
+}
+
+/** True when an element has a visible fill (`undefined` background means no fill). */
+export function isFillVisible(
+  el: Pick<SceneElementBounds, 'opacity' | 'backgroundColor'>,
+): boolean {
+  if (!hasVisibleOpacity(el)) return false;
+  return el.backgroundColor !== undefined && isOpaqueColor(el.backgroundColor);
 }
 
 /** True when a `text` element is bound inside a container shape or linear element. */
@@ -254,15 +303,185 @@ function segmentCrossesRect(
   return !((a > 0 && b > 0 && c > 0 && d > 0) || (a < 0 && b < 0 && c < 0 && d < 0));
 }
 
+function edgeOrEndpointsInRect(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number,
+): boolean {
+  if (ax >= left && ax <= right && ay >= top && ay <= bottom) return true;
+  if (bx >= left && bx <= right && by >= top && by <= bottom) return true;
+  return segmentCrossesRect(ax, ay, bx, by, left, top, right, bottom);
+}
+
 /**
- * Whether an element is an eligible student answer mark inside `frame`, ignoring `containerId`.
- * Used by the index so edits to bound text inside a container still mark verdicts stale while
- * the container itself is counted once.
+ * True when the closed outline of a `rectangle`, `diamond`, or `ellipse` (32 segments) crosses
+ * or lies inside `frame`, respecting rotation (`angle`) around the shape center. Allocation-free.
+ */
+export function closedShapeOutlineInRect(
+  el: Pick<SceneElementBounds, 'type' | 'x' | 'y' | 'width' | 'height' | 'angle'>,
+  frame: Pick<FrameBounds, 'x' | 'y' | 'width' | 'height'>,
+): boolean {
+  const w = Math.abs(el.width);
+  const h = Math.abs(el.height);
+  if (w === 0 || h === 0) return false;
+  const hw = w / 2;
+  const hh = h / 2;
+  const cx = (el.width >= 0 ? el.x : el.x + el.width) + hw;
+  const cy = (el.height >= 0 ? el.y : el.y + el.height) + hh;
+  const left = frame.x;
+  const top = frame.y;
+  const right = frame.x + frame.width;
+  const bottom = frame.y + frame.height;
+  const angle = el.angle ?? 0;
+
+  if (angle === 0 && (cx + hw < left || cx - hw > right || cy + hh < top || cy - hh > bottom)) {
+    return false;
+  }
+
+  const cos = angle === 0 ? 1 : Math.cos(angle);
+  const sin = angle === 0 ? 0 : Math.sin(angle);
+  const wx = (lx: number, ly: number) => cx + lx * cos - ly * sin;
+  const wy = (lx: number, ly: number) => cy + lx * sin + ly * cos;
+
+  if (el.type === 'rectangle') {
+    const x0 = wx(-hw, -hh);
+    const y0 = wy(-hw, -hh);
+    const x1 = wx(hw, -hh);
+    const y1 = wy(hw, -hh);
+    const x2 = wx(hw, hh);
+    const y2 = wy(hw, hh);
+    const x3 = wx(-hw, hh);
+    const y3 = wy(-hw, hh);
+    return (
+      edgeOrEndpointsInRect(x0, y0, x1, y1, left, top, right, bottom) ||
+      edgeOrEndpointsInRect(x1, y1, x2, y2, left, top, right, bottom) ||
+      edgeOrEndpointsInRect(x2, y2, x3, y3, left, top, right, bottom) ||
+      edgeOrEndpointsInRect(x3, y3, x0, y0, left, top, right, bottom)
+    );
+  }
+
+  if (el.type === 'diamond') {
+    const x0 = wx(0, -hh);
+    const y0 = wy(0, -hh);
+    const x1 = wx(hw, 0);
+    const y1 = wy(hw, 0);
+    const x2 = wx(0, hh);
+    const y2 = wy(0, hh);
+    const x3 = wx(-hw, 0);
+    const y3 = wy(-hw, 0);
+    return (
+      edgeOrEndpointsInRect(x0, y0, x1, y1, left, top, right, bottom) ||
+      edgeOrEndpointsInRect(x1, y1, x2, y2, left, top, right, bottom) ||
+      edgeOrEndpointsInRect(x2, y2, x3, y3, left, top, right, bottom) ||
+      edgeOrEndpointsInRect(x3, y3, x0, y0, left, top, right, bottom)
+    );
+  }
+
+  const firstX = wx(hw, 0);
+  const firstY = wy(hw, 0);
+  let prevX = firstX;
+  let prevY = firstY;
+  for (let i = 1; i <= ELLIPSE_SEGMENTS; i++) {
+    let bx: number;
+    let by: number;
+    if (i === ELLIPSE_SEGMENTS) {
+      bx = firstX;
+      by = firstY;
+    } else {
+      const t = (i * 2 * Math.PI) / ELLIPSE_SEGMENTS;
+      const lx = hw * Math.cos(t);
+      const ly = hh * Math.sin(t);
+      bx = wx(lx, ly);
+      by = wy(lx, ly);
+    }
+    if (edgeOrEndpointsInRect(prevX, prevY, bx, by, left, top, right, bottom)) return true;
+    prevX = bx;
+    prevY = by;
+  }
+  return false;
+}
+
+function pointInClosedShape(
+  type: string,
+  px: number,
+  py: number,
+  cx: number,
+  cy: number,
+  hw: number,
+  hh: number,
+  cos: number,
+  sin: number,
+): boolean {
+  const dx = px - cx;
+  const dy = py - cy;
+  const lx = dx * cos + dy * sin;
+  const ly = -dx * sin + dy * cos;
+  if (type === 'rectangle') {
+    return Math.abs(lx) <= hw && Math.abs(ly) <= hh;
+  }
+  if (type === 'diamond') {
+    return Math.abs(lx) / hw + Math.abs(ly) / hh <= 1;
+  }
+  const nx = lx / hw;
+  const ny = ly / hh;
+  return nx * nx + ny * ny <= 1;
+}
+
+function frameHitsClosedShapeInterior(
+  el: Pick<SceneElementBounds, 'type' | 'x' | 'y' | 'width' | 'height' | 'angle'>,
+  frame: Pick<FrameBounds, 'x' | 'y' | 'width' | 'height'>,
+): boolean {
+  const w = Math.abs(el.width);
+  const h = Math.abs(el.height);
+  if (w === 0 || h === 0) return false;
+  const hw = w / 2;
+  const hh = h / 2;
+  const cx = (el.width >= 0 ? el.x : el.x + el.width) + hw;
+  const cy = (el.height >= 0 ? el.y : el.y + el.height) + hh;
+  const left = frame.x;
+  const top = frame.y;
+  const right = frame.x + frame.width;
+  const bottom = frame.y + frame.height;
+  const angle = el.angle ?? 0;
+  if (angle === 0 && (cx + hw < left || cx - hw > right || cy + hh < top || cy - hh > bottom)) {
+    return false;
+  }
+  const cos = angle === 0 ? 1 : Math.cos(angle);
+  const sin = angle === 0 ? 0 : Math.sin(angle);
+  const fcx = (left + right) / 2;
+  const fcy = (top + bottom) / 2;
+  return (
+    pointInClosedShape(el.type, fcx, fcy, cx, cy, hw, hh, cos, sin) ||
+    pointInClosedShape(el.type, left, top, cx, cy, hw, hh, cos, sin) ||
+    pointInClosedShape(el.type, right, top, cx, cy, hw, hh, cos, sin) ||
+    pointInClosedShape(el.type, right, bottom, cx, cy, hw, hh, cos, sin) ||
+    pointInClosedShape(el.type, left, bottom, cx, cy, hw, hh, cos, sin)
+  );
+}
+
+/**
+ * Whether an element is a visibly rendered student answer mark inside `frame`, ignoring
+ * `containerId`. Used by `InkIndex` so both container deduplication/fallback and stale tracking
+ * for bound text stay exact.
  */
 export function isStudentAnswerContentInFrame(el: SceneElementBounds, frame: FrameBounds): boolean {
   if (el.isDeleted || !STUDENT_ANSWER_ELEMENT_TYPES.has(el.type) || isTutor(el)) return false;
   // An element bound to another frame is excluded from this frame's PNG as well.
   if (el.frameId !== null && el.frameId !== frame.id) return false;
+  if (isClosedShapeType(el.type)) {
+    const strokeVisible = isStrokeVisible(el);
+    const fillVisible = isFillVisible(el);
+    if (!strokeVisible && !fillVisible) return false;
+    if (el.width === 0 || el.height === 0) return false;
+    if (closedShapeOutlineInRect(el, frame)) return true;
+    return fillVisible && frameHitsClosedShapeInterior(el, frame);
+  }
+  if (!isStrokeVisible(el)) return false;
   if (el.type === 'text') {
     if ((el.text ?? '').trim().length === 0) return false;
     return bboxOverlapsRect(el, frame);
@@ -270,20 +489,16 @@ export function isStudentAnswerContentInFrame(el: SceneElementBounds, frame: Fra
   if (el.type === 'freedraw') {
     return strokeInkInRect(el, frame);
   }
-  if (el.type === 'line' || el.type === 'arrow') {
-    if (isZeroSizeLinear(el)) return false;
-    return strokeInkInRect(el, frame);
-  }
-  // Closed shapes: rectangle, ellipse, diamond.
-  if (el.width === 0 || el.height === 0) return false;
-  return bboxOverlapsRect(el, frame);
+  // line or arrow
+  if (isZeroSizeLinear(el)) return false;
+  return strokeInkInRect(el, frame);
 }
 
 /**
- * Whether an element counts as a student answer mark inside `frame` (used for the `freehand`
- * check enabled rule). Bound text is not counted separately because its container represents the
- * visible content once. Stricter than `isElementInFrameSnapshot`: strokes, lines, and arrows
- * need real ink inside the frame, not only an overlapping bounding box.
+ * Single-element predicate for whether an element counts as a student answer mark inside `frame`.
+ * Bound text is excluded here because this helper cannot see whether its container is already
+ * counted; `InkIndex` handles the fallback rule (count visible bound text when its container is
+ * not counted in the same frame).
  */
 export function isStudentAnswerMarkInFrame(el: SceneElementBounds, frame: FrameBounds): boolean {
   if (isBoundText(el)) return false;

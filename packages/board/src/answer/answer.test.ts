@@ -6,16 +6,19 @@ import {
   buildCheckPayload,
   buildNumberAnswerValue,
   canSubmitAnswer,
+  closedShapeOutlineInRect,
   createEmptyAnswerState,
   isElementInFrameSnapshot,
+  isFillVisible,
+  isStrokeVisible,
   isStudentAnswerContentInFrame,
   isStudentAnswerMarkInFrame,
   isStudentStrokeInFrame,
   parseAnswerNumber,
-  strokeInkInRect,
   reconcileAnswerStates,
   resolveAnswerFrameLabels,
   sceneRectToContainerRect,
+  strokeInkInRect,
   type AnswerFrameState,
 } from './index';
 
@@ -700,6 +703,235 @@ describe('frame isolation and viewport geometry', () => {
         { scrollX: -20, scrollY: 10, zoom: 1.5 },
       ),
     ).toEqual({ x: 120, y: 315, w: 600, h: 450 });
+  });
+});
+
+describe('visibility and closed-shape geometry (BOARD-16)', () => {
+  const frame = { id: 'target', x: 100, y: 100, width: 200, height: 100 };
+
+  it('checks opacity and colour visibility (undefined stroke/opacity count as visible, undefined fill does not)', () => {
+    expect(isStrokeVisible({})).toBe(true);
+    expect(isStrokeVisible({ opacity: 100, strokeColor: '#1e1e1e' })).toBe(true);
+    expect(isStrokeVisible({ opacity: 50, strokeColor: '#1e1e1e80' })).toBe(true);
+    expect(isStrokeVisible({ opacity: 0, strokeColor: '#1e1e1e' })).toBe(false);
+    expect(isStrokeVisible({ opacity: 100, strokeColor: 'transparent' })).toBe(false);
+    expect(isStrokeVisible({ opacity: 100, strokeColor: ' TRANSPARENT ' })).toBe(false);
+    expect(isStrokeVisible({ opacity: 100, strokeColor: '' })).toBe(false);
+    expect(isStrokeVisible({ opacity: 100, strokeColor: '#1e1e1e00' })).toBe(false);
+    expect(isStrokeVisible({ opacity: 100, strokeColor: '#f000' })).toBe(false);
+
+    expect(isFillVisible({})).toBe(false);
+    expect(isFillVisible({ backgroundColor: 'transparent' })).toBe(false);
+    expect(isFillVisible({ backgroundColor: '#a5d8ff00' })).toBe(false);
+    expect(isFillVisible({ backgroundColor: '' })).toBe(false);
+    expect(isFillVisible({ backgroundColor: '#a5d8ff', opacity: 0 })).toBe(false);
+    expect(isFillVisible({ backgroundColor: '#a5d8ff', opacity: 100 })).toBe(true);
+  });
+
+  it('rejects transparent rectangles around the frame and accepts filled or crossing rectangles', () => {
+    const around = {
+      id: 'r-around',
+      type: 'rectangle',
+      frameId: null,
+      x: 50,
+      y: 50,
+      width: 300,
+      height: 200,
+      strokeColor: '#1e1e1e',
+      backgroundColor: 'transparent',
+      opacity: 100,
+    };
+    expect(isStudentAnswerMarkInFrame(around, frame)).toBe(false);
+    expect(isStudentAnswerMarkInFrame({ ...around, backgroundColor: '#a5d8ff' }, frame)).toBe(true);
+    expect(
+      isStudentAnswerMarkInFrame(
+        { ...around, strokeColor: 'transparent', backgroundColor: '#a5d8ff' },
+        frame,
+      ),
+    ).toBe(true);
+
+    // Outline crossing the left edge of the frame counts even with transparent background.
+    expect(
+      isStudentAnswerMarkInFrame({ ...around, x: 50, y: 120, width: 100, height: 50 }, frame),
+    ).toBe(true);
+
+    // Transparent stroke and no fill inside the frame do not count.
+    expect(
+      isStudentAnswerMarkInFrame(
+        {
+          ...around,
+          frameId: 'target',
+          x: 120,
+          y: 120,
+          width: 60,
+          height: 30,
+          strokeColor: 'transparent',
+          backgroundColor: 'transparent',
+        },
+        frame,
+      ),
+    ).toBe(false);
+    // Zero opacity disables even a filled shape inside the frame.
+    expect(
+      isStudentAnswerMarkInFrame(
+        {
+          ...around,
+          frameId: 'target',
+          x: 120,
+          y: 120,
+          width: 60,
+          height: 30,
+          backgroundColor: '#a5d8ff',
+          opacity: 0,
+        },
+        frame,
+      ),
+    ).toBe(false);
+  });
+
+  it('respects rotation for closed shapes (outline and fill)', () => {
+    // Thin bar centered at (80, 80), tilted -45 deg: AABB overlaps (100, 100), shape misses it.
+    const missingBar = {
+      id: 'rot-miss',
+      type: 'rectangle',
+      frameId: null,
+      x: 30,
+      y: 75,
+      width: 100,
+      height: 10,
+      angle: -Math.PI / 4,
+      strokeColor: '#1e1e1e',
+      backgroundColor: '#a5d8ff',
+    };
+    expect(bboxOverlapsRect(missingBar, frame)).toBe(true);
+    expect(closedShapeOutlineInRect(missingBar, frame)).toBe(false);
+    expect(isStudentAnswerMarkInFrame(missingBar, frame)).toBe(false);
+
+    // Horizontal bar above the frame enters when rotated 90 deg.
+    const enteringBar = {
+      id: 'rot-hit',
+      type: 'rectangle',
+      frameId: null,
+      x: 150,
+      y: 70,
+      width: 100,
+      height: 10,
+      angle: 0,
+      strokeColor: '#1e1e1e',
+      backgroundColor: 'transparent',
+    };
+    expect(isStudentAnswerMarkInFrame(enteringBar, frame)).toBe(false);
+    expect(isStudentAnswerMarkInFrame({ ...enteringBar, angle: Math.PI / 2 }, frame)).toBe(true);
+  });
+
+  it('rejects ellipses and diamonds whose bbox only touches the frame corner', () => {
+    // Circle centered at (55, 55), r = 55: bbox [0..110, 0..110] overlaps corner, distance to (100, 100) is 63.6 > 55.
+    const cornerEllipse = {
+      id: 'el-corner',
+      type: 'ellipse',
+      frameId: null,
+      x: 0,
+      y: 0,
+      width: 110,
+      height: 110,
+      strokeColor: '#1e1e1e',
+      backgroundColor: 'transparent',
+    };
+    expect(bboxOverlapsRect(cornerEllipse, frame)).toBe(true);
+    expect(isStudentAnswerMarkInFrame(cornerEllipse, frame)).toBe(false);
+    expect(
+      isStudentAnswerMarkInFrame({ ...cornerEllipse, backgroundColor: '#ffec99' }, frame),
+    ).toBe(false);
+
+    // Diamond centered at (60, 60), hw = hh = 60: bbox [0..120, 0..120] overlaps corner, x+y <= 180 < 200.
+    const cornerDiamond = {
+      id: 'dia-corner',
+      type: 'diamond',
+      frameId: null,
+      x: 0,
+      y: 0,
+      width: 120,
+      height: 120,
+      strokeColor: '#1e1e1e',
+      backgroundColor: 'transparent',
+    };
+    expect(bboxOverlapsRect(cornerDiamond, frame)).toBe(true);
+    expect(isStudentAnswerMarkInFrame(cornerDiamond, frame)).toBe(false);
+    expect(
+      isStudentAnswerMarkInFrame({ ...cornerDiamond, backgroundColor: '#ffec99' }, frame),
+    ).toBe(false);
+
+    // Larger filled ellipse/diamond containing the whole frame counts; transparent ones around it do not.
+    const bigEllipse = {
+      ...cornerEllipse,
+      x: -50,
+      y: -50,
+      width: 500,
+      height: 400,
+    };
+    expect(isStudentAnswerMarkInFrame(bigEllipse, frame)).toBe(false);
+    expect(isStudentAnswerMarkInFrame({ ...bigEllipse, backgroundColor: '#d0bfff' }, frame)).toBe(
+      true,
+    );
+  });
+
+  it('requires visible opacity and stroke colour for freedraw, text, line, and arrow', () => {
+    const common = {
+      id: 'vis',
+      frameId: 'target' as string | null,
+      x: 120,
+      y: 120,
+      width: 60,
+      height: 20,
+    };
+    expect(
+      isStudentAnswerMarkInFrame(
+        {
+          ...common,
+          type: 'freedraw',
+          points: [
+            [0, 0],
+            [40, 10],
+          ],
+          opacity: 0,
+        },
+        frame,
+      ),
+    ).toBe(false);
+    expect(
+      isStudentAnswerMarkInFrame(
+        { ...common, type: 'text', text: 'Answer', strokeColor: 'transparent' },
+        frame,
+      ),
+    ).toBe(false);
+    expect(
+      isStudentAnswerMarkInFrame(
+        {
+          ...common,
+          type: 'line',
+          points: [
+            [0, 0],
+            [50, 0],
+          ],
+          strokeColor: '#00000000',
+        },
+        frame,
+      ),
+    ).toBe(false);
+    expect(
+      isStudentAnswerMarkInFrame(
+        {
+          ...common,
+          type: 'arrow',
+          points: [
+            [0, 0],
+            [50, 10],
+          ],
+          strokeColor: '',
+        },
+        frame,
+      ),
+    ).toBe(false);
   });
 });
 

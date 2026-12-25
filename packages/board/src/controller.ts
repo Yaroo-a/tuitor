@@ -32,7 +32,9 @@ import {
   buildCheckPayload,
   buildNumberAnswerValue,
   canSubmitAnswer,
+  closedShapeOutlineInRect,
   createEmptyAnswerState,
+  isClosedShapeType,
   isElementInFrameSnapshot,
   parseAnswerNumber,
   reconcileAnswerStates,
@@ -500,7 +502,8 @@ export class BoardController {
               rects.some((rect) =>
                 el.type === 'freedraw' || el.type === 'line' || el.type === 'arrow'
                   ? strokeInkInRect(el, rect)
-                  : bboxOverlapsRect(el, rect),
+                  : bboxOverlapsRect(el, rect) ||
+                    (isClosedShapeType(el.type) && closedShapeOutlineInRect(el, rect)),
               ));
           if (belongs) excludeId(el.id);
         }

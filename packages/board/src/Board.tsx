@@ -21,6 +21,7 @@ import { measureInsets } from './panel-inset';
 import { installPenAddon, type PenAddon } from './pen/addon';
 import { createPointerTracker } from './pointer-tracker';
 import { VerdictOverlay, type PartialVerdictLabels } from './verdict';
+import { installWheelForwarder } from './wheel-forward';
 
 export { INITIAL_BOARD_DATA } from './initial-data';
 
@@ -152,6 +153,12 @@ export function Board({
   useEffect(() => {
     controller.current?.setCheckPending(pending);
   }, [pending]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    return installWheelForwarder(container);
+  }, []);
 
   useEffect(() => {
     if (!excalidraw) return;

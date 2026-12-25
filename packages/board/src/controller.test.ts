@@ -1826,7 +1826,7 @@ describe('BoardController non-pen answer marks (BOARD-16)', () => {
     expect(t.controller.canSubmitAnswer(t.a1)).toBe(false);
   });
 
-  it('counts a container with bound text once and disables submit when the container is deleted', () => {
+  it('counts a container with bound text once, keeps lingering visible bound text counted, and drops to 0 when both are deleted', () => {
     const t = setup();
     t.controller.setAnswerConfidence(t.a1, 'confident');
 
@@ -1843,10 +1843,198 @@ describe('BoardController non-pen answer marks (BOARD-16)', () => {
     expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(1);
     expect(t.controller.verdictEntry(t.a1)?.stale).toBe(true);
 
-    // Deleting the container disables submit again (even if the bound text lingers in a test).
+    // Under BOARD-16 fallback rule: deleting only the container while visible bound text lingers
+    // still counts the visible text once; deleting the text as well disables submit.
     t.replaceEl('box', { isDeleted: true, version: 2, versionNonce: 3 });
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(1);
+    expect(t.controller.canSubmitAnswer(t.a1)).toBe(true);
+
+    t.replaceEl('box-label', { isDeleted: true, version: 3, versionNonce: 4 });
     expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(0);
     expect(t.controller.canSubmitAnswer(t.a1)).toBe(false);
+  });
+
+  it('handles invisible shapes, opacity toggles, and bound text fallback in both update orders', () => {
+    const t = setup();
+    const r = t.fake.byId(t.a1)!;
+    t.controller.setAnswerConfidence(t.a1, 'confident');
+
+    // Transparent rectangle around the frame must not enable submit.
+    t.addEl({
+      id: 'wrap-rect',
+      type: 'rectangle',
+      frameId: null,
+      x: r.x - 30,
+      y: r.y - 30,
+      width: r.width + 60,
+      height: r.height + 60,
+      backgroundColor: 'transparent',
+      strokeColor: '#1e1e1e',
+    });
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(0);
+    expect(t.controller.canSubmitAnswer(t.a1)).toBe(false);
+
+    // Solid fill enables submit; opacity 0 disables it; restoring opacity re-enables it.
+    t.replaceEl('wrap-rect', { backgroundColor: '#a5d8ff', version: 2, versionNonce: 2 });
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(1);
+    expect(t.controller.canSubmitAnswer(t.a1)).toBe(true);
+    t.replaceEl('wrap-rect', { opacity: 0, version: 3, versionNonce: 3 });
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(0);
+    expect(t.controller.canSubmitAnswer(t.a1)).toBe(false);
+    t.replaceEl('wrap-rect', { opacity: 100, version: 4, versionNonce: 4 });
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(1);
+    expect(t.controller.canSubmitAnswer(t.a1)).toBe(true);
+
+    // Clean scene for bound text order tests.
+    t.replaceEl('wrap-rect', { isDeleted: true, version: 5, versionNonce: 5 });
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(0);
+
+    // Order 1: visible bound text added BEFORE its uncounted arrow container (arrow wraps outside).
+    t.addEl({
+      id: 'lbl-1',
+      type: 'text',
+      text: 'Shift',
+      containerId: 'arr-1',
+      frameId: null,
+      x: r.x + 30,
+      y: r.y + 30,
+    });
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(1);
+    t.addEl({
+      id: 'arr-1',
+      type: 'arrow',
+      frameId: null,
+      x: r.x - 30,
+      y: r.y + 20,
+      width: 20,
+      height: 60,
+      points: [
+        [0, 0],
+        [0, 60],
+      ],
+    });
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(1);
+
+    // Move the arrow into the frame: now container counts and label does not double-count.
+    t.replaceEl('arr-1', {
+      x: r.x + 20,
+      y: r.y + 20,
+      points: [
+        [0, 0],
+        [60, 0],
+      ],
+      width: 60,
+      height: 0,
+      version: 2,
+      versionNonce: 2,
+    });
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(1);
+
+    // Deleting the bound text leaves the counted arrow.
+    t.replaceEl('lbl-1', { isDeleted: true, version: 2, versionNonce: 3 });
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(1);
+    t.replaceEl('arr-1', { isDeleted: true, version: 3, versionNonce: 4 });
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(0);
+
+    // Order 2: container added first, then bound text added inside; making container invisible keeps count = 1.
+    t.addEl({ id: 'box-2', type: 'rectangle', width: 80, height: 40 });
+    t.addEl({ id: 'lbl-2', type: 'text', text: 'Q*', containerId: 'box-2' });
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(1);
+    t.replaceEl('box-2', { opacity: 0, version: 2, versionNonce: 2 });
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(1);
+    t.replaceEl('lbl-2', { opacity: 0, version: 2, versionNonce: 3 });
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(0);
+  });
+
+  it('excludes old bound text and filled shapes wrapping the frame on question reset', () => {
+    const t = setup();
+    const r = t.fake.byId(t.a1)!;
+    t.controller.setAnswerConfidence(t.a1, 'confident');
+
+    t.addEl({
+      id: 'old-fill',
+      type: 'rectangle',
+      frameId: null,
+      x: r.x - 40,
+      y: r.y - 40,
+      width: r.width + 80,
+      height: r.height + 80,
+      backgroundColor: '#b2f2bb',
+      strokeColor: '#1e1e1e',
+    });
+    t.addEl({
+      id: 'old-bound-text',
+      type: 'text',
+      frameId: null,
+      containerId: 'old-fill',
+      text: 'Старий підпис',
+      x: r.x + 20,
+      y: r.y + 20,
+    });
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(1);
+
+    t.controller.doc.update({
+      id: t.a1,
+      element: { answer: 'mt-1-v2', check: 'freehand' },
+    });
+    t.controller.sync();
+
+    expect(t.controller.countStudentAnswerMarksInFrame(t.a1)).toBe(0);
+    expect(t.controller.canSubmitAnswer(t.a1)).toBe(false);
+    const snapIds = t.controller.frameContent(t.a1).elements.map((e) => e.id);
+    expect(snapIds).not.toContain('old-fill');
+    expect(snapIds).not.toContain('old-bound-text');
+  });
+
+  it('marks live verdict stale on opacity, arrowhead, fontSize, roughness, roundness, and textAlign changes, not on no-op version bumps', () => {
+    const t = setup();
+    t.controller.setAnswerConfidence(t.a1, 'confident');
+    t.addEl({
+      id: 'arr',
+      type: 'arrow',
+      width: 70,
+      height: 20,
+      points: [
+        [0, 0],
+        [70, 20],
+      ],
+      startArrowhead: null,
+      endArrowhead: 'arrow',
+      roughness: 1,
+      roundness: { type: 2 },
+      opacity: 100,
+    });
+    t.addEl({
+      id: 'txt',
+      type: 'text',
+      text: '10',
+      fontSize: 20,
+      fontFamily: 1,
+      textAlign: 'left',
+      opacity: 100,
+    });
+
+    // Version bump and cloned roundness with identical visible content must NOT mark stale.
+    t.controller.showVerdict(t.makeVerdict());
+    t.replaceEl('arr', { version: 2, versionNonce: 2, roundness: { type: 2 } });
+    expect(t.controller.verdictEntry(t.a1)?.stale).toBe(false);
+
+    // Each visible property edit marks the active verdict stale immediately.
+    const checkStale = (id: string, patch: Record<string, unknown>) => {
+      t.controller.showVerdict(t.makeVerdict());
+      expect(t.controller.verdictEntry(t.a1)?.stale).toBe(false);
+      t.replaceEl(id, patch);
+      expect(t.controller.verdictEntry(t.a1)?.stale).toBe(true);
+    };
+
+    checkStale('arr', { opacity: 50, version: 3, versionNonce: 3 });
+    checkStale('arr', { endArrowhead: 'dot', version: 4, versionNonce: 4 });
+    checkStale('arr', { startArrowhead: 'bar', version: 5, versionNonce: 5 });
+    checkStale('arr', { roughness: 2, version: 6, versionNonce: 6 });
+    checkStale('arr', { roundness: { type: 3, value: 12 }, version: 7, versionNonce: 7 });
+    checkStale('txt', { fontSize: 28, version: 2, versionNonce: 2 });
+    checkStale('txt', { fontFamily: 2, version: 3, versionNonce: 3 });
+    checkStale('txt', { textAlign: 'center', version: 4, versionNonce: 4 });
   });
 
   it('keeps freehand submit disabled while appState.editingTextElement is active', () => {

@@ -612,6 +612,7 @@ yt-dlp лише субтитри (ручні, інакше авто) → `transc
 - [ ] (ревʼю CONTRACT-11) імена в бібліотеці лише через `placeMaterial`
 - [ ] (ревʼю INGEST-01) PDF обробляються по одному; уже скасований виклик не чекає черги LibreOffice; збій прибирання дає `output_failed`
 - [ ] (INGEST-01) `pdfjs-dist` доступний main-процесу і після пакування (asar); залежність в `apps/desktop` лише з дозволу людини
+- [ ] (ревʼю STORE-02) до першого адаптера `material-store.ts` у main замінено репозиторіями `packages/storage` (задача architect): два різні записи тих самих таблиць затирають стан синку
 
 **DATA-01 · External data: World Bank, FRED, NBU, Wikimedia** — data-ingest · M2 · M · STORE-01
 Адаптери з єдиною схемою серії, каталог аліасів (`inflation` → коди джерел), кеш у SQLite; пошук зображень Wikimedia Commons з фільтром вільних ліцензій і атрибуцією.

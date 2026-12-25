@@ -2162,6 +2162,45 @@ async function runSelfTest(win) {
       widthChecks,
     );
 
+    // An expanded lesson plan is the host's list, positioned from the slot: it stays under the
+    // tool bar, takes the pointer above Excalidraw's UI and does not move the slot itself.
+    const openPlan = {};
+    for (const width of [760, 1160]) {
+      await B(`setBoardWidth(${width})`);
+      await B('setBoardHeight(644)');
+      await B("setTool('freedraw')");
+      await frames(wc, 12);
+      const slotBefore = (await B('chromeRects()')).slot[0];
+      const onTop = await js(
+        wc,
+        `(() => {
+          const list = document.createElement('div');
+          list.id = 'open-plan';
+          list.style.cssText = 'position:absolute;top:calc(100% + 8px);left:0;width:320px;height:400px;background:#fff;pointer-events:auto';
+          document.querySelector('.tutor-board-top-left-inner').append(list);
+          const r = list.getBoundingClientRect();
+          return [0.1, 0.5, 0.9].every((f) => document.elementFromPoint(r.x + r.width * f, r.y + r.height * f) === list);
+        })()`,
+      );
+      const r = await B('chromeRects()');
+      const list = await js(
+        wc,
+        `(() => { const r = document.getElementById('open-plan').getBoundingClientRect(); document.getElementById('open-plan').remove(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom }; })()`,
+      );
+      openPlan[width] = {
+        onTop,
+        list,
+        overTools: r.tools.some((t) => rectsIntersect(list, t)),
+        slotMoved: JSON.stringify(r.slot[0]) !== JSON.stringify(slotBefore),
+      };
+    }
+    M.board15OpenPlan = openPlan;
+    check(
+      'BOARD-15: an expanded list from the slot stays clear of the tools and takes the pointer',
+      Object.values(openPlan).every((p) => p.onTop && !p.overTools && !p.slotMoved),
+      openPlan,
+    );
+
     // The pen draws right next to the slot, and a focused frame lands below it.
     const besideSlot = {};
     for (const width of [760, 1160]) {

@@ -6,6 +6,8 @@ import {
   PlanError,
   completeLesson,
   completeTopic,
+  moveLesson,
+  moveTopic,
   reorderLessons,
   reorderTopics,
   skipLesson,
@@ -536,5 +538,203 @@ describe('skip/unskip and complete operations', () => {
     expectPlanError(() => skipLesson(input, 'missing'), 'item_not_found');
     expectPlanError(() => unskipLesson(input, 'missing'), 'item_not_found');
     expectPlanError(() => completeLesson(input, 'missing'), 'item_not_found');
+    expectPlanError(() => moveTopic(input, 'missing', 0), 'item_not_found');
+    expectPlanError(() => moveLesson(input, 'missing', 0), 'item_not_found');
+  });
+
+  it('rejects reorderLessons, skipLesson, and moveLesson on unlocked lessons inside a locked topic', () => {
+    const plan: CoursePlanFile = deepFreeze({
+      schemaVersion: 1,
+      courseId: 'course-1',
+      version: 1,
+      deadlines: [],
+      topics: [
+        {
+          id: 'topic-locked',
+          title: 'Locked topic with unlocked lessons',
+          conceptIds: [],
+          order: 0,
+          status: 'done',
+          locked: true,
+          lessons: [
+            {
+              id: 'unlocked-1',
+              title: 'Unlocked 1',
+              conceptIds: [],
+              order: 0,
+              status: 'pending',
+              locked: false,
+            },
+            {
+              id: 'unlocked-2',
+              title: 'Unlocked 2',
+              conceptIds: [],
+              order: 1,
+              status: 'pending',
+              locked: false,
+            },
+          ],
+        },
+      ],
+    });
+
+    expectPlanError(() => skipLesson(plan, 'unlocked-1'), 'locked_item');
+    expectPlanError(
+      () => reorderLessons(plan, 'topic-locked', ['unlocked-2', 'unlocked-1']),
+      'locked_item',
+    );
+    expectPlanError(() => moveLesson(plan, 'unlocked-1', 1), 'locked_item');
+    // Unchanged order remains a no-op.
+    expect(reorderLessons(plan, 'topic-locked', ['unlocked-1', 'unlocked-2'])).toBe(plan);
+    expect(moveLesson(plan, 'unlocked-1', 0)).toBe(plan);
+  });
+});
+
+describe('moveTopic and moveLesson', () => {
+  function planWithLockedBetween(): CoursePlanFile {
+    return {
+      schemaVersion: 1,
+      courseId: 'course-1',
+      version: 1,
+      deadlines: [],
+      topics: [
+        {
+          id: 't-a',
+          title: 'Topic A',
+          conceptIds: [],
+          order: 0,
+          status: 'pending',
+          locked: false,
+          lessons: [
+            { id: 'l-a', title: 'L A', conceptIds: [], order: 0, status: 'pending', locked: false },
+            { id: 'l-l1', title: 'L L1', conceptIds: [], order: 2, status: 'done', locked: true },
+            { id: 'l-b', title: 'L B', conceptIds: [], order: 4, status: 'pending', locked: false },
+            { id: 'l-l2', title: 'L L2', conceptIds: [], order: 7, status: 'done', locked: true },
+            { id: 'l-c', title: 'L C', conceptIds: [], order: 9, status: 'skipped', locked: false },
+          ],
+        },
+        {
+          id: 't-l1',
+          title: 'Topic Locked 1',
+          conceptIds: [],
+          order: 3,
+          status: 'done',
+          locked: true,
+          lessons: [],
+        },
+        {
+          id: 't-b',
+          title: 'Topic B',
+          conceptIds: [],
+          order: 5,
+          status: 'pending',
+          locked: false,
+          lessons: [],
+        },
+        {
+          id: 't-l2',
+          title: 'Topic Locked 2',
+          conceptIds: [],
+          order: 8,
+          status: 'done',
+          locked: true,
+          lessons: [],
+        },
+        {
+          id: 't-c',
+          title: 'Topic C',
+          conceptIds: [],
+          order: 10,
+          status: 'skipped',
+          locked: false,
+          lessons: [],
+        },
+      ],
+    };
+  }
+
+  it('moves unlocked topics across locked topics while keeping locked slots and sparse orders fixed', () => {
+    const input = deepFreeze(planWithLockedBetween());
+    const lockedBefore = collectLockedSnapshot(input);
+
+    const movedForward = moveTopic(input, 't-a', 4);
+    expect(movedForward.version).toBe(input.version + 1);
+    expect(movedForward.topics.map((t) => [t.id, t.order, t.locked])).toEqual([
+      ['t-b', 0, false],
+      ['t-l1', 3, true],
+      ['t-c', 5, false],
+      ['t-l2', 8, true],
+      ['t-a', 10, false],
+    ]);
+    assertLockedSnapshotUnchanged(lockedBefore, movedForward);
+
+    const movedBack = moveTopic(movedForward, 't-a', 0);
+    expect(movedBack.topics.map((t) => [t.id, t.order, t.locked])).toEqual([
+      ['t-a', 0, false],
+      ['t-l1', 3, true],
+      ['t-b', 5, false],
+      ['t-l2', 8, true],
+      ['t-c', 10, false],
+    ]);
+    assertLockedSnapshotUnchanged(lockedBefore, movedBack);
+
+    const movedToMiddle = moveTopic(input, 't-c', 2);
+    expect(movedToMiddle.topics.map((t) => [t.id, t.order, t.locked])).toEqual([
+      ['t-a', 0, false],
+      ['t-l1', 3, true],
+      ['t-c', 5, false],
+      ['t-l2', 8, true],
+      ['t-b', 10, false],
+    ]);
+    assertLockedSnapshotUnchanged(lockedBefore, movedToMiddle);
+  });
+
+  it('moves unlocked lessons across locked lessons while keeping locked slots and sparse orders fixed', () => {
+    const input = deepFreeze(planWithLockedBetween());
+    const lockedBefore = collectLockedSnapshot(input);
+
+    const movedForward = moveLesson(input, 'l-a', 4);
+    expect(movedForward.version).toBe(input.version + 1);
+    expect(movedForward.topics[0]?.lessons.map((l) => [l.id, l.order, l.locked])).toEqual([
+      ['l-b', 0, false],
+      ['l-l1', 2, true],
+      ['l-c', 4, false],
+      ['l-l2', 7, true],
+      ['l-a', 9, false],
+    ]);
+    assertLockedSnapshotUnchanged(lockedBefore, movedForward);
+
+    const movedBack = moveLesson(movedForward, 'l-a', 2);
+    expect(movedBack.topics[0]?.lessons.map((l) => [l.id, l.order, l.locked])).toEqual([
+      ['l-b', 0, false],
+      ['l-l1', 2, true],
+      ['l-a', 4, false],
+      ['l-l2', 7, true],
+      ['l-c', 9, false],
+    ]);
+    assertLockedSnapshotUnchanged(lockedBefore, movedBack);
+  });
+
+  it('returns the exact same reference when moving to the current index', () => {
+    const input = deepFreeze(planWithLockedBetween());
+    expect(moveTopic(input, 't-a', 0)).toBe(input);
+    expect(moveTopic(input, 't-l1', 1)).toBe(input);
+    expect(moveLesson(input, 'l-a', 0)).toBe(input);
+    expect(moveLesson(input, 'l-l1', 1)).toBe(input);
+  });
+
+  it('rejects locked source/target slots with locked_item and out-of-range indices with invalid_order', () => {
+    const input = deepFreeze(planWithLockedBetween());
+    expectPlanError(() => moveTopic(input, 't-a', 1), 'locked_item');
+    expectPlanError(() => moveTopic(input, 't-l1', 2), 'locked_item');
+    expectPlanError(() => moveTopic(input, 't-a', -1), 'invalid_order');
+    expectPlanError(() => moveTopic(input, 't-a', 5), 'invalid_order');
+    expectPlanError(() => moveTopic(input, 't-a', 1.5), 'invalid_order');
+
+    expectPlanError(() => moveLesson(input, 'l-a', 1), 'locked_item');
+    expectPlanError(() => moveLesson(input, 'l-l2', 2), 'locked_item');
+    expectPlanError(() => moveLesson(input, 'l-a', -1), 'invalid_order');
+    expectPlanError(() => moveLesson(input, 'l-a', 5), 'invalid_order');
+    expectPlanError(() => moveLesson(input, 'l-a', 2.2), 'invalid_order');
   });
 });

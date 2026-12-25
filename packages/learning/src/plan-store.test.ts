@@ -1,7 +1,7 @@
 // File loading, SQLite sync, and atomic apply tests (PLAN-01) using built-in `node:sqlite`.
 import { MIGRATIONS, type CoursePlanFile } from '@tutor/contracts';
 import { samplePlanFile } from '@tutor/contracts/fixtures';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,10 +35,15 @@ import {
   completeLesson,
   completeTopic,
   loadPlan,
+  moveLesson,
+  moveTopic,
+  reorderLessons,
   reorderTopics,
+  savePlan,
   skipLesson,
   skipTopic,
   syncPlan,
+  unskipLesson,
   unskipTopic,
   type PlanDb,
   type PlanStatement,
@@ -1075,5 +1080,761 @@ describe.skipIf(!sqlite)('syncPlan and applyPlanOperation (node:sqlite)', () => 
       expect(await readFile(filePath, 'utf8')).toBe(externalText);
       assertDbMatchesPlan(raw, samplePlanFile);
     });
+  });
+
+  it('rejects operations that unlock, edit, remove, or move locked topics/lessons without modifying file or DB', async () => {
+    const snapshotDb = (raw: SqliteDatabase, courseId: string) => ({
+      header: raw.prepare('SELECT version FROM course_plan WHERE course_id = ?').get(courseId)?.[
+        'version'
+      ],
+      items: raw
+        .prepare(
+          `SELECT id, parent_id, kind, title, position, status, locked, deadline_id, concept_ids_json, material_refs_json
+           FROM plan_items
+           WHERE course_id = ?
+           ORDER BY id`,
+        )
+        .all(courseId)
+        .map((r) => ({ ...r })),
+      deadlines: raw
+        .prepare(
+          `SELECT id, title, kind, source, due_at
+           FROM deadlines
+           WHERE course_id = ?
+           ORDER BY id`,
+        )
+        .all(courseId)
+        .map((r) => ({ ...r })),
+    });
+
+    const basePlan: CoursePlanFile = {
+      schemaVersion: 1,
+      courseId: 'course-1',
+      version: 2,
+      deadlines: [],
+      topics: [
+        {
+          id: 'topic-locked',
+          title: 'Secret Locked Topic Title',
+          conceptIds: [],
+          order: 0,
+          status: 'done',
+          locked: true,
+          lessons: [
+            {
+              id: 'lesson-locked-inside',
+              title: 'Secret Locked Inside Title',
+              conceptIds: [],
+              order: 0,
+              status: 'done',
+              locked: true,
+            },
+            {
+              id: 'lesson-unlocked-inside',
+              title: 'Unlocked Inside',
+              conceptIds: [],
+              order: 1,
+              status: 'skipped',
+              locked: false,
+            },
+          ],
+        },
+        {
+          id: 'topic-mixed',
+          title: 'Mixed Topic',
+          conceptIds: [],
+          order: 2,
+          status: 'pending',
+          locked: false,
+          lessons: [
+            {
+              id: 'lesson-locked-mixed',
+              title: 'Secret Locked Lesson Title',
+              conceptIds: [],
+              order: 0,
+              status: 'done',
+              locked: true,
+            },
+            {
+              id: 'lesson-unlocked-mixed',
+              title: 'Unlocked Mixed',
+              conceptIds: [],
+              order: 1,
+              status: 'pending',
+              locked: false,
+            },
+          ],
+        },
+      ],
+    };
+
+    const cases: readonly {
+      readonly name: string;
+      readonly op: (p: CoursePlanFile) => CoursePlanFile;
+    }[] = [
+      {
+        name: 'unlock completed topic',
+        op: (p) => ({
+          ...p,
+          version: p.version + 1,
+          topics: p.topics.map((t) =>
+            t.id === 'topic-locked' ? { ...t, status: 'pending', locked: false } : t,
+          ),
+        }),
+      },
+      {
+        name: 'edit completed topic title',
+        op: (p) => ({
+          ...p,
+          version: p.version + 1,
+          topics: p.topics.map((t) =>
+            t.id === 'topic-locked' ? { ...t, title: 'Altered Topic Title' } : t,
+          ),
+        }),
+      },
+      {
+        name: 'remove completed topic',
+        op: (p) => ({
+          ...p,
+          version: p.version + 1,
+          topics: p.topics.filter((t) => t.id !== 'topic-locked'),
+        }),
+      },
+      {
+        name: 'move completed topic position',
+        op: (p) => ({
+          ...p,
+          version: p.version + 1,
+          topics: p.topics.map((t) => (t.id === 'topic-locked' ? { ...t, order: 5 } : t)),
+        }),
+      },
+      {
+        name: 'edit unlocked lesson inside locked topic',
+        op: (p) => ({
+          ...p,
+          version: p.version + 1,
+          topics: p.topics.map((t) =>
+            t.id === 'topic-locked'
+              ? {
+                  ...t,
+                  lessons: t.lessons.map((l) =>
+                    l.id === 'lesson-unlocked-inside' ? { ...l, status: 'pending' } : l,
+                  ),
+                }
+              : t,
+          ),
+        }),
+      },
+      {
+        name: 'unlock completed lesson',
+        op: (p) => ({
+          ...p,
+          version: p.version + 1,
+          topics: p.topics.map((t) =>
+            t.id === 'topic-mixed'
+              ? {
+                  ...t,
+                  lessons: t.lessons.map((l) =>
+                    l.id === 'lesson-locked-mixed' ? { ...l, status: 'pending', locked: false } : l,
+                  ),
+                }
+              : t,
+          ),
+        }),
+      },
+      {
+        name: 'edit completed lesson title',
+        op: (p) => ({
+          ...p,
+          version: p.version + 1,
+          topics: p.topics.map((t) =>
+            t.id === 'topic-mixed'
+              ? {
+                  ...t,
+                  lessons: t.lessons.map((l) =>
+                    l.id === 'lesson-locked-mixed' ? { ...l, title: 'Altered Lesson Title' } : l,
+                  ),
+                }
+              : t,
+          ),
+        }),
+      },
+      {
+        name: 'remove completed lesson',
+        op: (p) => ({
+          ...p,
+          version: p.version + 1,
+          topics: p.topics.map((t) =>
+            t.id === 'topic-mixed'
+              ? { ...t, lessons: t.lessons.filter((l) => l.id !== 'lesson-locked-mixed') }
+              : t,
+          ),
+        }),
+      },
+      {
+        name: 'move completed lesson to another topic',
+        op: (p) => {
+          const moved = p.topics[1]?.lessons[0];
+          if (moved === undefined) return p;
+          return {
+            ...p,
+            version: p.version + 1,
+            topics: p.topics.map((t) => {
+              if (t.id === 'topic-locked') {
+                return { ...t, lessons: [...t.lessons, { ...moved, order: 9 }] };
+              }
+              if (t.id === 'topic-mixed') {
+                return { ...t, lessons: t.lessons.filter((l) => l.id !== moved.id) };
+              }
+              return t;
+            }),
+          };
+        },
+      },
+    ];
+
+    await withMigratedDbAsync(async ({ raw, db }) => {
+      const filePath = path.join(tmpDir, 'plan.json');
+      const initialText = `${JSON.stringify(basePlan, null, 2)}\n`;
+      await writeFile(filePath, initialText, 'utf8');
+      syncPlan(db, basePlan);
+      const beforeDb = snapshotDb(raw, 'course-1');
+
+      for (const testCase of cases) {
+        let caught: unknown;
+        try {
+          await applyPlanOperation({
+            db,
+            path: filePath,
+            courseId: 'course-1',
+            operation: testCase.op,
+          });
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught, testCase.name).toBeInstanceOf(PlanError);
+        if (caught instanceof PlanError) {
+          expect(caught.code, testCase.name).toBe('locked_item');
+          expectNoAbsPath(caught.message, filePath, tmpDir);
+          expect(caught.message).not.toContain('Secret');
+          expect(caught.message).not.toContain('Altered');
+        }
+        expect(await readFile(filePath, 'utf8'), testCase.name).toBe(initialText);
+        expect(snapshotDb(raw, 'course-1'), testCase.name).toEqual(beforeDb);
+      }
+    });
+  });
+
+  it('rejects operations that do not raise version when content changes or lower version', async () => {
+    await withMigratedDbAsync(async ({ raw, db }) => {
+      const filePath = path.join(tmpDir, 'plan.json');
+      const initialText = `${JSON.stringify(samplePlanFile, null, 2)}\n`;
+      await writeFile(filePath, initialText, 'utf8');
+      syncPlan(db, samplePlanFile);
+
+      const sameVersionChange = async (): Promise<unknown> => {
+        try {
+          await applyPlanOperation({
+            db,
+            path: filePath,
+            courseId: 'course-1',
+            operation: (p) => ({
+              ...p,
+              topics: p.topics.map((t) => (t.id === 'topic-3' ? { ...t, title: 'Renamed' } : t)),
+            }),
+          });
+          return undefined;
+        } catch (err) {
+          return err;
+        }
+      };
+
+      const errSame = await sameVersionChange();
+      expect(errSame).toBeInstanceOf(PlanError);
+      if (errSame instanceof PlanError) {
+        expect(errSame.code).toBe('conflict');
+        expectNoAbsPath(errSame.message, filePath, tmpDir);
+      }
+      expect(await readFile(filePath, 'utf8')).toBe(initialText);
+      assertDbMatchesPlan(raw, samplePlanFile);
+
+      let errLower: unknown;
+      try {
+        await applyPlanOperation({
+          db,
+          path: filePath,
+          courseId: 'course-1',
+          operation: (p) => ({
+            ...p,
+            version: p.version - 1,
+          }),
+        });
+      } catch (err) {
+        errLower = err;
+      }
+      expect(errLower).toBeInstanceOf(PlanError);
+      if (errLower instanceof PlanError) {
+        expect(errLower.code).toBe('conflict');
+        expectNoAbsPath(errLower.message, filePath, tmpDir);
+      }
+      expect(await readFile(filePath, 'utf8')).toBe(initialText);
+      assertDbMatchesPlan(raw, samplePlanFile);
+    });
+  });
+
+  it('protects locked DB rows in syncPlan and allows syncing a file ahead of the DB', () => {
+    withMigratedDb(({ raw, db }) => {
+      syncPlan(db, samplePlanFile, { now: new Date('2026-12-10T10:00:00.000Z') });
+
+      const missingTopic: CoursePlanFile = {
+        ...samplePlanFile,
+        version: 3,
+        topics: samplePlanFile.topics.filter((t) => t.id !== 'topic-1'),
+      };
+      const unlockedTopic: CoursePlanFile = {
+        ...samplePlanFile,
+        version: 3,
+        topics: samplePlanFile.topics.map((t) =>
+          t.id === 'topic-1' ? { ...t, status: 'pending', locked: false } : t,
+        ),
+      };
+      const changedStatusLesson: CoursePlanFile = {
+        ...samplePlanFile,
+        version: 3,
+        topics: samplePlanFile.topics.map((t) =>
+          t.id === 'topic-1'
+            ? {
+                ...t,
+                lessons: t.lessons.map((l) =>
+                  l.id === 'plan-lesson-1' ? { ...l, status: 'skipped', locked: true } : l,
+                ),
+              }
+            : t,
+        ),
+      };
+      const reparentedLesson: CoursePlanFile = {
+        ...samplePlanFile,
+        version: 3,
+        topics: samplePlanFile.topics.map((t) => {
+          if (t.id === 'topic-1') {
+            return { ...t, lessons: [] };
+          }
+          if (t.id === 'topic-3') {
+            const moved = samplePlanFile.topics[0]?.lessons[0];
+            return moved !== undefined
+              ? { ...t, lessons: [...t.lessons, { ...moved, order: 5 }] }
+              : t;
+          }
+          return t;
+        }),
+      };
+
+      for (const badPlan of [missingTopic, unlockedTopic, changedStatusLesson, reparentedLesson]) {
+        let caught: unknown;
+        try {
+          syncPlan(db, badPlan);
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught).toBeInstanceOf(PlanError);
+        if (caught instanceof PlanError) {
+          expect(caught.code).toBe('locked_item');
+        }
+        assertDbMatchesPlan(raw, samplePlanFile);
+      }
+
+      // Recovery: file one version ahead of DB with more locked items succeeds.
+      const ahead = completeLesson(
+        completeLesson(samplePlanFile, 'plan-lesson-2', { lessonId: 'lesson-2' }),
+        'plan-lesson-3',
+        { lessonId: 'lesson-3' },
+      );
+      const report = syncPlan(db, ahead, { now: new Date('2026-12-11T10:00:00.000Z') });
+      expect(report.unchanged).toBe(false);
+      assertDbMatchesPlan(raw, ahead);
+    });
+  });
+
+  it('reports deadlinesOutdated on early return and when only source differs, without writing', async () => {
+    await withMigratedDbAsync(async ({ raw, db }) => {
+      const filePath = path.join(tmpDir, 'plan.json');
+      const planWithSourceMismatch: CoursePlanFile = {
+        ...samplePlanFile,
+        deadlines: [
+          ...samplePlanFile.deadlines,
+          {
+            id: 'dl-source-diff',
+            title: 'Quiz 1',
+            kind: 'quiz',
+            source: 'manual',
+            dueDate: '2027-01-15',
+          },
+        ],
+      };
+      const fileText = `${JSON.stringify(planWithSourceMismatch, null, 2)}\n`;
+      await writeFile(filePath, fileText, 'utf8');
+
+      // Seed both Moodle deadlines in DB: dl-hw1 has a different date; dl-source-diff differs only by source.
+      raw
+        .prepare(
+          `INSERT INTO deadlines (id, course_id, title, kind, source, external_id, due_at, created_at, updated_at)
+           VALUES ('dl-hw1', 'course-1', 'Assignment 1', 'assignment', 'moodle', 'ext-1', '2027-01-19T12:00:00.000Z', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z'),
+                  ('dl-source-diff', 'course-1', 'Quiz 1', 'quiz', 'moodle', 'ext-2', '2027-01-15T12:00:00.000Z', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z'),
+                  ('dl-moodle-extra', 'course-1', 'Extra Moodle', 'other', 'moodle', 'ext-3', '2027-02-10T12:00:00.000Z', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`,
+        )
+        .run();
+
+      const synced = syncPlan(db, planWithSourceMismatch);
+      expect(synced.deadlinesOutdated).toEqual(['dl-hw1', 'dl-source-diff']);
+      expect(synced.deadlinesPreserved).toEqual(['dl-moodle-extra']);
+
+      const beforeChanges = readTotalChanges(raw);
+      const noOp = await applyPlanOperation({
+        db,
+        path: filePath,
+        courseId: 'course-1',
+        operation: (p) => p,
+      });
+      expect(noOp.changed).toBe(false);
+      expect(noOp.report.unchanged).toBe(true);
+      expect(noOp.report.deadlinesOutdated).toEqual(['dl-hw1', 'dl-source-diff']);
+      expect(noOp.report.deadlinesPreserved).toEqual(['dl-moodle-extra']);
+      expect(readTotalChanges(raw)).toBe(beforeChanges);
+      expect(await readFile(filePath, 'utf8')).toBe(fileText);
+    });
+  });
+
+  it('savePlan handles create, replace, version conflicts, concurrent create, invalid file, locked DB rows, and failed commit', async () => {
+    await withMigratedDbAsync(async ({ raw, db }) => {
+      const filePath = path.join(tmpDir, 'plan.json');
+
+      // Wrong expectedVersion on missing file.
+      let missingConflict: unknown;
+      try {
+        await savePlan({
+          db,
+          path: filePath,
+          courseId: 'course-1',
+          plan: samplePlanFile,
+          expectedVersion: 1,
+        });
+      } catch (err) {
+        missingConflict = err;
+      }
+      expect(missingConflict).toBeInstanceOf(PlanError);
+      if (missingConflict instanceof PlanError) {
+        expect(missingConflict.code).toBe('conflict');
+        expectNoAbsPath(missingConflict.message, filePath, tmpDir);
+      }
+      expect(existsSync(filePath)).toBe(false);
+
+      // Failed commit on creation removes the newly created file and rolls back DB.
+      const failCommitDb = wrapPlanDatabase(raw, {
+        failCommit() {
+          return true;
+        },
+      });
+      await expect(
+        savePlan({
+          db: failCommitDb,
+          path: filePath,
+          courseId: 'course-1',
+          plan: samplePlanFile,
+          expectedVersion: null,
+        }),
+      ).rejects.toThrow('simulated commit failure');
+      expect(existsSync(filePath)).toBe(false);
+      expect(
+        raw.prepare('SELECT version FROM course_plan WHERE course_id = ?').get('course-1'),
+      ).toBeUndefined();
+
+      // Create succeeds.
+      const created = await savePlan({
+        db,
+        path: filePath,
+        courseId: 'course-1',
+        plan: samplePlanFile,
+        expectedVersion: null,
+        planRelPath: 'plan.json',
+      });
+      expect(created.created).toBe(true);
+      expect(created.changed).toBe(true);
+      assertDbMatchesPlan(raw, samplePlanFile);
+
+      // Wrong expectedVersion (null or stale) on existing file.
+      for (const expectedVersion of [null, 1] as const) {
+        let caught: unknown;
+        try {
+          await savePlan({
+            db,
+            path: filePath,
+            courseId: 'course-1',
+            plan: { ...samplePlanFile, version: 3 },
+            expectedVersion,
+          });
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught).toBeInstanceOf(PlanError);
+        if (caught instanceof PlanError) {
+          expect(caught.code).toBe('conflict');
+          expectNoAbsPath(caught.message, filePath, tmpDir);
+        }
+      }
+
+      // Replace succeeds when expectedVersion matches and locked items stay intact.
+      const nextPlan = completeLesson(samplePlanFile, 'plan-lesson-2', { lessonId: 'lesson-2' });
+      const replaced = await savePlan({
+        db,
+        path: filePath,
+        courseId: 'course-1',
+        plan: nextPlan,
+        expectedVersion: samplePlanFile.version,
+      });
+      expect(replaced.created).toBe(false);
+      expect(replaced.changed).toBe(true);
+      assertDbMatchesPlan(raw, nextPlan);
+      const loadedReplaced = await loadPlan(filePath, { courseId: 'course-1' });
+      expect(loadedReplaced.ok).toBe(true);
+      if (loadedReplaced.ok) {
+        expect(loadedReplaced.plan).toEqual(nextPlan);
+      }
+
+      // Invalid existing file is never overwritten and throws its load error.
+      await writeFile(filePath, '{ broken json', 'utf8');
+      let invalidErr: unknown;
+      try {
+        await savePlan({
+          db,
+          path: filePath,
+          courseId: 'course-1',
+          plan: nextPlan,
+          expectedVersion: nextPlan.version,
+        });
+      } catch (err) {
+        invalidErr = err;
+      }
+      expect(invalidErr).toBeInstanceOf(PlanError);
+      if (invalidErr instanceof PlanError) {
+        expect(invalidErr.code).toBe('invalid_json');
+        expectNoAbsPath(invalidErr.message, filePath, tmpDir);
+      }
+      expect(await readFile(filePath, 'utf8')).toBe('{ broken json');
+
+      // Creating when DB already has locked items missing from the plan fails with locked_item and creates no file.
+      await rm(filePath);
+      const withoutLocked: CoursePlanFile = {
+        ...samplePlanFile,
+        version: 1,
+        topics: samplePlanFile.topics.filter((t) => t.id !== 'topic-1'),
+      };
+      let dbLockErr: unknown;
+      try {
+        await savePlan({
+          db,
+          path: filePath,
+          courseId: 'course-1',
+          plan: withoutLocked,
+          expectedVersion: null,
+        });
+      } catch (err) {
+        dbLockErr = err;
+      }
+      expect(dbLockErr).toBeInstanceOf(PlanError);
+      if (dbLockErr instanceof PlanError) {
+        expect(dbLockErr.code).toBe('locked_item');
+      }
+      expect(existsSync(filePath)).toBe(false);
+
+      // File appeared meanwhile during create: conflict preserves concurrent file and rolls back DB.
+      const racedPath = path.join(tmpDir, 'race-plan.json');
+      const racedPlan: CoursePlanFile = {
+        ...nextPlan,
+        version: nextPlan.version + 1,
+        topics: [
+          ...nextPlan.topics,
+          {
+            id: 'topic-raced',
+            title: 'Raced topic',
+            conceptIds: [],
+            order: 9,
+            status: 'pending',
+            locked: false,
+            lessons: [],
+          },
+        ],
+      };
+      const concurrentText = `${JSON.stringify({ ...samplePlanFile, version: 77 }, null, 2)}\n`;
+      let wroteConcurrent = false;
+      const racingDb: PlanDb = {
+        prepare(sql: string): PlanStatement {
+          const stmt = db.prepare(sql);
+          return {
+            run(...params: SqlValue[]) {
+              return stmt.run(...params);
+            },
+            get(...params: SqlValue[]) {
+              return stmt.get(...params);
+            },
+            all(...params: SqlValue[]) {
+              if (!wroteConcurrent && sql.includes('FROM plan_items')) {
+                wroteConcurrent = true;
+                writeFileSync(racedPath, concurrentText, 'utf8');
+              }
+              return stmt.all(...params);
+            },
+          };
+        },
+        transaction<TResult>(fn: () => TResult): PlanTransaction<TResult> {
+          return db.transaction(fn);
+        },
+      };
+
+      let raceErr: unknown;
+      try {
+        await savePlan({
+          db: racingDb,
+          path: racedPath,
+          courseId: 'course-1',
+          plan: racedPlan,
+          expectedVersion: null,
+        });
+      } catch (err) {
+        raceErr = err;
+      }
+      expect(raceErr).toBeInstanceOf(PlanError);
+      if (raceErr instanceof PlanError) {
+        expect(raceErr.code).toBe('conflict');
+        expectNoAbsPath(raceErr.message, racedPath, tmpDir);
+      }
+      expect(await readFile(racedPath, 'utf8')).toBe(concurrentText);
+      // DB writes for `racedPlan` were rolled back.
+      assertDbMatchesPlan(raw, nextPlan);
+    });
+  });
+
+  it('passes the locked guard for every exported operation on a plan with mixed locked items', async () => {
+    const mixedPlan: CoursePlanFile = {
+      schemaVersion: 1,
+      courseId: 'course-1',
+      version: 1,
+      deadlines: [],
+      topics: [
+        {
+          id: 'topic-locked',
+          title: 'Locked Topic',
+          conceptIds: [],
+          order: 0,
+          status: 'done',
+          locked: true,
+          lessons: [
+            {
+              id: 'l-locked',
+              title: 'Locked Lesson',
+              conceptIds: [],
+              order: 0,
+              status: 'done',
+              locked: true,
+            },
+          ],
+        },
+        {
+          id: 'topic-mixed',
+          title: 'Mixed Topic',
+          conceptIds: [],
+          order: 2,
+          status: 'pending',
+          locked: false,
+          lessons: [
+            {
+              id: 'l-pending-1',
+              title: 'Pending 1',
+              conceptIds: [],
+              order: 0,
+              status: 'pending',
+              locked: false,
+            },
+            {
+              id: 'l-done-mid',
+              title: 'Done Mid',
+              conceptIds: [],
+              order: 3,
+              status: 'done',
+              locked: true,
+            },
+            {
+              id: 'l-skipped-2',
+              title: 'Skipped 2',
+              conceptIds: [],
+              order: 5,
+              status: 'skipped',
+              locked: false,
+            },
+            {
+              id: 'l-pending-3',
+              title: 'Pending 3',
+              conceptIds: [],
+              order: 7,
+              status: 'pending',
+              locked: false,
+            },
+          ],
+        },
+        {
+          id: 'topic-empty',
+          title: 'Empty Topic',
+          conceptIds: [],
+          order: 5,
+          status: 'pending',
+          locked: false,
+          lessons: [],
+        },
+        {
+          id: 'topic-skipped',
+          title: 'Skipped Topic',
+          conceptIds: [],
+          order: 8,
+          status: 'skipped',
+          locked: false,
+          skippedReason: 'Optional',
+          lessons: [],
+        },
+      ],
+    };
+
+    const ops: readonly ((p: CoursePlanFile) => CoursePlanFile)[] = [
+      (p) => reorderTopics(p, ['topic-locked', 'topic-empty', 'topic-mixed', 'topic-skipped']),
+      (p) => moveTopic(p, 'topic-mixed', 3),
+      (p) =>
+        reorderLessons(p, 'topic-mixed', [
+          'l-pending-3',
+          'l-done-mid',
+          'l-pending-1',
+          'l-skipped-2',
+        ]),
+      (p) => moveLesson(p, 'l-pending-1', 3),
+      (p) => skipTopic(p, 'topic-mixed', 'Pause'),
+      (p) => unskipTopic(p, 'topic-skipped'),
+      (p) => skipLesson(p, 'l-pending-1'),
+      (p) => unskipLesson(p, 'l-skipped-2'),
+      (p) => completeLesson(p, 'l-pending-1', { lessonId: 'inst-1' }),
+      (p) => completeTopic(p, 'topic-empty'),
+    ];
+
+    for (const op of ops) {
+      await withMigratedDbAsync(async ({ raw, db }) => {
+        const filePath = path.join(tmpDir, 'mixed-plan.json');
+        await writeFile(filePath, `${JSON.stringify(mixedPlan, null, 2)}\n`, 'utf8');
+        syncPlan(db, mixedPlan);
+        const res = await applyPlanOperation({
+          db,
+          path: filePath,
+          courseId: 'course-1',
+          operation: op,
+        });
+        expect(res.changed).toBe(true);
+        assertDbMatchesPlan(raw, res.plan);
+      });
+    }
   });
 });

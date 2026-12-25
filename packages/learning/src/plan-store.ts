@@ -1,13 +1,23 @@
 // Loading, syncing to SQLite, and atomically updating `<library>/<course>/plan.json` (PLAN-01).
 // Error messages never contain absolute paths. Upserts always use `ON CONFLICT DO UPDATE`.
-import { CoursePlanFile, type PlanDeadlineKind, type PlanDeadlineSource } from '@tutor/contracts';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  CoursePlanFile,
+  type PlanDeadlineKind,
+  type PlanDeadlineLink,
+  type PlanDeadlineSource,
+  type PlanLesson,
+  type PlanTopic,
+} from '@tutor/contracts';
 import {
   mapZodIssues,
   readFileBounded,
   readFileBoundedSync,
+  removeFileSync,
   resolveMaxBytes,
   safeFileLabel,
   writeFileAtomicBytesSync,
+  writeFileExclusiveAtomicBytesSync,
 } from './file-io.internal.js';
 import { PlanError, type PlanNormalization } from './plan-types.js';
 import type { SqlValue } from './sync.js';
@@ -98,6 +108,30 @@ export interface ApplyPlanOperationResult {
   readonly report: PlanSyncReport;
 }
 
+export interface SavePlanOptions {
+  readonly db: PlanDb;
+  readonly path: string;
+  readonly courseId: string;
+  readonly plan: CoursePlanFile;
+  /**
+   * Expected current file version on disk:
+   * - `null` when creating a new `plan.json` (fails with `conflict` if a file already exists).
+   * - `number` when replacing an existing file (fails with `conflict` if missing or different).
+   */
+  readonly expectedVersion: number | null;
+  readonly maxBytes?: number | undefined;
+  readonly now?: Date | undefined;
+  readonly planRelPath?: string | undefined;
+}
+
+export interface SavePlanResult {
+  readonly plan: CoursePlanFile;
+  readonly created: boolean;
+  readonly changed: boolean;
+  readonly normalizations: readonly PlanNormalization[];
+  readonly report: PlanSyncReport;
+}
+
 interface ExistingCoursePlanRow {
   readonly version: number;
   readonly planRelPath: string | null;
@@ -146,18 +180,6 @@ interface DesiredPlanItem {
   readonly materialRefs: readonly string[];
   readonly materialRefsJson: string;
 }
-
-const EMPTY_REPORT: PlanSyncReport = {
-  deadlinesAdded: [],
-  deadlinesUpdated: [],
-  deadlinesRemoved: [],
-  deadlinesPreserved: [],
-  deadlinesOutdated: [],
-  itemsAdded: [],
-  itemsUpdated: [],
-  itemsRemoved: [],
-  unchanged: true,
-};
 
 const SELECT_COURSE_PLAN_SQL = `
   SELECT version, plan_rel_path
@@ -338,6 +360,221 @@ function jsonArrayEquals(existingJson: string, expected: readonly string[]): boo
 
 function sortIds(ids: string[]): readonly string[] {
   return ids.sort();
+}
+
+function sortByOrder<T extends { readonly order: number }>(items: readonly T[]): readonly T[] {
+  return [...items].sort((a, b) => a.order - b.order);
+}
+
+function topicScalarFieldsEqual(a: PlanTopic, b: PlanTopic): boolean {
+  return isDeepStrictEqual({ ...a, lessons: [] }, { ...b, lessons: [] });
+}
+
+function planContentEquals(a: CoursePlanFile, b: CoursePlanFile): boolean {
+  return isDeepStrictEqual({ ...a, version: 0 }, { ...b, version: 0 });
+}
+
+interface IndexedNextTopic {
+  readonly topic: PlanTopic;
+  readonly slotIndex: number;
+}
+
+interface IndexedNextLesson {
+  readonly topicId: string;
+  readonly lesson: PlanLesson;
+  readonly slotIndex: number;
+}
+
+function assertLockedLessonUnchanged(
+  prevTopicId: string,
+  prevLesson: PlanLesson,
+  prevSlotIndex: number,
+  nextLessonById: Map<string, IndexedNextLesson>,
+): void {
+  const nextEntry = nextLessonById.get(prevLesson.id);
+  if (nextEntry === undefined) {
+    throw new PlanError(
+      'locked_item',
+      `Locked lesson "${prevLesson.id}" is missing from the updated plan.`,
+      { itemId: prevLesson.id },
+    );
+  }
+  if (nextEntry.topicId !== prevTopicId) {
+    throw new PlanError(
+      'locked_item',
+      `Locked lesson "${prevLesson.id}" cannot move from topic "${prevTopicId}" to topic "${nextEntry.topicId}".`,
+      { itemId: prevLesson.id },
+    );
+  }
+  if (nextEntry.slotIndex !== prevSlotIndex || nextEntry.lesson.order !== prevLesson.order) {
+    throw new PlanError('locked_item', `Locked lesson "${prevLesson.id}" cannot change position.`, {
+      itemId: prevLesson.id,
+    });
+  }
+  if (!isDeepStrictEqual(prevLesson, nextEntry.lesson)) {
+    throw new PlanError('locked_item', `Locked lesson "${prevLesson.id}" cannot be modified.`, {
+      itemId: prevLesson.id,
+    });
+  }
+}
+
+/**
+ * Ensures every topic and lesson that is locked in `previous` remains intact in `next`
+ * (consistent with `plan-ops.ts` fixed-slot rules and locked-topic lesson immutability),
+ * and ensures `version` does not decrease and increases whenever content changes.
+ * Error messages contain only ids (no file paths or titles).
+ */
+function assertLockedItemsAndVersion(previous: CoursePlanFile, next: CoursePlanFile): void {
+  const prevTopicsSorted = sortByOrder(previous.topics);
+  const nextTopicsSorted = sortByOrder(next.topics);
+
+  const nextTopicById = new Map<string, IndexedNextTopic>();
+  const nextLessonById = new Map<string, IndexedNextLesson>();
+
+  for (let ti = 0; ti < nextTopicsSorted.length; ti++) {
+    const topic = nextTopicsSorted[ti];
+    if (topic === undefined) continue;
+    nextTopicById.set(topic.id, { topic, slotIndex: ti });
+
+    const lessonsSorted = sortByOrder(topic.lessons);
+    for (let li = 0; li < lessonsSorted.length; li++) {
+      const lesson = lessonsSorted[li];
+      if (lesson === undefined) continue;
+      nextLessonById.set(lesson.id, { topicId: topic.id, lesson, slotIndex: li });
+    }
+  }
+
+  for (let ti = 0; ti < prevTopicsSorted.length; ti++) {
+    const prevTopic = prevTopicsSorted[ti];
+    if (prevTopic === undefined) continue;
+    const prevLessonsSorted = sortByOrder(prevTopic.lessons);
+
+    if (prevTopic.locked) {
+      const nextEntry = nextTopicById.get(prevTopic.id);
+      if (nextEntry === undefined) {
+        throw new PlanError(
+          'locked_item',
+          `Locked topic "${prevTopic.id}" is missing from the updated plan.`,
+          { itemId: prevTopic.id },
+        );
+      }
+      if (nextEntry.slotIndex !== ti || nextEntry.topic.order !== prevTopic.order) {
+        throw new PlanError(
+          'locked_item',
+          `Locked topic "${prevTopic.id}" cannot change position.`,
+          { itemId: prevTopic.id },
+        );
+      }
+      if (!topicScalarFieldsEqual(prevTopic, nextEntry.topic)) {
+        throw new PlanError('locked_item', `Locked topic "${prevTopic.id}" cannot be modified.`, {
+          itemId: prevTopic.id,
+        });
+      }
+
+      // Check locked lessons inside this locked topic first for specific itemId reporting.
+      for (let li = 0; li < prevLessonsSorted.length; li++) {
+        const prevLesson = prevLessonsSorted[li];
+        if (prevLesson === undefined || !prevLesson.locked) continue;
+        assertLockedLessonUnchanged(prevTopic.id, prevLesson, li, nextLessonById);
+      }
+
+      // `plan-ops.ts` forbids modifying, reordering, adding, or removing any lesson inside a
+      // locked topic (even unlocked ones), so the full sorted lesson list must stay identical.
+      const nextLessonsSorted = sortByOrder(nextEntry.topic.lessons);
+      if (nextLessonsSorted.length !== prevLessonsSorted.length) {
+        throw new PlanError(
+          'locked_item',
+          `Locked topic "${prevTopic.id}" cannot have its lessons modified.`,
+          { itemId: prevTopic.id },
+        );
+      }
+      for (let li = 0; li < prevLessonsSorted.length; li++) {
+        const prevLesson = prevLessonsSorted[li];
+        const nextLesson = nextLessonsSorted[li];
+        if (
+          prevLesson === undefined ||
+          nextLesson === undefined ||
+          !isDeepStrictEqual(prevLesson, nextLesson)
+        ) {
+          throw new PlanError(
+            'locked_item',
+            `Locked topic "${prevTopic.id}" cannot have its lessons modified.`,
+            { itemId: prevTopic.id },
+          );
+        }
+      }
+      continue;
+    }
+
+    for (let li = 0; li < prevLessonsSorted.length; li++) {
+      const prevLesson = prevLessonsSorted[li];
+      if (prevLesson === undefined || !prevLesson.locked) continue;
+      assertLockedLessonUnchanged(prevTopic.id, prevLesson, li, nextLessonById);
+    }
+  }
+
+  if (next.version < previous.version) {
+    throw new PlanError(
+      'conflict',
+      `Plan version ${String(next.version)} cannot be lower than ${String(previous.version)}.`,
+    );
+  }
+  if (next.version === previous.version && !planContentEquals(previous, next)) {
+    throw new PlanError(
+      'conflict',
+      `Plan version ${String(next.version)} must be incremented when plan content changes.`,
+    );
+  }
+}
+
+function isMoodleDeadlineOutdated(existing: ExistingDeadlineRow, link: PlanDeadlineLink): boolean {
+  return (
+    existing.title !== link.title ||
+    existing.kind !== link.kind ||
+    existing.source !== link.source ||
+    existing.dueAt.slice(0, 10) !== link.dueDate
+  );
+}
+
+function readDeadlineReport(db: PlanDb, plan: CoursePlanFile): PlanSyncReport {
+  const existingDeadlines = new Map<string, ExistingDeadlineRow>();
+  for (const raw of db.prepare(SELECT_DEADLINES_SQL).all(plan.courseId)) {
+    const row = parseDeadlineRow(raw);
+    existingDeadlines.set(row.id, row);
+  }
+
+  const desiredDeadlineIds = new Set<string>();
+  const deadlinesOutdated: string[] = [];
+  for (const link of plan.deadlines) {
+    desiredDeadlineIds.add(link.id);
+    const existing = existingDeadlines.get(link.id);
+    if (
+      existing !== undefined &&
+      existing.source === 'moodle' &&
+      isMoodleDeadlineOutdated(existing, link)
+    ) {
+      deadlinesOutdated.push(link.id);
+    }
+  }
+
+  const deadlinesPreserved: string[] = [];
+  for (const [id, existing] of existingDeadlines) {
+    if (!desiredDeadlineIds.has(id) && existing.source === 'moodle') {
+      deadlinesPreserved.push(id);
+    }
+  }
+
+  return {
+    deadlinesAdded: [],
+    deadlinesUpdated: [],
+    deadlinesRemoved: [],
+    deadlinesPreserved: sortIds(deadlinesPreserved),
+    deadlinesOutdated: sortIds(deadlinesOutdated),
+    itemsAdded: [],
+    itemsUpdated: [],
+    itemsRemoved: [],
+    unchanged: true,
+  };
 }
 
 function runImmediate<TResult>(db: PlanDb, fn: () => TResult): TResult {
@@ -614,11 +851,7 @@ function syncPlanInTransaction(
 
     if (existing.source === 'moodle') {
       // Moodle takes priority over plan.json; never modify existing Moodle rows.
-      if (
-        existing.title !== link.title ||
-        existing.kind !== link.kind ||
-        existing.dueAt.slice(0, 10) !== link.dueDate
-      ) {
+      if (isMoodleDeadlineOutdated(existing, link)) {
         deadlinesOutdated.push(link.id);
       }
       continue;
@@ -651,14 +884,14 @@ function syncPlanInTransaction(
     }
   }
 
-  const desiredItemIds = new Set<string>();
+  const desiredItemsById = new Map<string, DesiredPlanItem>();
   const topicsToUpsert: DesiredPlanItem[] = [];
   const lessonsToUpsert: DesiredPlanItem[] = [];
   const itemsAdded: string[] = [];
   const itemsUpdated: string[] = [];
 
   const classifyItem = (item: DesiredPlanItem, targetList: DesiredPlanItem[]): void => {
-    desiredItemIds.add(item.id);
+    desiredItemsById.set(item.id, item);
     const existing = existingItems.get(item.id);
     if (existing === undefined) {
       targetList.push(item);
@@ -720,10 +953,44 @@ function syncPlanInTransaction(
     }
   }
 
+  // Protect locked DB rows before computing removals or performing any writes.
+  for (const [id, existing] of existingItems) {
+    if (existing.locked !== 1) continue;
+    const itemKind = existing.kind === 'topic' ? 'topic' : 'lesson';
+    const desired = desiredItemsById.get(id);
+    if (desired === undefined) {
+      throw new PlanError('locked_item', `Locked ${itemKind} "${id}" is missing from the plan.`, {
+        itemId: id,
+      });
+    }
+    if (desired.kind !== existing.kind) {
+      throw new PlanError('locked_item', `Locked ${itemKind} "${id}" cannot change kind.`, {
+        itemId: id,
+      });
+    }
+    if (desired.parentId !== existing.parentId) {
+      throw new PlanError(
+        'locked_item',
+        `Locked ${itemKind} "${id}" cannot move to another topic.`,
+        { itemId: id },
+      );
+    }
+    if (desired.locked !== 1) {
+      throw new PlanError('locked_item', `Locked ${itemKind} "${id}" cannot be unlocked.`, {
+        itemId: id,
+      });
+    }
+    if (desired.status !== existing.status) {
+      throw new PlanError('locked_item', `Locked ${itemKind} "${id}" cannot change status.`, {
+        itemId: id,
+      });
+    }
+  }
+
   const removedLessons: string[] = [];
   const removedTopics: string[] = [];
   for (const [id, existing] of existingItems) {
-    if (desiredItemIds.has(id)) continue;
+    if (desiredItemsById.has(id)) continue;
     if (existing.kind === 'lesson') {
       removedLessons.push(id);
     } else {
@@ -860,11 +1127,130 @@ export function syncPlan(
   return runImmediate(db, () => syncPlanInTransaction(db, normalized, options));
 }
 
+interface CommitPlanUpdateParams {
+  readonly db: PlanDb;
+  readonly path: string;
+  readonly label: string;
+  readonly nextPlan: CoursePlanFile;
+  readonly maxBytes: number;
+  readonly initialBytes: Buffer | undefined;
+  readonly now?: Date | undefined;
+  readonly planRelPath?: string | undefined;
+}
+
+function commitPlanUpdate(params: CommitPlanUpdateParams): PlanSyncReport {
+  const nextPayload = Buffer.from(`${JSON.stringify(params.nextPlan, null, 2)}\n`, 'utf8');
+  if (nextPayload.length > params.maxBytes) {
+    throw new PlanError(
+      'too_large',
+      `Plan file "${params.label}" exceeds maximum size of ${String(params.maxBytes)} bytes.`,
+    );
+  }
+
+  const initialBytes = params.initialBytes;
+  let fileWritten = false;
+
+  try {
+    return runImmediate(params.db, () => {
+      const syncReport = syncPlanInTransaction(params.db, params.nextPlan, {
+        now: params.now,
+        planRelPath: params.planRelPath,
+      });
+
+      if (initialBytes === undefined) {
+        const current = readFileBoundedSync(params.path, 0);
+        if (current.ok || current.reason === 'too_large' || current.reason === 'not_file') {
+          throw new PlanError(
+            'conflict',
+            `Plan file "${params.label}" already exists before it could be created.`,
+          );
+        }
+        if (current.reason === 'read_failed') {
+          throw new PlanError(
+            'read_failed',
+            current.code !== undefined
+              ? `Cannot read plan file "${params.label}" (${current.code}).`
+              : `Cannot read plan file "${params.label}".`,
+          );
+        }
+
+        const writeResult = writeFileExclusiveAtomicBytesSync(
+          params.path,
+          nextPayload,
+          'plan.json',
+        );
+        if (!writeResult.ok) {
+          if (writeResult.code === 'EEXIST') {
+            throw new PlanError(
+              'conflict',
+              `Plan file "${params.label}" already exists before it could be created.`,
+            );
+          }
+          throw new PlanError(
+            'write_failed',
+            writeResult.code !== undefined
+              ? `Cannot save plan file "${params.label}" (${writeResult.code}).`
+              : `Cannot save plan file "${params.label}".`,
+          );
+        }
+        fileWritten = true;
+        return syncReport;
+      }
+
+      const current = readFileBoundedSync(params.path, initialBytes.length);
+      if (!current.ok || !current.bytes.equals(initialBytes)) {
+        throw new PlanError(
+          'conflict',
+          `Plan file "${params.label}" changed on disk before it could be updated.`,
+        );
+      }
+
+      const writeResult = writeFileAtomicBytesSync(params.path, nextPayload, 'plan.json');
+      if (!writeResult.ok) {
+        throw new PlanError(
+          'write_failed',
+          writeResult.code !== undefined
+            ? `Cannot save plan file "${params.label}" (${writeResult.code}).`
+            : `Cannot save plan file "${params.label}".`,
+        );
+      }
+      fileWritten = true;
+      return syncReport;
+    });
+  } catch (cause) {
+    if (fileWritten) {
+      if (initialBytes === undefined) {
+        const removed = removeFileSync(params.path);
+        if (!removed.ok) {
+          const suffix = removed.code !== undefined ? ` (${removed.code})` : '';
+          throw new PlanError(
+            'write_failed',
+            `Commit failed and removing plan file "${params.label}" also failed${suffix}.`,
+            { cause },
+          );
+        }
+      } else {
+        const restored = writeFileAtomicBytesSync(params.path, initialBytes, 'plan.json');
+        if (!restored.ok) {
+          const suffix = restored.code !== undefined ? ` (${restored.code})` : '';
+          throw new PlanError(
+            'write_failed',
+            `Commit failed and restoring plan file "${params.label}" also failed${suffix}.`,
+            { cause },
+          );
+        }
+      }
+    }
+    throw cause;
+  }
+}
+
 /**
- * Loads `plan.json`, runs `operation`, and keeps DB and file consistent:
- * inside one IMMEDIATE transaction it updates the DB, verifies the file has not changed on disk
- * (else throws `conflict` and rolls back), and atomically replaces the file before COMMIT.
- * If COMMIT fails after the file was replaced, the previous file content is restored.
+ * Loads `plan.json`, runs `operation`, checks locked items and version, and keeps DB and file
+ * consistent: inside one IMMEDIATE transaction it updates the DB, verifies the file has not
+ * changed on disk (else throws `conflict` and rolls back), and atomically replaces the file
+ * before COMMIT. If COMMIT fails after the file was replaced, the previous file content is
+ * restored.
  */
 export async function applyPlanOperation(
   options: ApplyPlanOperationOptions,
@@ -886,71 +1272,113 @@ export async function applyPlanOperation(
       plan: loaded.plan,
       changed: false,
       normalizations: loaded.normalizations,
-      report: EMPTY_REPORT,
+      report: readDeadlineReport(options.db, loaded.plan),
     };
   }
 
   const validated = validatePlan(rawNext, label, options.courseId);
   const nextPlan = validated.plan;
+  assertLockedItemsAndVersion(loaded.plan, nextPlan);
+
   const normalizations = [...loaded.normalizations, ...validated.normalizations];
+  const report = commitPlanUpdate({
+    db: options.db,
+    path: options.path,
+    label,
+    nextPlan,
+    maxBytes,
+    initialBytes: loaded.rawBytes,
+    now: options.now,
+    planRelPath: options.planRelPath,
+  });
 
-  const nextPayload = Buffer.from(`${JSON.stringify(nextPlan, null, 2)}\n`, 'utf8');
-  if (nextPayload.length > maxBytes) {
-    throw new PlanError(
-      'too_large',
-      `Plan file "${label}" exceeds maximum size of ${String(maxBytes)} bytes.`,
-    );
-  }
+  return {
+    plan: nextPlan,
+    changed: true,
+    normalizations,
+    report,
+  };
+}
 
-  const initialBytes = loaded.rawBytes;
-  let fileReplaced = false;
+/**
+ * Creates `plan.json` when it does not exist (`expectedVersion: null`) or replaces it when it
+ * matches `expectedVersion`, keeping DB and file consistent in one IMMEDIATE transaction.
+ * Existing invalid files are never overwritten (their load error is thrown). When replacing, the
+ * locked-item and version guard runs against the current file; DB locked rows are always
+ * protected inside the transaction. If COMMIT fails after creation, the new file is removed; if
+ * COMMIT fails after replacement, the previous file content is restored.
+ */
+export async function savePlan(options: SavePlanOptions): Promise<SavePlanResult> {
+  const label = safeFileLabel(options.path, 'plan.json');
+  const maxBytes = resolveMaxBytes(options.maxBytes, DEFAULT_MAX_PLAN_FILE_BYTES);
 
-  try {
-    const report = runImmediate(options.db, () => {
-      const syncReport = syncPlanInTransaction(options.db, nextPlan, {
-        now: options.now,
-        planRelPath: options.planRelPath,
-      });
+  const loaded = await loadPlanWithRawBytes(options.path, {
+    courseId: options.courseId,
+    maxBytes,
+  });
 
-      const current = readFileBoundedSync(options.path, initialBytes.length);
-      if (!current.ok || !current.bytes.equals(initialBytes)) {
-        throw new PlanError(
-          'conflict',
-          `Plan file "${label}" changed on disk before it could be updated.`,
-        );
-      }
+  let initialBytes: Buffer | undefined;
+  let previousPlan: CoursePlanFile | undefined;
+  let loadNormalizations: readonly PlanNormalization[] = [];
 
-      const writeResult = writeFileAtomicBytesSync(options.path, nextPayload, 'plan.json');
-      if (!writeResult.ok) {
-        throw new PlanError(
-          'write_failed',
-          writeResult.code !== undefined
-            ? `Cannot save plan file "${label}" (${writeResult.code}).`
-            : `Cannot save plan file "${label}".`,
-        );
-      }
-      fileReplaced = true;
-      return syncReport;
-    });
-
-    return {
-      plan: nextPlan,
-      changed: true,
-      normalizations,
-      report,
-    };
-  } catch (cause) {
-    if (fileReplaced) {
-      const restored = writeFileAtomicBytesSync(options.path, initialBytes, 'plan.json');
-      if (!restored.ok) {
-        const suffix = restored.code !== undefined ? ` (${restored.code})` : '';
-        throw new PlanError(
-          'write_failed',
-          `Commit failed and restoring plan file "${label}" also failed${suffix}.`,
-          { cause },
-        );
-      }
+  if (!loaded.ok) {
+    if (loaded.error.code !== 'not_found') {
+      throw loaded.error;
     }
-    throw cause;
+    if (options.expectedVersion !== null) {
+      throw new PlanError(
+        'conflict',
+        `Expected plan file "${label}" at version ${String(options.expectedVersion)}, but it does not exist.`,
+      );
+    }
+  } else {
+    if (options.expectedVersion === null) {
+      throw new PlanError('conflict', `Plan file "${label}" already exists.`);
+    }
+    if (loaded.plan.version !== options.expectedVersion) {
+      throw new PlanError(
+        'conflict',
+        `Plan file "${label}" is at version ${String(loaded.plan.version)}, expected ${String(options.expectedVersion)}.`,
+      );
+    }
+    initialBytes = loaded.rawBytes;
+    previousPlan = loaded.plan;
+    loadNormalizations = loaded.normalizations;
   }
+
+  const validated = validatePlan(options.plan, label, options.courseId);
+  const nextPlan = validated.plan;
+
+  if (previousPlan !== undefined) {
+    assertLockedItemsAndVersion(previousPlan, nextPlan);
+  }
+
+  const normalizations = [...loadNormalizations, ...validated.normalizations];
+  const report = commitPlanUpdate({
+    db: options.db,
+    path: options.path,
+    label,
+    nextPlan,
+    maxBytes,
+    initialBytes,
+    now: options.now,
+    planRelPath: options.planRelPath,
+  });
+
+  const created = initialBytes === undefined;
+  const changed =
+    created ||
+    previousPlan === undefined ||
+    loadNormalizations.length > 0 ||
+    previousPlan.version !== nextPlan.version ||
+    !planContentEquals(previousPlan, nextPlan) ||
+    !report.unchanged;
+
+  return {
+    plan: nextPlan,
+    created,
+    changed,
+    normalizations,
+    report,
+  };
 }

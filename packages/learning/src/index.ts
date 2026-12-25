@@ -33,6 +33,8 @@ export type { PlanErrorCode, PlanErrorOptions, PlanNormalization } from './plan-
 export {
   completeLesson,
   completeTopic,
+  moveLesson,
+  moveTopic,
   reorderLessons,
   reorderTopics,
   skipLesson,
@@ -46,6 +48,7 @@ export {
   DEFAULT_MAX_PLAN_FILE_BYTES,
   applyPlanOperation,
   loadPlan,
+  savePlan,
   syncPlan,
 } from './plan-store.js';
 export type {
@@ -57,5 +60,7 @@ export type {
   PlanStatement,
   PlanSyncReport,
   PlanTransaction,
+  SavePlanOptions,
+  SavePlanResult,
   SyncPlanOptions,
 } from './plan-store.js';

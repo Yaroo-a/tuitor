@@ -5,6 +5,7 @@ import {
   closeSync,
   fstatSync,
   fsyncSync,
+  linkSync,
   openSync,
   readSync,
   renameSync,
@@ -242,5 +243,61 @@ export function writeFileAtomicBytesSync(
         // Best-effort temp cleanup after a failed write or rename.
       }
     }
+  }
+}
+
+export function writeFileExclusiveAtomicBytesSync(
+  filePath: string,
+  payload: Buffer,
+  fallbackLabel: string,
+): WriteFileResult {
+  const label = safeFileLabel(filePath, fallbackLabel);
+  const dir = path.dirname(filePath);
+  const tempPath = path.join(dir, `.${label}.${randomBytes(8).toString('hex')}.tmp`);
+  let tempCreated = false;
+  let fd: number | undefined;
+
+  try {
+    fd = openSync(tempPath, 'wx', 0o644);
+    tempCreated = true;
+    let offset = 0;
+    while (offset < payload.length) {
+      offset += writeSync(fd, payload, offset, payload.length - offset);
+    }
+    fsyncSync(fd);
+    closeSync(fd);
+    fd = undefined;
+    linkSync(tempPath, filePath);
+    return { ok: true };
+  } catch (cause) {
+    return writeFailure(errnoCode(cause));
+  } finally {
+    if (fd !== undefined) {
+      try {
+        closeSync(fd);
+      } catch {
+        // Ignore close error during cleanup.
+      }
+    }
+    if (tempCreated) {
+      try {
+        unlinkSync(tempPath);
+      } catch {
+        // Best-effort temp cleanup after a failed write or link.
+      }
+    }
+  }
+}
+
+export function removeFileSync(filePath: string): WriteFileResult {
+  try {
+    unlinkSync(filePath);
+    return { ok: true };
+  } catch (cause) {
+    const code = errnoCode(cause);
+    if (code === 'ENOENT') {
+      return { ok: true };
+    }
+    return writeFailure(code);
   }
 }

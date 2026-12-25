@@ -9,8 +9,8 @@
 // Locked reorder rule (fixed-slot reorder):
 // When sorting items by current `order` ascending, every locked item stays fixed at its exact
 // slot index and keeps its exact `order` value, relative position, and object reference.
-// Unlocked items cannot jump over a locked item; they are permuted among the unlocked slots and
-// receive the original `order` values of those slots (preserving any sparse gaps).
+// Unlocked items may be reordered across locked items; they are permuted among the unlocked slots
+// and receive the original `order` values of those slots (preserving any sparse gaps).
 import { CoursePlanFile, type PlanLesson, type PlanTopic } from '@tutor/contracts';
 import { mapZodIssues } from './file-io.internal.js';
 import { PlanError } from './plan-types.js';
@@ -207,6 +207,74 @@ function reorderByFixedLockedSlots<T extends OrderableItem>(
   return { changed: true, items: nextItems };
 }
 
+function buildMovedOrder<T extends OrderableItem>(
+  items: readonly T[],
+  itemId: string,
+  toIndex: number,
+  label: 'topic' | 'lesson',
+): readonly string[] {
+  const current = [...items].sort((a, b) => a.order - b.order);
+  const fromIndex = current.findIndex((item) => item.id === itemId);
+  if (fromIndex === -1) {
+    throw new PlanError('item_not_found', `Item "${itemId}" does not exist in plan.`, { itemId });
+  }
+  if (!Number.isInteger(toIndex) || toIndex < 0 || toIndex >= current.length) {
+    throw new PlanError(
+      'invalid_order',
+      `Target ${label} index ${String(toIndex)} is out of range (0..${String(current.length - 1)}).`,
+    );
+  }
+  const source = current[fromIndex];
+  const target = current[toIndex];
+  if (source === undefined || target === undefined) {
+    throw new PlanError('item_not_found', `Item "${itemId}" does not exist in plan.`, { itemId });
+  }
+  if (fromIndex === toIndex) {
+    return current.map((item) => item.id);
+  }
+  if (source.locked) {
+    throw new PlanError(
+      'locked_item',
+      `Cannot move locked ${label} "${source.id}" from slot ${String(fromIndex)} (order ${String(source.order)}).`,
+      { itemId: source.id },
+    );
+  }
+  if (target.locked) {
+    throw new PlanError(
+      'locked_item',
+      `Cannot move ${label} "${source.id}" to slot ${String(toIndex)} held by locked ${label} "${target.id}".`,
+      { itemId: target.id },
+    );
+  }
+
+  const unlockedIds: string[] = [];
+  let fromUnlockedPos = -1;
+  let toUnlockedPos = -1;
+  for (let i = 0; i < current.length; i++) {
+    const item = current[i];
+    if (item === undefined || item.locked) continue;
+    if (i === fromIndex) fromUnlockedPos = unlockedIds.length;
+    if (i === toIndex) toUnlockedPos = unlockedIds.length;
+    unlockedIds.push(item.id);
+  }
+
+  const movedId = unlockedIds.splice(fromUnlockedPos, 1)[0];
+  if (movedId === undefined) {
+    throw new PlanError('item_not_found', `Item "${itemId}" does not exist in plan.`, { itemId });
+  }
+  unlockedIds.splice(toUnlockedPos, 0, movedId);
+
+  let cursor = 0;
+  return current.map((item) => {
+    if (item.locked) {
+      return item.id;
+    }
+    const nextId = unlockedIds[cursor];
+    cursor += 1;
+    return nextId ?? item.id;
+  });
+}
+
 /**
  * Reorders topics using the fixed-slot rule: locked topics keep their exact `order` value,
  * slot index, and object reference; unlocked topics are permuted across the remaining slots.
@@ -220,6 +288,16 @@ export function reorderTopics(
     return plan;
   }
   return finalizePlan(plan, result.items);
+}
+
+/**
+ * Moves a topic to `toIndex` (0-based in `order`-ascending order), keeping every locked topic
+ * fixed at its index and shifting only unlocked topics. Delegates to `reorderTopics`.
+ */
+export function moveTopic(plan: CoursePlanFile, topicId: string, toIndex: number): CoursePlanFile {
+  findTopic(plan, topicId);
+  const orderedIds = buildMovedOrder(plan.topics, topicId, toIndex, 'topic');
+  return reorderTopics(plan, orderedIds);
 }
 
 /**
@@ -245,6 +323,21 @@ export function reorderLessons(
 
   const nextTopic: PlanTopic = { ...topic, lessons: [...result.items] };
   return finalizePlan(plan, replaceTopicAt(plan.topics, topicIndex, nextTopic));
+}
+
+/**
+ * Moves a lesson within its topic to `toIndex` (0-based in `order`-ascending order), keeping
+ * every locked lesson fixed at its index and shifting only unlocked lessons. Delegates to
+ * `reorderLessons`.
+ */
+export function moveLesson(
+  plan: CoursePlanFile,
+  lessonItemId: string,
+  toIndex: number,
+): CoursePlanFile {
+  const { topic } = findLesson(plan, lessonItemId);
+  const orderedIds = buildMovedOrder(topic.lessons, lessonItemId, toIndex, 'lesson');
+  return reorderLessons(plan, topic.id, orderedIds);
 }
 
 /**

@@ -1,5 +1,6 @@
 // One sync at a time, across all courses (SHELL-10). A source that waits or runs is not queued
-// again; a failed job never stops the queue; `cancel` and `stop` abort the running job.
+// again; a failed job never stops the queue; `cancel`, `cancelCourse` and `stop` abort the running
+// job, and a job that ignores that is given up after a while, so nothing waits for it forever.
 
 export interface SyncJob {
   readonly courseId: string;
@@ -9,11 +10,14 @@ export interface SyncJob {
 export interface SyncQueueOptions {
   /** Runs one job; must not reject. */
   readonly run: (job: SyncJob, signal: AbortSignal) => Promise<void>;
-  /** How long `stop` waits for a job that ignores its abort signal. */
-  readonly stopTimeoutMs?: number;
+  /** How long an aborted job may go on before the queue gives it up. */
+  readonly abortTimeoutMs?: number;
+  readonly onAbandoned?: (job: SyncJob) => void;
+  /** A job is over and no other job of its course waits or runs. Not called after `stop`. */
+  readonly onCourseIdle?: (courseId: string) => void;
 }
 
-export const DEFAULT_STOP_TIMEOUT_MS = 3000;
+export const DEFAULT_ABORT_TIMEOUT_MS = 3000;
 
 interface Running {
   readonly job: SyncJob;
@@ -43,8 +47,13 @@ export class SyncQueue {
     );
   }
 
+  /** True while any job of the course waits or runs. */
   hasCourse(courseId: string): boolean {
-    return this.#waiting.some((job) => job.courseId === courseId);
+    const running = this.#running;
+    return (
+      (running !== null && !running.abort.signal.aborted && running.job.courseId === courseId) ||
+      this.#waiting.some((job) => job.courseId === courseId)
+    );
   }
 
   /** False after `stop`. */
@@ -67,6 +76,18 @@ export class SyncQueue {
     }
   }
 
+  /** Drops and aborts every job of the course, without waiting; returns the dropped ones. */
+  cancelCourse(courseId: string): SyncJob[] {
+    const dropped = this.#waiting.filter((job) => job.courseId === courseId);
+    this.#waiting = this.#waiting.filter((job) => job.courseId !== courseId);
+    const running = this.#running;
+    if (running && !running.abort.signal.aborted && running.job.courseId === courseId) {
+      running.abort.abort();
+      dropped.unshift(running.job);
+    }
+    return dropped;
+  }
+
   /** Drops everything and aborts the running job; no job starts afterwards. */
   async stop(): Promise<void> {
     this.#stopped = true;
@@ -74,14 +95,7 @@ export class SyncQueue {
     const running = this.#running;
     if (!running) return;
     running.abort.abort();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([
-      running.done,
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, this.#options.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS);
-      }),
-    ]);
-    clearTimeout(timer);
+    await running.done;
   }
 
   #next(): void {
@@ -90,13 +104,28 @@ export class SyncQueue {
     if (!job) return;
     const abort = new AbortController();
     // Starts in a microtask, so `#running` is set before the job looks at the queue.
-    const done = Promise.resolve()
+    const work = Promise.resolve()
       .then(() => this.#options.run(job, abort.signal))
-      .catch(() => undefined)
-      .finally(() => {
+      .catch(() => undefined);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const givenUp = new Promise<void>((resolve) => {
+      abort.signal.addEventListener('abort', () => {
+        timer = setTimeout(() => {
+          this.#options.onAbandoned?.(job);
+          resolve();
+        }, this.#options.abortTimeoutMs ?? DEFAULT_ABORT_TIMEOUT_MS);
+      });
+    });
+    const done = Promise.race([work, givenUp])
+      .then(() => {
+        clearTimeout(timer);
         this.#running = null;
         this.#next();
-      });
+        if (!this.#stopped && !this.hasCourse(job.courseId)) {
+          this.#options.onCourseIdle?.(job.courseId);
+        }
+      })
+      .catch(() => undefined);
     this.#running = { job, abort, done };
   }
 }

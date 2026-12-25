@@ -61,6 +61,7 @@ interface SetupOptions {
   readonly config?: unknown;
   /** Written to the config file as is. */
   readonly file?: string;
+  readonly abortTimeoutMs?: number;
 }
 
 function setup(options: SetupOptions = {}) {
@@ -91,6 +92,7 @@ function setup(options: SetupOptions = {}) {
     pushState: (state) => states.push(state),
     emitEvent: (event) => void bus.emit(event),
     logger,
+    ...(options.abortTimeoutMs === undefined ? {} : { abortTimeoutMs: options.abortTimeoutMs }),
   });
   open.push(async () => {
     await service.stop();
@@ -352,10 +354,123 @@ describe('sync', () => {
     const t = setup();
     const { id } = await t.createCourse();
     await t.addLink(id, 'a');
-    expect(await t.call('source:sync', { courseId: id })).toEqual({ accepted: false });
+    await expect(t.call('source:sync', { courseId: id })).rejects.toThrow('[sync_not_supported]');
     expect((await t.call('course:list', {})).courses[0]!.sources[0]!.status).toBe('never');
     expect(t.states).toEqual([]);
     expect(t.events).toEqual([]);
+  });
+
+  it('accepts nothing from a course without sources', async () => {
+    const t = setup();
+    const { id } = await t.createCourse();
+    expect(await t.call('source:sync', { courseId: id })).toEqual({ accepted: false });
+  });
+
+  it('refuses a named source without an adapter, and syncs the rest when all are asked', async () => {
+    const link = vi.fn(() => Promise.resolve(nothing));
+    const t = setup({ adapters: { link } });
+    const { id } = await t.createCourse();
+    const linkId = await t.addLink(id, 'a');
+    const folderId = await t.addFolder(id);
+    await expect(
+      t.call('source:sync', { courseId: id, sourceIds: [linkId, folderId] }),
+    ).rejects.toThrow('[sync_not_supported]');
+    expect(link).not.toHaveBeenCalled();
+    expect(await t.call('source:sync', { courseId: id })).toEqual({ accepted: true });
+    await t.idle();
+    expect(link).toHaveBeenCalledOnce();
+  });
+
+  /** Adapters: a link that finishes at once when its URL ends with `/done`, else runs on. */
+  function halfDone() {
+    const signals: AbortSignal[] = [];
+    const link: SourceAdapter<'link'> = ({ source, signal }) => {
+      if (source.url.endsWith('/done')) return Promise.resolve(changes);
+      signals.push(signal);
+      return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+    };
+    return { signals, adapters: { link } };
+  }
+
+  const syncDone = (events: unknown[]) =>
+    events.filter((e) => (e as { type: string }).type === 'sync_done');
+
+  it('reports a sync once when another source is removed while it runs', async () => {
+    let release = (): void => undefined;
+    const link = vi.fn(
+      () => new Promise<typeof changes>((resolve) => (release = () => resolve(changes))),
+    );
+    const t = setup({ adapters: { link } });
+    const { id } = await t.createCourse();
+    await t.addLink(id, 'a');
+    await t.addLink(id, 'b');
+    const other = await t.addFolder(id);
+    const sources = (await t.call('course:list', {})).courses[0]!.sources;
+    await t.call('source:sync', { courseId: id, sourceIds: [sources[0]!.id, sources[1]!.id] });
+    await vi.waitFor(() => expect(link).toHaveBeenCalledOnce());
+    release();
+    await vi.waitFor(() => expect(link).toHaveBeenCalledTimes(2));
+    await t.call('source:remove', { courseId: id, sourceId: other, files: 'keep' });
+    expect(syncDone(t.events)).toEqual([]);
+    release();
+    await t.idle();
+    expect(syncDone(t.events)).toEqual([expect.objectContaining({ downloadedCount: 2 })]);
+  });
+
+  it('archiving cancels the sync of the course and reports it once', async () => {
+    const h = halfDone();
+    const t = setup({ adapters: h.adapters });
+    const { id } = await t.createCourse();
+    await t.addLink(id, 'done');
+    await t.addLink(id, 'slow');
+    await t.addLink(id, 'waiting');
+    await t.call('source:sync', { courseId: id });
+    await vi.waitFor(() => expect(h.signals).toHaveLength(1));
+    const { course } = await t.call('course:archive', { courseId: id, archived: true });
+    expect(h.signals[0]!.aborted).toBe(true);
+    expect(course.sources.map((s) => s.status)).toEqual(['ok', 'never', 'never']);
+    expect(t.states.slice(-2).map((s) => s.status)).toEqual(['never', 'never']);
+    expect(await t.call('source:sync', { courseId: id })).toEqual({ accepted: false });
+    await t.service.stop();
+    expect(h.signals).toHaveLength(1);
+    expect(syncDone(t.events)).toEqual([expect.objectContaining({ downloadedCount: 1 })]);
+  });
+
+  it('removes a source whose adapter ignores the abort', async () => {
+    const link = vi.fn(() => new Promise<never>(() => undefined));
+    const t = setup({ adapters: { link }, abortTimeoutMs: 20 });
+    const { id } = await t.createCourse();
+    const sourceId = await t.addLink(id, 'a');
+    await t.call('source:sync', { courseId: id });
+    await vi.waitFor(() => expect(link).toHaveBeenCalled());
+    const { course } = await t.call('source:remove', { courseId: id, sourceId, files: 'keep' });
+    expect(course.sources).toEqual([]);
+    expect(t.logger.lines.join('\n')).toContain('was given up');
+  });
+
+  it('never shows an absolute path of a skipped file', async () => {
+    const names = [
+      '/home/s/private/a.pdf',
+      'C:\\Users\\s\\b.pdf',
+      '\\\\server\\share\\c.pdf',
+      'file:///home/s/d.pdf',
+      '~/e.pdf',
+      '../../home/s/f.pdf',
+      'week 1/g.exe',
+    ];
+    const skipped = names.map((name) => ({ name, reason: 'unreadable' as const }));
+    const t = setup({ adapters: { link: () => Promise.resolve({ ...nothing, skipped }) } });
+    const { id } = await t.createCourse();
+    await t.addLink(id, 'a');
+    await t.call('source:sync', { courseId: id });
+    await t.idle();
+    const [source] = (await t.call('course:list', {})).courses[0]!.sources;
+    expect(source!.report!.skipped.map((s) => s.name)).toEqual([
+      ...['a.pdf', 'b.pdf', 'c.pdf', 'd.pdf', 'e.pdf', 'f.pdf'],
+      'week 1/g.exe',
+    ]);
   });
 
   /** An adapter that runs until it is aborted. */
@@ -417,6 +532,18 @@ describe('sync', () => {
     await t.idle();
     await t.call('source:update', { courseId: 'c1', sourceId: 'off', autosync: true });
     expect(link.mock.calls).toHaveLength(1);
+  });
+});
+
+describe('too many files', () => {
+  it('refuses a choice of more than 500 files instead of cutting it', async () => {
+    const t = setup();
+    const paths = Array.from({ length: 501 }, (_, i) => join(folder, `${String(i)}.pdf`));
+    for (const path of paths) writeFileSync(path, '');
+    t.pickPaths.mockResolvedValue(paths);
+    await expect(t.call('source:pick', { kind: 'files' })).rejects.toThrow('[course_limit]');
+    t.pickPaths.mockResolvedValue(paths.slice(1));
+    expect((await t.call('source:pick', { kind: 'files' })).grants).toHaveLength(500);
   });
 });
 

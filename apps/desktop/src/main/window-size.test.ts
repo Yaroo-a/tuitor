@@ -20,7 +20,12 @@ describe('windowSize (п.33)', () => {
     });
   });
 
-  it('keeps the wanted size when the screen reports nothing', () => {
-    expect(windowSize({ width: 0, height: 0 }).minWidth).toBe(1100);
+  it.each([0, 1])('keeps the wanted size when the screen reports %ix%i (headless)', (side) => {
+    expect(windowSize({ width: side, height: side })).toEqual({
+      width: 1280,
+      height: 800,
+      minWidth: 1100,
+      minHeight: 700,
+    });
   });
 });

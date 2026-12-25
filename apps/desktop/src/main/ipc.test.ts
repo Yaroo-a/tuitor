@@ -14,6 +14,7 @@ import { createAppHandlers, type AppHandlerDeps } from './handlers.js';
 import {
   INVOKE_CHANNELS,
   IpcError,
+  registerDropGrantHandler,
   registerIpcHandlers,
   sendPush,
   type InvokeHandlers,
@@ -265,6 +266,38 @@ describe('registerIpcHandlers', () => {
     const line = String(logError.mock.calls[0]?.[0] ?? '');
     expect(line).not.toContain('secret database password leaked');
     expect(line).toMatch(/unhandled error in "lesson:stop": Error < .*ipc\.test\.ts:\d+:\d+/);
+  });
+});
+
+describe('registerDropGrantHandler', () => {
+  function drop(trusted: boolean) {
+    const listeners: ((event: unknown, raw: unknown) => unknown)[] = [];
+    const grant = vi.fn(() => []);
+    registerDropGrantHandler(
+      {
+        handle: (_channel, listener) => void listeners.push(listener),
+        removeHandler: () => undefined,
+      },
+      grant,
+      () => trusted,
+    );
+    const call = (paths: string[]) => listeners[0]!({}, { paths }) as Promise<unknown>;
+    return { call, grant };
+  }
+
+  it('refuses a sender that is not the app page before it looks at the paths', async () => {
+    const { call, grant } = drop(false);
+    await expect(call(['/home/s/a.pdf'])).rejects.toThrow('[untrusted_sender]');
+    expect(grant).not.toHaveBeenCalled();
+  });
+
+  it('refuses more than 500 dropped files as a whole', async () => {
+    const { call, grant } = drop(true);
+    const paths = Array.from({ length: 501 }, (_, i) => `/home/s/${String(i)}.pdf`);
+    await expect(call(paths)).rejects.toThrow('[course_limit]');
+    expect(grant).not.toHaveBeenCalled();
+    await call(paths.slice(1));
+    expect(grant).toHaveBeenCalledOnce();
   });
 });
 

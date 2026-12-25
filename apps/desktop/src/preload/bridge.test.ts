@@ -23,6 +23,15 @@ function fakeIpcRenderer(response: unknown = redactConfigSecrets(DEFAULT_APP_CON
 }
 
 describe('createBridge', () => {
+  it('sends every dropped file, so that main can refuse too many', async () => {
+    const { ipc } = fakeIpcRenderer({ grants: [] });
+    const files = Array.from({ length: 501 }, (_, i) => new File([], `${String(i)}.pdf`));
+    const bridge = createBridge(ipc, 'linux', (file) => `/home/s/${file.name}`);
+    await bridge.grantDroppedFiles(files);
+    const [, request] = ipc.invoke.mock.calls[0] as unknown as [string, { paths: string[] }];
+    expect(request.paths).toHaveLength(501);
+  });
+
   it('turns dropped files into grants; the page never gets a path', async () => {
     const grants = [{ grantId: 'g1', kind: 'files' as const, label: 'a.pdf' }];
     const { ipc } = fakeIpcRenderer({ grants });

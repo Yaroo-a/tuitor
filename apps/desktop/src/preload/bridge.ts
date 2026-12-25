@@ -111,7 +111,8 @@ export function createBridge(
         .map(pathOf)
         .filter((path) => path !== '');
       if (paths.length === 0) return [];
-      const raw = await ipc.invoke(DROP_GRANT_CHANNEL, { paths: paths.slice(0, 500) });
+      // All of them: main refuses a drop that is too large instead of losing files quietly.
+      const raw = await ipc.invoke(DROP_GRANT_CHANNEL, { paths });
       return DropGrantResponse.parse(raw).grants;
     },
   };

@@ -15,13 +15,16 @@ export interface SourceSyncContext<K extends SourceKind = SourceKind> {
   /** From the config; `undefined` when the student has not set it. */
   readonly moodleUrl: string | undefined;
   /**
-   * Aborted when the source is removed or the app quits. The adapter stops at once, writes nothing
-   * more and may reject with anything.
+   * Aborted when the source is removed, the course is archived or the app quits. The adapter stops
+   * at once, writes nothing more and may reject with anything. One that goes on is given up.
    */
   readonly signal: AbortSignal;
 }
 
-/** What one sync did. Main adds `finishedAt` and cuts the lists (`capSyncReport`). */
+/**
+ * What one sync did. Main adds `finishedAt` and cuts the lists (`capSyncReport`). `skipped.name`
+ * is relative to the source; of an absolute one main keeps the file name only.
+ */
 export type SourceSyncChanges = Pick<SyncReport, 'added' | 'updated' | 'removed' | 'skipped'>;
 
 export type SourceAdapter<K extends SourceKind = SourceKind> = (

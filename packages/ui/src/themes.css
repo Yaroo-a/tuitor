@@ -15,6 +15,11 @@
   --tt-accent: #6965db;
   --tt-accent-fg: #ffffff;
   --tt-ring: #6965db;
+  --tt-line: #ced4da;
+  --tt-line-header: #e8590c;
+  --tt-line-side: #2f9e44;
+  --tt-link: #1971c2;
+  --tt-warn: #e8590c;
   --tt-shadow-color: rgb(0 0 0 / 0.08);
 }
 
@@ -28,5 +33,10 @@
   --tt-accent: #a8a5ff;
   --tt-accent-fg: #121212;
   --tt-ring: #a8a5ff;
+  --tt-line: #3f3f4a;
+  --tt-line-header: #d9730d;
+  --tt-line-side: #2b8a3e;
+  --tt-link: #74c0fc;
+  --tt-warn: #ff922b;
   --tt-shadow-color: rgb(0 0 0 / 0.5);
 }

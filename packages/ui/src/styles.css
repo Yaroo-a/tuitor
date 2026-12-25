@@ -17,6 +17,11 @@
   --color-accent: var(--tt-accent);
   --color-accent-fg: var(--tt-accent-fg);
   --color-ring: var(--tt-ring);
+  --color-line: var(--tt-line);
+  --color-line-header: var(--tt-line-header);
+  --color-line-side: var(--tt-line-side);
+  --color-link: var(--tt-link);
+  --color-warn: var(--tt-warn);
 
   --radius-tt: var(--tt-radius);
   --radius-tt-sm: var(--tt-radius-sm);
@@ -30,12 +35,18 @@
   --spacing-control: var(--tt-control-h);
   --spacing-control-sm: var(--tt-control-h-sm);
   --spacing-control-icon: var(--tt-control-h-icon);
-  --spacing-strip: var(--tt-strip-h);
+  --spacing-control-lg: var(--tt-control-h-lg);
+  --spacing-header: var(--tt-header-h);
+  --spacing-pet: var(--tt-pet-h);
+  --spacing-menu: var(--tt-menu-w);
+  --spacing-dot: var(--tt-dot);
 
   --font-sans: var(--tt-font-sans);
   --font-mono: var(--tt-font-mono);
   --text-body: var(--tt-text-sm);
   --text-small: var(--tt-text-xs);
+  --text-path: var(--tt-text-path);
+  --text-title: var(--tt-text-title);
   --font-weight-control: var(--tt-font-weight-medium);
 
   --default-transition-duration: var(--tt-duration);
@@ -55,6 +66,15 @@
     font-size: var(--tt-text-sm);
     -webkit-font-smoothing: antialiased;
   }
+}
+
+@utility border-b-header {
+  border-bottom-style: solid;
+  border-bottom-width: var(--tt-header-line);
+}
+@utility border-l-side {
+  border-left-style: solid;
+  border-left-width: var(--tt-side-line);
 }
 
 /* Markdown of agent answers: preflight removes block spacing and list markers. */

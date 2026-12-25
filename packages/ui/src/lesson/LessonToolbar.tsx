@@ -1,5 +1,5 @@
-// TEMPORARY (UI-14): neutral lesson start/stop controls for the existing `toolbar` slot of
-// `TemporaryLessonLayout` (QUESTIONS п.20, п.21). Will be replaced by the human's design.
+// TEMPORARY (UI-14): neutral lesson start/stop controls in the header of the lesson screen
+// (QUESTIONS п.20, п.21). UI-03 replaces them.
 import { useId, useSyncExternalStore } from 'react';
 import { Button } from '../components/button';
 import type { LessonStore } from './lesson-store';

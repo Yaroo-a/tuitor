@@ -24,7 +24,8 @@ Rules for components (`src/components`):
 
 1. Add `:root[data-theme='<name>'] { ... }` to `src/themes.css` with the same variables as the
    `dark` block (`--tt-bg`, `--tt-surface`, `--tt-surface-2`, `--tt-fg`, `--tt-fg-muted`,
-   `--tt-accent`, `--tt-accent-fg`, `--tt-ring`, `--tt-shadow-color`, `color-scheme`).
+   `--tt-accent`, `--tt-accent-fg`, `--tt-ring`, `--tt-line*`, `--tt-link`, `--tt-warn`,
+   `--tt-shadow-color`, `color-scheme`).
 2. Teach `src/theme/theme.ts` (`resolveTheme`) to produce `<name>`. The user-selectable modes
    are `ThemeMode` in `packages/contracts` (light/dark/system): a new mode there is an
    architect change.
@@ -33,13 +34,18 @@ Theme switching needs no restart: `ThemeProvider` (`src/theme/use-theme.tsx`) re
 `config.theme` via `window.tutor.invoke('config:get')`, saves with `config:update` and sets
 `data-theme` on `<html>`; `system` follows `prefers-color-scheme`.
 
-## Layout and navigation (owned by the human)
+## Layout and navigation (`src/shell`)
 
-Screens, navigation and placement are designed by the human and are not decided here. The only
-layout code is `src/temporary/TemporaryLessonLayout.tsx`, a marked throw-away scaffold that
-hosts `<Board/>`, a collapsible chat slot (button or Ctrl/Cmd+`\`) and an empty plan-bar slot so
-the criteria are testable. It is used only by `src/app/app.tsx`; replacing that one component
-replaces the layout. Delete it together with its test when the real design lands.
+The human designs the screens; the shell reproduces that design and nothing more.
+
+- `app-shell.tsx`: header with the path, the «тема» and «Я» menus and the hidden M3 slots
+  (experience scale, course trail); the right column with the pet's place and the chat; the
+  screens home, course, lesson and settings.
+- The lesson screen (the board) is always mounted and laid out. Other screens cover it, so a
+  transition keeps the lesson, the chat and unsaved input, and calls no model.
+- Below 1100 px of width the right column folds to a strip (also Ctrl/Cmd+`\`).
+- `use-board-keys.ts`: the board listens for keys on `document`, so on other screens they are
+  stopped at `<body>`.
 
 ## Checks
 

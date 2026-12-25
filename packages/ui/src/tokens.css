@@ -14,8 +14,16 @@
   --tt-control-h: 2.25rem;
   --tt-control-h-sm: 1.75rem;
   --tt-control-h-icon: 2rem;
-  --tt-strip-h: 2.25rem;
-  --tt-chat-width: 30%;
+  --tt-control-h-lg: 2.75rem;
+  --tt-chat-width: 27.5%;
+  /* shell (mockup, drawn for 1600x900) */
+  --tt-header-h: 5rem;
+  --tt-header-line: 3px;
+  --tt-side-line: 2px;
+  --tt-strip-w: 2.5rem;
+  --tt-pet-h: 8.125rem;
+  --tt-menu-w: 16rem;
+  --tt-dot: 0.75rem;
 
   /* shape */
   --tt-radius: 0.5rem;
@@ -27,6 +35,8 @@
   --tt-font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'DejaVu Sans Mono', monospace;
   --tt-text-sm: 0.875rem;
   --tt-text-xs: 0.75rem;
+  --tt-text-path: 1.25rem;
+  --tt-text-title: 2rem;
   --tt-font-weight-medium: 500;
 
   /* motion */

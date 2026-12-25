@@ -151,5 +151,9 @@ jobs:
       - name: Allow user namespaces for the Chromium sandbox
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # The e2e asks for a 1280x800 window; macOS limits a window to the screen.
+      - name: Screen size (macOS)
+        if: runner.os == 'macOS'
+        run: system_profiler SPDisplaysDataType | grep -E "Resolution|UI Looks like"
       - name: e2e
         run: pnpm e2e

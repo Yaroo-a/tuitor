@@ -74,6 +74,8 @@ const chatTurn: Turn = {
   steps: [{ do: 'say', text: ANSWER }],
 };
 
+const verdictPanel = (frameId: string) => `[data-verdict-panel-for="${frameId}"]`;
+
 interface WirePrompt {
   readonly sessionId: string;
   readonly prompt: { type: string; text?: string; data?: string; mimeType?: string }[];
@@ -168,6 +170,8 @@ describe('lesson flow through the window (M1)', () => {
     else await tutor!.page.keyboard.press('Control+Enter');
     await verdict(tutor!, frameId).waitFor();
     expect(await verdict(tutor!, frameId).getAttribute('data-verdict-status')).toBe('correct');
+    // The board brings the verdict into view itself, by the button and by the hotkey.
+    await expect.poll(() => inWindow(tutor!, verdictPanel(frameId))).toBe(true);
 
     const prompts = wirePrompts();
     expect(prompts).toHaveLength(before + 1);
@@ -199,12 +203,7 @@ describe('lesson flow through the window (M1)', () => {
     await expectNoLeak();
 
     await checkDrawing(first, 'button');
-    const panel = `[data-verdict-panel-for="${first}"]`;
-    // The panel is below the frame, at this size below the window: the student scrolls the board
-    // to read it. Without that scroll it is not in view: see the known defect at the end.
-    await app.page.mouse.move(600, 400);
-    await app.page.mouse.wheel(0, 200);
-    await expect.poll(() => inWindow(app, panel)).toBe(true);
+    const panel = verdictPanel(first);
     expect(await app.page.locator(panel).innerText()).toContain(SUMMARY);
     expect(await app.page.locator(panel).innerText()).toContain(COMMENT);
     // The comment is anchored to a region over the handwriting, inside the answer frame.
@@ -273,12 +272,17 @@ describe('lesson flow through the window (M1)', () => {
     await frame.getByRole('radio', { name: 'Впевнено' }).check();
     await frame.getByRole('button', { name: 'Перевір' }).click();
     await expect.poll(() => verdict(app, id).getAttribute('data-verdict-status')).toBe('wrong');
+    await expect.poll(() => inWindow(app, verdictPanel(id))).toBe(true);
     await expectNoLeak();
 
     // A second attempt, by the hotkey from the number field.
     await input.fill(String(EXPECTED));
+    // The board handles `focusout` in a `setTimeout(0)`; a key sent before it has run would leave
+    // the scroll to the verdict waiting for a blur. A timer queued here runs after that one.
+    await app.page.evaluate(() => new Promise((r) => setTimeout(r, 0)));
     await input.press('Control+Enter');
     await expect.poll(() => verdict(app, id).getAttribute('data-verdict-status')).toBe('correct');
+    await expect.poll(() => inWindow(app, verdictPanel(id))).toBe(true);
     await idle();
     expect(blockTypes()).toEqual(['text']);
     expect((await rendererState(app)).turns.every((t) => t.kind === 'stage')).toBe(true);
@@ -339,12 +343,7 @@ describe('lesson flow through the window (M1)', () => {
     expect(await waitGone(second)).toEqual([]);
   });
 
-  // KNOWN DEFECT (QA-02, owner board-engine): at the app's default 1280x800 window the verdict is
-  // under the bottom edge. `computeVerdictPanelRect` (packages/board/src/verdict/geometry.ts) puts
-  // the panel below the answer frame, the auto-scroll leaves 8 px there, and
-  // `BoardController.showVerdict` does not scroll. `it.fails` keeps the check: it turns red once
-  // the defect is fixed, and then `.fails` and the manual scroll above must go.
-  // Not on macOS: the runner's screen is smaller than the default window (see ui.ts).
+  // The same check on its own, at exactly 1280x800 (BOARD-17).
   describe.skipIf(process.platform === 'darwin')('the verdict at the default window size', () => {
     let frameId: string;
     afterAll(cleanup); // also when the setup fails
@@ -361,8 +360,8 @@ describe('lesson flow through the window (M1)', () => {
       await verdict(app, frameId).waitFor();
     });
 
-    it.fails('is in view without any action of the student', async () => {
-      expect(await inWindow(tutor!, `[data-verdict-panel-for="${frameId}"]`)).toBe(true);
+    it('is in view without any action of the student', async () => {
+      await expect.poll(() => inWindow(tutor!, verdictPanel(frameId))).toBe(true);
     });
   });
 });

@@ -155,6 +155,12 @@ interface PendingVerdictScroll {
   readonly size: VerdictPanelSize | null;
 }
 
+interface SubmittedCheck {
+  readonly token: symbol;
+  readonly seq: number;
+  readonly view: ViewStamp;
+}
+
 const NO_INSETS: ViewInsets = { left: 0, top: 0, right: 0, bottom: 0 };
 const SIDES = ['left', 'top', 'right', 'bottom'] as const;
 
@@ -225,11 +231,12 @@ export class BoardController {
     string,
     { readonly token: symbol; readonly fingerprint: string }
   >();
-  /** Frame id → `frameSeq` captured at `submitCheck` for verdict-vs-frame scroll priority. */
-  private readonly submittedFrameSeq = new Map<
-    string,
-    { readonly token: symbol; readonly seq: number }
-  >();
+  /**
+   * Frame id → `frameSeq` and view stamp captured at `submitCheck`, retained until the next
+   * submit, a failed submit with the same token, frame removal, question reset, or `dispose()`,
+   * for verdict-vs-frame scroll priority and detecting student pan/zoom between submit and verdict.
+   */
+  private readonly submittedChecks = new Map<string, SubmittedCheck>();
   private readonly voidCheckTimers = new Set<ReturnType<typeof setTimeout>>();
   /** Answer frame id → active verdict overlay entry (HTML only, never in Excalidraw scene). */
   private readonly verdicts = new Map<string, VerdictEntry>();
@@ -524,8 +531,8 @@ export class BoardController {
     for (const id of [...this.submittedFingerprints.keys()]) {
       if (!this.answerIds.has(id) || reset.includes(id)) this.submittedFingerprints.delete(id);
     }
-    for (const id of [...this.submittedFrameSeq.keys()]) {
-      if (!this.answerIds.has(id) || reset.includes(id)) this.submittedFrameSeq.delete(id);
+    for (const id of [...this.submittedChecks.keys()]) {
+      if (!this.answerIds.has(id) || reset.includes(id)) this.submittedChecks.delete(id);
     }
     if (
       this.pendingVerdictScroll !== null &&
@@ -788,7 +795,7 @@ export class BoardController {
       view: { ...viewStamp(appState), ...next },
       work: this.studentWork(),
     };
-    return this.scrollTo(next);
+    return this.scrollTo(next, appState);
   }
 
   private placeVerdict(
@@ -805,7 +812,7 @@ export class BoardController {
       context: frameRect,
       answer: true,
     });
-    const moved = this.scrollTo(next);
+    const moved = this.scrollTo(next, appState);
     if (moved) this.autoPlaced = null;
     return moved;
   }
@@ -826,13 +833,36 @@ export class BoardController {
     return { primary, context, answer: frame.answer };
   }
 
-  private scrollTo(next: { readonly scrollX: number; readonly scrollY: number } | null): boolean {
+  private scrollTo(
+    next: { readonly scrollX: number; readonly scrollY: number } | null,
+    appState: Partial<AppState> = this.host.getAppState(),
+  ): boolean {
     if (!next) return false;
+    const before = viewStamp(appState);
+    // Use the written values because `updateScene` may apply them later.
+    const after: ViewStamp = { ...before, scrollX: next.scrollX, scrollY: next.scrollY };
     this.host.updateScene({
       appState: { scrollX: next.scrollX, scrollY: next.scrollY },
       captureUpdate: CaptureUpdateAction.NEVER,
     });
+    this.rebaseViewStamps(before, after);
     return true;
+  }
+
+  /** Keep stored stamps aligned when the controller itself scrolls the board. */
+  private rebaseViewStamps(before: ViewStamp, after: ViewStamp): void {
+    if (sameView(before, after)) return;
+    for (const [id, record] of this.submittedChecks) {
+      if (sameView(record.view, before)) {
+        this.submittedChecks.set(id, { ...record, view: after });
+      }
+    }
+    if (this.pendingVerdictScroll && sameView(this.pendingVerdictScroll.from, before)) {
+      this.pendingVerdictScroll = { ...this.pendingVerdictScroll, from: after };
+    }
+    if (this.autoPlaced && sameView(this.autoPlaced.view, before)) {
+      this.autoPlaced = { ...this.autoPlaced, view: after };
+    }
   }
 
   private readInsets(): ViewInsets {
@@ -907,7 +937,7 @@ export class BoardController {
     for (const timer of this.voidCheckTimers) clearTimeout(timer);
     this.voidCheckTimers.clear();
     this.submittedFingerprints.clear();
-    this.submittedFrameSeq.clear();
+    this.submittedChecks.clear();
     this.animator.dispose();
   }
 
@@ -1071,20 +1101,22 @@ export class BoardController {
       stale = current === null || current !== submitted.fingerprint;
     }
     this.verdicts.set(parsed.frameId, { verdict: parsed.verdict, stale });
-    // A pending frame scroll wins only if that frame was added after this frame's submitCheck;
-    // otherwise the arriving verdict wins and replaces the pending frame scroll.
-    const submittedSeq = this.submittedFrameSeq.get(parsed.frameId)?.seq;
+    const submittedCheck = this.submittedChecks.get(parsed.frameId);
+    const currentView = viewStamp(this.host.getAppState());
+    // A tutor frame added after this frame's submitCheck wins even if its scroll was already
+    // applied; if the student moved the view since submit, keep it where they left it. Without a
+    // recorded submit, the arriving verdict wins and replaces any pending frame scroll.
     const frameAddedAfterSubmit =
-      this.pendingScroll !== null &&
-      submittedSeq !== undefined &&
-      this.pendingScroll.seq > submittedSeq;
-    if (frameAddedAfterSubmit) {
+      submittedCheck !== undefined && this.frameSeq > submittedCheck.seq;
+    const movedSinceSubmit =
+      submittedCheck !== undefined && !sameView(submittedCheck.view, currentView);
+    if (frameAddedAfterSubmit || movedSinceSubmit) {
       this.pendingVerdictScroll = null;
     } else {
       this.pendingScroll = null;
       this.pendingVerdictScroll = {
         frameId: parsed.frameId,
-        from: viewStamp(this.host.getAppState()),
+        from: submittedCheck ? submittedCheck.view : currentView,
         size: null,
       };
     }
@@ -1190,6 +1222,7 @@ export class BoardController {
     ) {
       return;
     }
+    this.textEntryDone = false;
     const prev = this.answerStates.get(frameId) ?? createEmptyAnswerState();
     const prevDir = prev.value?.check === 'direction' ? prev.value.value : null;
     this.answerStates.set(frameId, {
@@ -1216,6 +1249,7 @@ export class BoardController {
     ) {
       return;
     }
+    this.textEntryDone = false;
     const prev = this.answerStates.get(frameId) ?? createEmptyAnswerState();
     const prevOpt = prev.value?.check === 'choice' ? prev.value.optionId : null;
     this.answerStates.set(frameId, {
@@ -1383,7 +1417,11 @@ export class BoardController {
     // Guard before calling out, so a re-entrant submit from `onCheck` is refused too.
     const token = Symbol(targetId);
     this.inFlightChecks.set(targetId, token);
-    this.submittedFrameSeq.set(targetId, { token, seq: this.frameSeq });
+    this.submittedChecks.set(targetId, {
+      token,
+      seq: this.frameSeq,
+      view: viewStamp(this.host.getAppState()),
+    });
     const fingerprint = this.captureAnswerFingerprint(targetId);
     if (fingerprint !== null) {
       this.submittedFingerprints.set(targetId, { token, fingerprint });
@@ -1401,8 +1439,8 @@ export class BoardController {
       if (this.submittedFingerprints.get(targetId)?.token === token) {
         this.submittedFingerprints.delete(targetId);
       }
-      if (this.submittedFrameSeq.get(targetId)?.token === token) {
-        this.submittedFrameSeq.delete(targetId);
+      if (this.submittedChecks.get(targetId)?.token === token) {
+        this.submittedChecks.delete(targetId);
       }
       release();
     };

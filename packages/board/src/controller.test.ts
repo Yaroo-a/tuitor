@@ -3011,5 +3011,332 @@ describe('BoardController frozen layout width, auto-scroll, and init guard (BOAR
       expect(controller.syncInsets()).toBe(false);
       expect(fake.scrollCalls).toHaveLength(callsAfterVerdict);
     });
+
+    it.each([
+      {
+        move: 'pan',
+        apply: (state: ViewportState) => {
+          state.scrollX = -40;
+        },
+      },
+      {
+        move: 'zoom',
+        apply: (state: ViewportState) => {
+          state.zoom = 1.5;
+        },
+      },
+    ])('does not scroll if the student made a $move between submit and verdict', ({ apply }) => {
+      const { fake, controller } = board920x800();
+      const { answer } = addNumberPair(controller, 'a');
+      controller.sync();
+      controller.setAnswerRawNumber(answer.id, '5');
+      controller.setAnswerConfidence(answer.id, 'confident');
+      expect(controller.submitCheck(answer.id, () => {})).toBe(true);
+
+      const callsAfterSubmit = fake.scrollCalls.length;
+      apply(fake.state);
+
+      controller.showVerdict(verdictFor(answer.id, 'mt-a'));
+      expect(controller.verdictEntry(answer.id)?.verdict.summary).toBe('Перевір знак.');
+      expect(controller.verdictPanelRendered(answer.id, { width: 440, height: 180 })).toBe(false);
+      expect(fake.scrollCalls).toHaveLength(callsAfterSubmit);
+      controller.dispose();
+    });
+
+    it('scrolls to the verdict when the view did not change between submit and verdict', () => {
+      const { fake, controller } = board920x800();
+      const { answer } = addNumberPair(controller, 'a');
+      const spec = controller.sync();
+      const frameRect = spec.frames[answer.id]!;
+      const size = { width: 440, height: 180 };
+      controller.setAnswerRawNumber(answer.id, '5');
+      controller.setAnswerConfidence(answer.id, 'confident');
+      expect(controller.submitCheck(answer.id, () => {})).toBe(true);
+
+      const callsAfterSubmit = fake.scrollCalls.length;
+      controller.showVerdict(verdictFor(answer.id, 'mt-a'));
+      expect(controller.verdictPanelRendered(answer.id, size)).toBe(true);
+      expect(fake.scrollCalls).toHaveLength(callsAfterSubmit + 1);
+      const p = panelScreenRect(frameRect, fake.state, size);
+      expect(p.top).toBeGreaterThanOrEqual(56);
+      expect(p.bottom).toBeLessThanOrEqual(800);
+      controller.dispose();
+    });
+
+    it('still scrolls to the verdict after a controller scroll between submit and verdict', () => {
+      let left = 0;
+      const fake = createViewportFakeHost({
+        width: 920,
+        height: 800,
+        scrollX: 0,
+        scrollY: 0,
+        zoom: 1,
+      });
+      const controller = new BoardController(fake.host, {
+        getInsets: () => ({ left, top: 56 }),
+      });
+      const { answer } = addNumberPair(controller, 'a');
+      controller.sync();
+      controller.setAnswerRawNumber(answer.id, '5');
+      controller.setAnswerConfidence(answer.id, 'confident');
+      expect(controller.submitCheck(answer.id, () => {})).toBe(true);
+
+      // Insets grow and syncInsets moves the board: not a student move.
+      const scrollXBefore = fake.state.scrollX;
+      left = 216;
+      expect(controller.syncInsets()).toBe(true);
+      expect(fake.state.scrollX).not.toBe(scrollXBefore);
+
+      const callsAfterInset = fake.scrollCalls.length;
+      controller.showVerdict(verdictFor(answer.id, 'mt-a'));
+      expect(controller.verdictPanelRendered(answer.id, { width: 440, height: 180 })).toBe(true);
+      expect(fake.scrollCalls).toHaveLength(callsAfterInset + 1);
+      controller.dispose();
+    });
+
+    it('does not scroll back to a verdict when a newer tutor frame was already scrolled to', () => {
+      const { fake, controller } = board920x800();
+      const { answer } = addNumberPair(controller, 'a');
+      controller.sync();
+      controller.setAnswerRawNumber(answer.id, '5');
+      controller.setAnswerConfidence(answer.id, 'confident');
+      expect(controller.submitCheck(answer.id, () => {})).toBe(true);
+
+      const b = addPair(controller, 'b');
+      const spec = controller.sync();
+      expect(controller.hasPendingScroll()).toBe(false);
+      const bRect = spec.frames[b.answer.id]!;
+      const scrollAfterB = { scrollX: fake.state.scrollX, scrollY: fake.state.scrollY };
+      const callsAfterB = fake.scrollCalls.length;
+
+      controller.showVerdict(verdictFor(answer.id, 'mt-a'));
+      expect(controller.verdictPanelRendered(answer.id, { width: 440, height: 180 })).toBe(false);
+      expect(fake.scrollCalls).toHaveLength(callsAfterB);
+      expect({ scrollX: fake.state.scrollX, scrollY: fake.state.scrollY }).toEqual(scrollAfterB);
+      expect(fake.state.scrollY).toBe(800 - 24 - (bRect.y + bRect.h));
+      controller.dispose();
+    });
+
+    it('scrolls to the verdict after re-submitting frame A following a new tutor frame', () => {
+      vi.useFakeTimers();
+      try {
+        const { fake, controller } = board920x800();
+        const { answer } = addNumberPair(controller, 'a');
+        const specA = controller.sync();
+        const aRect = specA.frames[answer.id]!;
+        const size = { width: 440, height: 180 };
+        controller.setAnswerRawNumber(answer.id, '5');
+        controller.setAnswerConfidence(answer.id, 'confident');
+        expect(controller.submitCheck(answer.id, () => {})).toBe(true);
+        vi.advanceTimersByTime(VOID_CHECK_GUARD_MS);
+
+        addPair(controller, 'b');
+        controller.sync();
+        expect(controller.hasPendingScroll()).toBe(false);
+
+        // Re-submit frame A: its recorded frameSeq and view stamp update to the current state.
+        expect(controller.submitCheck(answer.id, () => {})).toBe(true);
+        const callsAfterResubmit = fake.scrollCalls.length;
+        controller.showVerdict(verdictFor(answer.id, 'mt-a'));
+        expect(controller.verdictPanelRendered(answer.id, size)).toBe(true);
+        expect(fake.scrollCalls).toHaveLength(callsAfterResubmit + 1);
+        const p = panelScreenRect(aRect, fake.state, size);
+        expect(p.top).toBeGreaterThanOrEqual(56);
+        expect(p.bottom).toBeLessThanOrEqual(800);
+        controller.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('allows verdict scroll right after submit with focus kept, but waits when typing resumes', () => {
+      vi.useFakeTimers();
+      try {
+        let focused = true;
+        const fake = createViewportFakeHost({
+          width: 920,
+          height: 800,
+          scrollX: 0,
+          scrollY: 0,
+          zoom: 1,
+        });
+        const controller = new BoardController(fake.host, {
+          getInsets: () => ({ left: 216, top: 56 }),
+          isTextEntryFocused: () => focused,
+        });
+        const { answer } = addNumberPair(controller, 'a');
+        controller.sync();
+        const size = { width: 440, height: 180 };
+        controller.setAnswerRawNumber(answer.id, '5');
+        controller.setAnswerConfidence(answer.id, 'confident');
+
+        // Submit keeps focus (Ctrl+Enter): verdict scroll is allowed without blur.
+        expect(controller.submitCheck(answer.id, () => {})).toBe(true);
+        const callsAfterSubmit = fake.scrollCalls.length;
+        controller.showVerdict(verdictFor(answer.id, 'mt-a'));
+        expect(controller.verdictPanelRendered(answer.id, size)).toBe(true);
+        expect(fake.scrollCalls).toHaveLength(callsAfterSubmit + 1);
+
+        // Reset scroll so the panel is off-screen again, wait past void guard, and re-submit.
+        vi.advanceTimersByTime(VOID_CHECK_GUARD_MS);
+        fake.state.scrollY = 40;
+        expect(controller.submitCheck(answer.id, () => {})).toBe(true);
+
+        // Typing in the focused number field again counts as busy: verdict scroll waits until blur.
+        controller.setAnswerRawNumber(answer.id, '6');
+        const callsBeforeSecond = fake.scrollCalls.length;
+        controller.showVerdict(verdictFor(answer.id, 'mt-a', 'Друга перевірка.'));
+        expect(controller.verdictPanelRendered(answer.id, size)).toBe(false);
+        expect(fake.scrollCalls).toHaveLength(callsBeforeSecond);
+
+        focused = false;
+        controller.textEntryBlurred();
+        expect(fake.scrollCalls).toHaveLength(callsBeforeSecond + 1);
+        controller.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('resets textEntryDone on direction/choice student input, not on setAnswerValue', () => {
+      vi.useFakeTimers();
+      try {
+        const fake = createViewportFakeHost({
+          width: 920,
+          height: 800,
+          scrollX: 0,
+          scrollY: 0,
+          zoom: 1,
+        });
+        const controller = new BoardController(fake.host, {
+          getInsets: () => ({ left: 216, top: 56 }),
+          isTextEntryFocused: () => true,
+        });
+        const frame = controller.doc.add({ element: { frame: 'd' } });
+        const dir = controller.doc.add({
+          frameId: frame.id,
+          element: { answer: 'mt-d', check: 'direction', directions: ['left', 'right'] },
+        });
+        const choiceFrame = controller.doc.add({ element: { frame: 'c' } });
+        const ch = controller.doc.add({
+          frameId: choiceFrame.id,
+          element: {
+            answer: 'mt-c',
+            check: 'choice',
+            options: [
+              { id: 'a', label: 'A' },
+              { id: 'b', label: 'B' },
+            ],
+          },
+        });
+        controller.sync();
+        controller.setAnswerDirection(dir.id, 'left');
+        controller.setAnswerConfidence(dir.id, 'confident');
+
+        // Programmatic setAnswerValue after submit must not re-mark the field as busy.
+        expect(controller.submitCheck(dir.id, () => {})).toBe(true);
+        controller.setAnswerValue(dir.id, { check: 'direction', value: 'right' });
+        addPair(controller, 'after-programmatic');
+        controller.sync();
+        expect(controller.hasPendingScroll()).toBe(false);
+
+        // Direction input resets textEntryDone so the next frame waits.
+        controller.setAnswerDirection(dir.id, 'left');
+        addPair(controller, 'after-direction');
+        controller.sync();
+        expect(controller.hasPendingScroll()).toBe(true);
+
+        // Choice input also resets textEntryDone after a submit.
+        vi.advanceTimersByTime(VOID_CHECK_GUARD_MS);
+        controller.setAnswerChoice(ch.id, 'a');
+        controller.setAnswerConfidence(ch.id, 'confident');
+        expect(controller.submitCheck(ch.id, () => {})).toBe(true);
+        controller.setAnswerChoice(ch.id, 'b');
+        addPair(controller, 'after-choice');
+        controller.sync();
+        expect(controller.hasPendingScroll()).toBe(true);
+        controller.dispose();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('clears the submitted view stamp only for the failing token', async () => {
+      const { fake, controller } = board920x800();
+      const { answer } = addNumberPair(controller, 'a');
+      controller.sync();
+      controller.setAnswerRawNumber(answer.id, '5');
+      controller.setAnswerConfidence(answer.id, 'confident');
+
+      // Sync throw clears the submitted record, so showVerdict falls back to the current view.
+      expect(() =>
+        controller.submitCheck(answer.id, () => {
+          throw new Error('boom');
+        }),
+      ).toThrow('boom');
+      fake.state.scrollX = -40;
+      controller.showVerdict(verdictFor(answer.id, 'mt-a'));
+      expect(controller.verdictPanelRendered(answer.id, { width: 440, height: 180 })).toBe(true);
+
+      // A late rejection from an older token must not clear the newer submit's view stamp.
+      let rejectOld: (reason: unknown) => void = () => {};
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      fake.state.scrollX = 200;
+      expect(
+        controller.submitCheck(
+          answer.id,
+          () => new Promise<void>((_, reject) => (rejectOld = reject)),
+        ),
+      ).toBe(true);
+      controller.setCheckPending(true);
+      controller.setCheckPending(false);
+      expect(controller.submitCheck(answer.id, () => {})).toBe(true);
+      rejectOld(new Error('late'));
+      await Promise.resolve();
+      await Promise.resolve();
+      errorSpy.mockRestore();
+
+      fake.state.scrollX = -40;
+      const callsBefore = fake.scrollCalls.length;
+      controller.showVerdict(verdictFor(answer.id, 'mt-a', 'Після збою старого.'));
+      expect(controller.verdictPanelRendered(answer.id, { width: 440, height: 180 })).toBe(false);
+      expect(fake.scrollCalls).toHaveLength(callsBefore);
+      controller.dispose();
+    });
+
+    it('does not move the board back when an inset partly covers the latest frame after a verdict scroll', () => {
+      let left = 0;
+      const fake = createViewportFakeHost({
+        width: 920,
+        height: 800,
+        scrollX: 0,
+        scrollY: 0,
+        zoom: 1,
+      });
+      const controller = new BoardController(fake.host, {
+        getInsets: () => ({ left, top: 56 }),
+      });
+      const { answer } = addPair(controller, 'a');
+      const spec = controller.sync();
+      const frameRect = spec.frames[answer.id]!;
+      const size = { width: 440, height: 180 };
+
+      controller.showVerdict(verdictFor(answer.id, 'mt-a'));
+      expect(controller.verdictPanelRendered(answer.id, size)).toBe(true);
+      const callsAfterVerdict = fake.scrollCalls.length;
+      const scrollAfterVerdict = { scrollX: fake.state.scrollX, scrollY: fake.state.scrollY };
+
+      // Grow left inset so it partly covers the answer frame itself (no student work added).
+      left = 500;
+      const frameLeft = frameRect.x + fake.state.scrollX!;
+      expect(frameLeft).toBeLessThan(left);
+      expect(frameLeft + frameRect.w).toBeGreaterThan(left);
+
+      expect(controller.syncInsets()).toBe(false);
+      expect(fake.scrollCalls).toHaveLength(callsAfterVerdict);
+      expect({ scrollX: fake.state.scrollX, scrollY: fake.state.scrollY }).toEqual(
+        scrollAfterVerdict,
+      );
+    });
   });
 });

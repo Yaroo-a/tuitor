@@ -1,31 +1,18 @@
 // Reading, validating, and atomically saving `<library>/<course>/concepts.json` (LEARN-01).
 // Error messages never contain absolute paths.
-import { randomBytes } from 'node:crypto';
-import { open, rename, unlink, type FileHandle } from 'node:fs/promises';
-import path from 'node:path';
 import { ConceptsFile } from '@tutor/contracts';
-import { buildConceptGraph, type ConceptGraph } from './graph.js';
 import {
-  ConceptGraphError,
-  formatValidationIssues,
-  isConceptGraphError,
-  type ValidationIssue,
-} from './types.js';
+  mapZodIssues,
+  readFileBounded,
+  resolveMaxBytes,
+  safeFileLabel,
+  writeFileAtomicBytes,
+} from './file-io.internal.js';
+import { buildConceptGraph, type ConceptGraph } from './graph.js';
+import { ConceptGraphError, formatValidationIssues, isConceptGraphError } from './types.js';
 
 /** Default maximum allowed size for `concepts.json` (5 MiB). */
 export const DEFAULT_MAX_CONCEPTS_FILE_BYTES = 5 * 1024 * 1024;
-
-const READ_CHUNK_BYTES = 64 * 1024;
-const MAX_VALIDATION_ISSUES = 50;
-
-function mapZodIssues(
-  issues: readonly { readonly path: readonly PropertyKey[]; readonly message: string }[],
-): readonly ValidationIssue[] {
-  return issues.slice(0, MAX_VALIDATION_ISSUES).map((issue) => ({
-    path: issue.path.map(String).join('.'),
-    message: issue.message,
-  }));
-}
 
 export interface LoadConceptsFileOptions {
   /** Expected course id; when provided and different, loading fails with `course_mismatch`. */
@@ -52,27 +39,6 @@ export type LoadConceptsFileResult =
       readonly error: ConceptGraphError;
     };
 
-function safeFileLabel(filePath: string): string {
-  const base = path.posix.basename(filePath.replace(/\\/g, '/'));
-  return base === '' || base === '.' || base === '..' ? 'concepts.json' : base;
-}
-
-function resolveMaxBytes(maxBytes: number | undefined): number {
-  const resolved = maxBytes ?? DEFAULT_MAX_CONCEPTS_FILE_BYTES;
-  if (!Number.isInteger(resolved) || resolved < 0) {
-    throw new RangeError('maxBytes must be a non-negative integer');
-  }
-  return resolved;
-}
-
-function errnoCode(cause: unknown): string | undefined {
-  if (typeof cause === 'object' && cause !== null && 'code' in cause) {
-    const code = cause.code;
-    return typeof code === 'string' ? code : undefined;
-  }
-  return undefined;
-}
-
 function isConceptGraph(value: ConceptsFile | ConceptGraph): value is ConceptGraph {
   return 'toConceptsFile' in value && typeof value.toConceptsFile === 'function';
 }
@@ -89,38 +55,22 @@ export async function loadConceptsFile(
   filePath: string,
   options: LoadConceptsFileOptions = {},
 ): Promise<LoadConceptsFileResult> {
-  const label = safeFileLabel(filePath);
-  const maxBytes = resolveMaxBytes(options.maxBytes);
+  const label = safeFileLabel(filePath, 'concepts.json');
+  const maxBytes = resolveMaxBytes(options.maxBytes, DEFAULT_MAX_CONCEPTS_FILE_BYTES);
 
-  let handle: FileHandle | undefined;
-  let text: string;
-  try {
-    try {
-      handle = await open(filePath, 'r');
-    } catch (cause) {
-      const code = errnoCode(cause);
-      if (code === 'ENOENT') {
-        return failure(
-          new ConceptGraphError('not_found', `Concepts file "${label}" does not exist.`),
-        );
-      }
+  const readResult = await readFileBounded(filePath, maxBytes);
+  if (!readResult.ok) {
+    if (readResult.reason === 'not_found') {
       return failure(
-        new ConceptGraphError(
-          'read_failed',
-          code !== undefined
-            ? `Cannot read concepts file "${label}" (${code}).`
-            : `Cannot read concepts file "${label}".`,
-        ),
+        new ConceptGraphError('not_found', `Concepts file "${label}" does not exist.`),
       );
     }
-
-    const stat = await handle.stat();
-    if (!stat.isFile()) {
+    if (readResult.reason === 'not_file') {
       return failure(
         new ConceptGraphError('read_failed', `Concepts file "${label}" is not a file.`),
       );
     }
-    if (stat.size > maxBytes) {
+    if (readResult.reason === 'too_large') {
       return failure(
         new ConceptGraphError(
           'too_large',
@@ -128,42 +78,16 @@ export async function loadConceptsFile(
         ),
       );
     }
-
-    const chunks: Buffer[] = [];
-    let totalBytes = 0;
-    while (true) {
-      const remaining = maxBytes + 1 - totalBytes;
-      const toRead = Math.min(READ_CHUNK_BYTES, remaining);
-      const buffer = Buffer.allocUnsafe(toRead);
-      const { bytesRead } = await handle.read(buffer, 0, toRead, null);
-      if (bytesRead === 0) break;
-      totalBytes += bytesRead;
-      if (totalBytes > maxBytes) {
-        return failure(
-          new ConceptGraphError(
-            'too_large',
-            `Concepts file "${label}" exceeds maximum size of ${String(maxBytes)} bytes.`,
-          ),
-        );
-      }
-      chunks.push(bytesRead === buffer.length ? buffer : buffer.subarray(0, bytesRead));
-    }
-    text = Buffer.concat(chunks, totalBytes).toString('utf8');
-  } catch (cause) {
-    const code = errnoCode(cause);
     return failure(
       new ConceptGraphError(
         'read_failed',
-        code !== undefined
-          ? `Cannot read concepts file "${label}" (${code}).`
+        readResult.code !== undefined
+          ? `Cannot read concepts file "${label}" (${readResult.code}).`
           : `Cannot read concepts file "${label}".`,
       ),
     );
-  } finally {
-    if (handle !== undefined) {
-      await handle.close();
-    }
   }
+  const text = readResult.bytes.toString('utf8');
 
   let parsed: unknown;
   try {
@@ -222,8 +146,8 @@ export async function saveConceptsFile(
   data: ConceptsFile | ConceptGraph,
   options: SaveConceptsFileOptions = {},
 ): Promise<ConceptsFile> {
-  const label = safeFileLabel(filePath);
-  const maxBytes = resolveMaxBytes(options.maxBytes);
+  const label = safeFileLabel(filePath, 'concepts.json');
+  const maxBytes = resolveMaxBytes(options.maxBytes, DEFAULT_MAX_CONCEPTS_FILE_BYTES);
   const raw = isConceptGraph(data) ? data.toConceptsFile() : data;
 
   const validation = ConceptsFile.safeParse(raw);
@@ -251,51 +175,22 @@ export async function saveConceptsFile(
   // Ensures cycles cannot be persisted to disk.
   buildConceptGraph(file);
 
-  const payload = `${JSON.stringify(file, null, 2)}\n`;
-  if (Buffer.byteLength(payload, 'utf8') > maxBytes) {
+  const payload = Buffer.from(`${JSON.stringify(file, null, 2)}\n`, 'utf8');
+  if (payload.length > maxBytes) {
     throw new ConceptGraphError(
       'too_large',
       `Concepts file "${label}" exceeds maximum size of ${String(maxBytes)} bytes.`,
     );
   }
 
-  const dir = path.dirname(filePath);
-  const tempPath = path.join(dir, `.${label}.${randomBytes(8).toString('hex')}.tmp`);
-  let tempCreated = false;
-  let handle: FileHandle | undefined;
-
-  try {
-    handle = await open(tempPath, 'wx', 0o644);
-    tempCreated = true;
-    await handle.writeFile(payload, 'utf8');
-    await handle.sync();
-    await handle.close();
-    handle = undefined;
-    await rename(tempPath, filePath);
-    tempCreated = false;
-    return file;
-  } catch (cause) {
-    const code = errnoCode(cause);
+  const writeResult = await writeFileAtomicBytes(filePath, payload, 'concepts.json');
+  if (!writeResult.ok) {
     throw new ConceptGraphError(
       'write_failed',
-      code !== undefined
-        ? `Cannot save concepts file "${label}" (${code}).`
+      writeResult.code !== undefined
+        ? `Cannot save concepts file "${label}" (${writeResult.code}).`
         : `Cannot save concepts file "${label}".`,
     );
-  } finally {
-    if (handle !== undefined) {
-      try {
-        await handle.close();
-      } catch {
-        // Ignore close error during cleanup.
-      }
-    }
-    if (tempCreated) {
-      try {
-        await unlink(tempPath);
-      } catch {
-        // Best-effort temp cleanup after a failed write or rename.
-      }
-    }
   }
+  return file;
 }

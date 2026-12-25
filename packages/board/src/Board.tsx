@@ -18,7 +18,7 @@ import {
   type ViewportTransform,
 } from './answer';
 import { createBoardApi, type ExtendedBoardApi } from './api';
-import { BoardController } from './controller';
+import { BoardController, type BoardSave } from './controller';
 import { INITIAL_BOARD_DATA } from './initial-data';
 import { measureInsets } from './panel-inset';
 import { installPenAddon, type PenAddon } from './pen/addon';
@@ -61,6 +61,24 @@ export interface BoardHandle {
   showVerdict: (verdict: Verdict, frameId?: string) => string;
   /** Remove any verdict overlay displayed for an answer frame. */
   clearVerdict: (frameId: string) => boolean;
+  /**
+   * The whole board as versioned JSON data. The package writes no files and has no save timer:
+   * write `board`, then call `markSaved(revision)`. Throws `BoardSaveError('not_ready')` while a
+   * restore is pending.
+   */
+  serialize: () => BoardSave;
+  /**
+   * Replace the board with a save (JSON text or parsed value); may be called right from
+   * `onReady`. Await it before sending tutor commands. Rejects with a typed `BoardSaveError`
+   * and an unchanged board if the save cannot be used: keep that file, do not save over it.
+   */
+  restore: (saved: unknown) => Promise<void>;
+  /** Whether anything differs from the last restored or saved state. */
+  hasUnsavedChanges: () => boolean;
+  /** Tell the board that the save with this revision is written. */
+  markSaved: (revision: number) => void;
+  /** Called on every change worth saving, also while a stroke is drawn: debounce in the host. */
+  subscribeChanges: (listener: () => void) => () => void;
 }
 
 export interface BoardProps {
@@ -257,6 +275,11 @@ export function Board({
         setCanvasBackground,
         showVerdict,
         clearVerdict,
+        serialize: () => c.serialize(),
+        restore: (saved) => c.restore(saved),
+        hasUnsavedChanges: () => c.hasUnsavedChanges(),
+        markSaved: (revision) => c.markSaved(revision),
+        subscribeChanges: (listener) => c.subscribeChanges(listener),
       };
       setActiveController(c);
       const st = excalidraw.getAppState();
@@ -329,11 +352,14 @@ export function Board({
   }, [excalidraw]);
 
   const onChange = (_: unknown, appState: AppState) => {
+    // A restore writes a new scene, for which this hook runs again.
+    if (controller.current?.flushPendingRestore()) return;
     controller.current?.guard();
     controller.current?.deselectTutor(appState);
     controller.current?.notifyIfAnswerMarksChanged();
     controller.current?.flushPendingScroll(appState);
     controller.current?.syncInsets(appState);
+    controller.current?.trackChanges();
     setViewport((prev) =>
       prev.scrollX === appState.scrollX &&
       prev.scrollY === appState.scrollY &&

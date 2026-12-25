@@ -67,6 +67,7 @@ export {
   DEFAULT_CANVAS_BACKGROUND,
   SNAPSHOT_SCALE,
   type BoardControllerOptions,
+  type BoardSave,
   type ExcalidrawHost,
   type GuardStats,
 } from './controller';
@@ -120,6 +121,17 @@ export {
   isBoardApiError,
   type BoardApiErrorCode,
 } from './errors';
+export {
+  BOARD_SAVE_ERROR_CODES,
+  BoardSaveError,
+  SAVED_BOARD_FORMAT,
+  SAVED_BOARD_VERSION,
+  isBoardSaveError,
+  parseSavedBoard,
+  type BoardSaveErrorCode,
+  type SavedAnswer,
+  type SavedBoard,
+} from './persistence';
 export { installPenAddon, type PenAddon, type PenStats } from './pen/addon';
 export {
   ADR_0001_SMOOTHING_PARAMS,

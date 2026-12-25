@@ -21,6 +21,7 @@ import {
   curveElementIds,
   formulaShifts,
   isBoardApiError,
+  isBoardSaveError,
   linearElementGeometry,
   plotArea,
   semanticKey,
@@ -101,8 +102,25 @@ const visible = (el: Element) => {
   return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
 };
 
+// BOARD-12: `?restore=1` is the "application restart": the page opens with the save its previous
+// load left behind and restores it straight from `onReady`, while Excalidraw is still starting.
+const SAVE_KEY = 'board-selftest-save';
+const restoreMode = new URLSearchParams(location.search).has('restore');
+const restoreInfo = { startedWhileLoading: false, done: false, error: '' };
+
 async function setup(h: BoardHandle) {
   instrumentShift(h);
+  if (restoreMode) {
+    handle = h;
+    restoreInfo.startedWhileLoading = h.excalidraw.getAppState().isLoading;
+    try {
+      await h.restore(sessionStorage.getItem(SAVE_KEY));
+      restoreInfo.done = true;
+    } catch (e) {
+      restoreInfo.error = String(e);
+    }
+    return;
+  }
   const { api } = h;
   ids.step = (await api.add({ element: { frame: 'Крок 2: зсув попиту' } })).id;
   ids.formula = (
@@ -309,9 +327,137 @@ async function errorCode(p: Promise<unknown>) {
   }
 }
 
+/** Both layers bottom to top: tutor by meaning, student field by field (without `index`). */
+const layers = () =>
+  H()
+    .excalidraw.getSceneElements()
+    .map((e) => {
+      if (e.customData?.author === 'tutor') return semanticKey(e);
+      const { index: _, ...rest } = e;
+      return JSON.stringify(rest, Object.keys(rest).sort());
+    });
+
+const round = (ms: number) => Math.round(ms * 10) / 10;
+const nextFrames = (n: number) =>
+  new Promise<void>((done) => {
+    const tick = (left: number) => (left ? requestAnimationFrame(() => tick(left - 1)) : done());
+    tick(n);
+  });
+
 const rt = {
+  // BOARD-12 save/restore hooks.
+  restoreInfo: () => ({ ...restoreInfo, shiftCalls: shiftWork.length }),
+  layers,
+  unsaved: () => H().hasUnsavedChanges(),
+  /** Leave the save for the next load of the page. */
+  saveForRestart: () => {
+    const { board, skipped, revision } = H().serialize();
+    const json = JSON.stringify(board);
+    sessionStorage.setItem(SAVE_KEY, json);
+    H().markSaved(revision);
+    return { json, skipped };
+  },
+  saveJson: () => JSON.stringify(H().serialize().board),
+  restoreError: async (json: string) => {
+    try {
+      await H().restore(json);
+      return 'ok';
+    } catch (e) {
+      return isBoardSaveError(e) ? e.code : `untyped: ${String(e)}`;
+    }
+  },
+  /** A grouped pair, a labelled box and an image, one of them sent below the tutor layer. */
+  addStudentVariety: () => {
+    const built = convertToExcalidrawElements([
+      { type: 'rectangle', x: -400, y: 0, width: 160, height: 80, label: { text: 'попит' } },
+      { type: 'ellipse', x: -400, y: 120, width: 60, height: 60, groupIds: ['g1'] },
+      { type: 'diamond', x: -320, y: 120, width: 60, height: 60, groupIds: ['g1'] },
+      {
+        type: 'image',
+        x: -400,
+        y: 220,
+        width: 80,
+        height: 80,
+        fileId: 'selftest-photo' as never,
+        status: 'saved',
+      },
+    ]);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 8;
+    canvas.getContext('2d')!.fillRect(0, 0, 4, 4);
+    H().excalidraw.addFiles([
+      {
+        id: 'selftest-photo' as never,
+        mimeType: 'image/png',
+        dataURL: canvas.toDataURL('image/png') as never,
+        created: 1,
+      },
+    ]);
+    const [first, ...rest] = built;
+    H().excalidraw.updateScene({
+      elements: [first!, ...H().excalidraw.getSceneElementsIncludingDeleted(), ...rest],
+    });
+  },
+  /** Save and reopen a long lesson; coordinates carry full precision, as at a fractional zoom. */
+  bigLesson: async (steps: number, strokes: number, pointsPerStroke: number) => {
+    const { api, excalidraw } = H();
+    for (let i = 0; i < steps; i++) {
+      const frameId = (await api.add({ element: { frame: `Крок ${i + 1}` } })).id;
+      await api.add({ frameId, element: { text: `P_{${i}} = a - bQ`, latex: true } });
+      await api.add({ frameId, element: { text: 'Попит зростає: що станеться з ціною?' } });
+      await api.add({ frameId, element: { curve: 'demand', shift: { from: 0, to: 20 } } });
+      await api.add({ frameId, element: { answer: `mt-big-${i}`, check: 'freehand' } });
+    }
+    await new Promise((r) => setTimeout(r, 900));
+    const sample = freedraws().find((e) => !e.simulatePressure)!;
+    const ink = Array.from({ length: strokes }, (_, i) => ({
+      ...sample,
+      id: `big-${i}`,
+      frameId: null,
+      versionNonce: i + 1,
+      x: (i % 40) * 61.803398875,
+      y: Math.floor(i / 40) * 61.803398875,
+      width: 50,
+      height: 50,
+      points: Array.from({ length: pointsPerStroke }, (_p, j) => [
+        25 + 25 * Math.sin(i + j / 9),
+        25 + 25 * Math.cos(i + j / 7),
+      ]),
+      pressures: Array.from({ length: pointsPerStroke }, (_p, j) => 0.5 + 0.4 * Math.sin(j / 5)),
+    })) as unknown as ExcalidrawElement[];
+    excalidraw.updateScene({
+      elements: [...excalidraw.getSceneElementsIncludingDeleted(), ...ink],
+    });
+    await nextFrames(3);
+    const before = layers();
+    const t0 = performance.now();
+    const { board } = H().serialize();
+    const t1 = performance.now();
+    const json = JSON.stringify(board);
+    const t2 = performance.now();
+    for (let i = 0; i < 20; i++) H().controller.trackChanges();
+    const t3 = performance.now();
+    await H().restore(json);
+    const t4 = performance.now();
+    await nextFrames(2);
+    const t5 = performance.now();
+    const after = layers();
+    return {
+      elements: before.length,
+      strokes,
+      pointsPerStroke,
+      megabytes: Math.round((new Blob([json]).size / 1e6) * 100) / 100,
+      serializeMs: round(t1 - t0),
+      stringifyMs: round(t2 - t1),
+      trackChangesMs: Math.round(((t3 - t2) / 20) * 1000) / 1000,
+      restoreMs: round(t4 - t3),
+      firstFramesMs: round(t5 - t4),
+      identical: before.length === after.length && before.every((e, i) => e === after[i]),
+    };
+  },
   ready: () =>
     handle !== null &&
+    (!restoreMode || restoreInfo.done) &&
     H().controller.tutorElements().length > 0 &&
     document.fonts.status === 'loaded',
   ids: () => ids,
@@ -768,8 +914,8 @@ const rt = {
     confidence: 'confident' | 'unsure' | 'guessing',
   ) => H().submitCheck(frameId, { confidence }),
   answerStatus: (frameId?: string) => H().answerStatus(frameId),
-  addCurveTo: async (frameId: string, curve: string) =>
-    (await H().api.add({ frameId, element: { curve } })).id,
+  addCurveTo: async (frameId: string, curve: string, shift?: { from: number; to: number }) =>
+    (await H().api.add({ frameId, element: { curve, ...(shift ? { shift } : {}) } })).id,
   currentStrokeColor: () => H().excalidraw.getAppState().currentItemStrokeColor,
   setStrokeColor: (color: string) =>
     H().excalidraw.updateScene({ appState: { currentItemStrokeColor: color } }),

@@ -111,6 +111,17 @@ export class TutorDocument {
     this.elements.length = 0;
   }
 
+  /** Last id number given out (saved with the board, see `load`). */
+  get lastSeq(): number {
+    return this.seq;
+  }
+
+  /** Replace the document with saved, already validated elements. */
+  load(elements: readonly BoardElement[], seq: number): void {
+    this.elements.splice(0, this.elements.length, ...elements);
+    this.seq = seq;
+  }
+
   /** Undo an `add` or `update` whose rendering failed (keeps the document consistent). */
   revert(change: { added: BoardElement } | { before: BoardElement }): void {
     if ('added' in change) {

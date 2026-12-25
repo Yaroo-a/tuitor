@@ -27,6 +27,14 @@ import {
   UpdateElementInput,
   UpdateElementResult,
 } from './board.js';
+import {
+  ChatCancelResponse,
+  ChatConversationRequest,
+  ChatEventPayload,
+  ChatResetResponse,
+  ChatSendRequest,
+  ChatSendResponse,
+} from './chat.js';
 import { AppConfigPatch, RedactedAppConfig } from './config.js';
 import { AppEvent } from './events.js';
 import { Confidence } from './learning.js';
@@ -366,6 +374,31 @@ export const ipcChannels = {
     description: 'Return the result or validation error of a proxied BoardApi command to main.',
     request: BoardCommandResultRequest,
     response: BoardCommandResultResponse,
+  },
+  'chat:send': {
+    kind: 'invoke',
+    description:
+      'Send a text message of the course chat outside a lesson; the first one opens the conversation.',
+    request: ChatSendRequest,
+    response: ChatSendResponse,
+  },
+  'chat:reset': {
+    kind: 'invoke',
+    description: 'Close a course chat conversation ("new conversation").',
+    request: ChatConversationRequest,
+    response: ChatResetResponse,
+  },
+  'chat:cancel': {
+    kind: 'invoke',
+    description: 'Stop the answer being written in a course chat conversation.',
+    request: ChatConversationRequest,
+    response: ChatCancelResponse,
+  },
+  'chat:event': {
+    kind: 'push',
+    description: 'Text, end of turn with file references, or closing of a course chat.',
+    request: ChatEventPayload,
+    response: null,
   },
   'lesson:start': {
     kind: 'invoke',

@@ -25,7 +25,10 @@ function recorded(url: URL): Response {
   return json(fixture('nbu-exchange-usd.json'));
 }
 
-function setup(handler = recorded, options: Parameters<typeof createDataSources>[0] = {}) {
+function setup(
+  handler: Parameters<typeof fakeHttp>[0] = recorded,
+  options: Parameters<typeof createDataSources>[0] = {},
+) {
   const clock = { now: NOW.getTime() };
   const http = fakeHttp(handler);
   const data = createDataSources({ http, now: () => new Date(clock.now), ...options });
@@ -151,6 +154,66 @@ describe('NBU (recorded)', () => {
     expect(await code(data.getSeries(request as typeof inflation))).toBe('no_data');
     expect(http.calls).toHaveLength(0);
   });
+
+  it('computes the NBU key rate yearly average from daily values', async () => {
+    const rows = [
+      { dt: '20240101', id_api: 'KEY_PolicyRate', value: 15 },
+      { dt: '20240102', id_api: 'KEY_PolicyRate', value: 15 },
+      { dt: '20240103', id_api: 'KEY_PolicyRate', value: 14.5 },
+      { dt: '20240104', id_api: 'KEY_PolicyRate', value: 13 },
+      { dt: '20240105', id_api: 'KEY_PolicyRate', value: 13 },
+      { dt: '20240106', id_api: 'KEY_PolicyRate', value: 13 },
+      { dt: '20250101', id_api: 'KEY_PolicyRate', value: 13 },
+      { dt: '20250102', id_api: 'KEY_PolicyRate', value: 16 },
+    ];
+    const { data } = setup(() => json(rows));
+    const series = await data.getSeries({
+      series: 'policy_rate',
+      country: 'UA',
+      years: [2024, 2025],
+    });
+    // 2024: (15 + 15 + 14.5 + 13 + 13 + 13) / 6 = 83.5 / 6 ≈ 13.9167
+    // 2025: (13 + 16) / 2 = 14.5
+    expect(series.points).toEqual([
+      { period: '2024', value: 13.9167, partial: true },
+      { period: '2025', value: 14.5, partial: true },
+    ]);
+  });
+
+  it('ignores NBU records outside the requested years, after today, or not matching', async () => {
+    const keyRows = [
+      { dt: '20231231', id_api: 'KEY_PolicyRate', value: 99 },
+      { dt: '20240101', id_api: 'KEY_PolicyRate', value: 15 },
+      { dt: '20240101', id_api: 'KEY_RateOvernightLoans', value: 99 },
+      { dt: '20240102', id_api: 'KEY_PolicyRate', value: null },
+      { dt: '20240103', id_api: 'KEY_PolicyRate', value: 17 },
+      { dt: '20250101', id_api: 'KEY_PolicyRate', value: 99 },
+    ];
+    const keySeries = await setup(() => json(keyRows)).data.getSeries({
+      series: 'policy_rate',
+      country: 'UA',
+      years: [2024, 2024],
+    });
+    expect(keySeries.points).toEqual([{ period: '2024', value: 16, partial: true }]);
+
+    const fxRows = [
+      { exchangedate: '31.12.2025', cc: 'USD', rate_per_unit: 99 },
+      { exchangedate: '01.01.2026', cc: 'USD', rate_per_unit: 40 },
+      { exchangedate: '02.01.2026', cc: 'USD', rate_per_unit: 42 },
+      { exchangedate: '03.01.2026', cc: 'USD', rate_per_unit: 99 },
+    ];
+    const fxHttp = fakeHttp(() => json(fxRows));
+    const fxData = createDataSources({
+      http: fxHttp,
+      now: () => new Date('2026-01-02T12:00:00.000Z'),
+    });
+    const fxSeries = await fxData.getSeries({
+      series: 'exchange_rate',
+      country: 'UA',
+      years: [2026, 2026],
+    });
+    expect(fxSeries.points).toEqual([{ period: '2026', value: 41, partial: true }]);
+  });
 });
 
 describe('FRED (built from the official documentation, no key was available)', () => {
@@ -198,6 +261,75 @@ describe('FRED (built from the official documentation, no key was available)', (
       'invalid_api_key',
     );
   });
+
+  it('does not merge concurrent FRED requests with different keys', async () => {
+    const badKey = 'badkey00000000000000000000000001';
+    const goodKey = 'goodkey0000000000000000000000002';
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const opened = openDatabase({ path: ':memory:' });
+    try {
+      const { data, http } = setup(
+        async (url) => {
+          await gate;
+          if (url.searchParams.get('api_key') === badKey) {
+            return json(fixture('fred-bad-key.documented.json'), 400);
+          }
+          return json(fixture('fred-unrate.documented.json'));
+        },
+        { store: new SqliteSeriesStore(opened.db) },
+      );
+      const bad = data.getSeries(request, { fredApiKey: badKey });
+      const good = data.getSeries(request, { fredApiKey: goodKey });
+      await Promise.resolve();
+      release();
+      const [badResult, goodResult] = await Promise.allSettled([bad, good]);
+      expect(badResult.status).toBe('rejected');
+      if (badResult.status === 'rejected') {
+        const badError: unknown = badResult.reason;
+        expect(badError).toBeInstanceOf(DataSourceError);
+        expect((badError as DataSourceError).code).toBe('invalid_api_key');
+        expect(`${String(badError)} ${JSON.stringify(badError)}`).not.toContain(badKey);
+        expect(`${String(badError)} ${JSON.stringify(badError)}`).not.toContain(goodKey);
+      }
+      expect(goodResult.status).toBe('fulfilled');
+      if (goodResult.status === 'fulfilled') {
+        expect(goodResult.value.points.map((p) => p.value)).toEqual([5.4, null, 3.6, null]);
+      }
+      expect(http.calls).toHaveLength(2);
+      const rows = opened.db.prepare('SELECT * FROM series_cache').all();
+      expect(rows).toHaveLength(1);
+      expect(JSON.stringify(rows)).not.toContain(badKey);
+      expect(JSON.stringify(rows)).not.toContain(goodKey);
+    } finally {
+      opened.db.close();
+    }
+  });
+
+  it('merges concurrent FRED requests with the same key', async () => {
+    const { data, http } = setup();
+    const [a, b] = await Promise.all([
+      data.getSeries(request, { fredApiKey: KEY }),
+      data.getSeries(request, { fredApiKey: KEY }),
+    ]);
+    expect(http.calls).toHaveLength(1);
+    expect(a).toEqual(b);
+  });
+
+  it('describes the EU FRED exchange rate as USD per 1 EUR in both languages', async () => {
+    const { data } = setup();
+    const series = await data.getSeries(
+      { series: 'exchange_rate', country: 'EU', source: 'fred', years: [2021, 2024] },
+      { fredApiKey: KEY },
+    );
+    expect(series.unit).toEqual({ uk: 'дол. США за 1 євро', en: 'USD per 1 EUR' });
+    expect(series.title.en).toContain('Euro');
+    expect(series.title.en).toContain('USD per 1 EUR');
+    expect(series.title.uk).toContain('євро');
+    expect(series.title.uk).toContain('дол. США за 1 євро');
+  });
 });
 
 describe('catalogue', () => {
@@ -218,6 +350,15 @@ describe('catalogue', () => {
     const { data } = setup();
     expect((await data.getSeries({ ...inflation, series: 'CPI' })).indicator).toBe('inflation');
   });
+
+  it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])(
+    'treats prototype property name %s as unknown_series',
+    async (name) => {
+      const { data, http } = setup();
+      expect(await code(data.getSeries({ ...inflation, series: name }))).toBe('unknown_series');
+      expect(http.calls).toHaveLength(0);
+    },
+  );
 
   it('gets a new indicator from data alone', async () => {
     const { data, http } = setup(recorded, {
@@ -325,5 +466,130 @@ describe('cache', () => {
     only.abort();
     expect(await code(request)).toBe('aborted');
     expect(shared!.aborted).toBe(true);
+  });
+
+  it.each<[string, string]>([
+    ['wrong shape', JSON.stringify([{ year: 2019, value: 1 }])],
+    ['empty array', JSON.stringify([])],
+    ['year outside range', JSON.stringify([{ period: '2018', value: 1 }])],
+    [
+      'duplicate years',
+      JSON.stringify([
+        { period: '2020', value: 1 },
+        { period: '2020', value: 2 },
+      ]),
+    ],
+    ['non-finite value', '[{"period":"2020","value":1e309}]'],
+  ])('refetches when a cached row has %s', async (_name, pointsJson) => {
+    const opened = openDatabase({ path: ':memory:' });
+    try {
+      opened.db
+        .prepare(
+          `INSERT INTO series_cache
+             (source, series_code, country, year_from, year_to, unit, attribution, points_json,
+              fetched_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          'worldbank',
+          'FP.CPI.TOTL.ZG',
+          'UA',
+          2019,
+          2025,
+          '% per year',
+          'World Bank, FP.CPI.TOTL.ZG',
+          pointsJson,
+          NOW.toISOString(),
+          new Date(NOW.getTime() + DAY).toISOString(),
+        );
+      const { data, http } = setup(recorded, { store: new SqliteSeriesStore(opened.db) });
+      const series = await data.getSeries(inflation);
+      expect(http.calls).toHaveLength(1);
+      expect(series.stale).toBe(false);
+      expect(series.points).toHaveLength(7);
+      expect(series.points[5]).toEqual({ period: '2024', value: 6.50198464669254 });
+    } finally {
+      opened.db.close();
+    }
+  });
+
+  it('reports the network error when refetching a broken cached row fails', async () => {
+    const opened = openDatabase({ path: ':memory:' });
+    try {
+      opened.db
+        .prepare(
+          `INSERT INTO series_cache
+             (source, series_code, country, year_from, year_to, unit, attribution, points_json,
+              fetched_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          'worldbank',
+          'FP.CPI.TOTL.ZG',
+          'UA',
+          2019,
+          2025,
+          '% per year',
+          'World Bank, FP.CPI.TOTL.ZG',
+          JSON.stringify([{ period: '2018', value: 1 }]),
+          NOW.toISOString(),
+          new Date(NOW.getTime() + DAY).toISOString(),
+        );
+      const { data, http } = setup(offline, { store: new SqliteSeriesStore(opened.db) });
+      expect(await code(data.getSeries(inflation))).toBe('offline');
+      // the broken row was not served: one try and two retries
+      expect(http.calls).toHaveLength(3);
+    } finally {
+      opened.db.close();
+    }
+  });
+
+  it('refetches when a custom store returns non-finite values', async () => {
+    const store = {
+      get: () => ({
+        points: [{ period: '2020', value: Number.NaN }],
+        unit: '% per year',
+        attribution: 'World Bank, FP.CPI.TOTL.ZG',
+        fetchedAt: NOW.toISOString(),
+        expiresAt: new Date(NOW.getTime() + DAY).toISOString(),
+      }),
+      put: () => {},
+    };
+    const { data, http } = setup(recorded, { store });
+    const series = await data.getSeries(inflation);
+    expect(http.calls).toHaveLength(1);
+    expect(series.points).toHaveLength(7);
+  });
+
+  it('skips stale fallback on permanent errors and uses it on temporary ones', async () => {
+    const fredRequest = {
+      series: 'unemployment',
+      country: 'US',
+      years: [2021, 2024] as [number, number],
+      source: 'fred' as const,
+    };
+    let mode: 'ok' | '503' | 'bad_key' | '404' = 'ok';
+    const { data, clock } = setup((url) => {
+      if (mode === '503') return json('', 503);
+      if (mode === 'bad_key') return json(fixture('fred-bad-key.documented.json'), 400);
+      if (mode === '404') return json('', 404);
+      return recorded(url);
+    });
+    const first = await data.getSeries(fredRequest, { fredApiKey: KEY });
+    expect(first.stale).toBe(false);
+
+    clock.now += 2 * DAY;
+    mode = '503';
+    const stale = await data.getSeries(fredRequest, { fredApiKey: KEY });
+    expect(stale).toMatchObject({ stale: true, fetchedAt: first.fetchedAt });
+
+    mode = 'bad_key';
+    expect(await code(data.getSeries(fredRequest, { fredApiKey: KEY }))).toBe('invalid_api_key');
+
+    mode = 'ok';
+    await data.getSeries(inflation);
+    clock.now += 2 * DAY;
+    mode = '404';
+    expect(await code(data.getSeries(inflation))).toBe('not_found');
   });
 });

@@ -34,6 +34,18 @@ describe('ipcChannels registry', () => {
       'lesson:check',
       'lesson:state',
       'lesson:verdict',
+      'course:list',
+      'course:create',
+      'course:update',
+      'course:archive',
+      'source:pick',
+      'source:add',
+      'source:update',
+      'source:remove',
+      'source:sync',
+      'source:state',
+      'material:list',
+      'material:update',
     ]);
     for (const name of IPC_CHANNEL_NAMES) {
       const def = ipcChannels[name];

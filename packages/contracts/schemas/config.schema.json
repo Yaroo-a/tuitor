@@ -38,6 +38,7 @@
               "maxLength": 200
             },
             "moodleCourseId": {
+              "description": "Old single Moodle link; read as a source (see courseSources).",
               "type": "string",
               "minLength": 1,
               "maxLength": 128
@@ -87,6 +88,149 @@
                   "dueDate"
                 ],
                 "additionalProperties": false
+              }
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "archived": {
+              "description": "Hidden from the course list; data stays.",
+              "type": "boolean"
+            },
+            "sources": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                        "description": "Id of a course source, unique within its course."
+                      },
+                      "autosync": {
+                        "default": false,
+                        "description": "Sync when the app starts (QUESTIONS п.29). Off by default; never calls the model.",
+                        "type": "boolean"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "const": "moodle"
+                      },
+                      "moodleCourseId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "kind",
+                      "moodleCourseId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                        "description": "Id of a course source, unique within its course."
+                      },
+                      "autosync": {
+                        "default": false,
+                        "description": "Sync when the app starts (QUESTIONS п.29). Off by default; never calls the model.",
+                        "type": "boolean"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "const": "folder"
+                      },
+                      "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1024,
+                        "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "kind",
+                      "path"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                        "description": "Id of a course source, unique within its course."
+                      },
+                      "autosync": {
+                        "default": false,
+                        "description": "Sync when the app starts (QUESTIONS п.29). Off by default; never calls the model.",
+                        "type": "boolean"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "const": "files"
+                      },
+                      "paths": {
+                        "minItems": 1,
+                        "maxItems": 500,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1024,
+                          "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "kind",
+                      "paths"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                        "description": "Id of a course source, unique within its course."
+                      },
+                      "autosync": {
+                        "default": false,
+                        "description": "Sync when the app starts (QUESTIONS п.29). Off by default; never calls the model.",
+                        "type": "boolean"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "const": "link"
+                      },
+                      "url": {
+                        "type": "string",
+                        "maxLength": 2048,
+                        "format": "uri"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "kind",
+                      "url"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
               }
             }
           },
@@ -940,6 +1084,7 @@
               "maxLength": 200
             },
             "moodleCourseId": {
+              "description": "Old single Moodle link; read as a source (see courseSources).",
               "type": "string",
               "minLength": 1,
               "maxLength": 128
@@ -990,6 +1135,14 @@
                 ],
                 "additionalProperties": false
               }
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "archived": {
+              "description": "Hidden from the course list; data stays.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -1351,6 +1504,7 @@
               "maxLength": 200
             },
             "moodleCourseId": {
+              "description": "Old single Moodle link; read as a source (see courseSources).",
               "type": "string",
               "minLength": 1,
               "maxLength": 128
@@ -1401,6 +1555,14 @@
                 ],
                 "additionalProperties": false
               }
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "archived": {
+              "description": "Hidden from the course list; data stays.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -1889,6 +2051,7 @@
         "maxLength": 200
       },
       "moodleCourseId": {
+        "description": "Old single Moodle link; read as a source (see courseSources).",
         "type": "string",
         "minLength": 1,
         "maxLength": 128
@@ -1939,6 +2102,149 @@
           ],
           "additionalProperties": false
         }
+      },
+      "color": {
+        "type": "string",
+        "pattern": "^#[0-9a-fA-F]{6}$"
+      },
+      "archived": {
+        "description": "Hidden from the course list; data stays.",
+        "type": "boolean"
+      },
+      "sources": {
+        "maxItems": 50,
+        "type": "array",
+        "items": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                  "description": "Id of a course source, unique within its course."
+                },
+                "autosync": {
+                  "default": false,
+                  "description": "Sync when the app starts (QUESTIONS п.29). Off by default; never calls the model.",
+                  "type": "boolean"
+                },
+                "kind": {
+                  "type": "string",
+                  "const": "moodle"
+                },
+                "moodleCourseId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "moodleCourseId"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                  "description": "Id of a course source, unique within its course."
+                },
+                "autosync": {
+                  "default": false,
+                  "description": "Sync when the app starts (QUESTIONS п.29). Off by default; never calls the model.",
+                  "type": "boolean"
+                },
+                "kind": {
+                  "type": "string",
+                  "const": "folder"
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024,
+                  "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                  "description": "Id of a course source, unique within its course."
+                },
+                "autosync": {
+                  "default": false,
+                  "description": "Sync when the app starts (QUESTIONS п.29). Off by default; never calls the model.",
+                  "type": "boolean"
+                },
+                "kind": {
+                  "type": "string",
+                  "const": "files"
+                },
+                "paths": {
+                  "minItems": 1,
+                  "maxItems": 500,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024,
+                    "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "paths"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                  "description": "Id of a course source, unique within its course."
+                },
+                "autosync": {
+                  "default": false,
+                  "description": "Sync when the app starts (QUESTIONS п.29). Off by default; never calls the model.",
+                  "type": "boolean"
+                },
+                "kind": {
+                  "type": "string",
+                  "const": "link"
+                },
+                "url": {
+                  "type": "string",
+                  "maxLength": 2048,
+                  "format": "uri"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "url"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
       }
     },
     "required": [
@@ -1946,6 +2252,138 @@
       "title"
     ],
     "additionalProperties": false
+  },
+  "CourseSource": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of a course source, unique within its course."
+          },
+          "autosync": {
+            "default": false,
+            "description": "Sync when the app starts (QUESTIONS п.29). Off by default; never calls the model.",
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "const": "moodle"
+          },
+          "moodleCourseId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "moodleCourseId"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of a course source, unique within its course."
+          },
+          "autosync": {
+            "default": false,
+            "description": "Sync when the app starts (QUESTIONS п.29). Off by default; never calls the model.",
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "const": "folder"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of a course source, unique within its course."
+          },
+          "autosync": {
+            "default": false,
+            "description": "Sync when the app starts (QUESTIONS п.29). Off by default; never calls the model.",
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "const": "files"
+          },
+          "paths": {
+            "minItems": 1,
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+            }
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "paths"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Id of a course source, unique within its course."
+          },
+          "autosync": {
+            "default": false,
+            "description": "Sync when the app starts (QUESTIONS п.29). Off by default; never calls the model.",
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "const": "link"
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "format": "uri"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "url"
+        ],
+        "additionalProperties": false
+      }
+    ]
   },
   "ManualDeadlineConfig": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",

@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **56 / 119**
+Готово: **58 / 119**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -60,7 +60,7 @@
 | QA-01 | Testkit: fake ACP agent + e2e harness | qa | M1 | M | CONTRACT-04, SHELL-01 | done | PR #23 |
 | QA-02 | M1 vertical slice e2e | qa | M1 | S | AGENT-05, UI-02, LESSON-01, SHELL-03, UI-12, SHELL-06, SHELL-09, UI-14, BOARD-14 | review | tuitor#28 змерджено; лишився ручний урок людини (docs/qa/m1-manual.md) |
 | CONTRACT-10 | Lesson screen contracts | architect | M2 | S | CONTRACT-09 | done | tuitor#32 |
-| CONTRACT-11 | Courses and sources | architect | M2 | M | CONTRACT-09 | review | tuitor#36: APPROVE, чекає мерджу |
+| CONTRACT-11 | Courses and sources | architect | M2 | M | CONTRACT-09 | done | tuitor#36 |
 | CONTRACT-12 | Chat outside a lesson | architect | M2 | S | CONTRACT-10 | review | tuitor#37: APPROVE, чекає мерджу |
 | CONTRACT-13 | Hint request | architect | M2 | S | CONTRACT-10 | review | tuitor#38: APPROVE, чекає мерджу |
 | CONTRACT-14 | Moodle connection channels | architect | M2 | S | CONTRACT-11, INGEST-02 | todo |  |
@@ -78,7 +78,7 @@
 | AGENT-07 | Context economy | agent-bridge | M2 | M | AGENT-01, LESSON-02 | todo |  |
 | AGENT-08 | Usage, limits, resume, Codex | agent-bridge | M2 | M | AGENT-02, BOARD-12, LESSON-04 | todo |  |
 | STORE-02 | FTS index + search API | data-ingest | M2 | M | STORE-01, INGEST-01 | todo |  |
-| INGEST-01 | PDF & pptx processing | data-ingest | M2 | M | STORE-01 | review | tuitor#34: APPROVE, чекає мерджу |
+| INGEST-01 | PDF & pptx processing | data-ingest | M2 | M | STORE-01 | done | tuitor#34 |
 | INGEST-02 | Moodle session | data-ingest | M2 | M | STORE-01, SHELL-04 | todo |  |
 | INGEST-03 | Moodle incremental sync: files & links | data-ingest | M2 | M | INGEST-02 | todo |  |
 | INGEST-04 | Moodle assignments & exam dates | data-ingest | M2 | S | INGEST-03 | todo |  |

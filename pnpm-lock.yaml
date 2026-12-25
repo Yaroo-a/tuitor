@@ -338,7 +338,11 @@ importers:
         specifier: 6.5.438
         version: 6.5.438
 
-  packages/learning: {}
+  packages/learning:
+    dependencies:
+      '@tutor/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/lesson:
     dependencies:

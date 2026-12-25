@@ -154,6 +154,12 @@ jobs:
       # The e2e asks for a 1280x800 window; macOS limits a window to the screen.
       - name: Screen size (macOS)
         if: runner.os == 'macOS'
-        run: system_profiler SPDisplaysDataType | grep -E "Resolution|UI Looks like"
+        run: |
+          echo 'const { app, screen } = require("electron");
+          app.whenReady().then(() => {
+            console.log("work area", JSON.stringify(screen.getPrimaryDisplay().workAreaSize));
+            app.quit();
+          });' > "$RUNNER_TEMP/screen.cjs"
+          "$(cd apps/desktop && node -p 'require("electron")')" "$RUNNER_TEMP/screen.cjs"
       - name: e2e
         run: pnpm e2e

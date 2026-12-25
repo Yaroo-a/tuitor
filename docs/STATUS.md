@@ -79,7 +79,7 @@
 | AGENT-06 | MCP tools (M2): board rest + materials | agent-bridge | M2 | M | AGENT-03, BOARD-08, BOARD-09, BOARD-10, BOARD-11, STORE-02 | todo |  |
 | AGENT-07 | Context economy | agent-bridge | M2 | M | AGENT-01, LESSON-02 | todo |  |
 | AGENT-08 | Usage, limits, resume, Codex | agent-bridge | M2 | M | AGENT-02, BOARD-12, LESSON-04 | todo |  |
-| STORE-02 | FTS index + search API | data-ingest | M2 | M | STORE-01, INGEST-01 | in-progress | tuitor#43: правки після ревʼю |
+| STORE-02 | FTS index + search API | data-ingest | M2 | M | STORE-01, INGEST-01 | review | tuitor#43 |
 | INGEST-01 | PDF & pptx processing | data-ingest | M2 | M | STORE-01 | done | tuitor#34 |
 | INGEST-02 | Moodle session | data-ingest | M2 | M | STORE-01, SHELL-04 | todo |  |
 | INGEST-03 | Moodle incremental sync: files & links | data-ingest | M2 | M | INGEST-02, SHELL-13 | todo |  |

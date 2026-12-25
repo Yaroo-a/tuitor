@@ -150,7 +150,7 @@ describe('AppShell', () => {
     await openSettings(user);
     expect(screen.getByRole('heading', { name: 'Налаштування' })).toBe(document.activeElement);
     expect(screen.getByTestId('app-shell').firstElementChild!.hasAttribute('inert')).toBe(true);
-    await user.click(button('← Головна'));
+    await user.click(button('Головна'));
     await user.click(button('Продовжити'));
 
     expect(boardArea().hasAttribute('inert')).toBe(false);

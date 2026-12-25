@@ -27,8 +27,8 @@ export function LessonToolbar({ store }: LessonToolbarProps) {
             disabled={phase !== 'idle'}
             onChange={(event) => store.selectCourse(event.target.value)}
             className={
-              'h-control-sm w-full max-w-select min-w-0 truncate rounded-tt bg-surface-2 px-pad-x text-small text-fg ' +
-              'focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50'
+              'h-control w-full max-w-select min-w-0 truncate rounded-tt bg-surface px-pad-x text-body text-fg ' +
+              'shadow-outline focus-ring disabled:bg-sunken disabled:text-fg-muted disabled:shadow-none'
             }
           >
             {courses.map((course) => (
@@ -41,20 +41,12 @@ export function LessonToolbar({ store }: LessonToolbarProps) {
       )}
       <Button
         variant="primary"
-        size="sm"
-        className="shrink-0"
         disabled={phase !== 'idle' || selectedCourseId === null}
         onClick={() => void store.start()}
       >
         Почати урок
       </Button>
-      <Button
-        variant="subtle"
-        size="sm"
-        className="shrink-0"
-        disabled={phase !== 'active'}
-        onClick={() => void store.stop()}
-      >
+      <Button disabled={phase !== 'active'} onClick={() => void store.stop()}>
         Стоп
       </Button>
     </div>

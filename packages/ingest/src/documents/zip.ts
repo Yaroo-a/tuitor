@@ -2,7 +2,8 @@
 // ever used as map keys, never as file system paths.
 import { promisify } from 'node:util';
 import { crc32, inflateRaw } from 'node:zlib';
-import { DocumentError, throwIfAborted } from './errors.js';
+import type { Budget } from './budget.js';
+import { DocumentError } from './errors.js';
 
 const inflate = promisify(inflateRaw);
 
@@ -93,11 +94,11 @@ export async function unpackEntry(entry: ZipEntry, maxBytes: number): Promise<Bu
 export async function verifyZip(
   entries: ReadonlyMap<string, ZipEntry>,
   maxBytes: number,
-  signal?: AbortSignal,
+  budget: Budget,
 ): Promise<void> {
   let left = maxBytes;
   for (const entry of entries.values()) {
-    throwIfAborted(signal);
+    await budget.breathe();
     left -= (await unpackEntry(entry, left)).length;
   }
 }

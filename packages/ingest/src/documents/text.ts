@@ -5,7 +5,12 @@ const LIGATURES = /[\uFB00-\uFB06]/g;
 const INVISIBLE = /[\u200B-\u200D\u2060\uFEFF]|(?![\n\t])\p{Cc}/gu;
 const UNREADABLE = /[\p{Co}\uFFFD]/gu;
 const WORD = /\p{L}+(?:['’ʼ-]\p{L}+)*/gu;
-const LINE_HYPHEN = /(\p{L}+)[-\u2010]\n(\p{Ll}+)/gu;
+// Starts at the first letter of a word and always matches there, so no position is scanned twice.
+const LINE_HYPHEN = /(\p{L}+)(?:[-\u2010]\n(\p{Ll}+))?/gu;
+
+// Unicode normalization reorders combining marks in quadratic time, so their runs are cut to the
+// length of the "stream-safe" format. Real text never comes close.
+const MARK_FLOOD = /(\p{M}{30})\p{M}+/gu;
 
 export interface CleanedText {
   text: string;
@@ -25,6 +30,7 @@ export function cleanText(raw: string): CleanedText {
       unreadable += 1;
       return '';
     })
+    .replace(MARK_FLOOD, '$1')
     .normalize('NFC')
     .replace(/[^\S\n]+/g, ' ')
     .replace(/ ?\n ?/g, '\n')
@@ -45,9 +51,11 @@ export function dehyphenate(pages: readonly string[]): string[] {
     }
   }
   return pages.map((page) =>
-    page.replace(LINE_HYPHEN, (_match, left: string, right: string) =>
-      hyphenated.has(`${left}-${right}`.toLowerCase()) ? `${left}-${right}` : `${left}${right}`,
-    ),
+    page.replace(LINE_HYPHEN, (match, left: string, right: string | undefined) => {
+      if (right === undefined) return match;
+      const spelled = `${left}-${right}`;
+      return hyphenated.has(spelled.toLowerCase()) ? spelled : `${left}${right}`;
+    }),
   );
 }
 

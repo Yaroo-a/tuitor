@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { copyFile, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
@@ -81,6 +82,21 @@ async function readPdf(
   return raw;
 }
 
+/** Copy next to the target first, so a reader never sees half a file. */
+async function publish(from: string, to: string, signal: AbortSignal | undefined): Promise<void> {
+  const partial = `${to}.${randomUUID()}.partial`;
+  try {
+    await copyFile(from, partial);
+    throwIfAborted(signal);
+    await rename(partial, to);
+  } catch (cause) {
+    if (cause instanceof DocumentError) throw cause;
+    throw new DocumentError('output_failed', 'the converted PDF could not be saved', { cause });
+  } finally {
+    await rm(partial, { force: true });
+  }
+}
+
 async function processPresentation(
   path: string,
   limits: DocumentLimits,
@@ -125,10 +141,7 @@ async function processPresentation(
     const raw = await readPdf(converted.pdf, limits, options);
     const result = buildResult('pptx', 'libreoffice', raw, warnings);
     if (pdfOutputPath !== undefined) {
-      // Copy next to the target first, so a reader never sees half a file.
-      const partial = `${pdfOutputPath}.partial`;
-      await copyFile(converted.pdf, partial);
-      await rename(partial, pdfOutputPath);
+      await publish(converted.pdf, pdfOutputPath, signal);
       result.pdfPath = pdfOutputPath;
     }
     return result;
@@ -144,6 +157,21 @@ async function processPresentation(
 export async function processDocument(
   path: string,
   options: ProcessDocumentOptions = {},
+): Promise<ProcessedDocument> {
+  // Whatever was going on when the caller aborted, the answer is `cancelled`.
+  try {
+    const result = await processFile(path, options);
+    throwIfAborted(options.signal);
+    return result;
+  } catch (error) {
+    throwIfAborted(options.signal);
+    throw error;
+  }
+}
+
+async function processFile(
+  path: string,
+  options: ProcessDocumentOptions,
 ): Promise<ProcessedDocument> {
   const limits = resolveLimits(options.limits);
   throwIfAborted(options.signal);

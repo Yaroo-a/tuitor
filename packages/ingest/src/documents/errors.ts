@@ -11,6 +11,7 @@ export type DocumentErrorCode =
   | 'timeout'
   | 'cancelled'
   | 'out_of_memory'
+  | 'output_failed'
   | 'invalid_options';
 
 /** Every expected failure of `processDocument`. Messages carry no file content. */

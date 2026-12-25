@@ -1,5 +1,5 @@
 // Synthetic documents for the tests: nothing here comes from real course materials.
-import { deflateRawSync, crc32 } from 'node:zlib';
+import { crc32, deflateRawSync, deflateSync } from 'node:zlib';
 import { storedEntry, writeZip, type ZipEntry } from './zip.js';
 
 const hex = (value: number) => value.toString(16).padStart(4, '0');
@@ -24,6 +24,8 @@ export interface PdfOptions {
   encrypted?: boolean;
   /** Adds a document-level JavaScript action. */
   javascript?: string;
+  /** Adds a page whose compressed content stream unpacks to this many spaces. */
+  inflatedPageBytes?: number;
 }
 
 /** A PDF with one page per item: its lines of text, or `null` for a picture-only page. */
@@ -65,6 +67,15 @@ export function makePdf(pages: (string[] | null)[], options: PdfOptions = {}): B
     options.javascript === undefined
       ? ''
       : ` /OpenAction << /S /JavaScript /JS (${options.javascript}) >>`;
+  if (options.inflatedPageBytes !== undefined) {
+    const packed = deflateSync(Buffer.alloc(options.inflatedPageBytes, ' ')).toString('latin1');
+    const contentId = add(
+      `<< /Length ${packed.length} /Filter /FlateDecode >>\nstream\n${packed}\nendstream`,
+    );
+    kids.push(
+      add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1 1] /Contents ${contentId} 0 R >>`),
+    );
+  }
   objects[0] = `<< /Type /Catalog /Pages 2 0 R${action} >>`;
   objects[1] = `<< /Type /Pages /Kids [${kids.map((id) => `${id} 0 R`).join(' ')}] /Count ${kids.length} >>`;
   let security = '';
@@ -142,7 +153,8 @@ export function makePptx(slides: SlideFixture[], extra: ZipEntry[] = []): Buffer
       ),
     ),
   ];
-  for (const slide of slides) {
+  // A slide may be listed more than once; its parts are written once.
+  for (const slide of new Set(slides)) {
     const paragraphs = slide.paragraphs
       .map((runs) => `<a:p>${runs.map((t) => `<a:r><a:t>${t}</a:t></a:r>`).join('')}</a:p>`)
       .join('');

@@ -6,6 +6,8 @@ import { DocumentError, throwIfAborted, type DocumentErrorCode } from './errors.
 import { PDF_WORKER_SOURCE } from './pdf-worker-source.js';
 import type { DocumentLimits } from './types.js';
 
+const MEMORY_SAMPLE_MS = 10;
+
 type WorkerReply =
   | { type: 'page'; text: string | null }
   | { type: 'done' }
@@ -56,12 +58,20 @@ export function extractPdfPages(
     worker.stdout.resume();
     worker.stderr.resume();
     const pages: (string | null)[] = [];
+    // The thread's buffers are invisible to `resourceLimits`; this thread stays free to watch them.
+    const ceiling = process.memoryUsage.rss() + limits.maxMemoryMb * 1024 * 1024;
+    const watch = setInterval(() => {
+      if (process.memoryUsage.rss() > ceiling) {
+        fail('out_of_memory', 'the PDF needs too much memory');
+      }
+    }, MEMORY_SAMPLE_MS);
     let settled = false;
 
     const finish = (error?: DocumentError): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearInterval(watch);
       signal?.removeEventListener('abort', onAbort);
       void worker.terminate().then(
         () => (error ? reject(error) : resolve(pages)),

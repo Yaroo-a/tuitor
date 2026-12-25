@@ -76,21 +76,29 @@ const ENV_KEYS = [
 
 export type ConversionResult = { pdf: string } | { failure: 'failed' | 'timeout' };
 
-function killTree(pid: number): void {
+function killTree(pid: number): Promise<void> {
   if (process.platform === 'win32') {
-    spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' }).on('error', () => {});
-    return;
+    return new Promise((resolve) => {
+      spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' })
+        .on('error', () => resolve())
+        .on('close', () => resolve());
+    });
   }
   try {
     process.kill(-pid, 'SIGKILL');
   } catch {
     // The group is already gone.
   }
+  return Promise.resolve();
 }
 
 let queue: Promise<unknown> = Promise.resolve();
 
-/** Convert `input` to PDF inside `workDir`. Conversions run one at a time. */
+/**
+ * Convert `input` to PDF inside `workDir`. Conversions run one at a time. Once `signal` aborts the
+ * call always fails with `cancelled`: at once if it is still waiting for its turn, otherwise after
+ * the process and its children have been killed.
+ */
 export function convertToPdf(
   office: Command,
   input: string,
@@ -98,9 +106,20 @@ export function convertToPdf(
   timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<ConversionResult> {
-  const next = queue.then(() => convert(office, input, workDir, timeoutMs, signal));
-  queue = next.catch(() => {});
-  return next;
+  return new Promise((resolve, reject) => {
+    let started = false;
+    const onAbort = () => {
+      if (!started) reject(new DocumentError('cancelled', 'processing was cancelled'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const run = queue.then(() => {
+      throwIfAborted(signal);
+      started = true;
+      return convert(office, input, workDir, timeoutMs, signal);
+    });
+    queue = run.catch(() => {});
+    void run.finally(() => signal?.removeEventListener('abort', onAbort)).then(resolve, reject);
+  });
 }
 
 async function convert(
@@ -110,7 +129,6 @@ async function convert(
   timeoutMs: number,
   signal: AbortSignal | undefined,
 ): Promise<ConversionResult> {
-  throwIfAborted(signal);
   const profile = join(workDir, 'profile');
   const outDir = join(workDir, 'out');
   await mkdir(join(profile, 'user'), { recursive: true });
@@ -137,6 +155,8 @@ async function convert(
     ENV_KEYS.flatMap((key) => (process.env[key] === undefined ? [] : [[key, process.env[key]]])),
   );
 
+  // Nothing is awaited between this check and the abort listener below, so no abort can be lost.
+  throwIfAborted(signal);
   const outcome = await new Promise<'exit' | 'failed' | 'timeout' | 'cancelled'>((resolve) => {
     const child = spawn(office.command, args, {
       cwd: workDir,
@@ -147,9 +167,10 @@ async function convert(
       windowsHide: true,
     });
     let reason: 'timeout' | 'cancelled' | undefined;
+    let killed = Promise.resolve();
     const stop = (why: 'timeout' | 'cancelled') => {
       reason = why;
-      if (child.pid !== undefined) killTree(child.pid);
+      if (child.pid !== undefined) killed = killTree(child.pid);
     };
     const onAbort = () => stop('cancelled');
     const timer = setTimeout(() => stop('timeout'), timeoutMs);
@@ -157,7 +178,7 @@ async function convert(
     const done = (result: 'exit' | 'failed') => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
-      resolve(reason ?? result);
+      void killed.then(() => resolve(reason ?? result));
     };
     child.on('error', () => done('failed'));
     child.on('close', (code) => done(code === 0 ? 'exit' : 'failed'));
@@ -166,12 +187,14 @@ async function convert(
   if (outcome === 'cancelled') {
     throw new DocumentError('cancelled', 'processing was cancelled');
   }
+  throwIfAborted(signal);
   if (outcome !== 'exit') return { failure: outcome };
   // `soffice` exits with 0 even when it could not convert, so look for the result.
   const pdf = join(outDir, 'input.pdf');
-  try {
-    return (await stat(pdf)).size > 0 ? { pdf } : { failure: 'failed' };
-  } catch {
-    return { failure: 'failed' };
-  }
+  const size = await stat(pdf).then(
+    (info) => info.size,
+    () => 0,
+  );
+  throwIfAborted(signal);
+  return size > 0 ? { pdf } : { failure: 'failed' };
 }

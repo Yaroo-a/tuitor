@@ -1,65 +1,16 @@
 // Reading of a .pptx/.pptm package: slide text in show order, and a copy that is safe to hand to
-// LibreOffice. XML is scanned tag by tag; no DTDs or custom entities are ever expanded.
+// LibreOffice.
 import { posix } from 'node:path';
-import { DocumentError, throwIfAborted } from './errors.js';
+import { Budget } from './budget.js';
+import { DocumentError } from './errors.js';
 import type { DocumentLimits } from './types.js';
+import { attributesOf, scanXml } from './xml.js';
 import { readZip, storedEntry, unpackEntry, verifyZip, writeZip, type ZipEntry } from './zip.js';
 
 const PRESENTATION = 'ppt/presentation.xml';
 const MAX_XML_BYTES = 32 * 1024 * 1024;
 
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-
-function decodeEntities(value: string): string {
-  return value.replace(/&(#x[0-9a-fA-F]+|#\d+|\w+);/g, (all, name: string) => {
-    if (!name.startsWith('#')) return ENTITIES[name] ?? all;
-    const code = name[1] === 'x' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
-    return code <= 0x10ffff ? String.fromCodePoint(code) : all;
-  });
-}
-
 const escapeAttribute = (value: string) => value.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-
-const TOKEN =
-  /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<(\/?)([^\s/<>!?]+)((?:\s+[^\s=/<>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|<[^<>]*>|([^<]+)/g;
-
-interface Tag {
-  /** Local name without the namespace prefix. */
-  name: string;
-  /** Raw attribute list. */
-  attributes: string;
-  closing: boolean;
-  selfClosing: boolean;
-}
-
-function scanXml(xml: string, onTag: (tag: Tag) => void, onText?: (text: string) => void): void {
-  for (const match of xml.matchAll(TOKEN)) {
-    const [, cdata, slash, qualified, attributes, selfSlash, text] = match;
-    if (qualified !== undefined) {
-      onTag({
-        name: qualified.slice(qualified.indexOf(':') + 1),
-        attributes: attributes ?? '',
-        closing: slash === '/',
-        selfClosing: selfSlash === '/',
-      });
-    } else if (text !== undefined) {
-      onText?.(decodeEntities(text));
-    } else if (cdata !== undefined) {
-      onText?.(cdata);
-    }
-  }
-}
-
-/** Attributes by qualified name (`r:id` and `id` are different things). */
-function attributesOf(tag: Tag): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const [, key, double, single] of tag.attributes.matchAll(
-    /([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g,
-  )) {
-    out.set(key!, decodeEntities(double ?? single ?? ''));
-  }
-  return out;
-}
 
 function decodeXml(bytes: Buffer): string {
   const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe;
@@ -82,9 +33,9 @@ interface Relationship {
   external: boolean;
 }
 
-function parseRelationships(xml: string): Relationship[] {
+async function parseRelationships(xml: string, budget: Budget): Promise<Relationship[]> {
   const out: Relationship[] = [];
-  scanXml(xml, (tag) => {
+  await scanXml(xml, budget, (tag) => {
     if (tag.name !== 'Relationship' || tag.closing) return;
     const attributes = attributesOf(tag);
     out.push({
@@ -113,12 +64,13 @@ export async function readPresentation(
   limits: DocumentLimits,
   signal?: AbortSignal,
 ): Promise<Presentation> {
+  const budget = new Budget(signal, limits.timeoutMs);
   // An encrypted OOXML package is an OLE compound file, not a zip.
   if (data.length >= 4 && data.readUInt32BE(0) === 0xd0cf11e0) {
     throw new DocumentError('encrypted', 'the presentation is password protected');
   }
   const entries = readZip(data, limits.maxZipEntries);
-  await verifyZip(entries, limits.maxUnpackedBytes, signal);
+  await verifyZip(entries, limits.maxUnpackedBytes, budget);
 
   const part = async (name: string): Promise<string | undefined> => {
     const entry = entries.get(name);
@@ -128,7 +80,7 @@ export async function readPresentation(
     const dir = posix.dirname(name);
     const xml = await part(posix.join(dir, '_rels', `${posix.basename(name)}.rels`));
     return new Map(
-      parseRelationships(xml ?? '')
+      (await parseRelationships(xml ?? '', budget))
         .filter((r) => !r.external)
         .map((r) => [
           r.id,
@@ -145,7 +97,7 @@ export async function readPresentation(
     throw new DocumentError('corrupted', 'damaged presentation: not a PowerPoint package');
   }
   const slideIds: string[] = [];
-  scanXml(presentation, (tag) => {
+  await scanXml(presentation, budget, (tag) => {
     if (tag.name !== 'sldId' || tag.closing) return;
     for (const [key, value] of attributesOf(tag)) {
       if (key.endsWith(':id')) slideIds.push(value);
@@ -156,33 +108,54 @@ export async function readPresentation(
   }
 
   const main = await relationships(PRESENTATION);
+  // A part may be referenced any number of times; it is read once.
+  const read = new Map<string, Promise<SlideText | undefined>>();
+  const wordsOf = (name: string) => {
+    let words = read.get(name);
+    if (!words) {
+      words = part(name).then((xml) => (xml === undefined ? undefined : slideText(xml, budget)));
+      read.set(name, words);
+    }
+    return words;
+  };
+  const wholeSlide = async (name: string): Promise<SlideText | undefined> => {
+    const slide = await wordsOf(name);
+    if (!slide || slide.hidden) return slide;
+    const texts = [slide.text];
+    // SmartArt keeps its words in a separate part.
+    const diagrams = new Set(
+      [...(await relationships(name)).values()]
+        .filter((rel) => rel.type.endsWith('/diagramData'))
+        .map((rel) => rel.target),
+    );
+    for (const target of diagrams) {
+      await budget.breathe();
+      texts.push((await wordsOf(target))?.text ?? '');
+    }
+    return { text: texts.join('\n'), hidden: false };
+  };
+
+  const done = new Map<string, SlideText>();
   const slides: string[] = [];
   let hiddenSlides = 0;
   let chars = 0;
   for (const id of slideIds) {
-    throwIfAborted(signal);
+    await budget.breathe();
     const name = main.get(id)?.target;
-    const xml = name === undefined ? undefined : await part(name);
-    if (name === undefined || xml === undefined) {
+    const slide = name === undefined ? undefined : (done.get(name) ?? (await wholeSlide(name)));
+    if (name === undefined || !slide) {
       throw new DocumentError('corrupted', 'damaged presentation: a slide is missing');
     }
-    const slide = slideText(xml);
+    done.set(name, slide);
     if (slide.hidden) {
       hiddenSlides += 1;
       continue;
     }
-    const texts = [slide.text];
-    // SmartArt keeps its words in a separate part.
-    for (const rel of (await relationships(name)).values()) {
-      if (!rel.type.endsWith('/diagramData')) continue;
-      texts.push(slideText((await part(rel.target)) ?? '').text);
-    }
-    const text = texts.join('\n');
-    chars += text.length;
+    chars += slide.text.length;
     if (chars > limits.maxTextChars) {
       throw new DocumentError('text_too_large', 'the presentation holds too much text');
     }
-    slides.push(text);
+    slides.push(slide.text);
   }
 
   // Every relationship part is rewritten from what we parsed, so LibreOffice sees no other link.
@@ -190,12 +163,13 @@ export async function readPresentation(
   let removedLinks = false;
   let hasMacros = false;
   for (const name of entries.keys()) {
-    throwIfAborted(signal);
-    if (/vbaProject[^/]*\.bin$/i.test(name)) {
+    await budget.breathe();
+    const base = name.slice(name.lastIndexOf('/') + 1).toLowerCase();
+    if (base.includes('vbaproject') && base.endsWith('.bin')) {
       hasMacros = true;
       replaced.set(name, storedEntry(name, Buffer.alloc(0)));
     } else if (/\.rels$/i.test(name)) {
-      const rels = parseRelationships((await part(name))!).map((r) => {
+      const rels = (await parseRelationships((await part(name))!, budget)).map((r) => {
         // Hyperlinks are only followed on a click; anything else would be fetched or read.
         const cut = r.external && !r.type.endsWith('/hyperlink');
         if (cut) removedLinks = true;
@@ -224,15 +198,21 @@ export async function readPresentation(
   };
 }
 
+interface SlideText {
+  text: string;
+  hidden: boolean;
+}
+
 /** Words of one slide (or diagram) part: `<t>` runs, one line per paragraph. */
-function slideText(xml: string): { text: string; hidden: boolean } {
+async function slideText(xml: string, budget: Budget): Promise<SlideText> {
   const out: string[] = [];
   let hidden = false;
   let inText = false;
   // `mc:Fallback` repeats the content of `mc:Choice`.
   let fallback = 0;
-  scanXml(
+  await scanXml(
     xml,
+    budget,
     (tag) => {
       if (tag.name === 'Fallback' && !tag.selfClosing) fallback += tag.closing ? -1 : 1;
       if (fallback > 0) return;

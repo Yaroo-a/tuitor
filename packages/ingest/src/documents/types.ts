@@ -14,6 +14,11 @@ export interface DocumentLimits {
   convertTimeoutMs: number;
   /** JS heap limit of the PDF worker thread. */
   workerHeapMb: number;
+  /**
+   * How much the process may grow while a PDF is read. Decoded streams live outside the heap, so
+   * this is watched by sampling: a soft limit that the peak can overshoot.
+   */
+  maxMemoryMb: number;
 }
 
 export const DEFAULT_LIMITS: Readonly<DocumentLimits> = {
@@ -25,6 +30,7 @@ export const DEFAULT_LIMITS: Readonly<DocumentLimits> = {
   timeoutMs: 120_000,
   convertTimeoutMs: 180_000,
   workerHeapMb: 1024,
+  maxMemoryMb: 1024,
 };
 
 /** A program and the arguments that precede ours. Never interpreted by a shell. */

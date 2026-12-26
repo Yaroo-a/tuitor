@@ -21,8 +21,9 @@ const SPOKEN = new Set([
 ]);
 const WORD = /\p{L}{2,}/u;
 const CYRILLIC = /\p{Script=Cyrillic}/u;
-/** «Try again.», not a class list, a key name or an id. */
-const SENTENCE = /^\p{Lu}\p{Ll}*'?\p{Ll}* \p{L}/u;
+/** «Try again.», «Couldn’t save», «AI tutor», «Send»: not a class list or an id in lower case. */
+const SENTENCE = /^\p{Lu}\p{L}*(['’]\p{Ll}+)?,? \p{L}/u;
+const CAPITALIZED = /^\p{Lu}\p{Ll}+[.…!?]?$/u;
 
 /** A class or an id: `text-fg`. */
 const SLUG = /^[a-z\d]+(-[a-z\d]+)+$/;
@@ -52,6 +53,19 @@ function results(node: ts.Expression): ts.Expression[] {
     return gives ? [node.left, node.right].flatMap(results) : [];
   }
   return [node];
+}
+
+const COMPARISONS = new Set([
+  ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsEqualsToken,
+]);
+
+/** `event.key === 'Enter'`, `case 'Enter':`, `type Key = 'Enter'`, `{ 'Enter': … }`: a value of code. */
+function isCompared(node: ts.Node): boolean {
+  const { parent } = node;
+  if (ts.isBinaryExpression(parent)) return COMPARISONS.has(parent.operatorToken.kind);
+  if (ts.isPropertyAssignment(parent)) return parent.name === node;
+  return ts.isCaseClause(parent) || ts.isLiteralTypeNode(parent);
 }
 
 /** Diagnostics for a developer are English and are not shown. */
@@ -88,7 +102,10 @@ export function hardcodedCaptions(
   const visit = (node: ts.Node) => {
     report(node, CYRILLIC);
     if (ts.isJsxText(node)) report(node, WORD);
-    else report(node, SENTENCE);
+    else {
+      report(node, SENTENCE);
+      if (ts.isStringLiteralLike(node) && !isCompared(node)) report(node, CAPITALIZED);
+    }
     if (ts.isJsxExpression(node) && node.expression) {
       const attribute = ts.isJsxAttribute(node.parent) ? node.parent.name.getText(file) : null;
       if (attribute === null || SPOKEN.has(attribute)) {
@@ -101,6 +118,22 @@ export function hardcodedCaptions(
     // `{ label: 'Home' }`: the same props collected in an object first.
     if (ts.isPropertyAssignment(node) && SPOKEN.has(node.name.getText(file))) {
       for (const result of results(node.initializer)) report(result, WORD);
+    }
+    // `document.title = 'Tutor'`
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isPropertyAccessExpression(node.left) &&
+      SPOKEN.has(node.left.name.text)
+    ) {
+      for (const result of results(node.right)) report(result, WORD);
+    }
+    // `setAttribute('aria-label', 'close')`
+    if (ts.isCallExpression(node) && /\.setAttribute$/.test(node.expression.getText(file))) {
+      const [name, value] = node.arguments;
+      if (name && value && ts.isStringLiteralLike(name) && SPOKEN.has(name.text)) {
+        for (const result of results(value)) report(result, WORD);
+      }
     }
     ts.forEachChild(node, visit);
   };

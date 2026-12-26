@@ -165,6 +165,7 @@ export const uk = {
     /** What was being done, when that says more than the code alone. */
     start: { unknown: 'Не вдалося почати урок.' },
     stop: { unknown: 'Не вдалося зупинити урок.' },
+    language: 'Не вдалося зберегти мову. Спробуй ще раз.',
     check: {
       unknown: 'Не вдалося перевірити відповідь.',
       no_lesson: 'Немає активного уроку. Спочатку натисни «Почати урок».',

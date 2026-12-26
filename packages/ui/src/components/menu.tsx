@@ -195,6 +195,8 @@ export interface MenuSegmentsProps<T extends string> {
   value: T;
   options: readonly { value: T; name: string; /** Language of the name. */ lang?: string }[];
   onSelect: (value: T) => void;
+  /** Why the last choice did not work. */
+  error?: string | undefined;
 }
 
 /** One choice of two or three short words, side by side, below the actions of a menu. */
@@ -203,12 +205,15 @@ export function MenuSegments<T extends string>({
   value,
   options,
   onSelect,
+  error,
 }: MenuSegmentsProps<T>) {
   const labelId = useId();
+  const errorId = useId();
   return (
     <div
       role="group"
       aria-labelledby={labelId}
+      aria-describedby={error === undefined ? undefined : errorId}
       className="mt-pad-xs border-t border-line px-pad-x pt-pad pb-pad-xs"
     >
       <p id={labelId} className="pb-pad-xs text-small text-fg-muted">
@@ -234,6 +239,11 @@ export function MenuSegments<T extends string>({
           </button>
         ))}
       </div>
+      {error !== undefined && (
+        <p id={errorId} className="pt-pad-xs text-small text-danger">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

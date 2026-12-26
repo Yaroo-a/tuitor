@@ -147,11 +147,12 @@ export const en: Messages = {
       unknown_source: 'Couldn’t find this source.',
       unknown_material: 'Couldn’t find this material.',
       invalid_grant: 'Access to this file has expired. Choose it again.',
-      course_limit: 'You have reached the maximum number of courses.',
+      course_limit: 'You’ve reached the maximum number of courses.',
       sync_not_supported: 'This source can’t be synced.',
     },
     start: { unknown: 'Couldn’t start the lesson.' },
     stop: { unknown: 'Couldn’t stop the lesson.' },
+    language: 'Couldn’t save the language. Try again.',
     check: {
       unknown: 'Couldn’t check your answer.',
       no_lesson: 'No lesson is running. Press “Start lesson” first.',

@@ -1,6 +1,7 @@
 import { LANGUAGES, type Language, type ProviderId, type ThemeMode } from '@tutor/contracts';
-import { Fragment } from 'react';
+import { Fragment, useRef } from 'react';
 import type { ReactNode } from 'react';
+import { Button } from '../components/button';
 import { Menu, MenuItem, MenuSegments } from '../components/menu';
 import { Icon, type IconName } from '../icons/icon';
 import type { Text } from '../i18n/messages';
@@ -126,7 +127,8 @@ export function MeMenu({
   connection: ConnectionState;
   onSettings: () => void;
 }) {
-  const { language, t, setLanguage } = useLanguage();
+  const { language, t, setLanguage, saveFailed, dismissSaveFailed } = useLanguage();
+  const root = useRef<HTMLDivElement>(null);
   const { provider, agent, moodleLogin } = connection;
   const agentLabel = AGENT_LABELS[agent];
   const agentAttention = agent !== 'unknown' && agent !== 'connected';
@@ -144,34 +146,56 @@ export function MeMenu({
       </>
     );
   return (
-    <Menu
-      label={t.me.label}
-      description={attention ? t.me.attention : undefined}
-      triggerClassName="relative rounded-full bg-leaf font-title text-leaf-fg hover:bg-leaf hover:text-leaf-fg"
-      trigger={
-        <>
-          {t.me.label}
-          {attention && (
-            <span
-              aria-hidden="true"
-              data-testid="attention-mark"
-              className="absolute top-0 right-0 size-dot bg-warn"
-            />
-          )}
-        </>
-      }
-      header={header}
-    >
-      <MenuItem icon="settings-2" onSelect={onSettings}>
-        {t.shell.settings}
-      </MenuItem>
-      <MenuSegments
-        label={t.me.language}
-        value={language}
-        options={LANGUAGE_OPTIONS}
-        onSelect={setLanguage}
-      />
-    </Menu>
+    <div ref={root} className="relative shrink-0">
+      <Menu
+        label={t.me.label}
+        description={attention ? t.me.attention : undefined}
+        triggerClassName="relative rounded-full bg-leaf font-title text-leaf-fg hover:bg-leaf hover:text-leaf-fg"
+        trigger={
+          <>
+            {t.me.label}
+            {attention && (
+              <span
+                aria-hidden="true"
+                data-testid="attention-mark"
+                className="absolute top-0 right-0 size-dot bg-warn"
+              />
+            )}
+          </>
+        }
+        header={header}
+      >
+        <MenuItem icon="settings-2" onSelect={onSettings}>
+          {t.shell.settings}
+        </MenuItem>
+        <MenuSegments
+          label={t.me.language}
+          value={language}
+          options={LANGUAGE_OPTIONS}
+          onSelect={setLanguage}
+          error={saveFailed ? t.errors.language : undefined}
+        />
+      </Menu>
+      {/* The choice has closed the menu, so a refusal is told under its button. */}
+      <div role="alert">
+        {saveFailed && (
+          <div className="absolute top-full right-0 z-10 mt-pad-xs flex w-menu items-start gap-gap rounded-tt-lg bg-surface p-pad pl-pad-x text-small text-fg shadow-float">
+            <span className="min-w-0 flex-1 py-pad-xs">{t.errors.language}</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={t.common.close}
+              onClick={() => {
+                dismissSaveFailed();
+                root.current?.querySelector('button')?.focus();
+              }}
+            >
+              <Icon name="x" size="sm" />
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 

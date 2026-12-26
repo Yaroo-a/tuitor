@@ -35,6 +35,8 @@ it.each([
     render(<App />);
     await waitFor(() => expect(document.documentElement.lang).toBe(language));
     const { answer, verdict } = MESSAGES[language];
-    expect(board.props).toMatchObject({ langCode: code, labels: answer, verdictLabels: verdict });
+    await waitFor(() =>
+      expect(board.props).toMatchObject({ langCode: code, labels: answer, verdictLabels: verdict }),
+    );
   },
 );

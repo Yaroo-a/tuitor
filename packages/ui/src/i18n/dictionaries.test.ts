@@ -51,6 +51,7 @@ const SAME = new Set([
   // A language is always called by its own name.
   'Українська',
   'English',
+  'Enter',
   '… (Enter)',
   '… (Ctrl+\\)',
 ]);
@@ -86,6 +87,14 @@ describe('captions in the code', () => {
     ['a prop of a component', '<Field label="Name" />'],
     ['props in an object', "const tabs = [{ id: 'a', label: 'Plan' }];"],
     ['a constant', "const NOTICE = 'Lesson stopped.';"],
+    ['a sentence with an apostrophe', "const NOTICE = 'Couldn’t load the file.';"],
+    ['a sentence after an abbreviation', "const NOTICE = 'AI tutor is offline';"],
+    ['a choice outside JSX', "const label = busy ? t.queue : 'Send';"],
+    ['a returned word', "onNotice(() => 'Stopped');"],
+    ['an argument', "<p>{format('Retry')}</p>"],
+    ['a name in an object', "const items = [{ name: 'Plan' }];"],
+    ['the title of the window', "document.title = 'tutor';"],
+    ['an attribute set by hand', "node.setAttribute('aria-label', 'close');"],
     ['a Ukrainian constant', "const NAMES = { a: 'готово' };"],
   ])('a caption in %s is found', (_, code) => {
     expect(hardcodedCaptions('a.tsx', code)).toHaveLength(1);
@@ -97,6 +106,9 @@ describe('captions in the code', () => {
       const x = <p className="flex gap-pad" data-testid="chat-area" role="log">{t.chat.log} · {n}</p>;
       if (event.key === 'Enter') console.error('Config get failed', error);
       throw new Error('Handler is missing');
+      switch (event.key) { case 'Escape': close(); }
+      type Key = 'Enter' | 'Escape';
+      const KEYS = { 'Enter': send };
     `;
     expect(hardcodedCaptions('a.tsx', code)).toEqual([]);
   });

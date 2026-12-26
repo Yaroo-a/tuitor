@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { DEFAULT_APP_CONFIG, redactConfigSecrets, type Language } from '@tutor/contracts';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -14,10 +14,11 @@ import { MeMenu } from '../shell/header';
 import type { TutorApi } from '../theme/bridge';
 import { ThemeProvider } from '../theme/use-theme';
 import { MESSAGES } from './messages';
-import { LanguageProvider, useLanguage } from './use-language';
+import { LanguageProvider, useLanguage, useSettledLanguage } from './use-language';
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   document.documentElement.lang = '';
 });
@@ -58,12 +59,13 @@ function fakeMain(system: string, chosen?: Language) {
 }
 
 function Probe() {
-  const { language, t, setLanguage } = useLanguage();
+  const { language, t, setLanguage, saveFailed } = useLanguage();
   return (
     <>
       <output>
         {language} {t.lesson.start}
       </output>
+      {saveFailed && <p>not saved</p>}
       <button onClick={() => setLanguage('en')}>en</button>
       <button onClick={() => setLanguage('uk')}>uk</button>
       <button onClick={() => setLanguage(null)}>system</button>
@@ -130,16 +132,125 @@ describe('LanguageProvider', () => {
     expect(shown()).toContain('uk');
   });
 
-  it('a failed save keeps the choice for this run', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const api = {
-      on: () => () => undefined,
-      invoke: () => Promise.reject(new Error('[config_error] x')),
-    } as unknown as TutorApi;
-    render(<LanguageProvider api={api} initialLanguage="uk" children={<Probe />} />);
-    await choose('en');
-    await waitFor(() => expect(log).toHaveBeenCalledTimes(2));
-    expect(shown()).toContain('en');
+  describe('when main refuses to save', () => {
+    /** Every request waits until the test settles it. */
+    function heldMain() {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const requests: { resolve: (config: unknown) => void; reject: (e: Error) => void }[] = [];
+      const api = {
+        on: () => () => undefined,
+        invoke: () => new Promise((resolve, reject) => requests.push({ resolve, reject })),
+      } as unknown as TutorApi;
+      render(<LanguageProvider api={api} initialLanguage="uk" children={<Probe />} />);
+      const settle = (run: () => void) =>
+        act(async () => {
+          run();
+          await Promise.resolve();
+        });
+      return {
+        requests,
+        save: (index: number, app: Language) =>
+          settle(() =>
+            requests[index]!.resolve({
+              appLanguage: app,
+              effectiveLanguages: { app, tutor: app },
+            }),
+          ),
+        refuse: (index: number) =>
+          settle(() => requests[index]!.reject(new Error('[config_error] x'))),
+      };
+    }
+    const failed = () => screen.queryByText('not saved') !== null;
+
+    it('the saved language comes back and the refusal is told until the next choice', async () => {
+      const main = heldMain();
+      await main.save(0, 'uk');
+      await choose('en');
+      expect(shown()).toContain('en');
+      await main.refuse(1);
+      expect(shown()).toContain('uk');
+      expect(failed()).toBe(true);
+      await choose('en');
+      expect(failed()).toBe(false);
+      await main.save(2, 'en');
+      expect(shown()).toContain('en');
+      expect(failed()).toBe(false);
+    });
+
+    it('a late refusal of an older choice does not undo the later one', async () => {
+      const main = heldMain();
+      await main.save(0, 'en');
+      await choose('uk');
+      await choose('en');
+      await main.refuse(1);
+      expect([shown()?.slice(0, 2), failed()]).toEqual(['en', false]);
+      await main.save(2, 'en');
+      expect([shown()?.slice(0, 2), failed()]).toEqual(['en', false]);
+    });
+
+    it('a refused later choice gives back the older one, also if that is saved after', async () => {
+      const main = heldMain();
+      await main.save(0, 'uk');
+      await choose('en');
+      await choose('uk');
+      await main.refuse(2);
+      expect([shown()?.slice(0, 2), failed()]).toEqual(['uk', true]);
+      await main.save(1, 'en');
+      expect([shown()?.slice(0, 2), failed()]).toEqual(['en', true]);
+    });
+
+    it('a failed `config:get` keeps the language and is not told', async () => {
+      const main = heldMain();
+      await main.refuse(0);
+      expect([shown()?.slice(0, 2), failed()]).toEqual(['uk', false]);
+    });
+  });
+
+  it('a chosen language is not saved again; one taken from the system can be chosen', async () => {
+    const { api, calls } = fakeMain('uk-UA');
+    render(<LanguageProvider api={api} children={<Probe />} />);
+    await waitFor(() => expect(shown()).toContain('uk'));
+    await choose('uk');
+    await choose('uk');
+    expect(calls).toEqual(['config:get', 'config:update']);
+    cleanup();
+
+    const chosen = fakeMain('de-DE', 'uk');
+    render(<LanguageProvider api={chosen.api} children={<Probe />} />);
+    await waitFor(() => expect(shown()).toContain('uk'));
+    await choose('uk');
+    expect(chosen.calls).toEqual(['config:get']);
+  });
+});
+
+describe('useSettledLanguage', () => {
+  it('does not follow a choice that is taken back at once', () => {
+    vi.useFakeTimers();
+    const seen = new Set<Language>();
+    const Follower = () => {
+      seen.add(useSettledLanguage());
+      return null;
+    };
+    render(
+      <LanguageProvider initialLanguage="uk">
+        <Probe />
+        <Follower />
+      </LanguageProvider>,
+    );
+    const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    const wait = (ms: number) => {
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    };
+    press('en');
+    wait(100);
+    press('uk');
+    wait(1000);
+    expect([...seen]).toEqual(['uk']);
+    press('en');
+    wait(1000);
+    expect([...seen]).toEqual(['uk', 'en']);
   });
 });
 
@@ -175,6 +286,27 @@ describe('the language in the menu «Я»', () => {
     expect(screen.getByRole('group', { name: 'App language' })).toBeTruthy();
     expect(option('Українська').getAttribute('aria-checked')).toBe('false');
     expect(option('English').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('tells a refusal by the button and in the menu, in the language that is back', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { api } = fakeMain('uk-UA');
+    const invoke = vi.spyOn(api, 'invoke');
+    renderMenu(api);
+    await screen.findByRole('button', { name: 'Я' });
+    invoke.mockRejectedValue(new Error('[config_error] x'));
+    const me = () => screen.getByRole('button', { name: 'Я' });
+    await userEvent.click(me());
+    await userEvent.click(option('English'));
+    const text = MESSAGES.uk.errors.language;
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(text));
+    await userEvent.click(me());
+    expect(option('Українська').getAttribute('aria-checked')).toBe('true');
+    expect(within(screen.getByRole('group')).getByText(text)).toBeTruthy();
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByRole('button', { name: 'Закрити' }));
+    expect(screen.getByRole('alert').textContent).toBe('');
+    expect(document.activeElement).toBe(me());
   });
 
   it('is chosen from the keyboard, and the focus returns to the button', async () => {

@@ -463,7 +463,8 @@ export const ipcChannels = {
   },
   'lesson:open': {
     kind: 'invoke',
-    description: 'Read-only summary of one lesson with a small picture of its board; never file paths.',
+    description:
+      'Read-only summary of one lesson with a small picture of its board; never file paths.',
     request: LessonOpenRequest,
     response: LessonOpenResponse,
   },

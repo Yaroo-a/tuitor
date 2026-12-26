@@ -53,9 +53,9 @@ describe('lesson:list', () => {
   });
 
   it('validates summaries and rejects over-limit responses', () => {
-    expect(parseIpcResponse('lesson:list', { lessons: [unfinishedLesson, finishedLesson] }).ok).toBe(
-      true,
-    );
+    expect(
+      parseIpcResponse('lesson:list', { lessons: [unfinishedLesson, finishedLesson] }).ok,
+    ).toBe(true);
     expect(LessonSummary.safeParse({ ...finishedLesson, state: 'stopped' }).success).toBe(false);
 
     const tooMany = Array.from({ length: MAX_LESSON_LIST_LIMIT + 1 }, (_, i) => ({

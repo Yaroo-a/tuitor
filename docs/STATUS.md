@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **78 / 172**
+Готово: **78 / 174**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -75,7 +75,7 @@
 | SHELL-16 | Delete a course | architect | M2 | S | CONTRACT-17 | todo |  |
 | SHELL-17 | Moodle sign-in | architect | M2 | M | INGEST-02, CONTRACT-14 | todo |  |
 | SHELL-18 | Save and reopen the board | architect | M2 | M | CONTRACT-21, SHELL-14 | todo |  |
-| SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | in-progress |  |
+| SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | review | контракти tuitor#60; main після нього |
 | SHELL-10 | Course and source service | architect | M2 | M | CONTRACT-11, SHELL-03 | done | tuitor#42 |
 | SHELL-13 | Course service follow-ups | architect | M2 | S | SHELL-10 | done | tuitor#48, tuitor#49 |
 | SHELL-11 | Course chat host | architect | M2 | M | CONTRACT-12, AGENT-06 | todo |  |
@@ -124,6 +124,8 @@
 | UI-19 | Tutor chat on home and course pages | ui-pet | M2 | S | UI-04, SHELL-11 | todo |  |
 | QA-03 | M2 e2e + fixtures | qa | M2 | M | AGENT-06, AGENT-08, LESSON-04, INGEST-05, UI-03, UI-05, UI-06, UI-17, UI-18, UI-19, BOARD-16, LESSON-10, LESSON-11, QA-07 | todo |  |
 | UI-24 | Design: answers without a pen | ui-pet | M2 | M | UI-22 | todo |  |
+| UI-34 | Hotkeys from the config | ui-pet | M2 | S | SHELL-04, UI-22 | todo |  |
+| BOARD-26 | Undo from outside | board-engine | M2 | S | SHELL-04, BOARD-20 | todo |  |
 | CONTRACT-22 | Input mode and new hotkeys | architect | M2 | S | SHELL-04 | todo |  |
 | CONTRACT-23 | Answer forms | architect | M2 | M | CONTRACT-17 | todo |  |
 | LESSON-13 | Typed formulas | learning-engine | M2 | S | CONTRACT-23 | todo |  |
@@ -137,7 +139,7 @@
 | UI-28 | Wide conversation | ui-pet | M2 | S | UI-27, LESSON-14 | todo |  |
 | BOARD-21 | Input switch and touchpad help | board-engine | M2 | M | CONTRACT-22, UI-24, BOARD-20 | todo |  |
 | UI-29 | First-run input choice | ui-pet | M2 | S | UI-24, CONTRACT-22 | todo |  |
-| SHELL-21 | Hotkeys on every layout | architect | M2 | S | CONTRACT-22 | todo |  |
+| SHELL-21 | Hotkeys on every layout | architect | M2 | S | CONTRACT-22, UI-34, BOARD-26 | todo |  |
 | UI-30 | Keys settings and list | ui-pet | M2 | S | UI-24, UI-05, SHELL-21 | todo |  |
 | QA-07 | Lessons from the keyboard | qa | M2 | S | SHELL-20, SHELL-21, UI-26, UI-27, UI-28, UI-29, UI-30, BOARD-21, LESSON-10 | todo |  |
 | LEARN-01 | Concept graph core | learning-engine | M3 | S | CONTRACT-05, STORE-01 | done | tuitor#45 |

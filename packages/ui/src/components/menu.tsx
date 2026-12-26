@@ -23,7 +23,8 @@ const ITEM = '[role^="menuitem"]';
 
 /**
  * Dropdown menu (WAI-ARIA menu button): arrows, Home and End move between items; Escape, Tab,
- * a choice and a click outside close it, and the focus returns to the button.
+ * a choice and a click outside close it, and the focus returns to the button. Left and Right move
+ * inside `MenuSegments`.
  */
 export function Menu({
   label,
@@ -52,7 +53,10 @@ export function Menu({
   useEffect(() => {
     if (!open) return;
     const all = items();
-    (all.find((item) => item.getAttribute('aria-checked') === 'true') ?? all[0])?.focus();
+    // A menu of one choice opens on the chosen item, a menu of actions on the first one.
+    const oneChoice = all.every((item) => item.role === 'menuitemradio');
+    const checked = all.find((item) => item.getAttribute('aria-checked') === 'true');
+    ((oneChoice ? checked : undefined) ?? all[0])?.focus();
     const onPointerDown = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -79,6 +83,15 @@ export function Menu({
       Home: 0,
       End: all.length - 1,
     };
+    const active = document.activeElement;
+    const segments = [...(active?.closest('[data-segments]')?.querySelectorAll(ITEM) ?? [])];
+    if (segments.length > 0 && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      event.preventDefault();
+      const step = event.key === 'ArrowRight' ? 1 : segments.length - 1;
+      const target = segments[(segments.indexOf(active!) + step) % segments.length];
+      (target as HTMLElement).focus();
+      return;
+    }
     const to = next[event.key];
     if (to !== undefined) {
       event.preventDefault();
@@ -131,7 +144,9 @@ export function Menu({
             role="menu"
             aria-label={label}
             aria-describedby={header ? headerId : undefined}
-            onClick={close}
+            onClick={(event) => {
+              if ((event.target as Element).closest(ITEM)) close();
+            }}
           >
             {children}
           </div>
@@ -171,5 +186,64 @@ export function MenuItem({ onSelect, checked, icon, danger = false, children }: 
       {children}
       {checked === true && <Icon name="check" size="sm" className="ml-auto" />}
     </button>
+  );
+}
+
+export interface MenuSegmentsProps<T extends string> {
+  /** Visible name of the choice. */
+  label: string;
+  value: T;
+  options: readonly { value: T; name: string; /** Language of the name. */ lang?: string }[];
+  onSelect: (value: T) => void;
+  /** Why the last choice did not work. */
+  error?: string | undefined;
+}
+
+/** One choice of two or three short words, side by side, below the actions of a menu. */
+export function MenuSegments<T extends string>({
+  label,
+  value,
+  options,
+  onSelect,
+  error,
+}: MenuSegmentsProps<T>) {
+  const labelId = useId();
+  const errorId = useId();
+  return (
+    <div
+      role="group"
+      aria-labelledby={labelId}
+      aria-describedby={error === undefined ? undefined : errorId}
+      className="mt-pad-xs border-t border-line px-pad-x pt-pad pb-pad-xs"
+    >
+      <p id={labelId} className="pb-pad-xs text-small text-fg-muted">
+        {label}
+      </p>
+      <div data-segments="" className="flex rounded-tt-lg bg-sunken p-pad-xs">
+        {options.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            role="menuitemradio"
+            aria-checked={option.value === value}
+            lang={option.lang}
+            tabIndex={-1}
+            onClick={() => onSelect(option.value)}
+            className={cn(
+              'flex-1 cursor-pointer rounded-tt px-pad-x py-pad-xs font-control text-body text-fg-muted',
+              'transition-colors focus-ring hover:text-fg',
+              'aria-checked:bg-surface aria-checked:text-fg aria-checked:shadow-outline',
+            )}
+          >
+            {option.name}
+          </button>
+        ))}
+      </div>
+      {error !== undefined && (
+        <p id={errorId} className="pt-pad-xs text-small text-danger">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

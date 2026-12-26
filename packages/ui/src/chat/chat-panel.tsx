@@ -6,9 +6,10 @@ import type { FormEvent, KeyboardEvent } from 'react';
 import { Button } from '../components/button';
 import { Card } from '../components/card';
 import { Icon } from '../icons/icon';
+import { useLanguage } from '../i18n/use-language';
 import { cn } from '../lib';
 import { getTutorApi, type TutorApi } from '../theme/bridge';
-import { ChatStore, type ChatItem, type ToolStatus } from './chat-store';
+import { ChatStore, type ChatItem } from './chat-store';
 import { Markdown } from './markdown';
 
 export interface ChatPanelProps {
@@ -22,17 +23,11 @@ export interface ChatPanelProps {
   inactiveReason?: string | undefined;
 }
 
-const TOOL_STATUS: Record<ToolStatus, string> = {
-  pending: 'очікує',
-  in_progress: 'виконується',
-  completed: 'готово',
-  failed: 'помилка',
-};
-
 /** How close to the bottom (px) still counts as "following the stream". */
 const FOLLOW_THRESHOLD = 48;
 
 function Item({ item }: { item: ChatItem }) {
+  const { t } = useLanguage();
   switch (item.kind) {
     case 'user':
       return (
@@ -46,15 +41,15 @@ function Item({ item }: { item: ChatItem }) {
       return (
         <details className="text-small text-fg-muted" data-testid="tool-call">
           <summary className="cursor-pointer rounded-tt-sm focus-ring">
-            {item.name} · {TOOL_STATUS[item.status]}
+            {item.name ?? t.chat.tool} · {t.chat.toolStatus[item.status]}
           </summary>
           <div className="p-pad whitespace-pre-wrap break-words">
-            <p>Без подробиць.</p>
+            <p>{t.chat.toolNoDetails}</p>
           </div>
         </details>
       );
     case 'notice':
-      return <p className="text-small text-fg-muted">{item.text}</p>;
+      return <p className="text-small text-fg-muted">{item.text(t)}</p>;
   }
 }
 
@@ -64,6 +59,7 @@ export function ChatPanel({
   store: externalStore,
   inactiveReason,
 }: ChatPanelProps) {
+  const { t } = useLanguage();
   const inactive = inactiveReason !== undefined;
   const reasonId = useId();
   const [internalStore] = useState(() => externalStore ?? new ChatStore(api));
@@ -99,12 +95,14 @@ export function ChatPanel({
     submit();
   };
 
+  const sendLabel = state.busy ? t.chat.enqueue : t.chat.send;
+
   return (
     <div className="flex h-full min-h-0 flex-col text-chat">
       <div
         ref={log}
         role="log"
-        aria-label="Повідомлення чату"
+        aria-label={t.chat.log}
         aria-live="polite"
         aria-busy={state.busy}
         tabIndex={0}
@@ -120,12 +118,14 @@ export function ChatPanel({
       </div>
 
       {state.queue.length > 0 && (
-        <ul aria-label="Черга повідомлень" className="flex flex-col px-chat text-small">
+        <ul aria-label={t.chat.queue} className="flex flex-col px-chat text-small">
           {state.queue.map((message) => (
             <li key={message.id} className="flex items-center gap-gap text-fg-muted">
-              <span className="min-w-0 flex-1 truncate">У черзі: {message.text}</span>
+              <span className="min-w-0 flex-1 truncate">
+                {t.chat.queued} {message.text}
+              </span>
               <Button variant="ghost" size="sm" onClick={() => store.removeQueued(message.id)}>
-                Прибрати
+                {t.chat.remove}
               </Button>
             </li>
           ))}
@@ -133,9 +133,11 @@ export function ChatPanel({
       )}
       {state.sendError !== null && (
         <Card role="alert" tone="warn" className="mx-chat mb-gap flex-row items-center text-small">
-          <span className="min-w-0 flex-1 break-words">Не надіслано: {state.sendError}</span>
+          <span className="min-w-0 flex-1 break-words">
+            {t.chat.notSent} {state.sendError(t)}
+          </span>
           <Button size="sm" disabled={inactive || state.sessionEnded} onClick={() => store.retry()}>
-            Повторити
+            {t.chat.retry}
           </Button>
         </Card>
       )}
@@ -151,7 +153,7 @@ export function ChatPanel({
         {state.busy && (
           <Button className="self-start" onClick={() => store.cancel()}>
             <Icon name="square" size="sm" />
-            Зупинити
+            {t.chat.stop}
           </Button>
         )}
         <div
@@ -162,8 +164,8 @@ export function ChatPanel({
           )}
         >
           <textarea
-            aria-label="Повідомлення"
-            placeholder="Напиши питання"
+            aria-label={t.chat.input}
+            placeholder={t.chat.placeholder}
             rows={2}
             maxLength={MAX_RENDERER_PROMPT_TEXT_CHARS}
             value={draft}
@@ -177,8 +179,8 @@ export function ChatPanel({
             type="submit"
             variant="primary"
             size="icon"
-            aria-label={state.busy ? 'У чергу' : 'Надіслати'}
-            title={state.busy ? 'У чергу (Enter)' : 'Надіслати (Enter)'}
+            aria-label={sendLabel}
+            title={`${sendLabel} (Enter)`}
             disabled={inactive || !draft.trim()}
           >
             <Icon name="arrow-up" />

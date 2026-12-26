@@ -3,6 +3,8 @@
 import type { CourseConfig } from '@tutor/contracts';
 import type { ReactNode, Ref } from 'react';
 import { Button } from '../components/button';
+import type { Messages } from '../i18n/messages';
+import { useLanguage } from '../i18n/use-language';
 import type { LessonState } from '../lesson/lesson-store';
 import { cn } from '../lib';
 import { EmptyMeadow, Plant, PlantStrip } from '../pixel/art';
@@ -36,8 +38,8 @@ export interface LessonActions {
   onOpenBoard: () => void;
 }
 
-const lessonLabel = (lesson: LessonState) =>
-  lesson.phase === 'idle' ? 'Новий урок' : 'Урок триває';
+const lessonLabel = (t: Messages, lesson: LessonState) =>
+  lesson.phase === 'idle' ? t.lesson.new : t.lesson.running;
 
 /** The main block of a page: the lesson that runs, or a new one. */
 function LessonBlock({
@@ -48,10 +50,11 @@ function LessonBlock({
   onStart,
   onOpenBoard,
 }: LessonActions & { note?: string | undefined; title: string; courseId: string | null }) {
+  const { t } = useLanguage();
   const running = lesson.phase !== 'idle';
   return (
     <section
-      aria-label="Урок"
+      aria-label={t.lesson.title}
       className="flex flex-wrap items-center gap-x-section gap-y-pad-x-lg rounded-card bg-hero p-hero text-hero-fg"
     >
       <div className="min-w-crumbs flex-1">
@@ -61,7 +64,7 @@ function LessonBlock({
       <div className="flex gap-gap">
         {running ? (
           <Button variant="hero" size="lg" onClick={onOpenBoard}>
-            Продовжити
+            {t.lesson.continue}
           </Button>
         ) : (
           <>
@@ -73,10 +76,10 @@ function LessonBlock({
                 if (courseId !== null) onStart(courseId);
               }}
             >
-              Почати урок
+              {t.lesson.start}
             </Button>
             <Button variant="heroSubtle" size="lg" onClick={onOpenBoard}>
-              Відкрити дошку
+              {t.lesson.openBoard}
             </Button>
           </>
         )}
@@ -95,9 +98,10 @@ function CourseBeds({
   courses: LessonState['courses'];
   onCourse: (courseId: string) => void;
 }) {
+  const { t } = useLanguage();
   const empty = (COLUMNS - (courses.length % COLUMNS)) % COLUMNS;
   return (
-    <ul aria-label="Курси" className="mt-pad-x grid grid-cols-3 gap-y-pad-x">
+    <ul aria-label={t.courses.list} className="mt-pad-x grid grid-cols-3 gap-y-pad-x">
       {courses.map((course, index) => (
         <li key={course.id} className="min-w-0">
           <button
@@ -127,6 +131,7 @@ export function HomeScreen({
   onCourse,
   ...actions
 }: ScreenHeadingProps & LessonActions & { onCourse: (courseId: string) => void }) {
+  const { t } = useLanguage();
   const { courses, selectedCourseId, coursesLoaded } = actions.lesson;
   const selected = courses.find((course) => course.id === selectedCourseId);
   const none = coursesLoaded && courses.length === 0;
@@ -134,16 +139,16 @@ export function HomeScreen({
     <div className="flex min-h-full flex-col">
       <LessonBlock
         {...actions}
-        note={selected && lessonLabel(actions.lesson)}
-        title={selected?.title ?? 'Для уроку потрібен курс'}
+        note={selected && lessonLabel(t, actions.lesson)}
+        title={selected?.title ?? t.courses.needed}
         courseId={selectedCourseId}
       />
       <Heading headingRef={headingRef} className="mt-section self-start text-heading">
-        Мої курси
+        {t.courses.title}
       </Heading>
       {none ? (
         <>
-          <p className="mt-gap text-chat text-fg-muted">Курсів ще немає.</p>
+          <p className="mt-gap text-chat text-fg-muted">{t.courses.none}</p>
           <EmptyMeadow className="-mx-page mt-auto -mb-page" />
         </>
       ) : (
@@ -158,6 +163,7 @@ export function CourseScreen({
   course,
   ...actions
 }: ScreenHeadingProps & LessonActions & { course: CourseConfig }) {
+  const { t } = useLanguage();
   const { phase, selectedCourseId, courses } = actions.lesson;
   const other = phase !== 'idle' && selectedCourseId !== course.id;
   const running = courses.find((c) => c.id === selectedCourseId);
@@ -171,8 +177,8 @@ export function CourseScreen({
       </div>
       <LessonBlock
         {...actions}
-        note={other ? 'Зараз триває урок іншого курсу.' : undefined}
-        title={(other ? running?.title : undefined) ?? lessonLabel(actions.lesson)}
+        note={other ? t.lesson.otherRunning : undefined}
+        title={(other ? running?.title : undefined) ?? lessonLabel(t, actions.lesson)}
         courseId={course.id}
       />
     </>
@@ -180,5 +186,6 @@ export function CourseScreen({
 }
 
 export function SettingsScreen() {
-  return <p className="text-fg-muted">Розділів налаштувань ще немає.</p>;
+  const { t } = useLanguage();
+  return <p className="text-fg-muted">{t.shell.noSettings}</p>;
 }

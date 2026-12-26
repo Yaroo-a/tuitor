@@ -1,18 +1,16 @@
-import type { ProviderId, ThemeMode } from '@tutor/contracts';
-import { Fragment } from 'react';
+import { LANGUAGES, type Language, type ProviderId, type ThemeMode } from '@tutor/contracts';
+import { Fragment, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { Menu, MenuItem } from '../components/menu';
+import { Button } from '../components/button';
+import { Menu, MenuItem, MenuSegments } from '../components/menu';
 import { Icon, type IconName } from '../icons/icon';
+import type { Text } from '../i18n/messages';
+import { useLanguage } from '../i18n/use-language';
 import { cn } from '../lib';
 import { useTheme } from '../theme/use-theme';
 import type { AgentStatus, ConnectionState } from './connection-store';
 import { CHROME_ATTRIBUTE } from './use-board-keys';
 
-const THEME_LABELS: Record<ThemeMode, string> = {
-  system: 'Системна',
-  light: 'Світла',
-  dark: 'Темна',
-};
 const THEME_ICONS: Record<ThemeMode, IconName> = { system: 'monitor', light: 'sun', dark: 'moon' };
 const THEME_ORDER: readonly ThemeMode[] = ['system', 'light', 'dark'];
 
@@ -22,13 +20,21 @@ const PROVIDER_LABELS: Record<ProviderId, string> = {
   codex: 'Codex',
 };
 
-const AGENT_LABELS: Record<AgentStatus, string | null> = {
+/** Each in its own words, so that it is found from an interface one cannot read. */
+const LANGUAGE_NAMES: Record<Language, string> = { uk: 'Українська', en: 'English' };
+const LANGUAGE_OPTIONS = LANGUAGES.map((value) => ({
+  value,
+  name: LANGUAGE_NAMES[value],
+  lang: value,
+}));
+
+const AGENT_LABELS: Record<AgentStatus, Text | null> = {
   unknown: null,
-  connected: 'підключено',
-  auth_required: 'потрібен вхід',
-  limit: 'ліміт вичерпано',
-  exited: 'агент завершив роботу',
-  start_failed: 'сесія не запустилась',
+  connected: (t) => t.me.connected,
+  auth_required: (t) => t.me.loginNeeded,
+  limit: (t) => t.me.limit,
+  exited: (t) => t.me.exited,
+  start_failed: (t) => t.me.startFailed,
 };
 
 export interface Crumb {
@@ -40,8 +46,9 @@ export interface Crumb {
 }
 
 export function Breadcrumb({ crumbs }: { crumbs: readonly Crumb[] }) {
+  const { t } = useLanguage();
   return (
-    <nav aria-label="Шлях" className="min-w-crumbs flex-1">
+    <nav aria-label={t.shell.path} className="min-w-crumbs flex-1">
       <ol className="flex min-w-0 items-center gap-gap text-body text-fg-muted">
         {crumbs.map((crumb, index) => (
           <Fragment key={crumb.label + String(index)}>
@@ -85,15 +92,16 @@ export function Breadcrumb({ crumbs }: { crumbs: readonly Crumb[] }) {
 
 export function ThemeMenu() {
   const { mode, resolved, setMode } = useTheme();
+  const { t } = useLanguage();
   return (
     <Menu
-      label="Тема"
-      title="Тема"
+      label={t.theme.label}
+      title={t.theme.label}
       trigger={<Icon name={resolved === 'dark' ? 'moon' : 'sun'} size="lg" />}
     >
       {THEME_ORDER.map((m) => (
         <MenuItem key={m} icon={THEME_ICONS[m]} checked={mode === m} onSelect={() => setMode(m)}>
-          {THEME_LABELS[m]}
+          {t.theme.modes[m]}
         </MenuItem>
       ))}
     </Menu>
@@ -119,6 +127,8 @@ export function MeMenu({
   connection: ConnectionState;
   onSettings: () => void;
 }) {
+  const { language, t, setLanguage, saveFailed, dismissSaveFailed } = useLanguage();
+  const root = useRef<HTMLDivElement>(null);
   const { provider, agent, moodleLogin } = connection;
   const agentLabel = AGENT_LABELS[agent];
   const agentAttention = agent !== 'unknown' && agent !== 'connected';
@@ -129,35 +139,63 @@ export function MeMenu({
         {provider !== null && (
           <Status attention={agentAttention}>
             {PROVIDER_LABELS[provider]}
-            {agentLabel !== null && ` · ${agentLabel}`}
+            {agentLabel !== null && ` · ${agentLabel(t)}`}
           </Status>
         )}
-        {moodleLogin && <Status attention>Moodle · потрібен вхід</Status>}
+        {moodleLogin && <Status attention>Moodle · {t.me.loginNeeded}</Status>}
       </>
     );
   return (
-    <Menu
-      label="Я"
-      description={attention ? 'Є підключення, що потребує уваги' : undefined}
-      triggerClassName="relative rounded-full bg-leaf font-title text-leaf-fg hover:bg-leaf hover:text-leaf-fg"
-      trigger={
-        <>
-          Я
-          {attention && (
-            <span
-              aria-hidden="true"
-              data-testid="attention-mark"
-              className="absolute top-0 right-0 size-dot bg-warn"
-            />
-          )}
-        </>
-      }
-      header={header}
-    >
-      <MenuItem icon="settings-2" onSelect={onSettings}>
-        Налаштування
-      </MenuItem>
-    </Menu>
+    <div ref={root} className="relative shrink-0">
+      <Menu
+        label={t.me.label}
+        description={attention ? t.me.attention : undefined}
+        triggerClassName="relative rounded-full bg-leaf font-title text-leaf-fg hover:bg-leaf hover:text-leaf-fg"
+        trigger={
+          <>
+            {t.me.label}
+            {attention && (
+              <span
+                aria-hidden="true"
+                data-testid="attention-mark"
+                className="absolute top-0 right-0 size-dot bg-warn"
+              />
+            )}
+          </>
+        }
+        header={header}
+      >
+        <MenuItem icon="settings-2" onSelect={onSettings}>
+          {t.shell.settings}
+        </MenuItem>
+        <MenuSegments
+          label={t.me.language}
+          value={language}
+          options={LANGUAGE_OPTIONS}
+          onSelect={setLanguage}
+          error={saveFailed ? t.errors.language : undefined}
+        />
+      </Menu>
+      {/* The choice has closed the menu, so a refusal is told under its button. */}
+      <div role="alert">
+        {saveFailed && (
+          <div className="absolute top-full right-0 z-10 mt-pad-xs flex w-menu items-start gap-gap rounded-tt-lg bg-surface p-pad pl-pad-x text-small text-fg shadow-float">
+            <span className="min-w-0 flex-1 py-pad-xs">{t.errors.language}</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={t.common.close}
+              onClick={() => {
+                dismissSaveFailed();
+                root.current?.querySelector('button')?.focus();
+              }}
+            >
+              <Icon name="x" size="sm" />
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 

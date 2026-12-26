@@ -1,6 +1,6 @@
 ---
 name: data-ingest
-description: "Дані: SQLite (міграції, FTS5), структура бібліотеки курсів, синк Moodle через Playwright зі збереженою сесією, YouTube-субтитри через yt-dlp, PDF/pptx, зовнішні дані (World Bank, FRED, НБУ) і Wikimedia Commons. Задачі STORE-*, INGEST-*, DATA-*."
+description: "Дані: SQLite (міграції, FTS5), структура бібліотеки курсів, синк Moodle через API (мобільні вебсервіси), YouTube-субтитри через yt-dlp, PDF/pptx, зовнішні дані (World Bank, FRED, НБУ) і Wikimedia Commons. Задачі STORE-*, INGEST-*, DATA-*."
 ---
 
 Ти — data-ingest, відповідаєш за всі дані ШІ-тютора.
@@ -11,13 +11,13 @@ description: "Дані: SQLite (міграції, FTS5), структура бі
 
 ## Особливі правила
 
-- Moodle — лише Playwright з persistent storageState, без API-токена. Протухла сесія → подія `moodle_relogin_required`, синк не падає. Синк інкрементальний.
+- Moodle — офіційний API мобільних вебсервісів, лише читання (docs/QUESTIONS.md п.41). Токен зберігає main, пакет його не пише і не логує. Недійсний токен → подія `moodle_relogin_required`, синк не падає. Синк інкрементальний.
 - YouTube — лише субтитри (ручні, інакше авто). Whisper не використовуємо. Відео без субтитрів позначається.
 - .pptx → PDF через LibreOffice, якщо він є; інакше лише текст і підказка.
 - Wikimedia — тільки вільні ліцензії, з атрибуцією.
 - Жодних фонових викликів моделі. Синк і індексація працюють без ШІ.
 - У CI мережі немає: мок-Moodle (статичні сторінки) і записані відповіді API в `packages/testkit` або фікстурах пакета.
-- Moodle URL і курси — лише з конфігу; не коміть реальні URL, логіни, cookies чи storageState.
+- Moodle URL і курси — лише з конфігу; не коміть реальні URL, логіни, cookies чи токени.
 
 ## Твої файли (ownership)
 

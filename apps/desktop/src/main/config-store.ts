@@ -78,6 +78,8 @@ export type ConfigLoadError = {
 export type ConfigLoadResult = {
   readonly config: AppConfig;
   readonly error: ConfigLoadError | null;
+  /** Something small was replaced by its default; the rest of the file is used as it is. */
+  readonly warning?: string;
 };
 
 export type ConfigErrorCode = 'invalid_patch' | 'invalid_path' | 'write_failed';
@@ -139,6 +141,15 @@ function issuePaths(issues: readonly { path: readonly PropertyKey[] }[]): string
   return [...new Set(issues.map((issue) => issue.path.map(String).join('.') || '(root)'))];
 }
 
+/** Written by hand: both times of `themeSchedule` are valid but the same (the only refine there). */
+function hasOnlyEqualScheduleTimes(
+  issues: readonly { code: string; path: readonly PropertyKey[] }[],
+): boolean {
+  return issues.every(
+    ({ code, path }) => code === 'custom' && path.length === 1 && path[0] === 'themeSchedule',
+  );
+}
+
 /**
  * Synchronously reads and validates `config.json`. Never throws, never modifies the file, and
  * never includes config values in returned messages.
@@ -176,6 +187,14 @@ export function loadConfigFile(filePath: string): ConfigLoadResult {
   }
 
   const parsed = AppConfig.safeParse(raw);
+  if (!parsed.success && hasOnlyEqualScheduleTimes(parsed.error.issues)) {
+    const { themeSchedule: _equal, ...rest } = raw as Record<string, unknown>;
+    return {
+      config: AppConfig.parse(rest),
+      error: null,
+      warning: 'themeSchedule has equal times, using its default',
+    };
+  }
   if (!parsed.success) {
     const paths = issuePaths(parsed.error.issues);
     return {
@@ -407,6 +426,10 @@ function mergeProviders(current: AppConfig, patch: AppConfigPatch['providers']):
   return next;
 }
 
+type RequiredKey<T> = {
+  [K in keyof T]-?: undefined extends T[K] ? never : K;
+}[keyof T];
+
 /** `null` in a patch forgets the choice: the field leaves the file. */
 function languageField(
   key: 'appLanguage' | 'tutorLanguage',
@@ -417,7 +440,14 @@ function languageField(
   return value ? { [key]: value } : {};
 }
 
-function mergeConfig(current: AppConfig, patch: AppConfigPatch): unknown {
+/**
+ * Every key of `AppConfig` must be here (`Record` makes a missing one a compile error), otherwise
+ * a patch would silently reset it to its default.
+ */
+function mergeConfig(
+  current: AppConfig,
+  patch: AppConfigPatch,
+): Record<RequiredKey<AppConfig>, unknown> {
   const libraryPath =
     patch.libraryPath === undefined
       ? current.libraryPath
@@ -445,6 +475,12 @@ function mergeConfig(current: AppConfig, patch: AppConfigPatch): unknown {
         undo: patch.hotkeys.undo ?? current.hotkeys.undo,
       }
     : current.hotkeys;
+
+  // The merged pair is validated with the whole config: equal times are refused, nothing is written.
+  const themeSchedule = {
+    darkFrom: patch.themeSchedule?.darkFrom ?? current.themeSchedule.darkFrom,
+    lightFrom: patch.themeSchedule?.lightFrom ?? current.themeSchedule.lightFrom,
+  };
 
   const board = patch.board
     ? {
@@ -491,6 +527,13 @@ function mergeConfig(current: AppConfig, patch: AppConfigPatch): unknown {
     providers,
     hotkeys,
     theme: patch.theme ?? current.theme,
+    themeClock: patch.themeClock ?? current.themeClock,
+    themeSchedule,
+    eveningSky: patch.eveningSky ?? current.eveningSky,
+    textScale: patch.textScale ?? current.textScale,
+    motion: patch.motion ?? current.motion,
+    penColor: patch.penColor ?? current.penColor,
+    backdrop: patch.backdrop ?? current.backdrop,
     ...languageField('appLanguage', current.appLanguage, patch.appLanguage),
     ...languageField('tutorLanguage', current.tutorLanguage, patch.tutorLanguage),
     penless: patch.penless ?? current.penless,
@@ -544,6 +587,7 @@ export class ConfigStore {
     const result = loadConfigFile(this.filePath);
     this.config = result.config;
     this.loadError = result.error;
+    if (result.warning) this.logError(`[config] ${result.warning}`);
     if (result.error) {
       this.logError(`[config] ${result.error.code}: ${result.error.message}`);
     }

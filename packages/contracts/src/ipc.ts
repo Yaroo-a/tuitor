@@ -39,6 +39,8 @@ import { AppConfigPatch, RedactedAppConfig } from './config.js';
 import {
   CourseArchiveRequest,
   CourseCreateRequest,
+  CourseDeleteRequest,
+  CourseDeleteResponse,
   CourseListRequest,
   CourseListResponse,
   CourseResponse,
@@ -58,6 +60,12 @@ import {
 } from './course.js';
 import { AppEvent } from './events.js';
 import { LessonHintRequest, LessonHintResponse } from './hint.js';
+import {
+  LessonListRequest,
+  LessonListResponse,
+  LessonOpenRequest,
+  LessonOpenResponse,
+} from './lesson-history.js';
 import { Confidence } from './learning.js';
 import { LessonId, LessonMode, LessonTemplateId, StageId, Verdict } from './lesson.js';
 import { LessonViewState } from './lesson-view.js';
@@ -447,6 +455,19 @@ export const ipcChannels = {
     request: LessonHintRequest,
     response: LessonHintResponse,
   },
+  'lesson:list': {
+    kind: 'invoke',
+    description: 'Lessons of a course, newest first.',
+    request: LessonListRequest,
+    response: LessonListResponse,
+  },
+  'lesson:open': {
+    kind: 'invoke',
+    description:
+      'Read-only summary of one lesson with a small picture of its board; never file paths.',
+    request: LessonOpenRequest,
+    response: LessonOpenResponse,
+  },
   'lesson:state': {
     kind: 'push',
     description:
@@ -483,6 +504,13 @@ export const ipcChannels = {
     description: 'Archive a course or bring it back; data stays.',
     request: CourseArchiveRequest,
     response: CourseResponse,
+  },
+  'course:delete': {
+    kind: 'invoke',
+    description:
+      'Delete a course and its DB data; keepFiles chooses whether library files stay or go to trash.',
+    request: CourseDeleteRequest,
+    response: CourseDeleteResponse,
   },
   'source:pick': {
     kind: 'invoke',

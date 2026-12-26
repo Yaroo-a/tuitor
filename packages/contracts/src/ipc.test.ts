@@ -37,12 +37,15 @@ describe('ipcChannels registry', () => {
       'lesson:stop',
       'lesson:check',
       'lesson:hint',
+      'lesson:list',
+      'lesson:open',
       'lesson:state',
       'lesson:verdict',
       'course:list',
       'course:create',
       'course:update',
       'course:archive',
+      'course:delete',
       'source:pick',
       'source:add',
       'source:update',
@@ -538,6 +541,28 @@ describe('config, app:event, board proxy, and lesson IPC channels', () => {
     };
     expect(parseIpcResponse('lesson:check', { verdict }).ok).toBe(true);
     expect(parseIpcRequest('lesson:verdict', { lessonId: 'lesson-1', verdict }).ok).toBe(true);
+  });
+
+  it('validates course:delete, lesson:list, and lesson:open invoke channels', () => {
+    expect(parseIpcRequest('course:delete', { courseId: 'course-1', keepFiles: true }).ok).toBe(
+      true,
+    );
+    expect(parseIpcResponse('course:delete', { deleted: true }).ok).toBe(true);
+    expect(parseIpcRequest('lesson:list', { courseId: 'course-1' }).ok).toBe(true);
+    expect(parseIpcResponse('lesson:list', { lessons: [] }).ok).toBe(true);
+    expect(parseIpcRequest('lesson:open', { lessonId: 'lesson-1' }).ok).toBe(true);
+    expect(
+      parseIpcResponse('lesson:open', {
+        lesson: {
+          lessonId: 'lesson-1',
+          courseId: 'course-1',
+          title: 'Intro',
+          startedAt: TS,
+          endedAt: null,
+          state: 'unfinished',
+        },
+      }).ok,
+    ).toBe(true);
   });
 
   it('rejects unknown channels cleanly', () => {

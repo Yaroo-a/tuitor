@@ -27,7 +27,9 @@ import {
 import {
   AppConfig,
   AppConfigPatch,
+  Backdrop,
   BoardConfig,
+  ClockTime,
   ConfigLoadErrorReason,
   ConfigLoadErrorState,
   CourseConfig,
@@ -35,11 +37,15 @@ import {
   HotkeysConfig,
   LearningConfig,
   ManualDeadlineConfig,
+  MotionPreference,
+  PenColor,
   ProvidersConfig,
   ProvidersConfigPatch,
   RedactedAppConfig,
   RedactedProvidersConfig,
+  TextScale,
   ThemeMode,
+  ThemeSchedule,
 } from './config.js';
 import {
   AppEvent,
@@ -91,6 +97,7 @@ import {
   VerdictComment,
   VerdictRegion,
 } from './lesson.js';
+import { LessonHistoryState, LessonSummary, LessonSummaryStage } from './lesson-history.js';
 import {
   LessonCurrentTask,
   LessonHintProgress,
@@ -181,6 +188,9 @@ export const lessonSchemas = {
   LessonStepProgress,
   LessonCurrentTask,
   LessonHintProgress,
+  LessonHistoryState,
+  LessonSummaryStage,
+  LessonSummary,
 } satisfies Record<string, z.ZodType>;
 
 export function lessonJsonSchemas(): Record<keyof typeof lessonSchemas, JsonSchema> {
@@ -299,6 +309,12 @@ export const configSchemas = {
   RedactedProvidersConfig,
   HotkeysConfig,
   ThemeMode,
+  ClockTime,
+  ThemeSchedule,
+  TextScale,
+  MotionPreference,
+  PenColor,
+  Backdrop,
   BoardConfig,
   DataSourcesConfig,
   LearningConfig,

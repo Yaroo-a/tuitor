@@ -106,7 +106,9 @@ function setup(options: SetupOptions = {}) {
     },
     removeHandler: () => undefined,
   };
-  registerIpcHandlers(ipcMain, createCourseHandlers(service) as InvokeHandlers, () => true, {
+  const lessonCourses = new Set<string>();
+  const handlers = createCourseHandlers(service, (id) => lessonCourses.has(id));
+  registerIpcHandlers(ipcMain, handlers as InvokeHandlers, () => true, {
     logError: (line) => logger.error('ipc', line),
   });
   registerDropGrantHandler(
@@ -138,7 +140,7 @@ function setup(options: SetupOptions = {}) {
 
   return {
     ...{ file, config, storage, service, logger, states, events, pickPaths },
-    ...{ call, drop, createCourse, addLink, addFolder, written, idle },
+    ...{ call, drop, createCourse, addLink, addFolder, written, idle, lessonCourses },
   };
 }
 
@@ -197,6 +199,19 @@ describe('courses', () => {
     expect(set.course.deadlines).toEqual([{ ...manualDeadlines[0], source: 'manual' }]);
     const cleared = await t.call('course:update', { courseId: id, syllabusPath: null });
     expect(cleared.course.syllabusPath).toBeUndefined();
+  });
+
+  it('refuses to delete a course: during its lesson, and always until SHELL-16', async () => {
+    const t = setup();
+    const { id } = await t.createCourse();
+    const other = await t.createCourse('Other');
+    const before = readFileSync(t.file, 'utf8');
+    t.lessonCourses.add(id);
+    const remove = (courseId: string) => t.call('course:delete', { courseId, keepFiles: false });
+    await expect(remove(id)).rejects.toThrow('[lesson_active]');
+    await expect(remove(other.id)).rejects.toThrow('[not_implemented]');
+    expect(readFileSync(t.file, 'utf8')).toBe(before);
+    expect(existsSync(join(libraryPath, id, 'slides'))).toBe(true);
   });
 
   it('refuses with course error codes', async () => {

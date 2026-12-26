@@ -12,6 +12,7 @@ export const unwiredChannels = {
     'course:create': unwired,
     'course:update': unwired,
     'course:archive': unwired,
+    'course:delete': unwired,
     'source:pick': unwired,
     'source:add': unwired,
     'source:update': unwired,

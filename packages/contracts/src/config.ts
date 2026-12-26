@@ -75,6 +75,60 @@ export const THEME_MODES = ['light', 'dark', 'system'] as const;
 export const ThemeMode = z.enum(THEME_MODES);
 export type ThemeMode = z.infer<typeof ThemeMode>;
 
+// Look settings (CONTRACT-17, ADR 0021; QUESTIONS п.40). `ThemeMode` stays unchanged so exhaustive
+// maps in `packages/ui` keep typechecking; `themeClock` opts into `themeSchedule`.
+const CLOCK_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** 24-hour local wall-clock time formatted as `"HH:MM"` (`00:00`–`23:59`). */
+export const ClockTime = z
+  .string()
+  .regex(CLOCK_TIME_RE, 'expected 24-hour time in "HH:MM" format')
+  .describe('24-hour local wall-clock time in "HH:MM" format.');
+export type ClockTime = z.infer<typeof ClockTime>;
+
+/** Local wall-clock schedule for switching between dark and light themes when `themeClock` is on. */
+export const ThemeSchedule = z
+  .strictObject({
+    darkFrom: ClockTime.default('20:00'),
+    lightFrom: ClockTime.default('07:00'),
+  })
+  .refine((s) => s.darkFrom !== s.lightFrom, 'darkFrom and lightFrom must differ')
+  .describe('Local wall-clock times when dark and light themes start (must differ).');
+export type ThemeSchedule = z.infer<typeof ThemeSchedule>;
+
+export const DEFAULT_THEME_SCHEDULE: ThemeSchedule = ThemeSchedule.parse({});
+
+/** Size of the app's text; the board has its own zoom. */
+export const TEXT_SCALES = ['normal', 'large', 'xlarge'] as const;
+export const TextScale = z.enum(TEXT_SCALES);
+export type TextScale = z.infer<typeof TextScale>;
+
+/** `reduced` and `full` win over the system setting. */
+export const MOTION_PREFERENCES = ['system', 'reduced', 'full'] as const;
+export const MotionPreference = z.enum(MOTION_PREFERENCES);
+export type MotionPreference = z.infer<typeof MotionPreference>;
+
+/**
+ * Named student pen colours (QUESTIONS п.42); the hex values live in `@tutor/board`. `blue` is
+ * `STUDENT_DEFAULT_STROKE_COLOR`; `black` shows as light on the dark board. A colour does not say
+ * whose element it is: green is also the tutor's.
+ */
+export const PEN_COLORS = ['blue', 'black', 'red', 'green', 'orange', 'purple'] as const;
+export const PenColor = z.enum(PEN_COLORS);
+export type PenColor = z.infer<typeof PenColor>;
+
+export const BACKDROPS = [
+  'pet',
+  'meadow',
+  'forest',
+  'mountains',
+  'coast',
+  'autumn',
+  'snow',
+] as const;
+export const Backdrop = z.enum(BACKDROPS);
+export type Backdrop = z.infer<typeof Backdrop>;
+
 // ---------------------------------------------------------------------------
 // Courses (QUESTIONS п.12: manual deadlines supplement Moodle dates)
 // ---------------------------------------------------------------------------
@@ -392,6 +446,23 @@ export const AppConfig = z
     providers: ProvidersConfig.default({}),
     hotkeys: HotkeysConfig.default(DEFAULT_HOTKEYS),
     theme: ThemeMode.default('system'),
+    themeClock: z
+      .boolean()
+      .default(false)
+      .describe(
+        'Follow themeSchedule by local clock time instead of theme (separate from ThemeMode so existing UI maps stay exhaustive).',
+      ),
+    themeSchedule: ThemeSchedule.default(DEFAULT_THEME_SCHEDULE),
+    eveningSky: z
+      .boolean()
+      .default(true)
+      .describe('Show evening sky tint in the landscape backdrop (QUESTIONS п.40).'),
+    textScale: TextScale.default('normal'),
+    motion: MotionPreference.default('system'),
+    penColor: PenColor.default('blue').describe(
+      'Named student pen colour; hex values belong to @tutor/board.',
+    ),
+    backdrop: Backdrop.default('pet'),
     appLanguage: Language.optional().describe(
       'Language of the interface (QUESTIONS п.37). Absent: not chosen, follows the system.',
     ),
@@ -580,6 +651,15 @@ export const RedactedAppConfig = z
     providers: RedactedProvidersConfig,
     hotkeys: HotkeysConfig,
     theme: ThemeMode,
+    themeClock: z.boolean().optional().describe('Always sent by main; absent means false.'),
+    themeSchedule: ThemeSchedule.optional().describe(
+      'Always sent by main; absent means 20:00 dark / 07:00 light.',
+    ),
+    eveningSky: z.boolean().optional().describe('Always sent by main; absent means true.'),
+    textScale: TextScale.optional().describe('Always sent by main; absent means "normal".'),
+    motion: MotionPreference.optional().describe('Always sent by main; absent means "system".'),
+    penColor: PenColor.optional().describe('Always sent by main; absent means "blue".'),
+    backdrop: Backdrop.optional().describe('Always sent by main; absent means "pet".'),
     appLanguage: Language.optional().describe('The chosen one; absent when not chosen.'),
     tutorLanguage: Language.optional().describe('The chosen one; absent when not chosen.'),
     effectiveLanguages: EffectiveLanguages.optional().describe(
@@ -612,6 +692,13 @@ export function redactConfigSecrets(config: AppConfig, systemLocale?: string): R
     providers: redactProvidersConfig(config.providers),
     hotkeys: config.hotkeys,
     theme: config.theme,
+    themeClock: config.themeClock,
+    themeSchedule: config.themeSchedule,
+    eveningSky: config.eveningSky,
+    textScale: config.textScale,
+    motion: config.motion,
+    penColor: config.penColor,
+    backdrop: config.backdrop,
     ...(config.appLanguage !== undefined ? { appLanguage: config.appLanguage } : {}),
     ...(config.tutorLanguage !== undefined ? { tutorLanguage: config.tutorLanguage } : {}),
     effectiveLanguages: resolveLanguages(config, systemLocale),
@@ -692,6 +779,16 @@ export const ProvidersConfigPatch = z
   );
 export type ProvidersConfigPatch = z.infer<typeof ProvidersConfigPatch>;
 
+const ThemeSchedulePatch = z
+  .strictObject({
+    darkFrom: ClockTime.optional(),
+    lightFrom: ClockTime.optional(),
+  })
+  .refine(
+    (s) => s.darkFrom === undefined || s.lightFrom === undefined || s.darkFrom !== s.lightFrom,
+    'darkFrom and lightFrom must differ',
+  );
+
 const HotkeysPatch = z.strictObject({
   check: HotkeyBinding.optional(),
   hint: HotkeyBinding.optional(),
@@ -742,6 +839,13 @@ export const AppConfigPatch = z
     providers: ProvidersConfigPatch.optional(),
     hotkeys: HotkeysPatch.optional(),
     theme: ThemeMode.optional(),
+    themeClock: z.boolean().optional(),
+    themeSchedule: ThemeSchedulePatch.optional(),
+    eveningSky: z.boolean().optional(),
+    textScale: TextScale.optional(),
+    motion: MotionPreference.optional(),
+    penColor: PenColor.optional(),
+    backdrop: Backdrop.optional(),
     appLanguage: Language.nullable().optional().describe('null: back to "not chosen".'),
     tutorLanguage: Language.nullable().optional().describe('null: back to "not chosen".'),
     penless: z.boolean().optional(),

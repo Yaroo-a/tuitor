@@ -7,8 +7,12 @@ describe('INITIAL_BOARD_DATA (BOARD-14, BOARD-15)', () => {
       type: 'freedraw',
       customType: null,
       lastActiveTool: null,
-      locked: false,
+      locked: true,
     });
+  });
+
+  it('starts with a stroke width the buttons offer', () => {
+    expect(INITIAL_BOARD_DATA.appState?.currentItemStrokeWidth).toBe(0.5);
   });
 
   it('uses student blue as the default stroke colour without overriding restored state', () => {

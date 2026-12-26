@@ -626,6 +626,161 @@ const rt = {
   setTool: (type: 'freedraw' | 'eraser' | 'selection' | 'hand' | 'rectangle' | 'text') =>
     H().excalidraw.setActiveTool({ type }),
   tool: () => H().excalidraw.getAppState().activeTool.type,
+  // BOARD-20: tools stay selected, arrows, stroke widths.
+  toolButton: (type: string) => {
+    const input = document.querySelector(`[data-testid="toolbar-${type}"]`);
+    const r = input?.closest('.ToolIcon')?.getBoundingClientRect();
+    return r ? { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } : null;
+  },
+  arrows: () => {
+    const st = H().excalidraw.getAppState();
+    return H()
+      .excalidraw.getSceneElements()
+      .filter((e): e is typeof e & ExcalidrawLinearElement => e.type === 'arrow')
+      .map((e) => {
+        const [dx, dy] = (e.points as readonly (readonly [number, number])[]).at(-1)!;
+        const at = (k: number) => ({
+          x: Math.round((e.x + dx * k + st.scrollX) * st.zoom.value + st.offsetLeft),
+          y: Math.round((e.y + dy * k + st.scrollY) * st.zoom.value + st.offsetTop),
+        });
+        return {
+          id: e.id,
+          x: e.x,
+          y: e.y,
+          points: e.points.length,
+          size: [Math.round(dx), Math.round(dy)],
+          from: at(0),
+          middle: at(0.5),
+          to: at(1),
+          strokeWidth: e.strokeWidth,
+        };
+      });
+  },
+  /** The eraser button of a pen: CDP cannot press it, so the events are made in the page. */
+  eraserButton: async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    const canvas = document.querySelector('.excalidraw__canvas.interactive')!;
+    // The browser knows no pointer 77 to capture.
+    canvas.setPointerCapture = () => {};
+    const fire = (type: string, x: number, y: number, button: number, buttons: number) =>
+      canvas.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 77,
+          pointerType: 'pen',
+          clientX: x,
+          clientY: y,
+          pressure: buttons ? 0.5 : 0,
+          button,
+          buttons,
+        }),
+      );
+    fire('pointerdown', from.x, from.y, 5, 32);
+    await nextFrames(2);
+    const during = H().excalidraw.getAppState().activeTool.type;
+    for (let i = 1; i <= 8; i++) {
+      const k = i / 8;
+      fire('pointermove', from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k, -1, 32);
+      await nextFrames(1);
+    }
+    fire('pointerup', to.x, to.y, 5, 0);
+    delete (canvas as Partial<Element>).setPointerCapture;
+    await nextFrames(3);
+    return { during, after: H().excalidraw.getAppState().activeTool.type };
+  },
+  widthButtons: () =>
+    ['thin', 'bold', 'extraBold'].map((name) => {
+      const input = document.querySelector<HTMLInputElement>(`[data-testid="strokeWidth-${name}"]`);
+      return { name, there: input !== null, checked: input?.checked ?? false };
+    }),
+  strokeWidth: () => H().excalidraw.getAppState().currentItemStrokeWidth,
+  /** «P = 14» written small with old widths (first row) and new ones, in an answer frame. */
+  widthSheet: async (rows: number[][]) => {
+    const step = (await H().api.add({ element: { frame: 'Товщина ліній' } })).id;
+    const id = (
+      await H().api.add({ frameId: step, element: { answer: 'mt-widths', check: 'freehand' } })
+    ).id;
+    const f = H().controller.scene().frames[id]!;
+    const glyphs = [
+      [
+        [0, 24],
+        [0, 0],
+        [10, 1],
+        [13, 7],
+        [9, 12],
+        [0, 13],
+      ],
+      [
+        [22, 9],
+        [34, 9],
+      ],
+      [
+        [22, 15],
+        [34, 15],
+      ],
+      [
+        [44, 6],
+        [50, 0],
+        [50, 24],
+      ],
+      [
+        [68, 24],
+        [68, 0],
+        [58, 16],
+        [74, 16],
+      ],
+    ];
+    const sample = freedraws().find((e) => !e.simulatePressure)!;
+    const ink = rows.flatMap((widths, row) =>
+      widths.flatMap((strokeWidth, col) =>
+        glyphs.map((g, i) => {
+          const points = g.slice(1).flatMap((b, k) => {
+            const a = g[k]!;
+            return Array.from({ length: 8 }, (_, j) => [
+              a[0]! - g[0]![0]! + ((b[0]! - a[0]!) * (j + (k ? 1 : 0))) / (k ? 8 : 7),
+              a[1]! - g[0]![1]! + ((b[1]! - a[1]!) * (j + (k ? 1 : 0))) / (k ? 8 : 7),
+            ]);
+          });
+          return {
+            ...sample,
+            id: `width-${id}-${row}-${col}-${i}`,
+            frameId: id,
+            strokeWidth,
+            x: f.x + 40 + col * 140 + g[0]![0]!,
+            y: f.y + 50 + row * 70 + g[0]![1]!,
+            width: 20,
+            height: 24,
+            points,
+            pressures: points.map((_, j) => 0.35 + 0.15 * Math.sin(j / 4)),
+          };
+        }),
+      ),
+    ) as unknown as ExcalidrawElement[];
+    H().excalidraw.updateScene({
+      elements: [...H().excalidraw.getSceneElementsIncludingDeleted(), ...ink],
+    });
+    await nextFrames(3);
+    return id;
+  },
+  inkWidths: (frameId: string) =>
+    freedraws()
+      .filter((e) => e.frameId === frameId)
+      .map((e) => e.strokeWidth),
+  /** Zoom 1, to the right of everything on the board. */
+  emptyView: () => {
+    const right = Math.max(
+      ...H()
+        .excalidraw.getSceneElements()
+        .map((e) => e.x + e.width),
+    );
+    H().excalidraw.updateScene({
+      appState: { zoom: { value: 1 } as AppState['zoom'], scrollX: -right - 200, scrollY: 0 },
+    });
+  },
+  hintVisible: () => {
+    const hint = document.querySelector('.HintViewer');
+    return hint !== null && visible(hint);
+  },
   setPenAddon: (on: boolean) => H().pen.setEnabled(on),
   penStats: () => ({ ...H().pen.stats }),
   resetPen: () => H().pen.reset(),
@@ -984,6 +1139,7 @@ const rt = {
     confidence: 'confident' | 'unsure' | 'guessing',
   ) => H().submitCheck(frameId, { confidence }),
   answerStatus: (frameId?: string) => H().answerStatus(frameId),
+  addTutorFrame: async (title: string) => (await H().api.add({ element: { frame: title } })).id,
   addCurveTo: async (frameId: string, curve: string, shift?: { from: number; to: number }) =>
     (await H().api.add({ frameId, element: { curve, ...(shift ? { shift } : {}) } })).id,
   currentStrokeColor: () => H().excalidraw.getAppState().currentItemStrokeColor,

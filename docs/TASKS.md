@@ -830,6 +830,11 @@ yt-dlp лише субтитри (ручні, інакше авто) → `transc
 Метод `undo()` у `BoardHandle`, щоб сполучення для скасування з конфігу діяло на дошці.
 - [ ] скасовується лише робота студента, елементи тютора лишаються
 
+**SHELL-22 · Board diagnostics and text scale** — architect · M1 · S · BOARD-20, SHELL-14
+(п.42) Main передає дошці масштаб тексту системи (`textScale`) і пише рядки консолі `[board] …` у `main.log`: без цього наступний урок не покаже, що повернуло олівець. Потрібний рядок у `packages/ui` дозволяє окремо людина.
+- [ ] товщина ліній однакова при масштабі тексту 1 і 1,36
+- [ ] у журнал ідуть лише рядки `[board]` про зміну інструмента, без вмісту дошки; кількість рядків обмежена
+
 **CONTRACT-22 · Input mode and new hotkeys** — architect · M2 · S · SHELL-04
 (п.43) `penless` → `inputMode: pen | touch | keyboard`; у `hotkeys` нові `switchFocus` і `showShortcuts`. Окремий `contract-change`.
 - [ ] старий конфіг читається: `penless: true` → `keyboard`, `false` → «ще не вибрано»

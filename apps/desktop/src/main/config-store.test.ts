@@ -474,6 +474,55 @@ describe('ConfigStore look settings (CONTRACT-17)', () => {
     },
   );
 
+  it.each([
+    ['hotkeys', { check: '7' }],
+    ['hotkeys', { check: 5, unknown: 1 }],
+    ['hotkeys', { hint: 'Ctrl+Return' }],
+    ['externalTools', { ytDlpPath: 'bin/yt-dlp' }],
+  ])('a hand-written mistake in %s %o does not reset the rest of the file', (field, value) => {
+    const file = makeConfigPath();
+    const text = JSON.stringify({ schemaVersion: 1, theme: 'dark', [field]: value });
+    writeFileSync(file, text);
+    const logError = vi.fn();
+    const store = new ConfigStore(file, { logError });
+    expect(store.load().error).toBeNull();
+    expect(store.getConfig()).toEqual({ ...DEFAULT_APP_CONFIG, theme: 'dark' });
+    expect(logError).toHaveBeenCalledWith(expect.stringContaining(field));
+    expect(readFileSync(file, 'utf8')).toBe(text);
+  });
+
+  it('reports a second mistake that shows only after the first one is set aside', () => {
+    const file = makeConfigPath();
+    const course = { id: 'c1', title: 'One' };
+    writeFileSync(file, JSON.stringify({ hotkeys: { check: 5 }, courses: [course, course] }));
+    const store = new ConfigStore(file, { logError: vi.fn() });
+    expect(store.load().error?.code).toBe('config_invalid_schema');
+  });
+
+  it('keeps the tool paths of the file when another setting changes, and never sends them', () => {
+    const file = makeConfigPath();
+    const externalTools = { ytDlpPath: '/opt/tools/yt-dlp' };
+    writeFileSync(file, JSON.stringify({ externalTools }));
+    const store = new ConfigStore(file, { logError: vi.fn() });
+    store.load();
+    store.update({ penless: true });
+    expect(store.getConfig().externalTools).toEqual(externalTools);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ externalTools });
+    expect(JSON.stringify(store.getRedactedConfig())).not.toContain('/opt/tools');
+  });
+
+  it('refuses a hotkey without a modifier or the same as another one', () => {
+    const store = new ConfigStore(makeConfigPath(), { logError: vi.fn() });
+    store.load();
+    expect(() => store.update({ hotkeys: { check: 'Control+Z' } })).toThrow(ConfigError);
+    expect(() => store.update({ hotkeys: { check: '7' } })).toThrow(ConfigError);
+    store.update({ hotkeys: { check: 'Alt+Enter' } });
+    expect(store.getConfig().hotkeys).toMatchObject({
+      check: 'Alt+Enter',
+      undo: 'CommandOrControl+Z',
+    });
+  });
+
   it('still reports a file with equal times and another mistake', () => {
     const file = makeConfigPath();
     const themeSchedule = { lightFrom: '20:00' };

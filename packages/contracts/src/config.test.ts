@@ -328,6 +328,13 @@ describe('valid and invalid config fields', () => {
   it('rejects duplicate hotkeys, control characters, and unknown keys', () => {
     expect(HotkeysConfig.safeParse({ check: 'CommandOrControl+H' }).success).toBe(false);
     expect(HotkeysConfig.safeParse({ check: 'CommandOrControl+\nEnter' }).success).toBe(false);
+    // The same key press written in another way.
+    expect(HotkeysConfig.safeParse({ hint: 'Ctrl+Return' }).success).toBe(false);
+    // A plain key would be taken away from typing and from the tools of the board.
+    for (const check of ['7', 'Enter', 'Shift+A']) {
+      expect(HotkeysConfig.safeParse({ check }).success).toBe(false);
+      expect(AppConfigPatch.safeParse({ hotkeys: { check } }).success).toBe(false);
+    }
     expect(BoardConfig.safeParse({ unknown: true }).success).toBe(false);
     expect(AppConfig.safeParse({ extraField: 1 }).success).toBe(false);
   });
@@ -509,6 +516,21 @@ describe('valid and invalid config fields', () => {
         }).success,
       ).toBe(false);
     }
+  });
+});
+
+describe('external tools (SHELL-04)', () => {
+  it('are absolute paths that only the config file sets and the renderer never sees', () => {
+    expect(DEFAULT_APP_CONFIG.externalTools).toEqual({});
+    const externalTools = {
+      ytDlpPath: '/opt/tools/yt-dlp',
+      libreOfficePath: 'C:\\LO\\soffice.com',
+    };
+    const config = AppConfig.parse({ externalTools });
+    expect(config.externalTools).toEqual(externalTools);
+    expect(AppConfig.safeParse({ externalTools: { ytDlpPath: 'yt-dlp' } }).success).toBe(false);
+    expect(AppConfigPatch.safeParse({ externalTools }).success).toBe(false);
+    expect(redactConfigSecrets(config)).not.toHaveProperty('externalTools');
   });
 });
 

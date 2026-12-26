@@ -71,6 +71,7 @@ import { LessonId, LessonMode, LessonTemplateId, StageId, Verdict } from './less
 import { LessonViewState } from './lesson-view.js';
 import { CourseId } from './mcp.js';
 import { AgentSessionEvent, PromptResult, StopReason } from './provider.js';
+import { ToolsStatusRequest, ToolsStatusResponse } from './tools.js';
 
 // ---------------------------------------------------------------------------
 // Limits and shared atoms
@@ -559,6 +560,13 @@ export const ipcChannels = {
     description: 'Change the kind of a material or hide it.',
     request: MaterialUpdateRequest,
     response: MaterialResponse,
+  },
+  'tools:status': {
+    kind: 'invoke',
+    description:
+      'Check yt-dlp, LibreOffice and the agent CLIs on this computer. Local only: no network, no model, agent CLIs are not started; no file system paths.',
+    request: ToolsStatusRequest,
+    response: ToolsStatusResponse,
   },
 } as const satisfies Record<string, IpcChannelDefinition>;
 

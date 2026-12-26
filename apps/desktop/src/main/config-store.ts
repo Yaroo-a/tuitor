@@ -141,13 +141,29 @@ function issuePaths(issues: readonly { path: readonly PropertyKey[] }[]): string
   return [...new Set(issues.map((issue) => issue.path.map(String).join('.') || '(root)'))];
 }
 
-/** Written by hand: both times of `themeSchedule` are valid but the same (the only refine there). */
-function hasOnlyEqualScheduleTimes(
+/**
+ * Small mistakes of a hand-written file that must not cost the rest of the config: any mistake in
+ * `hotkeys` or `externalTools`, and valid but equal times in `themeSchedule` (the only refine there). Returns the
+ * config with the defaults of those fields, or `null` when something else is wrong.
+ */
+function withoutSmallMistakes(
+  raw: unknown,
   issues: readonly { code: string; path: readonly PropertyKey[] }[],
-): boolean {
-  return issues.every(
-    ({ code, path }) => code === 'custom' && path.length === 1 && path[0] === 'themeSchedule',
+): { config: AppConfig; fields: string[] } | null {
+  const small = issues.every(
+    ({ code, path }) =>
+      path[0] === 'hotkeys' ||
+      path[0] === 'externalTools' ||
+      (code === 'custom' && path.length === 1 && path[0] === 'themeSchedule'),
   );
+  if (!small) return null;
+  const fields = [...new Set(issues.map(({ path }) => String(path[0])))];
+  const rest = Object.entries(raw as Record<string, unknown>).filter(
+    ([field]) => !fields.includes(field),
+  );
+  // May still fail: the checks between fields run only when every field is valid.
+  const parsed = AppConfig.safeParse(Object.fromEntries(rest));
+  return parsed.success ? { config: parsed.data, fields } : null;
 }
 
 /**
@@ -187,15 +203,15 @@ export function loadConfigFile(filePath: string): ConfigLoadResult {
   }
 
   const parsed = AppConfig.safeParse(raw);
-  if (!parsed.success && hasOnlyEqualScheduleTimes(parsed.error.issues)) {
-    const { themeSchedule: _equal, ...rest } = raw as Record<string, unknown>;
-    return {
-      config: AppConfig.parse(rest),
-      error: null,
-      warning: 'themeSchedule has equal times, using its default',
-    };
-  }
   if (!parsed.success) {
+    const repaired = withoutSmallMistakes(raw, parsed.error.issues);
+    if (repaired) {
+      return {
+        config: repaired.config,
+        error: null,
+        warning: `invalid ${repaired.fields.join(', ')}, using the default`,
+      };
+    }
     const paths = issuePaths(parsed.error.issues);
     return {
       config: DEFAULT_APP_CONFIG,
@@ -538,6 +554,7 @@ function mergeConfig(
     ...languageField('tutorLanguage', current.tutorLanguage, patch.tutorLanguage),
     penless: patch.penless ?? current.penless,
     board,
+    externalTools: current.externalTools,
     dataSources: fredApiKey !== undefined ? { fredApiKey } : {},
     learning,
   };

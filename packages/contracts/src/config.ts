@@ -14,6 +14,7 @@
 //   (`buildAntigravityProviderConfig`, `buildClaudeCodeProviderConfig`).
 // - No Node/DOM globals (`URL` etc.) so the package builds under `lib: ["ES2023"]` and `types: []`.
 import { z } from 'zod';
+import { HOTKEY_ACTIONS, hotkeysOverlap, parseHotkey } from './hotkey.js';
 import { EntityId } from './ids.js';
 import { CourseColor, CourseSource } from './source.js';
 import { EffectiveLanguages, Language, resolveLanguages } from './language.js';
@@ -68,7 +69,10 @@ export const HotkeyBinding = z
   .min(1)
   .max(64)
   .refine((v) => !hasControlChar(v), 'hotkey must not contain control characters')
-  .describe('Keyboard accelerator string (Electron syntax, e.g. "CommandOrControl+Enter").');
+  .refine((v) => parseHotkey(v) !== null, 'expected a known key with Ctrl, Cmd or Alt')
+  .describe(
+    'Keyboard shortcut in Electron syntax (e.g. "CommandOrControl+Enter"): one key with Ctrl, Cmd or Alt, or a function key.',
+  );
 export type HotkeyBinding = z.infer<typeof HotkeyBinding>;
 
 export const THEME_MODES = ['light', 'dark', 'system'] as const;
@@ -305,17 +309,12 @@ function hotkeysAreDistinct(hotkeys: {
   toggleChat: string;
   undo: string;
 }): boolean {
-  return (
-    new Set([
-      hotkeys.check.toLowerCase(),
-      hotkeys.hint.toLowerCase(),
-      hotkeys.toggleChat.toLowerCase(),
-      hotkeys.undo.toLowerCase(),
-    ]).size === 4
+  return HOTKEY_ACTIONS.every((a, i) =>
+    HOTKEY_ACTIONS.slice(i + 1).every((b) => !hotkeysOverlap(hotkeys[a], hotkeys[b])),
   );
 }
 
-/** Global/app keyboard shortcuts (defaults from QUESTIONS п.15). */
+/** Shortcuts of the app window, never system-wide (defaults from QUESTIONS п.15). */
 export const HotkeysConfig = z
   .strictObject({
     check: HotkeyBinding.default('CommandOrControl+Enter'),
@@ -351,6 +350,21 @@ export const BoardConfig = z
 export type BoardConfig = z.infer<typeof BoardConfig>;
 
 export const DEFAULT_BOARD_CONFIG: BoardConfig = BoardConfig.parse({});
+
+// ---------------------------------------------------------------------------
+// External tools (SHELL-04, ADR 0023)
+// ---------------------------------------------------------------------------
+
+/** Where to find external programs that are not in their usual place. */
+export const ExternalToolsConfig = z
+  .strictObject({
+    ytDlpPath: AbsolutePath.optional(),
+    libreOfficePath: AbsolutePath.optional(),
+  })
+  .describe(
+    'Optional paths to external programs; they win over the search. Set only in the config file: main runs these programs, so the renderer can neither set nor read them.',
+  );
+export type ExternalToolsConfig = z.infer<typeof ExternalToolsConfig>;
 
 // ---------------------------------------------------------------------------
 // Data sources & secrets (QUESTIONS п.3)
@@ -476,6 +490,7 @@ export const AppConfig = z
         'Mode "without a pen" (QUESTIONS п.34): the tutor prefers number, direction and choice tasks.',
       ),
     board: BoardConfig.default(DEFAULT_BOARD_CONFIG),
+    externalTools: ExternalToolsConfig.default({}),
     dataSources: DataSourcesConfig.default({}),
     learning: LearningConfig.default(DEFAULT_LEARNING_CONFIG),
   })

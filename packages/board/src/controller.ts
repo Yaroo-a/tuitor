@@ -309,12 +309,21 @@ const seedOf = (id: string): number => {
   return (h >>> 1) + 1;
 };
 
-const tutorElementsOf = (spec: TutorSceneSpec) =>
-  convertToExcalidrawElements(spec.skeletons, { regenerateIds: false }).map((e) => ({
+/** Excalidraw sizes every text by measuring it; one with a box of its own (diagrams) keeps that. */
+const textBox = (skeleton: TutorSceneSpec['skeletons'][number] | undefined) =>
+  skeleton?.type === 'text' && skeleton.autoResize === false && skeleton.width && skeleton.height
+    ? { x: skeleton.x, y: skeleton.y, width: skeleton.width, height: skeleton.height }
+    : {};
+
+const tutorElementsOf = (spec: TutorSceneSpec) => {
+  const skeletons = new Map(spec.skeletons.map((s) => [s.id, s]));
+  return convertToExcalidrawElements(spec.skeletons, { regenerateIds: false }).map((e) => ({
     ...e,
+    ...textBox(skeletons.get(e.id)),
     seed: seedOf(e.id),
     locked: true,
   }));
+};
 
 export class BoardController {
   readonly doc = new TutorDocument();

@@ -120,6 +120,43 @@ describe('BoardApi facade', () => {
     expect(e.doc.list()).toHaveLength(1);
   });
 
+  it('adds and updates a diagram of blocks; Mermaid cannot replace it', async () => {
+    const { e, lastScene, api } = engine();
+    const f = await api.add({ element: { frame: 'F' } });
+    const element = {
+      diagram: 'blocks' as const,
+      blocks: [
+        { id: 'd', label: 'Попит' },
+        { id: 'p', label: 'Ціна' },
+      ],
+      arrows: [{ from: 'd', to: 'p', label: 'підіймає' }],
+    };
+    const { id } = await api.add({ frameId: f.id, element });
+    const texts = () =>
+      lastScene().skeletons.flatMap((s) =>
+        s.type === 'text' ? [(s as { text: string }).text] : [],
+      );
+    expect(texts()).toEqual(['Попит', 'Ціна', 'підіймає']);
+    await api.update({ id, element: { ...element, arrows: [] } });
+    expect(texts()).toEqual(['Попит', 'Ціна']);
+    expect(
+      await code(api.update({ id, element: { diagram: 'mermaid', src: 'graph TD; A-->B' } })),
+    ).toBe('unsupported_primitive');
+    expect(texts()).toEqual(['Попит', 'Ціна']);
+    expect(e.doc.get(id)?.primitive).toMatchObject({ diagram: 'blocks', arrows: [] });
+  });
+
+  it('rejects an arrow to a block that does not exist', async () => {
+    const { api } = engine();
+    const f = await api.add({ element: { frame: 'F' } });
+    const element = {
+      diagram: 'blocks' as const,
+      blocks: [{ id: 'd', label: 'Попит' }],
+      arrows: [{ from: 'd', to: 'nope' }],
+    };
+    expect(await code(api.add({ frameId: f.id, element }))).toBe('invalid_input');
+  });
+
   it('rejects annotate as unsupported (after validating the target)', async () => {
     const { api } = engine();
     const f = await api.add({ element: { frame: 'F' } });

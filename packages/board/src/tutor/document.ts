@@ -14,7 +14,13 @@ import {
 import { BoardApiError } from '../errors';
 
 /** Primitives rendered by this version of the board. The rest arrive with BOARD-04+. */
-export const SUPPORTED_KINDS: readonly PrimitiveKind[] = ['frame', 'text', 'curve', 'answer'];
+export const SUPPORTED_KINDS: readonly PrimitiveKind[] = [
+  'frame',
+  'text',
+  'curve',
+  'diagram',
+  'answer',
+];
 
 export const isSupportedKind = (k: PrimitiveKind): boolean => SUPPORTED_KINDS.includes(k);
 
@@ -25,6 +31,13 @@ export function assertSupported(p: BoardPrimitive): PrimitiveKind {
       'unsupported_primitive',
       `primitive "${kind}" is not supported by the board yet (supported: ${SUPPORTED_KINDS.join(', ')})`,
       { kind, supported: SUPPORTED_KINDS },
+    );
+  }
+  if ('diagram' in p && p.diagram === 'mermaid') {
+    throw new BoardApiError(
+      'unsupported_primitive',
+      'Mermaid diagrams are not supported by the board yet: send {"diagram":"blocks"} instead',
+      { kind, diagram: 'mermaid' },
     );
   }
   return kind;

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { CourseId, SafeMaterialPath, type CourseConfig } from '@tutor/contracts';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { CourseId, SafeMaterialPath, toMaterialPath, type CourseConfig } from '@tutor/contracts';
 
 /** Course sub-directories (SPEC: «Структура курсу»). */
 export const COURSE_SECTIONS = [
@@ -25,10 +25,15 @@ export class LibraryPathError extends Error {
   override readonly name = 'LibraryPathError';
 }
 
+/** True when a relative path leaves its base. A name such as `..notes` does not. */
+function climbsOut(rel: string): boolean {
+  return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+}
+
 /** True when `child` is `parent` or lies inside it (both absolute, lexical). */
 function isInside(parent: string, child: string): boolean {
   const rel = relative(parent, child);
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+  return !climbsOut(rel);
 }
 
 /** realpath of the deepest existing ancestor of `p` (so symlinks cannot escape the library). */
@@ -104,13 +109,12 @@ export class Library {
     return this.contain(abs);
   }
 
-  /** Relative POSIX-style path of `abs` inside the course (for `materials.rel_path`). */
+  /** The canonical `materials.rel_path` of a file inside the course. */
   relativeToCourse(courseId: string, abs: string): string {
     const rel = relative(this.courseDir(courseId), resolve(abs));
-    if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
-      throw new LibraryPathError('path is outside the course directory');
-    }
-    return rel.split(/[\\/]/).join('/');
+    const path = rel === '' || climbsOut(rel) ? null : toMaterialPath(rel.split(sep).join('/'));
+    if (path === null) throw new LibraryPathError('path is outside the course directory');
+    return path;
   }
 
   /**

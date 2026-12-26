@@ -10,6 +10,7 @@ export {
 export type { LessonTemplateErrorCode } from './template-loader.js';
 export {
   DEFAULT_PROMPTS_DIR,
+  DEFAULT_TUTOR_LANGUAGE,
   buildCheckPrompt,
   buildStagePrompt,
   buildSystemPrompt,

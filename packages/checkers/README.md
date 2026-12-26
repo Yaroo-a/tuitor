@@ -26,3 +26,8 @@ Task authors **must always set an explicit `tolerance`** on numeric `MicroTask`s
 
 - `parseCheckableTask` discriminates `MicroTask` vs `ReviewItem` by trying the contract zod schemas via `safeParse`.
 - `nextHintAvailable` is explicitly `false` (not omitted) for a `MicroTask` with no hints or after a `correct` verdict; it is omitted (`undefined`) for `ReviewItem`.
+
+## Verdict language
+
+- `CheckOptions.language` (`uk` | `en`, default `uk`) sets the language of `summary` and `comments`; pass the tutor language of the lesson. All texts live in `src/messages.ts`; a missing one is a type error.
+- The language never affects grading or parsing: `1,5` and `1.5` are the same number, `1 500` is 1500, and `1,500` is `ambiguous_separator` in both languages, because Ukrainian reads it as 1.5 and English as 1500.

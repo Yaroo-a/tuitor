@@ -12,7 +12,12 @@ export function resolveIndicator(name: string, catalog: readonly Indicator[] = I
   const wanted = name.trim().toLowerCase();
   const found = catalog.filter((i) => i.id === wanted || i.aliases.includes(wanted));
   if (found.length === 1) return found[0]!;
-  const options = found.length > 1 ? found.map((i) => i.id) : AMBIGUOUS_ALIASES[wanted];
+  const options =
+    found.length > 1
+      ? found.map((i) => i.id)
+      : Object.hasOwn(AMBIGUOUS_ALIASES, wanted)
+        ? AMBIGUOUS_ALIASES[wanted]
+        : undefined;
   if (options) {
     throw new DataSourceError(
       'ambiguous_series',

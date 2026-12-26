@@ -9,11 +9,12 @@ import type {
   DirectionReviewItem,
   FreehandMicroTask,
   FreehandReviewItem,
+  Language,
   NumberMicroTask,
   NumberReviewItem,
-  VerdictComment,
   VerdictStatus,
 } from '@tutor/contracts';
+import type { VerdictMessage } from './messages.js';
 
 /**
  * Fallback relative tolerance used only when a numeric task does not provide `tolerance` (0.1%).
@@ -42,6 +43,11 @@ export interface CheckOptions {
   readonly frameId?: BoardElementId;
   /** Hint depth already shown to the student, used to compute `nextHintAvailable`. */
   readonly hintLevel?: HintLevel;
+  /**
+   * Language of the verdict text: the tutor language of the lesson. Defaults to
+   * `DEFAULT_VERDICT_LANGUAGE`. It never affects grading or number parsing.
+   */
+  readonly language?: Language;
   /**
    * Override fallback relative tolerance (used only when the task has no explicit `tolerance`).
    * Task authors must always set `tolerance` explicitly. Must be finite and >= 0.
@@ -133,22 +139,20 @@ function computeNextHintAvailable(
 export function buildCodeVerdict(params: {
   task: CheckableTask;
   status: VerdictStatus;
-  summary: string;
-  comments?: readonly VerdictComment[];
-  frameId?: BoardElementId;
-  hintLevel?: HintLevel;
+  message: VerdictMessage;
+  options?: CheckOptions | undefined;
 }): Verdict {
-  const hintLevel = params.hintLevel !== undefined ? HintLevel.parse(params.hintLevel) : undefined;
+  const { message, options } = params;
+  const hintLevel =
+    options?.hintLevel !== undefined ? HintLevel.parse(options.hintLevel) : undefined;
   const nextHintAvailable = computeNextHintAvailable(params.task, params.status, hintLevel);
   const candidate: Verdict = {
     taskId: params.task.id,
     status: params.status,
-    summary: params.summary,
+    summary: message.summary,
     checkedBy: 'code',
-    ...(params.frameId !== undefined ? { frameId: params.frameId } : {}),
-    ...(params.comments !== undefined && params.comments.length > 0
-      ? { comments: [...params.comments] }
-      : {}),
+    ...(options?.frameId !== undefined ? { frameId: options.frameId } : {}),
+    ...(message.comment !== undefined ? { comments: [{ text: message.comment }] } : {}),
     ...(nextHintAvailable !== undefined ? { nextHintAvailable } : {}),
   };
   return Verdict.parse(candidate);

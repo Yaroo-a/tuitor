@@ -7,6 +7,7 @@ import { MIGRATIONS, CourseConfig } from '@tutor/contracts';
 import { openDatabase, type Db } from './database.js';
 import { CourseRepository } from './repositories/courses.js';
 import { MaterialRepository } from './repositories/materials.js';
+import { MaterialSearch } from './search/search.js';
 
 let db: Db;
 let courses: CourseRepository;
@@ -67,16 +68,18 @@ describe('MaterialRepository', () => {
       contentText: 'ВВП зростання',
     });
     materials.integrityCheck();
+    const finder = new MaterialSearch(db, { isArchived: () => false });
+    const found = (query: string) => finder.search('c1', query, { asYouType: true }).results;
 
-    expect(materials.search('c1', 'inflat')).toHaveLength(1);
+    expect(found('inflat')).toHaveLength(1);
     // old text must be gone from the index (no ghosts, the point of ON CONFLICT upserts)
-    expect(materials.search('c1', 'інфляція')).toHaveLength(0);
-    expect(materials.search('c1', 'ввп')).toHaveLength(1);
-    expect(materials.search('c1', 'NEAR( "x" OR')).toHaveLength(0);
+    expect(found('інфляція')).toHaveLength(0);
+    expect(found('ввп')).toHaveLength(1);
+    expect(found('NEAR( "x" OR')).toHaveLength(0);
 
     expect(materials.deleteByPath('c1', 'notes/a.md')).toBe(1);
     materials.integrityCheck();
-    expect(materials.search('c1', 'inflation')).toHaveLength(0);
+    expect(found('inflation')).toHaveLength(0);
   });
 
   it('rejects rows that violate the schema', () => {

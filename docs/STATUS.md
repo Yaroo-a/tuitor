@@ -75,7 +75,7 @@
 | SHELL-16 | Delete a course | architect | M2 | S | CONTRACT-17 | todo |  |
 | SHELL-17 | Moodle sign-in | architect | M2 | M | INGEST-02, CONTRACT-14 | todo |  |
 | SHELL-18 | Save and reopen the board | architect | M2 | M | CONTRACT-21, SHELL-14 | todo |  |
-| SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | review | контракти tuitor#60; main після нього |
+| SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | in-progress | контракти tuitor#60 змерджено; далі main |
 | SHELL-10 | Course and source service | architect | M2 | M | CONTRACT-11, SHELL-03 | done | tuitor#42 |
 | SHELL-13 | Course service follow-ups | architect | M2 | S | SHELL-10 | done | tuitor#48, tuitor#49 |
 | SHELL-11 | Course chat host | architect | M2 | M | CONTRACT-12, AGENT-06 | todo |  |

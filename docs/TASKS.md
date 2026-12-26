@@ -841,6 +841,7 @@ yt-dlp лише субтитри (ручні, інакше авто) → `transc
 (п.43) `penless` → `inputMode: pen | touch | keyboard`; у `hotkeys` нові `switchFocus` і `showShortcuts`. Окремий `contract-change`.
 - [ ] старий конфіг читається: `penless: true` → `keyboard`, `false` → «ще не вибрано»
 - [ ] `Ctrl+J` і `Ctrl+/` звірено з клавішами Excalidraw і Chromium; збіг → інше типове значення й запис у п.43
+- [ ] (ревʼю SHELL-04) на німецькій розкладці клавіша `-` спрацьовує як `Ctrl+/`: `showShortcuts` не має забирати там зменшення масштабу
 
 **CONTRACT-23 · Answer forms** — architect · M2 · M · CONTRACT-17
 (п.43) Форми відповіді «розвʼязок», «текст», «діалог» у `board.ts`, `lesson.ts`, `ipc.ts`, `mcp.ts`: рядки розвʼязку, необовʼязкове кінцеве число, символи задачі; відповідь без знімка; запит «Не згоден»; коментар вердикту вказує на рядок; поточна форма для вибору центру. Окремий `contract-change`.

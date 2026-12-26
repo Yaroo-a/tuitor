@@ -90,10 +90,17 @@ export const LessonOpenRequest = z.strictObject({
 });
 export type LessonOpenRequest = z.infer<typeof LessonOpenRequest>;
 
+/** Base64 of the PNG signature and the `IHDR` header that always follows it. */
+const PNG_BASE64_PREFIX = 'iVBORw0KGgoAAAANSUhEU';
+
 /** Small picture of the saved board, for the student only: it never goes to the model. */
 export const BoardThumbnail = z.strictObject({
   mimeType: z.literal('image/png'),
-  data: z.base64().min(1).max(MAX_BOARD_THUMBNAIL_BASE64_CHARS),
+  data: z
+    .base64()
+    .min(1)
+    .max(MAX_BOARD_THUMBNAIL_BASE64_CHARS)
+    .refine((data) => data.startsWith(PNG_BASE64_PREFIX), 'expected a PNG image'),
 });
 export type BoardThumbnail = z.infer<typeof BoardThumbnail>;
 

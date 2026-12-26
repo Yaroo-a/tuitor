@@ -15,6 +15,9 @@ import { LESSON_STATUSES } from './lesson.js';
 const TS_START = '2026-12-20T10:00:00.000Z';
 const TS_END = '2026-12-20T10:45:00.000Z';
 
+const PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
+
 const unfinishedLesson: LessonSummary = {
   lessonId: 'lesson-1',
   courseId: 'course-1',
@@ -106,10 +109,16 @@ describe('lesson:open', () => {
     });
     expect(open({})).toBe(true);
     expect(open({ summaryText: 'Covered market equilibrium.' })).toBe(true);
-    expect(open(picture('iVBORw0KGgo='))).toBe(true);
-    expect(open(picture('/home/student/board.png'))).toBe(false);
-    expect(open(picture('iVBORw0KGgo=', 'image/svg+xml'))).toBe(false);
-    expect(open(picture('A'.repeat(MAX_BOARD_THUMBNAIL_BASE64_CHARS + 4)))).toBe(false);
+    expect(open(picture(PNG))).toBe(true);
+    // A path and a JPEG can be valid base64 too.
+    for (const other of ['/home/student/bo', '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBD', '']) {
+      expect(open(picture(other))).toBe(false);
+    }
+    expect(open(picture(PNG, 'image/svg+xml'))).toBe(false);
+    const unpadded = PNG.replace(/=+$/, '').slice(0, 88);
+    const long = (chars: number) => picture(unpadded.padEnd(chars, 'A'));
+    expect(open(long(MAX_BOARD_THUMBNAIL_BASE64_CHARS))).toBe(true);
+    expect(open(long(MAX_BOARD_THUMBNAIL_BASE64_CHARS + 4))).toBe(false);
     expect(open({ thumbnailPath: '/home/student/board.png' })).toBe(false);
   });
 });

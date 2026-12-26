@@ -109,11 +109,11 @@ export const MotionPreference = z.enum(MOTION_PREFERENCES);
 export type MotionPreference = z.infer<typeof MotionPreference>;
 
 /**
- * Named student pen colours; the hex values live in `@tutor/board`. `blue` is
- * `STUDENT_DEFAULT_STROKE_COLOR`, `ink` is the text colour of the board (dark on light, light on
- * dark). No green (it belongs to the tutor, п.35) and no orange (the "partial" verdict).
+ * Named student pen colours (QUESTIONS п.42); the hex values live in `@tutor/board`. `blue` is
+ * `STUDENT_DEFAULT_STROKE_COLOR`; `black` shows as light on the dark board. A colour does not say
+ * whose element it is: green is also the tutor's.
  */
-export const PEN_COLORS = ['blue', 'ink', 'red'] as const;
+export const PEN_COLORS = ['blue', 'black', 'red', 'green', 'orange', 'purple'] as const;
 export const PenColor = z.enum(PEN_COLORS);
 export type PenColor = z.infer<typeof PenColor>;
 

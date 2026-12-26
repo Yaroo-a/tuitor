@@ -962,8 +962,11 @@
         "type": "string",
         "enum": [
           "blue",
-          "ink",
-          "red"
+          "black",
+          "red",
+          "green",
+          "orange",
+          "purple"
         ]
       },
       "backdrop": {
@@ -1418,8 +1421,11 @@
         "type": "string",
         "enum": [
           "blue",
-          "ink",
-          "red"
+          "black",
+          "red",
+          "green",
+          "orange",
+          "purple"
         ]
       },
       "backdrop": {
@@ -2001,8 +2007,11 @@
         "type": "string",
         "enum": [
           "blue",
-          "ink",
-          "red"
+          "black",
+          "red",
+          "green",
+          "orange",
+          "purple"
         ]
       },
       "backdrop": {
@@ -3732,8 +3741,11 @@
     "type": "string",
     "enum": [
       "blue",
-      "ink",
-      "red"
+      "black",
+      "red",
+      "green",
+      "orange",
+      "purple"
     ]
   },
   "Backdrop": {

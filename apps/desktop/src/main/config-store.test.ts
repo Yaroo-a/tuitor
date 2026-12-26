@@ -451,6 +451,37 @@ describe('ConfigStore look settings (CONTRACT-17)', () => {
     expect(reopened.getConfig()).toMatchObject({ ...LOOK, theme: 'dark', penless: true });
   });
 
+  it.each([{ lightFrom: '20:00' }, { darkFrom: '08:00', lightFrom: '08:00' }])(
+    'a hand-written schedule %o with equal times does not reset the rest of the file',
+    (themeSchedule) => {
+      const file = makeConfigPath();
+      const text = JSON.stringify({
+        schemaVersion: 1,
+        theme: 'dark',
+        penless: true,
+        themeSchedule,
+      });
+      writeFileSync(file, text);
+      const logError = vi.fn();
+      const store = new ConfigStore(file, { logError });
+      expect(store.load().error).toBeNull();
+      expect(store.getConfig()).toMatchObject({
+        ...{ theme: 'dark', penless: true },
+        themeSchedule: { darkFrom: '20:00', lightFrom: '07:00' },
+      });
+      expect(logError).toHaveBeenCalledWith(expect.stringContaining('themeSchedule'));
+      expect(readFileSync(file, 'utf8')).toBe(text);
+    },
+  );
+
+  it('still reports a file with equal times and another mistake', () => {
+    const file = makeConfigPath();
+    const themeSchedule = { lightFrom: '20:00' };
+    writeFileSync(file, JSON.stringify({ theme: 'pink', themeSchedule }));
+    const store = new ConfigStore(file, { logError: vi.fn() });
+    expect(store.load().error?.code).toBe('config_invalid_schema');
+  });
+
   it('merges half of the schedule and refuses equal times without touching the file', () => {
     const file = makeConfigPath();
     const store = new ConfigStore(file, { logError: vi.fn() });

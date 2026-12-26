@@ -572,7 +572,8 @@ describe('look settings (CONTRACT-17)', () => {
     expect(TextScale.safeParse('huge').success).toBe(false);
     expect(TextScale.safeParse('small').success).toBe(false);
     expect(MotionPreference.safeParse('off').success).toBe(false);
-    expect(PenColor.safeParse('green').success).toBe(false);
+    expect(PEN_COLORS).toEqual(['blue', 'black', 'red', 'green', 'orange', 'purple']);
+    expect(PenColor.safeParse('ink').success).toBe(false);
     expect(PenColor.safeParse('#2B568F').success).toBe(false);
     expect(Backdrop.safeParse('desert').success).toBe(false);
     expect(AppConfig.safeParse({ textScale: 'giant' }).success).toBe(false);

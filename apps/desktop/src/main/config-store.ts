@@ -78,6 +78,8 @@ export type ConfigLoadError = {
 export type ConfigLoadResult = {
   readonly config: AppConfig;
   readonly error: ConfigLoadError | null;
+  /** Something small was replaced by its default; the rest of the file is used as it is. */
+  readonly warning?: string;
 };
 
 export type ConfigErrorCode = 'invalid_patch' | 'invalid_path' | 'write_failed';
@@ -139,6 +141,15 @@ function issuePaths(issues: readonly { path: readonly PropertyKey[] }[]): string
   return [...new Set(issues.map((issue) => issue.path.map(String).join('.') || '(root)'))];
 }
 
+/** Written by hand: both times of `themeSchedule` are valid but the same (the only refine there). */
+function hasOnlyEqualScheduleTimes(
+  issues: readonly { code: string; path: readonly PropertyKey[] }[],
+): boolean {
+  return issues.every(
+    ({ code, path }) => code === 'custom' && path.length === 1 && path[0] === 'themeSchedule',
+  );
+}
+
 /**
  * Synchronously reads and validates `config.json`. Never throws, never modifies the file, and
  * never includes config values in returned messages.
@@ -176,6 +187,14 @@ export function loadConfigFile(filePath: string): ConfigLoadResult {
   }
 
   const parsed = AppConfig.safeParse(raw);
+  if (!parsed.success && hasOnlyEqualScheduleTimes(parsed.error.issues)) {
+    const { themeSchedule: _equal, ...rest } = raw as Record<string, unknown>;
+    return {
+      config: AppConfig.parse(rest),
+      error: null,
+      warning: 'themeSchedule has equal times, using its default',
+    };
+  }
   if (!parsed.success) {
     const paths = issuePaths(parsed.error.issues);
     return {
@@ -568,6 +587,7 @@ export class ConfigStore {
     const result = loadConfigFile(this.filePath);
     this.config = result.config;
     this.loadError = result.error;
+    if (result.warning) this.logError(`[config] ${result.warning}`);
     if (result.error) {
       this.logError(`[config] ${result.error.code}: ${result.error.message}`);
     }

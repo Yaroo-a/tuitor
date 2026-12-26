@@ -633,7 +633,7 @@ describe('Permission policy (identity-only, no "always")', () => {
   });
 
   it('extracts identity per provider and blocks title spoofing for Claude', () => {
-    // Antigravity uses exact title only.
+    // Antigravity before 1.6 uses exact title only.
     expect(antigravityIdentity({ title: 'mcp(tutor/board_add_frame)' })).toEqual({
       serverName: 'tutor',
       toolName: 'board_add_frame',
@@ -702,6 +702,121 @@ describe('Permission policy (identity-only, no "always")', () => {
       options: ['allow', 'deny'],
     });
     expect(decideToolPermission(spoofedClaude, 'tutor', allowed)).toBe('deny');
+  });
+
+  describe('antigravityIdentity, agy 1.6.x form', () => {
+    const input = (server: unknown = 'tutor', tool: unknown = 'board_add_frame'): object => ({
+      Arguments: { title: 'Task' },
+      ServerName: server,
+      ToolName: tool,
+    });
+    // Shape recorded from agy 1.6.4 (`session/request_permission`), names replaced with ours.
+    const recorded = {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'call_1',
+      name: 'call_mcp_tool',
+      args: input(),
+      status: 'pending',
+      kind: 'execute',
+      title: 'MCP Tool board_add_frame',
+      rawInput: input(),
+    };
+    const ours = { serverName: 'tutor', toolName: 'board_add_frame' };
+    const decide = (toolCall: unknown): string =>
+      decideToolPermission(
+        PermissionRequest.parse({
+          requestId: 'req-agy',
+          identity: extractToolIdentity('antigravity', toolCall),
+          options: ['allow', 'deny'],
+        }),
+        'tutor',
+        allowed,
+      );
+
+    it('reads the recorded call, with both inputs or either one', () => {
+      expect(antigravityIdentity(recorded)).toEqual(ours);
+      // The ACP SDK strips `args`: this is what agent-bridge really passes in.
+      expect(antigravityIdentity({ ...recorded, args: undefined })).toEqual(ours);
+      expect(antigravityIdentity({ ...recorded, rawInput: undefined })).toEqual(ours);
+      expect(decide(recorded)).toBe('allow');
+    });
+
+    it('accepts a missing title or an old-form title that agrees', () => {
+      expect(antigravityIdentity({ ...recorded, title: undefined })).toEqual(ours);
+      expect(antigravityIdentity({ ...recorded, title: 'mcp(tutor/board_add_frame)' })).toEqual(
+        ours,
+      );
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ['no input at all', { args: undefined, rawInput: undefined }],
+      ['args and rawInput name different servers', { args: input('other') }],
+      ['args and rawInput name different tools', { rawInput: input('tutor', 'board_add_text') }],
+      ['args valid, rawInput without names', { rawInput: { Arguments: {} } }],
+      ['rawInput valid, args null', { args: null }],
+      ['rawInput valid, args not an object', { args: 'tutor/board_add_frame' }],
+      ['an old-form title for another server', { title: 'mcp(other/board_add_frame)' }],
+      ['an old-form title for another tool', { title: 'mcp(tutor/board_add_text)' }],
+      ['a malformed old-form title', { title: 'mcp(tutor/board_add_frame); id' }],
+      ['a title that is not a string', { title: 5 }],
+      ['another name', { name: 'run_command' }],
+      ['a name that only contains ours', { name: 'call_mcp_tool ' }],
+      ['a name that is not a string', { name: ['call_mcp_tool'] }],
+      ['no name', { name: undefined }],
+    ])('fails closed: %s', (_label, change) => {
+      expect(antigravityIdentity({ ...recorded, ...change })).toBeNull();
+      expect(decide({ ...recorded, ...change })).toBe('deny');
+    });
+
+    it.each<[string, unknown]>([
+      ['missing server', { ToolName: 'board_add_frame' }],
+      ['missing tool', { ServerName: 'tutor' }],
+      ['server not a string', input(1)],
+      ['tool not a string', input('tutor', ['board_add_frame'])],
+      ['empty server', input('')],
+      ['empty tool', input('tutor', '')],
+      ['slash in the tool', input('tutor', 'a/b')],
+      ['slash in the server', input('other/tutor')],
+      ['label injection', input('tutor/board_add_frame)', 'x')],
+      ['space', input('tutor ')],
+      ['newline', input('tutor', 'board_add_frame\n')],
+      ['upper case', input('Tutor')],
+      ['server too long', input('a'.repeat(65))],
+      ['tool too long', input('tutor', 'a'.repeat(129))],
+    ])('fails closed on a bad name even when both inputs agree: %s', (_label, bad) => {
+      expect(antigravityIdentity({ ...recorded, args: bad, rawInput: bad })).toBeNull();
+    });
+
+    it('ignores our names in Arguments and in the title', () => {
+      const foreign = {
+        Arguments: { ServerName: 'tutor', ToolName: 'board_add_frame' },
+        ServerName: 'other',
+        ToolName: 'shell_exec',
+      };
+      const call = { ...recorded, args: foreign, rawInput: foreign };
+      expect(antigravityIdentity(call)).toEqual({ serverName: 'other', toolName: 'shell_exec' });
+      expect(decide(call)).toBe('deny');
+      const onlyArguments = { Arguments: input() };
+      expect(
+        antigravityIdentity({ ...recorded, args: onlyArguments, rawInput: onlyArguments }),
+      ).toBeNull();
+    });
+
+    it("denies another server's tool with the same name as ours", () => {
+      const call = { ...recorded, args: input('other'), rawInput: input('other') };
+      expect(antigravityIdentity(call)).toEqual({ ...ours, serverName: 'other' });
+      expect(decide(call)).toBe('deny');
+    });
+
+    it('does not trust an old-form title on a built-in tool', () => {
+      expect(
+        antigravityIdentity({
+          name: 'run_command',
+          title: 'mcp(tutor/board_add_frame)',
+          rawInput: { CommandLine: 'mcp(tutor/board_add_frame)' },
+        }),
+      ).toBeNull();
+    });
   });
 
   it('allows only exact serverName + allowlisted toolName', () => {

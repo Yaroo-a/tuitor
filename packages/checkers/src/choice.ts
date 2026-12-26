@@ -7,6 +7,7 @@
 // Multi-correct / partial credit requires a follow-up `contract-change` (see CHECK-01 report).
 import { AnswerValue } from '@tutor/contracts';
 import type { Verdict } from '@tutor/contracts';
+import { verdictMessages } from './messages.js';
 import { buildCodeVerdict, parseCheckableTask } from './types.js';
 import type { CheckOptions, ChoiceTask } from './types.js';
 
@@ -18,35 +19,22 @@ export function evaluateChoice(
   chosenId: string,
   options?: CheckOptions,
 ): Verdict {
+  const messages = verdictMessages(options?.language);
   const knownOption = parsedTask.options.some((option) => option.id === chosenId);
   if (!knownOption) {
     return buildCodeVerdict({
       task: parsedTask,
       status: 'wrong',
-      summary: 'Обраний варіант відсутній у списку відповідей.',
-      comments: [{ text: 'Ідентифікатор варіанта не належить до запропонованих опцій.' }],
-      frameId: options?.frameId,
-      hintLevel: options?.hintLevel,
+      message: messages.choiceUnknownOption,
+      options,
     });
   }
-
-  if (chosenId === parsedTask.expectedAnswer.optionId) {
-    return buildCodeVerdict({
-      task: parsedTask,
-      status: 'correct',
-      summary: 'Правильний варіант відповіді.',
-      frameId: options?.frameId,
-      hintLevel: options?.hintLevel,
-    });
-  }
-
+  const correct = chosenId === parsedTask.expectedAnswer.optionId;
   return buildCodeVerdict({
     task: parsedTask,
-    status: 'wrong',
-    summary: 'Неправильний варіант відповіді.',
-    comments: [{ text: 'Спробуйте переглянути умову задачі та інші варіанти.' }],
-    frameId: options?.frameId,
-    hintLevel: options?.hintLevel,
+    status: correct ? 'correct' : 'wrong',
+    message: correct ? messages.choiceCorrect : messages.choiceWrong,
+    options,
   });
 }
 

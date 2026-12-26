@@ -4,6 +4,8 @@ export { checkChoice } from './choice.js';
 export type { ChoiceAnswer } from './choice.js';
 export { checkDirection } from './direction.js';
 export type { DirectionAnswer } from './direction.js';
+export { DEFAULT_VERDICT_LANGUAGE, VERDICT_MESSAGES } from './messages.js';
+export type { VerdictMessage, VerdictMessages } from './messages.js';
 export {
   checkNumber,
   checkNumberInput,

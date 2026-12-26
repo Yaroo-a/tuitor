@@ -798,10 +798,47 @@ export function parseClaudeMcpToolName(name: string): ToolIdentity | null {
 /** Extracts structured MCP identity from a provider-specific ACP `ToolCall` / `ToolCallUpdate`. */
 export type ToolIdentityExtractor = (toolCall: unknown) => ToolIdentity | null;
 
-/** `agy acp`: identity only from exact `title === "mcp(<server>/<tool>)"`. */
+/** ACP `name` of every MCP call in `agy` 1.6.x; the real tool is named in the call input. */
+const AGY_MCP_CALL_NAME = 'call_mcp_tool';
+
+/** Identity from the `{ServerName, ToolName, Arguments}` input of `call_mcp_tool`. */
+function agyCallIdentity(input: unknown): ToolIdentity | null {
+  const record = asRecord(input);
+  const server = record?.ServerName;
+  const tool = record?.ToolName;
+  if (typeof server !== 'string' || typeof tool !== 'string') return null;
+  // Same name limits as the title form: neither part may contain `/`, `(`, `)` or spaces.
+  return parseMcpPermissionIdentity(`mcp(${server}/${tool})`);
+}
+
+/**
+ * `agy acp` (ADR 0002). Two wire forms, chosen by the ACP `name` field:
+ * - 1.6.x: `name === "call_mcp_tool"`, identity from `ServerName` and `ToolName` of `rawInput`
+ *   and `args`. Whichever of the two is present must be valid, and both must agree (the ACP SDK
+ *   drops the non-standard `args`, so usually only `rawInput` gets here). `title` and `Arguments`
+ *   never give an identity; a title in the old `mcp(...)` form that disagrees is a denial.
+ * - older versions: no `name`, identity from exact `title === "mcp(<server>/<tool>)"`.
+ * Any other `name` is a built-in tool, whatever its title says.
+ */
 export const antigravityIdentity: ToolIdentityExtractor = (toolCall) => {
-  const title = asRecord(toolCall)?.title;
-  return typeof title === 'string' ? parseMcpPermissionIdentity(title) : null;
+  const tc = asRecord(toolCall);
+  if (!tc) return null;
+  const title = tc.title ?? undefined;
+  if (title !== undefined && typeof title !== 'string') return null;
+  const name = tc.name ?? undefined;
+  if (name === undefined) return title === undefined ? null : parseMcpPermissionIdentity(title);
+  if (name !== AGY_MCP_CALL_NAME) return null;
+
+  const inputs = [tc.rawInput, tc.args].filter((input) => input !== undefined);
+  const [identity, other] = inputs.map(agyCallIdentity);
+  if (!identity || other === null) return null;
+  if (other && (other.serverName !== identity.serverName || other.toolName !== identity.toolName)) {
+    return null;
+  }
+  if (title?.startsWith('mcp(') && title !== `mcp(${identity.serverName}/${identity.toolName})`) {
+    return null;
+  }
+  return identity;
 };
 
 /**

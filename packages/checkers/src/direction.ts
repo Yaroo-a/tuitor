@@ -3,20 +3,11 @@
 // Wrong verdicts do not reveal the expected direction (hint-ladder rule in docs/SPEC.md).
 import { AnswerValue } from '@tutor/contracts';
 import type { ShiftDirection, Verdict } from '@tutor/contracts';
+import { verdictMessages } from './messages.js';
 import { buildCodeVerdict, parseCheckableTask } from './types.js';
 import type { CheckOptions, DirectionTask } from './types.js';
 
 export type DirectionAnswer = Extract<AnswerValue, { check: 'direction' }>;
-
-const NEUTRAL_WRONG_SUMMARY = 'Напрямок неправильний. Спробуй ще раз або візьми підказку.';
-
-const DIRECTION_LABELS_UK: Record<ShiftDirection, string> = {
-  left: 'ліворуч',
-  right: 'праворуч',
-  up: 'вгору',
-  down: 'вниз',
-  none: 'без зміщення',
-};
 
 /** Evaluates an already-validated direction task and answer value. */
 export function evaluateDirection(
@@ -24,42 +15,21 @@ export function evaluateDirection(
   actual: ShiftDirection,
   options?: CheckOptions,
 ): Verdict {
-  const expected = parsedTask.expectedAnswer.value;
-
+  const messages = verdictMessages(options?.language);
   if (!parsedTask.directions.includes(actual)) {
     return buildCodeVerdict({
       task: parsedTask,
       status: 'wrong',
-      summary: 'Обраний напрямок відсутній серед запропонованих.',
-      comments: [
-        {
-          text: `Напрямок «${DIRECTION_LABELS_UK[actual]}» не входить до варіантів цієї задачі.`,
-        },
-      ],
-      frameId: options?.frameId,
-      hintLevel: options?.hintLevel,
+      message: messages.directionNotOffered(actual),
+      options,
     });
   }
-
-  if (actual === expected) {
-    return buildCodeVerdict({
-      task: parsedTask,
-      status: 'correct',
-      summary:
-        expected === 'none'
-          ? 'Правильно: крива не зміщується.'
-          : `Правильно: напрямок «${DIRECTION_LABELS_UK[expected]}».`,
-      frameId: options?.frameId,
-      hintLevel: options?.hintLevel,
-    });
-  }
-
+  const correct = actual === parsedTask.expectedAnswer.value;
   return buildCodeVerdict({
     task: parsedTask,
-    status: 'wrong',
-    summary: NEUTRAL_WRONG_SUMMARY,
-    frameId: options?.frameId,
-    hintLevel: options?.hintLevel,
+    status: correct ? 'correct' : 'wrong',
+    message: correct ? messages.directionCorrect(actual) : messages.directionWrong,
+    options,
   });
 }
 

@@ -1,10 +1,14 @@
 // Lesson template loader (LESSON-01). The teaching method is data: a JSON file validated by the
 // `LessonTemplate` contract. The directory is always a parameter (from app config), never a
 // hardcoded path, so replacing a file changes the lesson without touching code.
+//
+// Languages (LESSON-11): `<id>.json` is the base file, `<id>.<language>.json` (e.g.
+// `default.en.json`) its translation with the same ids and structure and the same `id` field. A
+// template without a translation is used as is: the tutor language is set by the prompts, not by it.
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LessonTemplate, LessonTemplateId } from '@tutor/contracts';
+import { Language, LessonTemplate, LessonTemplateId } from '@tutor/contracts';
 import type { LessonTemplateStage } from '@tutor/contracts';
 
 /** Default directory containing shipped lesson template JSON files. */
@@ -63,43 +67,55 @@ export function parseLessonTemplate(jsonText: string, source: string): LessonTem
   return result.data;
 }
 
+/** Text of a template file, or `null` if there is no such file. */
+async function readTemplateFile(file: string): Promise<string | null> {
+  try {
+    return await readFile(file, 'utf8');
+  } catch (cause) {
+    const code = (cause as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return null;
+    throw new LessonTemplateError('read_failed', file, `cannot read file (${String(code)}).`, {
+      cause,
+    });
+  }
+}
+
 /**
- * Loads `<templatesDir>/<id>.json` and validates it. The file's own `id` must match the file name
- * so that a template cannot silently masquerade as another one.
+ * Loads and validates `<templatesDir>/<id>.<language>.json` if `language` is given and the file
+ * exists, otherwise `<templatesDir>/<id>.json`. The file's own `id` must match the requested id so
+ * that a template cannot silently masquerade as another one.
  */
 export async function loadLessonTemplate(
   templatesDir: string,
   templateId: string,
+  language?: Language,
 ): Promise<LessonTemplate> {
   const idResult = LessonTemplateId.safeParse(templateId);
   if (!idResult.success) {
     throw new LessonTemplateError('invalid_id', templateId, 'not a valid template id slug.');
   }
-  const file = path.join(templatesDir, `${idResult.data}.json`);
-  let text: string;
-  try {
-    text = await readFile(file, 'utf8');
-  } catch (cause) {
-    const code = (cause as NodeJS.ErrnoException).code;
-    throw new LessonTemplateError(
-      code === 'ENOENT' ? 'not_found' : 'read_failed',
-      file,
-      code === 'ENOENT' ? 'file does not exist.' : `cannot read file (${String(code)}).`,
-      { cause },
-    );
+  const id = idResult.data;
+  let file = path.join(templatesDir, `${id}.json`);
+  let text: string | null = null;
+  if (language !== undefined) {
+    const translated = path.join(templatesDir, `${id}.${Language.parse(language)}.json`);
+    text = await readTemplateFile(translated);
+    if (text !== null) file = translated;
   }
+  text ??= await readTemplateFile(file);
+  if (text === null) throw new LessonTemplateError('not_found', file, 'file does not exist.');
   const template = parseLessonTemplate(text, file);
-  if (template.id !== idResult.data) {
+  if (template.id !== id) {
     throw new LessonTemplateError(
       'id_mismatch',
       file,
-      `file id "${idResult.data}" does not match template id "${template.id}".`,
+      `file id "${id}" does not match template id "${template.id}".`,
     );
   }
   return template;
 }
 
-/** Ids of all `*.json` templates in a directory (file names without extension), sorted. */
+/** Sorted ids of the templates in a directory: `<id>.json` files, without their translations. */
 export async function listLessonTemplateIds(templatesDir: string): Promise<string[]> {
   let names: string[];
   try {
@@ -112,6 +128,7 @@ export async function listLessonTemplateIds(templatesDir: string): Promise<strin
   return names
     .filter((n) => n.endsWith('.json'))
     .map((n) => n.slice(0, -'.json'.length))
+    .filter((id) => LessonTemplateId.safeParse(id).success)
     .sort();
 }
 

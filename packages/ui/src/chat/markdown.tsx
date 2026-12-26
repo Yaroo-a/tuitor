@@ -7,6 +7,7 @@ import { createContext, memo, useContext, useMemo } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
+import { useLanguage } from '../i18n/use-language';
 import { protectDollars, remarkRestoreDollars } from './dollars';
 import { MessageBoundary, PlainText } from './message-boundary';
 
@@ -83,11 +84,19 @@ const COMPONENTS: Components = {
 const PLUGINS = [remarkGfm, remarkMath, remarkRestoreDollars];
 
 function Rendered({ text }: { text: string }) {
+  const { chat } = useLanguage().t;
   const source = protectDollars(text);
   return (
     <Source.Provider value={source}>
       <div className="tt-md">
-        <ReactMarkdown remarkPlugins={PLUGINS} components={COMPONENTS}>
+        <ReactMarkdown
+          remarkPlugins={PLUGINS}
+          remarkRehypeOptions={{
+            footnoteLabel: chat.footnotes,
+            footnoteBackLabel: chat.backToText,
+          }}
+          components={COMPONENTS}
+        >
           {source}
         </ReactMarkdown>
       </div>

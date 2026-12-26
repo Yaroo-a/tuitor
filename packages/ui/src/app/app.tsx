@@ -1,6 +1,8 @@
 import { Board, type AnswerCheckPayload, type BoardHandle } from '@tutor/board';
+import type { Language } from '@tutor/contracts';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useBoardBridge } from '../board-bridge/use-board-bridge';
+import { LanguageProvider, useLanguage } from '../i18n/use-language';
 import { ChatPanel } from '../chat/chat-panel';
 import { ChatStore } from '../chat/chat-store';
 import { LessonToolbar } from '../lesson/LessonToolbar';
@@ -12,8 +14,12 @@ import type { Screen } from '../shell/screen';
 import { getTutorApi, type TutorApi } from '../theme/bridge';
 import { ThemeProvider, useTheme } from '../theme/use-theme';
 
+/** Languages of the board editor (Excalidraw). */
+const BOARD_LANGUAGES: Record<Language, string> = { uk: 'uk-UA', en: 'en' };
+
 function Lesson({ api }: { api: TutorApi | undefined }) {
   const { resolved } = useTheme();
+  const { language, t } = useLanguage();
   const onBridgeReady = useBoardBridge(api);
   const [chatStore] = useState(() => new ChatStore(api));
   const [connectionStore] = useState(() => new ConnectionStore(api));
@@ -79,6 +85,9 @@ function Lesson({ api }: { api: TutorApi | undefined }) {
           onCheck={onCheck}
           pending={lessonState.checkPending}
           theme={resolved}
+          langCode={BOARD_LANGUAGES[language]}
+          labels={t.answer}
+          verdictLabels={t.verdict}
           className="h-full w-full"
         />
       }
@@ -90,7 +99,9 @@ export function App() {
   const api = getTutorApi();
   return (
     <ThemeProvider>
-      <Lesson api={api} />
+      <LanguageProvider>
+        <Lesson api={api} />
+      </LanguageProvider>
     </ThemeProvider>
   );
 }

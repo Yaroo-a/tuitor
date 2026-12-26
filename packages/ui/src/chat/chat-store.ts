@@ -13,8 +13,9 @@ import type {
   AgentTurnPayload,
   PromptResult,
 } from '@tutor/contracts';
+import { formatCancelError, formatPromptError, PROMPT_SESSION_ENDED } from '../i18n/errors';
+import type { Text } from '../i18n/messages';
 import type { TutorApi } from '../theme/bridge';
-import { formatCancelError, formatPromptError, PROMPT_SESSION_ENDED_ERROR } from './errors';
 
 export type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed';
 
@@ -25,10 +26,11 @@ export type ChatItem =
       kind: 'tool';
       id: number;
       callId: string;
-      name: string;
+      /** `null` when the agent did not say which tool it is. */
+      name: string | null;
       status: ToolStatus;
     }
-  | { kind: 'notice'; id: number; text: string };
+  | { kind: 'notice'; id: number; text: Text };
 
 export interface QueuedMessage {
   id: number;
@@ -44,7 +46,7 @@ export interface ChatState {
   busy: boolean;
   sessionId: string | null;
   /** Why the head of the queue could not be sent (or is held after a session change). */
-  sendError: string | null;
+  sendError: Text | null;
   /** The session is stopped or dead: «Повторити» has nothing to send into yet. */
   sessionEnded: boolean;
 }
@@ -57,21 +59,16 @@ interface InFlightPrompt {
   finishedByEvent: boolean;
 }
 
-const UNKNOWN_TOOL_NAME = 'інструмент';
+const SESSION_CHANGED: Text = (t) => t.turn.sessionChanged;
+const LESSON_STOPPED: Text = (t) => t.turn.lessonStopped;
 
-export const TASK_NOT_READY_NOTICE = 'Тютор не дав задачі.';
-export const SESSION_CHANGED_QUEUE_ERROR =
-  'Сесію змінено. Натисни «Повторити», щоб надіслати повідомлення.';
-export const NO_LESSON_QUEUE_ERROR =
-  'Урок зупинено. Почни новий урок і натисни «Повторити», щоб надіслати повідомлення.';
-
-const STOP_NOTICES: Partial<Record<PromptResult['stopReason'], string>> = {
-  cancelled: 'Відповідь зупинено.',
-  max_tokens: 'Відповідь обірвано: досягнуто ліміт довжини.',
-  limit_reached: 'Досягнуто ліміт провайдера.',
-  timeout: 'Агент не відповів вчасно.',
-  killed: 'Сесію агента завершено.',
-  error: 'Помилка агента.',
+const STOP_NOTICES: Partial<Record<PromptResult['stopReason'], Text>> = {
+  cancelled: (t) => t.turn.cancelled,
+  max_tokens: (t) => t.turn.maxTokens,
+  limit_reached: (t) => t.turn.limit,
+  timeout: (t) => t.turn.timeout,
+  killed: (t) => t.turn.killed,
+  error: (t) => t.turn.error,
 };
 
 export class ChatStore {
@@ -92,7 +89,7 @@ export class ChatStore {
   #explicitSession: string | undefined;
   #inFlightPrompt: InFlightPrompt | null = null;
   /** The current session while it is stopped or dead, with the line shown over the queue. */
-  #ended: { readonly sessionId: string; readonly line: string } | null = null;
+  #ended: { readonly sessionId: string; readonly line: Text } | null = null;
   /** `lesson:stop` is running: the queue waits for its outcome. */
   #held = false;
   /** Chat prompts answered before any `agent:turn` of theirs: their late turns are silent. */
@@ -161,27 +158,26 @@ export class ChatStore {
       this.#set({ busy: false });
       return;
     }
-    this.#end(current, NO_LESSON_QUEUE_ERROR);
+    this.#end(current, LESSON_STOPPED);
     this.#set({ busy: false });
   }
 
-  #end(sessionId: string, line: string): void {
+  #end(sessionId: string, line: Text): void {
     this.#ended = { sessionId, line };
     this.#set({ sessionEnded: true, ...(this.#state.queue.length > 0 ? { sendError: line } : {}) });
   }
 
   /** Why this message must not be sent right now, if it must not. */
-  #holdReason(message: QueuedMessage): string | null {
+  #holdReason(message: QueuedMessage): Text | null {
     const { sessionId } = this.#state;
     if (this.#ended !== null && this.#ended.sessionId === sessionId) return this.#ended.line;
     return message.sessionId !== undefined && sessionId !== null && message.sessionId !== sessionId
-      ? SESSION_CHANGED_QUEUE_ERROR
+      ? SESSION_CHANGED
       : null;
   }
 
-  /** Appends a short plain-text notice line to the chat log. */
-  addNotice(text: string): void {
-    if (!text.trim()) return;
+  /** Appends a short notice line to the chat log. */
+  addNotice(text: Text): void {
     this.#append({ kind: 'notice', text });
   }
 
@@ -273,7 +269,7 @@ export class ChatStore {
     const heldQueue = this.#state.queue.map((m) =>
       m.sessionId === undefined ? { ...m, sessionId: previous } : m,
     );
-    const nextSendError = heldQueue.length > 0 ? SESSION_CHANGED_QUEUE_ERROR : null;
+    const nextSendError = heldQueue.length > 0 ? SESSION_CHANGED : null;
     this.#set({
       sessionId,
       items: [],
@@ -372,7 +368,7 @@ export class ChatStore {
       }
     }
     if (payload.kind === 'stage' && payload.taskReady === false) {
-      notices.push({ kind: 'notice', id: this.#nextId++, text: TASK_NOT_READY_NOTICE });
+      notices.push({ kind: 'notice', id: this.#nextId++, text: (t) => t.turn.noTask });
     }
 
     const closedItems = this.#closeAssistantItems(this.#state.items);
@@ -407,9 +403,7 @@ export class ChatStore {
         this.#append({
           kind: 'tool',
           callId: event.callId,
-          name: event.identity
-            ? `${event.identity.serverName}/${event.identity.toolName}`
-            : UNKNOWN_TOOL_NAME,
+          name: event.identity ? `${event.identity.serverName}/${event.identity.toolName}` : null,
           status: 'pending',
         });
         break;
@@ -419,7 +413,7 @@ export class ChatStore {
           this.#append({
             kind: 'tool',
             callId: event.callId,
-            name: UNKNOWN_TOOL_NAME,
+            name: null,
             status: event.status,
           });
         } else {
@@ -432,12 +426,12 @@ export class ChatStore {
         break;
       }
       case 'auth_required':
-        this.#append({ kind: 'notice', text: 'Агент потребує повторного входу.' });
+        this.#append({ kind: 'notice', text: (t) => t.turn.loginNeeded });
         break;
       case 'process_exit':
-        this.#append({ kind: 'notice', text: 'Процес агента завершився.' });
+        this.#append({ kind: 'notice', text: (t) => t.turn.processExited });
         if (this.#state.sessionId !== null) {
-          this.#end(this.#state.sessionId, PROMPT_SESSION_ENDED_ERROR);
+          this.#end(this.#state.sessionId, PROMPT_SESSION_ENDED);
         }
         break;
       // Thoughts, usage, quota and session titles are not part of the chat.

@@ -1,16 +1,12 @@
 import * as ToggleGroup from '@radix-ui/react-toggle-group';
 import { THEME_MODES, type ThemeMode } from '@tutor/contracts';
+import { useLanguage } from '../i18n/use-language';
 import { cn } from '../lib';
 import { useTheme } from '../theme/use-theme';
 
-const LABELS: Record<ThemeMode, string> = {
-  light: 'Світла',
-  dark: 'Темна',
-  system: 'Системна',
-};
-
 export function ThemeToggle({ className }: { className?: string }) {
   const { mode, setMode } = useTheme();
+  const { t } = useLanguage();
   return (
     <ToggleGroup.Root
       type="single"
@@ -19,7 +15,7 @@ export function ThemeToggle({ className }: { className?: string }) {
       onValueChange={(value) => {
         if (value) setMode(value as ThemeMode);
       }}
-      aria-label="Тема"
+      aria-label={t.theme.label}
       className={cn('inline-flex rounded-tt-lg bg-sunken p-pad-xs', className)}
     >
       {THEME_MODES.map((m) => (
@@ -32,7 +28,7 @@ export function ThemeToggle({ className }: { className?: string }) {
             'data-[state=on]:bg-surface data-[state=on]:text-fg data-[state=on]:shadow-outline',
           )}
         >
-          {LABELS[m]}
+          {t.theme.modes[m]}
         </ToggleGroup.Item>
       ))}
     </ToggleGroup.Root>

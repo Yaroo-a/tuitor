@@ -3,15 +3,19 @@
 // Will be replaced together with the temporary toolbar when the human designs the lesson screen
 // (QUESTIONS п.20, п.21).
 import type { AnswerCheckPayload, BoardHandle } from '@tutor/board';
-import { DEFAULT_HOTKEYS, type CourseConfig } from '@tutor/contracts';
-import type { TutorApi } from '../theme/bridge';
 import {
-  LESSON_CHECK_ERROR_MESSAGES,
-  extractIpcErrorCode,
+  DEFAULT_HOTKEYS,
+  ipcErrorCodeOf,
+  type CourseConfig,
+  type IpcErrorCode,
+} from '@tutor/contracts';
+import {
   formatLessonCheckError,
   formatLessonStartError,
   formatLessonStopError,
-} from './errors';
+} from '../i18n/errors';
+import type { Text } from '../i18n/messages';
+import type { TutorApi } from '../theme/bridge';
 
 export type LessonPhase = 'idle' | 'starting' | 'active' | 'stopping';
 
@@ -30,22 +34,18 @@ export interface LessonStoreOptions {
   /** Called when `lesson:start` succeeds so chat follows the new session. */
   readonly onSession?: (sessionId: string) => void;
   /** Called when `lesson:start` is refused, with main's error code if it has one. */
-  readonly onStartFailed?: (code: string | null) => void;
+  readonly onStartFailed?: (code: IpcErrorCode | null) => void;
   /** Called when `lesson:stop` is requested, before main starts ending the session. */
   readonly onStopping?: () => void;
   /** Called when `lesson:stop` failed and the lesson goes on. */
   readonly onStopFailed?: () => void;
   /** Called when the active lesson stops so chat retires the session and keeps queued items. */
   readonly onSessionEnded?: () => void;
-  /** Called to display a short safe Ukrainian notice line in the chat. */
-  readonly onNotice?: (text: string) => void;
+  /** Called to display a short safe notice line in the chat. */
+  readonly onNotice?: (text: Text) => void;
 }
 
-export const NO_COURSES_NOTICE =
-  'У конфігурації немає жодного курсу. Додай курс у конфіг, щоб почати урок.';
-export const CONFIG_LOAD_ERROR_NOTICE = 'Не вдалося завантажити конфігурацію.';
-export const LESSON_STOPPED_NOTICE = 'Урок зупинено.';
-export const VERDICT_DISPLAY_ERROR_NOTICE = 'Не вдалося показати вердикт на дошці.';
+const NO_COURSES: Text = (t) => t.lesson.noCourses;
 
 export class LessonStore {
   #state: LessonState = {
@@ -116,12 +116,12 @@ export class LessonStore {
       });
       if (courses.length === 0 && !this.#noCoursesNoticeShown) {
         this.#noCoursesNoticeShown = true;
-        this.#options.onNotice?.(NO_COURSES_NOTICE);
+        this.#options.onNotice?.(NO_COURSES);
       }
     } catch {
       if (mountToken !== this.#mountToken) return;
       this.#set({ courses: [], selectedCourseId: null, coursesLoaded: true });
-      this.#options.onNotice?.(CONFIG_LOAD_ERROR_NOTICE);
+      this.#options.onNotice?.((t) => t.lesson.configFailed);
     }
   }
 
@@ -136,7 +136,7 @@ export class LessonStore {
     if (this.#state.phase !== 'idle' || !this.#api) return Promise.resolve();
     const targetCourseId = courseId ?? this.#state.selectedCourseId;
     if (targetCourseId === null) {
-      this.#options.onNotice?.(NO_COURSES_NOTICE);
+      this.#options.onNotice?.(NO_COURSES);
       return Promise.resolve();
     }
 
@@ -163,7 +163,7 @@ export class LessonStore {
           sessionId: null,
           checkPending: false,
         });
-        this.#options.onStartFailed?.(extractIpcErrorCode(error));
+        this.#options.onStartFailed?.(ipcErrorCodeOf(error));
         this.#options.onNotice?.(formatLessonStartError(error));
       },
     );
@@ -190,11 +190,11 @@ export class LessonStore {
           checkPending: false,
         });
         this.#options.onSessionEnded?.();
-        this.#options.onNotice?.(LESSON_STOPPED_NOTICE);
+        this.#options.onNotice?.((t) => t.lesson.stopped);
       },
       (error: unknown) => {
         if (this.#isStale(mountToken, lessonToken)) return;
-        if (extractIpcErrorCode(error) === 'no_lesson') {
+        if (ipcErrorCodeOf(error) === 'no_lesson') {
           this.#lessonToken += 1;
           this.#set({
             phase: 'idle',
@@ -219,7 +219,7 @@ export class LessonStore {
   check(payload: AnswerCheckPayload, board: BoardHandle | null = this.#board): Promise<void> {
     const { phase, lessonId, checkPending } = this.#state;
     if (phase !== 'active' || lessonId === null) {
-      this.#options.onNotice?.(LESSON_CHECK_ERROR_MESSAGES.no_lesson);
+      this.#options.onNotice?.((t) => t.errors.check.no_lesson);
       return Promise.resolve();
     }
     if (!this.#api || checkPending) return Promise.resolve();
@@ -249,7 +249,7 @@ export class LessonStore {
             try {
               submittedBoard.showVerdict(response.verdict, payload.frameId);
             } catch {
-              this.#options.onNotice?.(VERDICT_DISPLAY_ERROR_NOTICE);
+              this.#options.onNotice?.((t) => t.lesson.verdictNotShown);
             }
           }
         },

@@ -1,19 +1,31 @@
 // Tutor prompts (LESSON-01). Prompt text lives in `packages/lesson/prompts/*.md`; this module only
 // loads and fills placeholders from lesson-template data. Nothing about the teaching method is
 // hardcoded here.
+//
+// Tutor language (LESSON-11, QUESTIONS п.37): one Ukrainian set of instructions for every language
+// plus an explicit directive in the tutor language itself. Two translated sets would drift apart in
+// rules that have nothing to do with language. The directive is the last thing in each prompt, after
+// all data, and `TutorPromptTexts` carries the language, so one lesson cannot mix two.
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MAX_MODEL_RELATIVE_TOLERANCE, MAX_MODEL_ZERO_TOLERANCE } from '@tutor/contracts';
+import {
+  Language as LanguageSchema,
+  MAX_MODEL_RELATIVE_TOLERANCE,
+  MAX_MODEL_ZERO_TOLERANCE,
+} from '@tutor/contracts';
 import type {
   BoardElementId,
   Confidence,
+  Language,
   LessonTemplate,
   LessonTemplateStage,
   MicroTaskId,
 } from '@tutor/contracts';
 
 export interface TutorPromptTexts {
+  /** Tutor language of the lesson: of every prompt built from these texts and of code verdicts. */
+  readonly language: Language;
   readonly system: string;
   readonly stage: string;
   readonly check: string;
@@ -38,6 +50,16 @@ export interface CheckPromptInput {
 /** Default directory containing shipped prompt markdown files. */
 export const DEFAULT_PROMPTS_DIR = fileURLToPath(new URL('../prompts/', import.meta.url));
 
+/** Tutor language when the caller names none. */
+export const DEFAULT_TUTOR_LANGUAGE: Language = 'uk';
+
+const LANGUAGE_VALUES: Readonly<
+  Record<Language, { readonly tutorLanguage: string; readonly languageDirective: string }>
+> = {
+  uk: { tutorLanguage: 'українська', languageDirective: 'Відповідай українською мовою.' },
+  en: { tutorLanguage: 'англійська', languageDirective: 'Always reply in English.' },
+};
+
 const CONFIDENCE_LABELS: Readonly<Record<Confidence, string>> = {
   confident: 'впевнено',
   unsure: 'не дуже',
@@ -47,16 +69,27 @@ const CONFIDENCE_LABELS: Readonly<Record<Confidence, string>> = {
 const DEFAULT_RUBRIC_TEXT =
   'Не задана; оціни правильність, повноту й логіку міркувань за умовою задачі.';
 
-/** Loads prompt files. `promptsDir` comes from config; defaults to the package `prompts/` folder. */
+/**
+ * Loads prompt files. `promptsDir` comes from config; defaults to the package `prompts/` folder.
+ * `language` is the tutor language at the start of the lesson; the result is frozen, so a later
+ * change of the setting reaches only the next lesson.
+ */
 export async function loadTutorPrompts(
   promptsDir: string = DEFAULT_PROMPTS_DIR,
+  language: Language = DEFAULT_TUTOR_LANGUAGE,
 ): Promise<TutorPromptTexts> {
+  const lessonLanguage = LanguageSchema.parse(language);
   const [system, stage, check] = await Promise.all([
     readFile(path.join(promptsDir, 'tutor-system.md'), 'utf8'),
     readFile(path.join(promptsDir, 'stage.md'), 'utf8'),
     readFile(path.join(promptsDir, 'check.md'), 'utf8'),
   ]);
-  return { system: toLf(system), stage: toLf(stage), check: toLf(check) };
+  return Object.freeze({
+    language: lessonLanguage,
+    system: toLf(system),
+    stage: toLf(stage),
+    check: toLf(check),
+  });
 }
 
 /** A Windows checkout may have CRLF files; the model must get the same prompt on every OS. */
@@ -83,22 +116,28 @@ export function renderPromptText(text: string, values: Readonly<Record<string, s
     .trim();
 }
 
+/** Untrusted one-line data (topic, course title): it must not open a prompt section of its own. */
+function toOneLine(text: string): string {
+  return text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+}
+
 export function buildSystemPrompt(
   texts: TutorPromptTexts,
   template: LessonTemplate,
   context: LessonPromptContext,
 ): string {
-  const extra = (context.extraContext ?? []).map((line) => `- ${line}`).join('\n');
+  const extra = (context.extraContext ?? []).map((line) => `- ${toOneLine(line)}`).join('\n');
   return renderPromptText(texts.system, {
     templateId: template.id,
     templateName: template.name,
     templateDescription: template.description,
     mode: template.mode,
-    topic: context.topic,
+    topic: toOneLine(context.topic),
     lessonContext: extra,
     stageList: template.stages.map((s) => `${s.id} («${s.title}»)`).join(' → '),
     maxRelativeTolerancePercent: String(MAX_MODEL_RELATIVE_TOLERANCE * 100),
     maxZeroTolerance: String(MAX_MODEL_ZERO_TOLERANCE),
+    ...LANGUAGE_VALUES[texts.language],
   });
 }
 
@@ -140,6 +179,7 @@ export function buildStagePrompt(
       : '',
     actions,
     questionMoments: moments,
+    ...LANGUAGE_VALUES[texts.language],
   });
 }
 
@@ -159,5 +199,6 @@ export function buildCheckPrompt(texts: TutorPromptTexts, input: CheckPromptInpu
     taskPrompt: input.taskPrompt,
     rubric,
     confidence: confidenceText,
+    ...LANGUAGE_VALUES[texts.language],
   });
 }

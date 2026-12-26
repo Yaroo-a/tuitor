@@ -186,6 +186,7 @@ export interface LessonRunnerState {
 export interface LessonRunnerOptions {
   readonly session: AgentSession;
   readonly template: LessonTemplate;
+  /** Also fixes the tutor language of the lesson, for code verdicts too. */
   readonly prompts: TutorPromptTexts;
   readonly context: LessonPromptContext;
   /** Name under which our MCP server is registered in the session (from app config). */
@@ -762,6 +763,7 @@ export class LessonRunner {
     const result = checkAnswer(fullTask, validatedAnswer, {
       frameId: answerFrame.frameId,
       hintLevel,
+      language: this.#opts.prompts.language,
     });
     this.#submittedTaskIds.add(fullTask.id);
     if (result.kind === 'needs_model') {

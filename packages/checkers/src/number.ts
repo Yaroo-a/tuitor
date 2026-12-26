@@ -15,10 +15,12 @@
 //   A trailing unit when no unit is expected yields `unexpected_unit`.
 // - Non-finite values (`NaN`, `Infinity`, `∞`), empty strings, and invalid formats yield `wrong`
 //   in `checkNumberInput`. `checkNumber` validates `AnswerValue` with zod at the boundary.
-// - Contract gap note: `VerdictComment` has no `code`/`params` fields, so comments use short
-//   Ukrainian text without leaking the expected answer.
+// - Parsing is the same in every tutor language: the language changes only the verdict text
+//   (`messages.ts`), so `1,5` and `1.5` are equal and `1,500` stays ambiguous everywhere.
 import { AnswerValue } from '@tutor/contracts';
 import type { Verdict } from '@tutor/contracts';
+import { verdictMessages } from './messages.js';
+import type { VerdictMessage } from './messages.js';
 import {
   DEFAULT_ABSOLUTE_TOLERANCE,
   DEFAULT_RELATIVE_TOLERANCE,
@@ -224,107 +226,38 @@ export function evaluateNumber(
   const explicitTolerance = 'tolerance' in parsedTask ? parsedTask.tolerance : undefined;
   const { tolerance } = resolveNumberTolerance(expected, explicitTolerance, options);
 
-  if (isWithinTolerance(value, expected, tolerance)) {
-    return buildCodeVerdict({
-      task: parsedTask,
-      status: 'correct',
-      summary: 'Правильна числова відповідь.',
-      frameId: options?.frameId,
-      hintLevel: options?.hintLevel,
-    });
-  }
-
+  const messages = verdictMessages(options?.language);
+  const correct = isWithinTolerance(value, expected, tolerance);
   return buildCodeVerdict({
     task: parsedTask,
-    status: 'wrong',
-    summary: 'Число не збігається з очікуваним.',
-    comments: [{ text: 'Значення виходить за межі допустимої похибки.' }],
-    frameId: options?.frameId,
-    hintLevel: options?.hintLevel,
+    status: correct ? 'correct' : 'wrong',
+    message: correct ? messages.numberCorrect : messages.numberWrong,
+    options,
   });
 }
 
-function verdictForParseFailure(
-  task: NumberTask,
+function parseFailureMessage(
   failure: Extract<NumberParseResult, { ok: false }>,
   options?: CheckOptions,
-): Verdict {
+): VerdictMessage {
+  const messages = verdictMessages(options?.language);
+  const actual = (failure.actualUnit ?? '').slice(0, MAX_ECHOED_UNIT_LENGTH);
   switch (failure.reason) {
     case 'empty':
-      return buildCodeVerdict({
-        task,
-        status: 'wrong',
-        summary: 'Порожня відповідь.',
-        comments: [{ text: 'Введіть числове значення.' }],
-        frameId: options?.frameId,
-        hintLevel: options?.hintLevel,
-      });
+      return messages.numberEmpty;
     case 'non_finite':
-      return buildCodeVerdict({
-        task,
-        status: 'wrong',
-        summary: 'Некоректне числове значення.',
-        comments: [{ text: 'Відповідь має бути скінченним числом (не NaN і не нескінченність).' }],
-        frameId: options?.frameId,
-        hintLevel: options?.hintLevel,
-      });
+      return messages.numberNonFinite;
     case 'ambiguous_separator':
-      return buildCodeVerdict({
-        task,
-        status: 'wrong',
-        summary: 'Неоднозначний роздільник у числі.',
-        comments: [
-          {
-            text: 'Запишіть число без коми чи крапки як роздільника тисяч (для тисяч використовуйте пробіл або пишіть цифри разом).',
-          },
-        ],
-        frameId: options?.frameId,
-        hintLevel: options?.hintLevel,
-      });
-    case 'unit_mismatch': {
-      const actual = (failure.actualUnit ?? '').slice(0, MAX_ECHOED_UNIT_LENGTH);
-      const expected = (failure.expectedUnit ?? '').slice(0, MAX_ECHOED_UNIT_LENGTH);
-      return buildCodeVerdict({
-        task,
-        status: 'wrong',
-        summary: 'Невідповідні одиниці вимірювання.',
-        comments: [
-          {
-            text: `Отримано «${actual}», очікується «${expected}» (без конвертації).`,
-          },
-        ],
-        frameId: options?.frameId,
-        hintLevel: options?.hintLevel,
-      });
-    }
-    case 'unexpected_unit': {
-      const actual = (failure.actualUnit ?? '').slice(0, MAX_ECHOED_UNIT_LENGTH);
-      return buildCodeVerdict({
-        task,
-        status: 'wrong',
-        summary: 'Зайві одиниці вимірювання.',
-        comments: [
-          {
-            text: `Отримано «${actual}», але ця задача очікує число без одиниць вимірювання.`,
-          },
-        ],
-        frameId: options?.frameId,
-        hintLevel: options?.hintLevel,
-      });
-    }
+      return messages.numberAmbiguousSeparator;
+    case 'unit_mismatch':
+      return messages.numberUnitMismatch(
+        actual,
+        (failure.expectedUnit ?? '').slice(0, MAX_ECHOED_UNIT_LENGTH),
+      );
+    case 'unexpected_unit':
+      return messages.numberUnexpectedUnit(actual);
     case 'invalid_format':
-      return buildCodeVerdict({
-        task,
-        status: 'wrong',
-        summary: 'Не вдалося розпізнати число.',
-        comments: [
-          {
-            text: 'Перевірте формат числа (десяткова кома або крапка, пробіл між розрядами, знак «−»).',
-          },
-        ],
-        frameId: options?.frameId,
-        hintLevel: options?.hintLevel,
-      });
+      return messages.numberInvalidFormat;
   }
 }
 
@@ -358,7 +291,12 @@ export function checkNumberInput(
   const parsedTask = parseNumberTask(task);
   const parsed = parseNumberInput(rawInput, parsedTask.unit);
   if (!parsed.ok) {
-    return verdictForParseFailure(parsedTask, parsed, options);
+    return buildCodeVerdict({
+      task: parsedTask,
+      status: 'wrong',
+      message: parseFailureMessage(parsed, options),
+      options,
+    });
   }
   return evaluateNumber(parsedTask, parsed.value, options);
 }

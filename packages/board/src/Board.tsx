@@ -7,7 +7,7 @@ import './board.css';
 import { CaptureUpdateAction, Excalidraw, MainMenu } from '@excalidraw/excalidraw';
 import type { AppState, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import type { Verdict } from '@tutor/contracts';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AnswerFramesOverlay,
   type AnswerStatus,
@@ -18,7 +18,7 @@ import {
   type ViewportTransform,
 } from './answer';
 import { createBoardApi, type ExtendedBoardApi } from './api';
-import { BoardController } from './controller';
+import { BoardController, type BoardSave } from './controller';
 import { INITIAL_BOARD_DATA } from './initial-data';
 import { measureInsets } from './panel-inset';
 import { installPenAddon, type PenAddon } from './pen/addon';
@@ -61,6 +61,25 @@ export interface BoardHandle {
   showVerdict: (verdict: Verdict, frameId?: string) => string;
   /** Remove any verdict overlay displayed for an answer frame. */
   clearVerdict: (frameId: string) => boolean;
+  /**
+   * The whole board as versioned JSON text. The package writes no files and has no save timer:
+   * write `json`, then call `markSaved(revision)`. Throws `BoardSaveError('not_ready')` until
+   * Excalidraw has started, while a restore is pending and after `<Board>` was unmounted: make
+   * the last save before that, or in the `useLayoutEffect` cleanup of a parent.
+   */
+  serialize: () => BoardSave;
+  /**
+   * Replace the board with a save (JSON text or parsed value); may be called right from
+   * `onReady`. Await it before sending tutor commands. Rejects with a typed `BoardSaveError`
+   * and an unchanged board if the save cannot be used: keep that file, do not save over it.
+   */
+  restore: (saved: unknown) => Promise<void>;
+  /** Whether anything differs from the last restored or saved state; `false` once unmounted. */
+  hasUnsavedChanges: () => boolean;
+  /** Tell the board that the save with this revision is written. */
+  markSaved: (revision: number) => void;
+  /** Called on every change worth saving, also while a stroke is drawn: debounce in the host. */
+  subscribeChanges: (listener: () => void) => () => void;
 }
 
 export interface BoardProps {
@@ -206,6 +225,13 @@ export function Board({
     return installWheelForwarder(container);
   }, []);
 
+  // A layout effect: its cleanup runs before Excalidraw drops its scene and before any `useEffect`
+  // cleanup of the host, which would otherwise save an empty board.
+  useLayoutEffect(() => {
+    controller.current?.attach();
+    return () => controller.current?.detach();
+  }, []);
+
   useEffect(() => {
     if (!excalidraw) return;
     const pen = installPenAddon(excalidraw);
@@ -257,6 +283,11 @@ export function Board({
         setCanvasBackground,
         showVerdict,
         clearVerdict,
+        serialize: () => c.serialize(),
+        restore: (saved) => c.restore(saved),
+        hasUnsavedChanges: () => c.hasUnsavedChanges(),
+        markSaved: (revision) => c.markSaved(revision),
+        subscribeChanges: (listener) => c.subscribeChanges(listener),
       };
       setActiveController(c);
       const st = excalidraw.getAppState();
@@ -329,11 +360,14 @@ export function Board({
   }, [excalidraw]);
 
   const onChange = (_: unknown, appState: AppState) => {
+    // A restored scene is written here, and this hook runs again for it.
+    if (controller.current?.flushPendingRestore()) return;
     controller.current?.guard();
     controller.current?.deselectTutor(appState);
     controller.current?.notifyIfAnswerMarksChanged();
     controller.current?.flushPendingScroll(appState);
     controller.current?.syncInsets(appState);
+    controller.current?.trackChanges();
     setViewport((prev) =>
       prev.scrollX === appState.scrollX &&
       prev.scrollY === appState.scrollY &&

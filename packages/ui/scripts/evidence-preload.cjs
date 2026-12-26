@@ -7,6 +7,7 @@ const title = decodeURIComponent(globalThis.location?.hash.slice(1) ?? '') || 'Ð
 const listeners = [];
 const config = {
   theme: 'light',
+  effectiveLanguages: { app: 'uk', tutor: 'uk' },
   provider: 'antigravity',
   hotkeys: { check: 'CommandOrControl+Enter' },
   courses:

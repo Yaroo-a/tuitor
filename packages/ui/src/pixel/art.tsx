@@ -1,5 +1,6 @@
 import { petManifest, type PetStage, type PetState } from '@tutor/pet';
 import { useMemo, type CSSProperties, type ReactNode } from 'react';
+import { useLanguage } from '../i18n/use-language';
 import { cn } from '../lib';
 import { meadow, soilStrip, type Landscape } from './landscape';
 import { useArtPixel, useCompact } from './pixel-scale';
@@ -31,11 +32,12 @@ export interface PetStillProps {
 
 /** One standing frame of the pet, without motion (the living pet is PET-02). */
 export function PetStill({ stage, state = 'idle', px }: PetStillProps) {
+  const { t } = useLanguage();
   const { url, frameWidth, frameHeight, durationsMs } = petManifest.stages[stage][state];
   return (
     <div
       role="img"
-      aria-label="Слоненя"
+      aria-label={t.pet.calf}
       className="tt-pet"
       style={{
         right: `calc(50% - ${(frameWidth * px) / 2}px)`,

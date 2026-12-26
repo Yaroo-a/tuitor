@@ -43,6 +43,13 @@ describe('curve rendering via buildTutorScene', () => {
     expect(xLab).toMatchObject({ type: 'text', text: 'Q' });
     expect(line).toMatchObject({ type: 'line', locked: true, customData: { part: 'curve' } });
     expect(seriesLab).toMatchObject({ type: 'text', text: 'D' });
+    // The same size as after a shift animation, so a rebuilt layer equals the animated one.
+    const { points, width, height } = line as unknown as {
+      points: [number, number][];
+      width: number;
+      height: number;
+    };
+    expect([width, height]).toEqual(points.at(-1));
 
     const frameChildren = (frame as unknown as { children: string[] }).children;
     for (const sk of scene.skeletons) {

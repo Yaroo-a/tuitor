@@ -52,15 +52,10 @@ export function validCachedPoints(
   from: number,
   to: number,
 ): SeriesPoint[] | undefined {
+  if (from > to) return undefined;
   const parsed = Points.safeParse(json);
-  if (!parsed.success || parsed.data.length === 0) return undefined;
-  const seen = new Set<number>();
-  for (const point of parsed.data) {
-    const year = Number(point.period);
-    if (year < from || year > to || seen.has(year)) return undefined;
-    if (point.value !== null && !Number.isFinite(point.value)) return undefined;
-    seen.add(year);
-  }
+  if (!parsed.success || parsed.data.length !== to - from + 1) return undefined;
+  if (!parsed.data.every((point, i) => point.period === String(from + i))) return undefined;
   return parsed.data;
 }
 

@@ -1,0 +1,428 @@
+{
+  "format": "tutor-board",
+  "version": 1,
+  "tutor": {
+    "elements": [
+      {
+        "id": "t1",
+        "author": "tutor",
+        "parentId": null,
+        "primitive": {
+          "frame": "Крок 1"
+        }
+      },
+      {
+        "id": "t2",
+        "author": "tutor",
+        "parentId": "t1",
+        "primitive": {
+          "text": "P = a - bQ",
+          "latex": true
+        }
+      },
+      {
+        "id": "t3",
+        "author": "tutor",
+        "parentId": "t1",
+        "primitive": {
+          "curve": "demand",
+          "shift": {
+            "from": 0,
+            "to": 20
+          }
+        }
+      },
+      {
+        "id": "t4",
+        "author": "tutor",
+        "parentId": "t1",
+        "primitive": {
+          "answer": "mt-1",
+          "check": "number",
+          "unit": "%"
+        }
+      },
+      {
+        "id": "t5",
+        "author": "tutor",
+        "parentId": null,
+        "primitive": {
+          "frame": "Крок 2"
+        }
+      },
+      {
+        "id": "t6",
+        "author": "tutor",
+        "parentId": "t5",
+        "primitive": {
+          "text": "Поясни, чому."
+        }
+      },
+      {
+        "id": "t7",
+        "author": "tutor",
+        "parentId": "t5",
+        "primitive": {
+          "answer": "mt-3",
+          "check": "freehand"
+        }
+      }
+    ],
+    "seq": 7,
+    "layoutWidth": 1200
+  },
+  "student": {
+    "elements": [
+      {
+        "id": "ink-behind",
+        "x": -500,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "angle": 0,
+        "strokeColor": "#2B568F",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "roundness": null,
+        "seed": 7,
+        "isDeleted": false,
+        "locked": false,
+        "groupIds": [],
+        "frameId": null,
+        "boundElements": null,
+        "link": null,
+        "type": "freedraw",
+        "points": [
+          [0, 0],
+          [4.25, 3.3333333],
+          [10, 10]
+        ],
+        "pressures": [0.12, 0.5512345, 0.98],
+        "simulatePressure": false,
+        "lastCommittedPoint": null
+      },
+      {
+        "id": "ink-free",
+        "x": -300,
+        "y": -300,
+        "width": 10,
+        "height": 10,
+        "angle": 0,
+        "strokeColor": "#2B568F",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "roundness": null,
+        "seed": 7,
+        "isDeleted": false,
+        "locked": false,
+        "groupIds": ["g1", "g0"],
+        "frameId": null,
+        "boundElements": null,
+        "link": null,
+        "type": "freedraw",
+        "points": [
+          [0, 0],
+          [4.25, 3.3333333],
+          [10, 10]
+        ],
+        "pressures": [0.12, 0.5512345, 0.98],
+        "simulatePressure": false,
+        "lastCommittedPoint": null
+      },
+      {
+        "id": "ink-grouped",
+        "x": -280,
+        "y": -300,
+        "width": 10,
+        "height": 10,
+        "angle": 0,
+        "strokeColor": "#2B568F",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "roundness": null,
+        "seed": 7,
+        "isDeleted": false,
+        "locked": false,
+        "groupIds": ["g1", "g0"],
+        "frameId": null,
+        "boundElements": null,
+        "link": null,
+        "type": "freedraw",
+        "points": [
+          [0, 0],
+          [4.25, 3.3333333],
+          [10, 10]
+        ],
+        "pressures": [0.12, 0.5512345, 0.98],
+        "simulatePressure": false,
+        "lastCommittedPoint": null
+      },
+      {
+        "id": "ink-old-question",
+        "x": 678,
+        "y": 557,
+        "width": 10,
+        "height": 10,
+        "angle": 0,
+        "strokeColor": "#2B568F",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "roundness": null,
+        "seed": 7,
+        "isDeleted": false,
+        "locked": false,
+        "groupIds": [],
+        "frameId": "t7",
+        "boundElements": null,
+        "link": null,
+        "type": "freedraw",
+        "points": [
+          [0, 0],
+          [4.25, 3.3333333],
+          [10, 10]
+        ],
+        "pressures": [0.12, 0.5512345, 0.98],
+        "simulatePressure": false,
+        "lastCommittedPoint": null
+      },
+      {
+        "id": "ink-answer",
+        "x": 708,
+        "y": 557,
+        "width": 10,
+        "height": 10,
+        "angle": 0,
+        "strokeColor": "#2B568F",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "roundness": null,
+        "seed": 7,
+        "isDeleted": false,
+        "locked": false,
+        "groupIds": [],
+        "frameId": "t7",
+        "boundElements": null,
+        "link": null,
+        "type": "freedraw",
+        "points": [
+          [0, 0],
+          [4.25, 3.3333333],
+          [10, 10]
+        ],
+        "pressures": [0.12, 0.5512345, 0.98],
+        "simulatePressure": false,
+        "lastCommittedPoint": null
+      },
+      {
+        "id": "box",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "angle": 0,
+        "strokeColor": "#2B568F",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "roundness": null,
+        "seed": 7,
+        "isDeleted": false,
+        "locked": false,
+        "groupIds": [],
+        "frameId": null,
+        "boundElements": [
+          {
+            "id": "label",
+            "type": "text"
+          }
+        ],
+        "link": null,
+        "type": "rectangle"
+      },
+      {
+        "id": "label",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "angle": 0,
+        "strokeColor": "#2B568F",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "roundness": null,
+        "seed": 7,
+        "isDeleted": false,
+        "locked": false,
+        "groupIds": [],
+        "frameId": null,
+        "boundElements": null,
+        "link": null,
+        "type": "text",
+        "text": "бо попит",
+        "originalText": "бо попит",
+        "fontSize": 20,
+        "fontFamily": 5,
+        "textAlign": "left",
+        "verticalAlign": "top",
+        "containerId": "box",
+        "autoResize": true,
+        "lineHeight": 1.25
+      },
+      {
+        "id": "photo",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "angle": 0,
+        "strokeColor": "#2B568F",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "roundness": null,
+        "seed": 7,
+        "isDeleted": false,
+        "locked": false,
+        "groupIds": [],
+        "frameId": null,
+        "boundElements": null,
+        "link": null,
+        "type": "image",
+        "fileId": "file-photo",
+        "status": "saved",
+        "scale": [1, 1],
+        "crop": null
+      },
+      {
+        "id": "my-frame",
+        "x": 0,
+        "y": 0,
+        "width": 10,
+        "height": 10,
+        "angle": 0,
+        "strokeColor": "#2B568F",
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": 2,
+        "strokeStyle": "solid",
+        "roughness": 1,
+        "opacity": 100,
+        "roundness": null,
+        "seed": 7,
+        "isDeleted": false,
+        "locked": false,
+        "groupIds": [],
+        "frameId": null,
+        "boundElements": null,
+        "link": null,
+        "name": null,
+        "type": "frame"
+      }
+    ],
+    "files": [
+      {
+        "id": "file-photo",
+        "mimeType": "image/png",
+        "dataURL": "data:image/png;base64,iVBORw0KGgo=",
+        "created": 1700000000000
+      }
+    ]
+  },
+  "order": [
+    1,
+    "t7",
+    "t6",
+    "t5",
+    "t4",
+    "t3-title",
+    "t3-axes",
+    "t3-yhead",
+    "t3-xhead",
+    "t3-ylab",
+    "t3-xlab",
+    "t3-series-d",
+    "t3-label-d",
+    "t2",
+    "t1",
+    8
+  ],
+  "answers": [
+    {
+      "frameId": "t4",
+      "confidence": "unsure",
+      "value": null,
+      "rawNumber": "1,2,3",
+      "sent": false
+    },
+    {
+      "frameId": "t7",
+      "confidence": "guessing",
+      "value": null,
+      "sent": false,
+      "excluded": ["ink-old-question"]
+    }
+  ],
+  "activeAnswer": "t4",
+  "verdicts": [
+    {
+      "frameId": "t4",
+      "verdict": {
+        "taskId": "mt-1",
+        "frameId": "t4",
+        "status": "wrong",
+        "summary": "Перевір напрямок зсуву.",
+        "comments": [],
+        "checkedBy": "model"
+      },
+      "stale": true
+    },
+    {
+      "frameId": "t7",
+      "verdict": {
+        "taskId": "mt-3",
+        "frameId": "t7",
+        "status": "wrong",
+        "summary": "Перевір напрямок зсуву.",
+        "comments": [],
+        "checkedBy": "model"
+      },
+      "stale": false
+    }
+  ],
+  "view": {
+    "scrollX": -123.5,
+    "scrollY": 88.25,
+    "zoom": 0.75,
+    "background": "#f8f9fa"
+  }
+}

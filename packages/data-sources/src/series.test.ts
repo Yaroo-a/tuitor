@@ -472,6 +472,32 @@ describe('cache', () => {
     ['wrong shape', JSON.stringify([{ year: 2019, value: 1 }])],
     ['empty array', JSON.stringify([])],
     ['year outside range', JSON.stringify([{ period: '2018', value: 1 }])],
+    ['short row', JSON.stringify([{ period: '2020', value: 1 }])],
+    [
+      'only the first years',
+      JSON.stringify([
+        { period: '2019', value: 1 },
+        { period: '2020', value: 1 },
+      ]),
+    ],
+    [
+      'gap in years',
+      JSON.stringify(
+        [2019, 2020, 2021, 2023, 2024, 2025, 2026].map((year) => ({
+          period: String(year),
+          value: 1,
+        })),
+      ),
+    ],
+    [
+      'unordered years',
+      JSON.stringify(
+        [2020, 2019, 2021, 2022, 2023, 2024, 2025].map((year) => ({
+          period: String(year),
+          value: 1,
+        })),
+      ),
+    ],
     [
       'duplicate years',
       JSON.stringify([
@@ -479,7 +505,21 @@ describe('cache', () => {
         { period: '2020', value: 2 },
       ]),
     ],
-    ['non-finite value', '[{"period":"2020","value":1e309}]'],
+    [
+      'duplicate year in full-length row',
+      JSON.stringify(
+        [2019, 2020, 2020, 2021, 2022, 2023, 2024].map((year) => ({
+          period: String(year),
+          value: 1,
+        })),
+      ),
+    ],
+    [
+      'non-finite value',
+      `[${[2019, 2020, 2021, 2022, 2023, 2024, 2025]
+        .map((year) => `{"period":"${year}","value":${year === 2020 ? '1e309' : 1}}`)
+        .join(',')}]`,
+    ],
   ])('refetches when a cached row has %s', async (_name, pointsJson) => {
     const opened = openDatabase({ path: ':memory:' });
     try {
@@ -508,6 +548,48 @@ describe('cache', () => {
       expect(series.stale).toBe(false);
       expect(series.points).toHaveLength(7);
       expect(series.points[5]).toEqual({ period: '2024', value: 6.50198464669254 });
+      const stored = opened.db.prepare('SELECT points_json FROM series_cache').get() as {
+        points_json: string;
+      };
+      expect((JSON.parse(stored.points_json) as { period: string }[]).map((p) => p.period)).toEqual(
+        ['2019', '2020', '2021', '2022', '2023', '2024', '2025'],
+      );
+    } finally {
+      opened.db.close();
+    }
+  });
+
+  it('serves a full valid cached row (including null gaps) without a network request', async () => {
+    const opened = openDatabase({ path: ':memory:' });
+    try {
+      const points = [2019, 2020, 2021, 2022, 2023, 2024, 2025].map((year) => ({
+        period: String(year),
+        value: year === 2022 ? null : year - 2018,
+      }));
+      opened.db
+        .prepare(
+          `INSERT INTO series_cache
+             (source, series_code, country, year_from, year_to, unit, attribution, points_json,
+              fetched_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          'worldbank',
+          'FP.CPI.TOTL.ZG',
+          'UA',
+          2019,
+          2025,
+          '% per year',
+          'World Bank, FP.CPI.TOTL.ZG',
+          JSON.stringify(points),
+          NOW.toISOString(),
+          new Date(NOW.getTime() + DAY).toISOString(),
+        );
+      const { data, http } = setup(offline, { store: new SqliteSeriesStore(opened.db) });
+      const series = await data.getSeries(inflation);
+      expect(http.calls).toHaveLength(0);
+      expect(series.stale).toBe(false);
+      expect(series.points).toEqual(points);
     } finally {
       opened.db.close();
     }

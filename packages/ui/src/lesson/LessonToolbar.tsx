@@ -2,6 +2,7 @@
 // (QUESTIONS п.20, п.21). UI-03 replaces them.
 import { useId, useSyncExternalStore } from 'react';
 import { Button } from '../components/button';
+import { useLanguage } from '../i18n/use-language';
 import type { LessonStore } from './lesson-store';
 
 export interface LessonToolbarProps {
@@ -9,6 +10,7 @@ export interface LessonToolbarProps {
 }
 
 export function LessonToolbar({ store }: LessonToolbarProps) {
+  const { t } = useLanguage();
   const state = useSyncExternalStore(store.subscribe, store.getState);
   const selectId = useId();
   const { phase, courses, selectedCourseId } = state;
@@ -18,7 +20,7 @@ export function LessonToolbar({ store }: LessonToolbarProps) {
       {courses.length > 1 && (
         <div className="flex min-w-0 items-center">
           <label htmlFor={selectId} className="sr-only">
-            Курс
+            {t.lesson.course}
           </label>
           <select
             id={selectId}
@@ -44,10 +46,10 @@ export function LessonToolbar({ store }: LessonToolbarProps) {
         disabled={phase !== 'idle' || selectedCourseId === null}
         onClick={() => void store.start()}
       >
-        Почати урок
+        {t.lesson.start}
       </Button>
       <Button disabled={phase !== 'active'} onClick={() => void store.stop()}>
-        Стоп
+        {t.lesson.stop}
       </Button>
     </div>
   );

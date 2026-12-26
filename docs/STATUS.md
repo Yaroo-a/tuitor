@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **72 / 145**
+Готово: **72 / 146**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -88,6 +88,7 @@
 | BOARD-12 | Board persistence | board-engine | M2 | S | BOARD-01 | review | tuitor#55 |
 | BOARD-19 | Answer frame title in both languages | board-engine | M2 | S | UI-21 | todo |  |
 | BOARD-18 | Student pen colour | board-engine | M2 | S | CONTRACT-17 | todo |  |
+| BOARD-20 | Tools stay selected | board-engine | M1 | S | BOARD-15 | todo |  |
 | AGENT-06 | MCP tools (M2): board rest + materials | agent-bridge | M2 | M | AGENT-03, BOARD-08, BOARD-09, BOARD-10, BOARD-11, STORE-02 | todo |  |
 | AGENT-07 | Context economy | agent-bridge | M2 | M | AGENT-01, LESSON-02 | todo |  |
 | AGENT-08 | Usage, limits, resume, Codex | agent-bridge | M2 | M | AGENT-02, BOARD-12, LESSON-04 | todo |  |
@@ -114,7 +115,7 @@
 | UI-06 | Materials & lesson history | ui-pet | M2 | M | UI-16, STORE-02, LESSON-04 | todo |  |
 | UI-15 | App shell and navigation | ui-pet | M2 | M | UI-14 | done | tuitor#33 |
 | UI-20 | Design foundation | ui-pet | M2 | M | UI-15 | done | tuitor#39 |
-| UI-21 | Interface in Ukrainian and English | ui-pet | M2 | M | UI-20, CONTRACT-15 | review | tuitor#56, чекає QA-06 |
+| UI-21 | Interface in Ukrainian and English | ui-pet | M2 | M | UI-20, CONTRACT-15 | in-progress | tuitor#56, перемикач мови |
 | UI-22 | Landscape and course cards | ui-pet | M2 | M | UI-20, CONTRACT-17 | todo |  |
 | UI-23 | Experience bar and rules | ui-pet | M2 | S | UI-22, LEARN-08 | todo |  |
 | UI-16 | Course page | ui-pet | M2 | S | UI-04, SHELL-16 | todo |  |

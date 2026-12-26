@@ -583,6 +583,11 @@ Main атомарно пише дошку уроку в `lessons/` і трима
 Серіалізація/відновлення дошки уроку (обидва шари) у `lessons/`.
 - [ ] перезапуск застосунку відновлює дошку ідентично (снапшот-тест)
 
+**BOARD-18 · Student pen colour** — board-engine · M2 · S · CONTRACT-17
+Колір пера студента з налаштування `penColor`: значення для світлої й темної теми, зміна діє одразу для нових штрихів.
+- [ ] кожен колір читається в обох темах і не плутається з кольором тютора чи вердикту
+- [ ] уже намальовані штрихи не перефарбовуються
+
 **AGENT-06 · MCP tools (M2): board rest + materials** — agent-bridge · M2 · M · AGENT-03, BOARD-08..11, STORE-02
 `board_add_series`, `board_add_slide`, `board_add_image`, `board_add_diagram`, `board_annotate`, `search_materials` (FTS), `read_material` (текст, обмеження в межах бібліотеки), `get_slide_image` (лише на запит).
 - [ ] `read_material` не читає за межами `libraryPath` (тест)
@@ -629,6 +634,7 @@ pdf.js витяг тексту по сторінках; .pptx → PDF через
 - [ ] повторний синк на моку не качає нічого
 - [ ] Moodle URL і курси лише з конфігу
 - [ ] нове визначається за `timemodified` і розміром; `signal` перевіряється після кожного очікування і перед записом
+- [ ] під час синку джерело передає поступ `progress` через `CourseService`; за потреби зміну в main робить architect
 
 **INGEST-04 · Moodle assignments & exam dates** — data-ingest · M2 · S · INGEST-03
 Завдання → `assignments/`, дедлайни і дати іспитів → таблиця `deadlines`.

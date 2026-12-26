@@ -203,6 +203,10 @@ function mount() {
 }
 type Mounted = ReturnType<typeof mount>;
 
+const failing = () => {
+  throw new Error('Excalidraw failed');
+};
+
 const verdict = (frameId: string, taskId: string): Verdict => ({
   taskId,
   frameId,
@@ -321,6 +325,9 @@ describe('board save and restore', () => {
     }
     expect(after.controller.scene().frames).toEqual(before.controller.scene().frames);
     expect(after.controller.layoutWidth()).toBe(before.controller.layoutWidth());
+    // Rough.js draws from the seed: the same one is the same picture.
+    const seeds = (b: Mounted) => b.controller.tutorElements().map((e) => [e.id, e.seed]);
+    expect(seeds(after)).toEqual(seeds(before));
   });
 
   it('restores answers, verdicts, the active frame and what belongs to the answer', async () => {
@@ -432,12 +439,37 @@ describe('board save and restore', () => {
     const { ids, controller: c } = before;
     c.submitCheck(ids.free, () => new Promise(() => {}));
     expect(c.canSubmitAnswer(ids.free)).toBe(false);
+    const save = parseSavedBoard(toDisk(before));
+    // Submitted, but the verdict will never come: not "sent" in the file.
+    expect(save.answers.find((a) => a.frameId === ids.free)?.sent).toBe(false);
     const after = await reopened(toDisk(before));
     expect(after.controller.canSubmitAnswer(ids.free)).toBe(true);
     const onCheck = vi.fn();
     expect(after.controller.submitCheck(undefined, onCheck)).toBe(true);
     expect(onCheck).toHaveBeenCalledWith(expect.objectContaining({ frameId: ids.free }));
     after.controller.dispose();
+  });
+
+  it('a submitted answer stays submitted', async () => {
+    const before = await lesson();
+    const { ids, controller: c } = before;
+    c.submitCheck(ids.free, () => Promise.resolve());
+    await vi.waitFor(() => {
+      const save = parseSavedBoard(toDisk(before));
+      expect(save.answers.find((a) => a.frameId === ids.free)?.sent).toBe(true);
+    });
+    const after = await reopened(toDisk(before));
+    expect(after.controller.answerStatus(ids.free)).toEqual(c.answerStatus(ids.free));
+    c.dispose();
+  });
+
+  it('forgets erased ink of an earlier question', async () => {
+    const b = await lesson();
+    const excluded = () =>
+      parseSavedBoard(toDisk(b)).answers.find((a) => a.frameId === b.ids.free)?.excluded;
+    expect(excluded()).toEqual(['ink-old-question']);
+    b.setScene(b.scene().map((e) => (e.id === 'ink-old-question' ? { ...e, isDeleted: true } : e)));
+    expect(excluded()).toBeUndefined();
   });
 
   it('replaces whatever the board had before and does not touch the caller’s object', async () => {
@@ -477,10 +509,31 @@ describe('unusable saves', () => {
     ],
     ['ink with a tutor id', 'corrupt', (s) => (s.student.elements[0]!.id = 't1')],
     [
-      'ink with an id missing from the order',
+      'ink with the id of the next tutor element',
       'corrupt',
-      (s) => ((s.student.elements[0]!.id = 't1-new'), s.order.pop()),
+      (s) => (s.student.elements[0]!.id = `t${s.tutor.seq + 1}`),
     ],
+    [
+      'ink with the id of a part of a tutor element',
+      'corrupt',
+      (s) => (s.student.elements[0]!.id = `t${s.tutor.seq + 1}::title`),
+    ],
+    ['ink missing from the order', 'corrupt', (s) => s.order.pop()],
+    [
+      'deleted ink',
+      'corrupt',
+      (s) => ((s.student.elements[0] as unknown as Json).isDeleted = true),
+    ],
+    ['an id counter that cannot grow', 'corrupt', (s) => (s.tutor.seq = Number.MAX_SAFE_INTEGER)],
+    ['an id counter behind the ids', 'corrupt', (s) => (s.tutor.seq = 1)],
+    ['a tutor element with a foreign id', 'corrupt', (s) => (s.tutor.elements.at(-1)!.id = 'mine')],
+    ['ink beyond any board', 'corrupt', (s) => (s.student.elements[0]!.x = 1e308)],
+    [
+      'a point beyond any board',
+      'corrupt',
+      (s) => ((s.student.elements[0] as Json).points = [[0, 1e308]]),
+    ],
+    ['a zoom that shows nothing', 'corrupt', (s) => (s.view.zoom = 1e-300)],
     ['duplicate ink', 'corrupt', (s) => (s.student.elements[1]!.id = s.student.elements[0]!.id)],
     ['a verdict of another task', 'corrupt', (s) => (s.verdicts[0]!.verdict.taskId = 'mt-9')],
     ['an answer of a removed frame', 'corrupt', (s) => (s.answers[0]!.frameId = 't99')],
@@ -514,6 +567,60 @@ describe('unusable saves', () => {
       expect(await rejection(mount().controller.restore(text))).toBe('corrupt');
     },
   );
+
+  it('refuses more ink than any lesson has', async () => {
+    const save = await broken((s) => {
+      s.student.elements = Array(100_001).fill(s.student.elements[0]) as never;
+    });
+    expect(() => parseSavedBoard(save)).toThrow(/student\.elements: Too big/);
+  });
+
+  it('refuses text larger than any lesson without parsing it', async () => {
+    const parse = vi.spyOn(JSON, 'parse');
+    const code = await rejection(mount().controller.restore(' '.repeat(128 * 1024 * 1024 + 1)));
+    expect(code).toBe('too_large');
+    expect(parse).not.toHaveBeenCalled();
+    parse.mockRestore();
+  });
+
+  it('a view Excalidraw got wrong does not make the save unreadable', async () => {
+    const b = await lesson();
+    b.setAppState({ scrollX: NaN, scrollY: 1e12 });
+    expect(parseSavedBoard(toDisk(b)).view).toMatchObject({ scrollX: 0, scrollY: 1e9 });
+  });
+
+  it.each<[string, (b: Mounted) => void]>([
+    ['files', (b) => (b.host.addFiles = failing)],
+    [
+      'the scene, half written',
+      (b) => {
+        const write = b.host.updateScene;
+        b.host.updateScene = (data) => {
+          b.host.updateScene = write;
+          write(data);
+          failing();
+        };
+      },
+    ],
+    ['the history', (b) => b.clearHistory.mockImplementationOnce(failing)],
+  ])('Excalidraw failing on %s leaves the previous board', async (_name, breakHost) => {
+    const save = toDisk(await lesson());
+    const b = mount();
+    await b.api.add({ element: { frame: 'Попередній урок' } });
+    b.draw(stroke('previous'));
+    b.setAppState({ scrollX: 17 });
+    const before = toDisk(b);
+    const addFiles = b.host.addFiles;
+    breakHost(b);
+    expect(await rejection(b.controller.restore(save))).toBe('unsupported_content');
+    b.host.addFiles = addFiles;
+    expect(toDisk(b)).toBe(before);
+    expect(b.controller.hasUnsavedChanges()).toBe(true);
+    // Still a working board, not a stuck one.
+    await b.api.add({ element: { frame: 'Далі' } });
+    await b.controller.restore(save);
+    expect(JSON.parse(toDisk(b))).toEqual(JSON.parse(save));
+  });
 
   it('one unreadable student element is left out instead of spoiling the whole save', async () => {
     const b = await lesson();
@@ -580,12 +687,126 @@ describe('restore while Excalidraw is starting', () => {
     expect(JSON.parse(toDisk(b))).toEqual(JSON.parse(json));
   });
 
+  it('is finished only when the restored view is there', async () => {
+    const json = toDisk(await lesson());
+    const b = mount();
+    // React applies `appState` after `updateScene` has returned.
+    const write = b.host.updateScene;
+    let late: object = {};
+    b.host.updateScene = ({ appState, ...data }) => {
+      late = { ...late, ...appState };
+      write(data);
+    };
+    let done = false;
+    const restoring = b.controller.restore(json).then(() => (done = true));
+    await Promise.resolve();
+    expect(done).toBe(false);
+    expect(() => b.controller.serialize()).toThrow(expect.objectContaining({ code: 'not_ready' }));
+    expect(b.controller.hasUnsavedChanges()).toBe(false);
+    // An earlier render without it, then the one with it, in which the student already scrolls.
+    expect(b.controller.flushPendingRestore()).toBe(false);
+    b.setAppState({ ...late, scrollX: 1 });
+    expect(b.controller.flushPendingRestore()).toBe(false);
+    await restoring;
+    expect(parseSavedBoard(toDisk(b)).view).toMatchObject({ scrollX: 1, zoom: 0.75 });
+  });
+
+  it('nothing is saved from an Excalidraw that has not started', () => {
+    const b = mount();
+    b.setAppState({ isLoading: true });
+    expect(() => b.controller.serialize()).toThrow(expect.objectContaining({ code: 'not_ready' }));
+    expect(b.controller.hasUnsavedChanges()).toBe(false);
+  });
+
   it('is rejected if the board is disposed first', async () => {
     const b = mount();
     b.setAppState({ isLoading: true });
     const restoring = rejection(b.controller.restore(toDisk(await lesson())));
     b.controller.dispose();
     expect(await restoring).toBe('not_ready');
+  });
+});
+
+describe('a board React takes away and gives back', () => {
+  /** What an unmounted Excalidraw answers with, and the end of its next start. */
+  const wipe = (b: Mounted) => b.setScene([]);
+  const start = (b: Mounted) => {
+    b.setAppState({ isLoading: false, scrollX: 0, scrollY: 0, zoom: { value: 1 } });
+    b.setScene([]);
+  };
+
+  it('a remount at once does not give up the waiting restore', async () => {
+    const json = toDisk(await lesson());
+    const b = mount();
+    b.setAppState({ isLoading: true });
+    const restoring = rejection(b.controller.restore(json));
+    b.controller.detach();
+    wipe(b);
+    b.controller.attach();
+    await Promise.resolve();
+    start(b);
+    expect(b.controller.flushPendingRestore()).toBe(true);
+    expect(await restoring).toBe('ok');
+    expect(JSON.parse(toDisk(b))).toEqual(JSON.parse(json));
+  });
+
+  it('waits for the new start even before Excalidraw reports it, however often', async () => {
+    const b = await lesson();
+    const json = toDisk(b);
+    for (let i = 0; i < 2; i++) {
+      b.controller.detach();
+      wipe(b);
+      b.controller.attach();
+      // `isLoading` is still false here, but the scene is about to be replaced.
+      expect(b.controller.flushPendingRestore()).toBe(true);
+      expect(b.scene()).toEqual([]);
+      expect(() => b.controller.serialize()).toThrow(
+        expect.objectContaining({ code: 'not_ready' }),
+      );
+      await expect(b.api.add({ element: { frame: 'F' } })).rejects.toMatchObject({
+        code: 'not_ready',
+      });
+    }
+    // Taken away once more when Excalidraw is ready but the ink is not back yet.
+    start(b);
+    b.controller.detach();
+    wipe(b);
+    b.controller.attach();
+    start(b);
+    const write = b.host.updateScene;
+    let late: object = {};
+    b.host.updateScene = ({ appState, ...data }) => {
+      late = { ...late, ...appState };
+      write(data);
+    };
+    expect(b.controller.flushPendingRestore()).toBe(true);
+    // The ink is back, the view not yet.
+    expect(() => b.controller.serialize()).toThrow(expect.objectContaining({ code: 'not_ready' }));
+    b.setAppState(late);
+    const [back, saved] = [parseSavedBoard(toDisk(b)), parseSavedBoard(json)];
+    // The refused commands have used up two ids, nothing else.
+    expect(back).toEqual({ ...saved, tutor: { ...saved.tutor, seq: saved.tutor.seq + 2 } });
+  });
+
+  it('an effect that only runs again changes nothing', async () => {
+    const b = await lesson();
+    const json = toDisk(b);
+    b.controller.detach();
+    b.controller.attach();
+    expect(toDisk(b)).toBe(json);
+  });
+
+  it('a verdict that comes while it is away asks for a save only afterwards', async () => {
+    const b = await lesson();
+    b.controller.markSaved(b.controller.serialize().revision);
+    const asked = vi.fn();
+    b.controller.subscribeChanges(asked);
+    b.controller.detach();
+    b.controller.clearVerdict(b.ids.free);
+    expect(asked).not.toHaveBeenCalled();
+    b.controller.attach();
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(b.controller.hasUnsavedChanges()).toBe(true);
   });
 });
 

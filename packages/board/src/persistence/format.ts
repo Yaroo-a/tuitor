@@ -13,39 +13,55 @@ export const SAVED_BOARD_FORMAT = 'tutor-board';
 /** Bump on any incompatible change and add the step to `MIGRATIONS`. */
 export const SAVED_BOARD_VERSION = 1;
 
+// Limits. They only stop damaged or made-up files: a long lesson is about 12 MB, and what
+// `serialize` writes always stays within them (it refuses with `too_large` rather than write a
+// file that cannot be read back).
+export const MAX_SAVE_LENGTH = 128 * 1024 * 1024;
+export const MAX_STUDENT_ELEMENTS = 100_000;
+const MAX_POINTS = 1_000_000;
+export const MAX_COORDINATE = 1e9;
+const MAX_SEQ = 1e9;
+
 // --- Student elements -------------------------------------------------------------------------
 // Loose objects: fields we do not check are kept. Checked is what Excalidraw reads without a
 // fallback, except the bookkeeping it renews on every load (`RENEWED_FIELDS` in layers.ts). Points are checked by hand: a lesson has hundreds of thousands of numbers.
 
-const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isFiniteNumber = (v: unknown): v is number =>
+  typeof v === 'number' && Math.abs(v) <= MAX_COORDINATE;
 const isPoint = (v: unknown) =>
   Array.isArray(v) && v.length === 2 && isFiniteNumber(v[0]) && isFiniteNumber(v[1]);
 
 const points = (min: number) =>
   z.custom<[number, number][]>(
-    (v) => Array.isArray(v) && v.length >= min && v.every(isPoint),
-    `expected at least ${min} finite [x, y] points`,
+    (v) => Array.isArray(v) && v.length >= min && v.length <= MAX_POINTS && v.every(isPoint),
+    `expected ${min} to ${MAX_POINTS} finite [x, y] points`,
   );
 const pressures = z.custom<number[]>(
-  (v) => Array.isArray(v) && v.every(isFiniteNumber),
+  (v) => Array.isArray(v) && v.length <= MAX_POINTS && v.every(isFiniteNumber),
   'expected finite pressures',
 );
 
 const ElementId = z.string().min(1);
+const Size = z.number().min(-MAX_COORDINATE).max(MAX_COORDINATE);
+/**
+ * Ids the tutor layer uses or will use: `t7` and its scene parts `t7::…`. A stroke with the next
+ * free one would silently be replaced by the next tutor element.
+ */
+const TUTOR_ID = /^t\d+(::|$)/;
 const base = {
-  id: ElementId,
-  x: z.number(),
-  y: z.number(),
-  width: z.number(),
-  height: z.number(),
-  angle: z.number(),
+  id: ElementId.refine((id) => !TUTOR_ID.test(id), 'a student element cannot have a tutor id'),
+  x: Size,
+  y: Size,
+  width: Size,
+  height: Size,
+  angle: Size,
   strokeColor: z.string(),
   backgroundColor: z.string(),
   fillStyle: z.string(),
-  strokeWidth: z.number(),
+  strokeWidth: Size,
   strokeStyle: z.string(),
-  roughness: z.number(),
-  opacity: z.number(),
+  roughness: Size,
+  opacity: Size,
   roundness: z.looseObject({ type: z.number(), value: z.number().optional() }).nullable(),
   seed: z.number(),
   isDeleted: z.literal(false),
@@ -87,20 +103,20 @@ export const StudentElement = z
       type: z.literal('text'),
       text: z.string().min(1),
       originalText: z.string(),
-      fontSize: z.number().positive(),
+      fontSize: Size.positive(),
       fontFamily: z.number(),
       textAlign: z.string(),
       verticalAlign: z.string(),
       containerId: z.string().nullable(),
       autoResize: z.boolean(),
-      lineHeight: z.number().positive(),
+      lineHeight: Size.positive(),
     }),
     z.looseObject({
       ...base,
       type: z.literal('image'),
       fileId: z.string().min(1),
       status: z.string(),
-      scale: z.tuple([z.number(), z.number()]),
+      scale: z.tuple([Size, Size]),
       crop: z.looseObject({}).nullable(),
     }),
     z.looseObject({ ...frame, type: z.literal('frame') }),
@@ -140,12 +156,12 @@ export const SavedBoard = z
     tutor: z.strictObject({
       elements: BoardElements,
       /** Last assigned id number, so ids of removed elements are never given out again. */
-      seq: z.int().min(0),
+      seq: z.int().min(0).max(MAX_SEQ),
       /** Width the layout was frozen at: the same width gives the same places. */
-      layoutWidth: z.number().positive().nullable(),
+      layoutWidth: Size.positive().nullable(),
     }),
     student: z.strictObject({
-      elements: z.array(StudentElement),
+      elements: z.array(StudentElement).max(MAX_STUDENT_ELEMENTS),
       files: z.array(StudentFile),
     }),
     /**
@@ -160,9 +176,10 @@ export const SavedBoard = z
       z.strictObject({ frameId: BoardElementId, verdict: Verdict, stale: z.boolean() }),
     ),
     view: z.strictObject({
-      scrollX: z.number(),
-      scrollY: z.number(),
-      zoom: z.number().positive(),
+      scrollX: Size,
+      scrollY: Size,
+      // Excalidraw itself stays between 0.1 and 30.
+      zoom: z.number().min(0.01).max(100),
       background: z.string().min(1),
     }),
   })
@@ -172,6 +189,10 @@ export const SavedBoard = z
     const tutor = new Map(board.tutor.elements.map((e) => [e.id, e]));
     for (const [i, el] of board.tutor.elements.entries()) {
       const at = ['tutor', 'elements', i];
+      const n = /^t(\d+)$/.exec(el.id)?.[1];
+      if (n === undefined || Number(n) > board.tutor.seq) {
+        issue([...at, 'id'], 'not an id this board has given out');
+      }
       if (el.author !== 'tutor') issue([...at, 'author'], 'expected a tutor element');
       const parent = el.parentId === null ? null : tutor.get(el.parentId);
       if (parent === undefined || (parent && !('frame' in parent.primitive))) {
@@ -236,11 +257,14 @@ function check<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
 
 /**
  * Validate a save read from disk: its JSON text or the parsed value. Throws `BoardSaveError`
- * (`corrupt` or `unsupported_version`), never returns a partly usable board.
+ * (`corrupt`, `too_large` or `unsupported_version`), never returns a partly usable board.
  */
 export function parseSavedBoard(input: unknown): SavedBoard {
   let data = input;
   if (typeof data === 'string') {
+    if (data.length > MAX_SAVE_LENGTH) {
+      throw new BoardSaveError('too_large', 'board save is larger than any lesson can be');
+    }
     try {
       data = JSON.parse(data) as unknown;
     } catch {

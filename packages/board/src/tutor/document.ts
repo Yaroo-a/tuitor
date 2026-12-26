@@ -118,7 +118,8 @@ export class TutorDocument {
 
   /** Replace the document with saved, already validated elements. */
   load(elements: readonly BoardElement[], seq: number): void {
-    this.elements.splice(0, this.elements.length, ...elements);
+    this.elements.length = 0;
+    for (const el of elements) this.elements.push(el);
     this.seq = seq;
   }
 

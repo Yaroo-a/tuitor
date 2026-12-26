@@ -126,8 +126,8 @@ export function mergeLayers<T extends { readonly id: string }>(
   let next = 0;
   for (const entry of order) {
     if (typeof entry === 'number') {
-      merged.push(...student.slice(next, next + entry));
-      next += entry;
+      // One by one: spreading a huge array into the arguments overflows the stack.
+      for (const end = next + entry; next < end; next++) merged.push(student[next]!);
       continue;
     }
     const el = rest.get(entry);

@@ -66,7 +66,8 @@ export function buildCurveSkeletons(
       id: elId,
       x: geom.x,
       y: geom.y,
-      // Without them Excalidraw assumes 100x0, unlike the same line after its shift animation.
+      // Without them Excalidraw assumes 100x0, unlike the same line after its shift animation
+      // (for a vertical line it still assumes 100: it takes a zero width for a missing one).
       width: geom.width,
       height: geom.height,
       points: geom.points as never,

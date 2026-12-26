@@ -7,7 +7,7 @@ import './board.css';
 import { CaptureUpdateAction, Excalidraw, MainMenu } from '@excalidraw/excalidraw';
 import type { AppState, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import type { Verdict } from '@tutor/contracts';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AnswerFramesOverlay,
   type AnswerStatus,
@@ -63,8 +63,9 @@ export interface BoardHandle {
   clearVerdict: (frameId: string) => boolean;
   /**
    * The whole board as versioned JSON text. The package writes no files and has no save timer:
-   * write `json`, then call `markSaved(revision)`. Throws `BoardSaveError('not_ready')` while a
-   * restore is pending.
+   * write `json`, then call `markSaved(revision)`. Throws `BoardSaveError('not_ready')` until
+   * Excalidraw has started, while a restore is pending and after `<Board>` was unmounted: make
+   * the last save before that, or in the `useLayoutEffect` cleanup of a parent.
    */
   serialize: () => BoardSave;
   /**
@@ -73,7 +74,7 @@ export interface BoardHandle {
    * and an unchanged board if the save cannot be used: keep that file, do not save over it.
    */
   restore: (saved: unknown) => Promise<void>;
-  /** Whether anything differs from the last restored or saved state. */
+  /** Whether anything differs from the last restored or saved state; `false` once unmounted. */
   hasUnsavedChanges: () => boolean;
   /** Tell the board that the save with this revision is written. */
   markSaved: (revision: number) => void;
@@ -224,6 +225,13 @@ export function Board({
     return installWheelForwarder(container);
   }, []);
 
+  // A layout effect: its cleanup runs before Excalidraw drops its scene and before any `useEffect`
+  // cleanup of the host, which would otherwise save an empty board.
+  useLayoutEffect(() => {
+    controller.current?.attach();
+    return () => controller.current?.detach();
+  }, []);
+
   useEffect(() => {
     if (!excalidraw) return;
     const pen = installPenAddon(excalidraw);
@@ -352,7 +360,7 @@ export function Board({
   }, [excalidraw]);
 
   const onChange = (_: unknown, appState: AppState) => {
-    // A restore writes a new scene, for which this hook runs again.
+    // A restored scene is written here, and this hook runs again for it.
     if (controller.current?.flushPendingRestore()) return;
     controller.current?.guard();
     controller.current?.deselectTutor(appState);

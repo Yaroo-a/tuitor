@@ -2600,6 +2600,22 @@ async function runSelfTest(win) {
         (await B('saveJson()')) === json,
       refusals,
     );
+    M.boardLife = await B('boardLife()');
+    const good = { unsaved: false, save: 'same' };
+    const refused = { unsaved: false, save: 'not_ready' };
+    check(
+      'save: a board that is starting, hidden or unmounted refuses to save; shown again it is whole',
+      JSON.stringify(M.boardLife) ===
+        JSON.stringify({
+          starting: refused,
+          restored: good,
+          drawn: good,
+          hidden: refused,
+          shown: good,
+          unmounted: refused,
+        }),
+      M.boardLife,
+    );
     M.bigLesson = await B('bigLesson(12, 2000, 100)');
     check(
       'save: a long lesson (12 steps, 2000 strokes) comes back identical',

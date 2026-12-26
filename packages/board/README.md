@@ -41,6 +41,10 @@ await handle.restore(textFromFile); // можна одразу з onReady; Board
 handle.subscribeChanges(() => restartPauseTimer()); // разом із handle.hasUnsavedChanges()
 ```
 
+Останнє збереження роби **до** розмонтування `<Board>` (або в cleanup `useLayoutEffect` батьківського
+компонента): після нього Excalidraw порожній, тож `serialize()` і `restore()` відповідають `not_ready`,
+а `hasUnsavedChanges()` — `false`. Так само `serialize()` відмовляє, доки Excalidraw стартує.
+
 Пакет файлів не пише й таймерів не має. Формат, межі й обовʼязки хоста — ADR 0005, «BOARD-12».
 
 ## Офлайн (QUESTIONS п.19)

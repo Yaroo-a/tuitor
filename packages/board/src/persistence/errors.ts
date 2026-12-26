@@ -8,8 +8,10 @@ export const BOARD_SAVE_ERROR_CODES = [
   'unsupported_version',
   /** Valid save with tutor content this board cannot render (unknown primitive or curve). */
   'unsupported_content',
-  /** The board is being restored right now, or was disposed before it could be. */
+  /** Excalidraw does not hold the board: starting, being restored, or unmounted. */
   'not_ready',
+  /** Beyond the limits of the format (see `MAX_SAVE_LENGTH`). */
+  'too_large',
 ] as const;
 export type BoardSaveErrorCode = (typeof BOARD_SAVE_ERROR_CODES)[number];
 

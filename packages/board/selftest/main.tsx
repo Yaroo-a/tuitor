@@ -14,7 +14,7 @@ import type {
 } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFiles } from '@excalidraw/excalidraw/types';
 import type { AnswerFramePrimitive, Verdict } from '@tutor/contracts';
-import { StrictMode, useState } from 'react';
+import { Activity, StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Board,
@@ -347,8 +347,73 @@ const nextFrames = (n: number) =>
     tick(n);
   });
 
+/** JSON of a save regardless of the order of keys. */
+const sameData = (a: string, b: string) => {
+  const sorted = (text: string) =>
+    JSON.stringify(JSON.parse(text), (_key, value: unknown) =>
+      value !== null && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).sort(([x], [y]) => (x < y ? -1 : 1)))
+        : value,
+    );
+  return sorted(a) === sorted(b);
+};
+
 const rt = {
   // BOARD-12 save/restore hooks.
+  /** A second board through StrictMode, hiding, showing and unmounting (real Excalidraw). */
+  boardLife: async () => {
+    const json = H().serialize().json;
+    const box = document.body.appendChild(document.createElement('div'));
+    box.style.cssText = 'position:fixed;inset:0;z-index:10;background:#fff';
+    const root = createRoot(box);
+    const timeout = async <T,>(p: Promise<T>) =>
+      Promise.race([
+        p,
+        new Promise<never>((_r, reject) =>
+          setTimeout(() => reject(new Error('board life: timeout')), 10_000),
+        ),
+      ]);
+    const look = (h: BoardHandle) => {
+      const unsaved = h.hasUnsavedChanges();
+      try {
+        const save = h.serialize().json;
+        return { unsaved, save: sameData(save, json) ? 'same' : 'different' };
+      } catch (e) {
+        return { unsaved, save: isBoardSaveError(e) ? e.code : String(e) };
+      }
+    };
+    const show = (mode: 'visible' | 'hidden', onReady: (h: BoardHandle) => void) =>
+      root.render(
+        <StrictMode>
+          <Activity mode={mode}>
+            <Board onReady={onReady} />
+          </Activity>
+        </StrictMode>,
+      );
+    let onReady: (h: BoardHandle) => void = () => {};
+    const ready = new Promise<BoardHandle>((resolve) => (onReady = resolve));
+    try {
+      show('visible', onReady);
+      const h = await timeout(ready);
+      const starting = look(h);
+      await timeout(h.restore(json));
+      const restored = look(h);
+      await nextFrames(3);
+      const drawn = look(h);
+      show('hidden', onReady);
+      await nextFrames(3);
+      const hidden = look(h);
+      show('visible', onReady);
+      await new Promise((r) => setTimeout(r, 500));
+      const shown = look(h);
+      root.unmount();
+      const unmounted = look(h);
+      return { starting, restored, drawn, hidden, shown, unmounted };
+    } finally {
+      root.unmount();
+      box.remove();
+    }
+  },
   restoreInfo: () => ({ ...restoreInfo, shiftCalls: shiftWork.length }),
   layers,
   unsaved: () => H().hasUnsavedChanges(),

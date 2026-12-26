@@ -71,6 +71,18 @@ Theme switching needs no restart: `ThemeProvider` (`src/theme/use-theme.tsx`) re
 `config.theme` via `window.tutor.invoke('config:get')`, saves with `config:update` and sets
 `data-theme` on `<html>`; `system` follows `prefers-color-scheme`.
 
+## Languages (`src/i18n`)
+
+- `uk.ts` and `en.ts` hold every caption; `uk.ts` gives the type. In a component:
+  `const { t } = useLanguage()`. A test fails on a missing key and on a caption written in the code.
+- `LanguageProvider` follows `config.effectiveLanguages.app`; `setLanguage` saves `appLanguage`
+  (`null`: the language of the system). Nothing is remounted, so a running lesson goes on.
+- A store keeps a line as `Text`, `(t) => t.turn.limit`, not as words: lines already in the chat
+  change with the language.
+- Refusals of main: `formatIpcError(error)`, or the formatter of the request in `errors.ts`. An
+  unknown code has a fallback line.
+- Dates, numbers and word forms: `formatDate`, `formatNumber`, `plural` (all `Intl`).
+
 ## Layout and navigation (`src/shell`)
 
 The human approves the design; the shell reproduces it and shows only what the app knows.
@@ -91,6 +103,10 @@ The human approves the design; the shell reproduces it and shows only what the a
 (offscreen; PNGs in `evidence/`). `--check` measures the built app and fails on a problem: the
 header, the focus and the contrast at 1100×700, the bundled font, and every piece of pixel art on
 the captured pixels. `--scale 1.25` runs either of them at another display scale.
+
+`scripts/check-languages.mjs` needs no Electron: headless Chromium goes through the built app at
+1100×700 in both languages and fails on a caption that is cut or left in the other language. It
+also changes the language in the middle of a lesson.
 
 ## Chat (`src/chat`)
 

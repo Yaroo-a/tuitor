@@ -364,28 +364,28 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 64,
-              "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+              "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
             },
             "hint": {
               "default": "CommandOrControl+H",
               "type": "string",
               "minLength": 1,
               "maxLength": 64,
-              "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+              "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
             },
             "toggleChat": {
               "default": "CommandOrControl+\\",
               "type": "string",
               "minLength": 1,
               "maxLength": 64,
-              "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+              "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
             },
             "undo": {
               "default": "CommandOrControl+Z",
               "type": "string",
               "minLength": 1,
               "maxLength": 64,
-              "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+              "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
             }
           },
           "additionalProperties": false,
@@ -881,25 +881,25 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 64,
-                  "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+                  "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
                 },
                 "hint": {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 64,
-                  "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+                  "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
                 },
                 "toggleChat": {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 64,
-                  "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+                  "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
                 },
                 "undo": {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 64,
-                  "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+                  "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
                 }
               },
               "additionalProperties": false
@@ -1461,28 +1461,28 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 64,
-              "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+              "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
             },
             "hint": {
               "default": "CommandOrControl+H",
               "type": "string",
               "minLength": 1,
               "maxLength": 64,
-              "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+              "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
             },
             "toggleChat": {
               "default": "CommandOrControl+\\",
               "type": "string",
               "minLength": 1,
               "maxLength": 64,
-              "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+              "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
             },
             "undo": {
               "default": "CommandOrControl+Z",
               "type": "string",
               "minLength": 1,
               "maxLength": 64,
-              "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+              "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
             }
           },
           "additionalProperties": false,
@@ -9018,6 +9018,290 @@
       },
       "required": [
         "material"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "tools:status": {
+    "kind": "invoke",
+    "description": "Check yt-dlp, LibreOffice and the agent CLIs on this computer. Local only: no network, no model, agent CLIs are not started; no file system paths.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "tools": {
+          "type": "object",
+          "properties": {
+            "yt-dlp": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "ready"
+                    },
+                    "version": {
+                      "description": "Only of yt-dlp: other programs are not started for it.",
+                      "type": "string",
+                      "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "unavailable"
+                    },
+                    "problem": {
+                      "type": "string",
+                      "enum": [
+                        "not_installed",
+                        "not_configured",
+                        "configured_path_invalid",
+                        "adapter_missing",
+                        "node_missing",
+                        "unsupported_wrapper",
+                        "not_responding",
+                        "broken",
+                        "check_failed"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "problem"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "libreoffice": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "ready"
+                    },
+                    "version": {
+                      "description": "Only of yt-dlp: other programs are not started for it.",
+                      "type": "string",
+                      "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "unavailable"
+                    },
+                    "problem": {
+                      "type": "string",
+                      "enum": [
+                        "not_installed",
+                        "not_configured",
+                        "configured_path_invalid",
+                        "adapter_missing",
+                        "node_missing",
+                        "unsupported_wrapper",
+                        "not_responding",
+                        "broken",
+                        "check_failed"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "problem"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "antigravity": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "ready"
+                    },
+                    "version": {
+                      "description": "Only of yt-dlp: other programs are not started for it.",
+                      "type": "string",
+                      "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "unavailable"
+                    },
+                    "problem": {
+                      "type": "string",
+                      "enum": [
+                        "not_installed",
+                        "not_configured",
+                        "configured_path_invalid",
+                        "adapter_missing",
+                        "node_missing",
+                        "unsupported_wrapper",
+                        "not_responding",
+                        "broken",
+                        "check_failed"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "problem"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "claude-code": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "ready"
+                    },
+                    "version": {
+                      "description": "Only of yt-dlp: other programs are not started for it.",
+                      "type": "string",
+                      "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "unavailable"
+                    },
+                    "problem": {
+                      "type": "string",
+                      "enum": [
+                        "not_installed",
+                        "not_configured",
+                        "configured_path_invalid",
+                        "adapter_missing",
+                        "node_missing",
+                        "unsupported_wrapper",
+                        "not_responding",
+                        "broken",
+                        "check_failed"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "problem"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "codex": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "ready"
+                    },
+                    "version": {
+                      "description": "Only of yt-dlp: other programs are not started for it.",
+                      "type": "string",
+                      "pattern": "^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "unavailable"
+                    },
+                    "problem": {
+                      "type": "string",
+                      "enum": [
+                        "not_installed",
+                        "not_configured",
+                        "configured_path_invalid",
+                        "adapter_missing",
+                        "node_missing",
+                        "unsupported_wrapper",
+                        "not_responding",
+                        "broken",
+                        "check_failed"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "problem"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "yt-dlp",
+            "libreoffice",
+            "antigravity",
+            "claude-code",
+            "codex"
+          ],
+          "additionalProperties": false,
+          "description": "Every tool, always."
+        }
+      },
+      "required": [
+        "tools"
       ],
       "additionalProperties": false
     }

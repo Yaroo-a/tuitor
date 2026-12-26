@@ -7,6 +7,9 @@
     "_comment": "Разові винятки для конкретних задач (погоджено людиною). Додають префікси лише для цієї задачі; orchestratorOnly лишаються забороненими.",
     "SHELL-10": [
       "e2e/specs/app-start.e2e.ts"
+    ],
+    "SHELL-22": [
+      "packages/ui/src/app/app.tsx"
     ]
   },
   "roles": {

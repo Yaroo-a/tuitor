@@ -32,6 +32,6 @@ const LICENSES = new Map<string, FreeLicense>([
 
 export function freeLicense(code: string | undefined, shortName = ''): FreeLicense | undefined {
   // A contradicting label wins over the machine code.
-  if (/\b(NC|ND)\b|fair use|non-?free/i.test(shortName.replaceAll('-', ' '))) return undefined;
+  if (/\b(NC|ND)\b|fair\s*use|non\s*free/i.test(shortName.replaceAll('-', ' '))) return undefined;
   return code ? LICENSES.get(code.trim().toLowerCase()) : undefined;
 }

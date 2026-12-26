@@ -72,9 +72,22 @@ describe('SyncQueue', () => {
   });
 
   it('stop does not wait forever for a job that ignores the signal', async () => {
-    const queue = new SyncQueue({ run: () => new Promise(() => undefined), stopTimeoutMs: 10 });
+    const queue = new SyncQueue({ run: () => new Promise(() => undefined), abortTimeoutMs: 10 });
     queue.add(job('a'));
     await settle();
     await expect(queue.stop()).resolves.toBeUndefined();
+  });
+
+  it('gives up a cancelled job that ignores the signal and goes on', async () => {
+    const run = vi.fn(() => new Promise<void>(() => undefined));
+    const onAbandoned = vi.fn();
+    const queue = new SyncQueue({ run, onAbandoned, abortTimeoutMs: 10 });
+    queue.add(job('a'));
+    queue.add(job('b'));
+    await settle();
+    await queue.cancel(job('a'));
+    expect(onAbandoned).toHaveBeenCalledWith(job('a'));
+    await settle();
+    expect(run).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,4 +1,4 @@
-import type { SeriesStore, CachedSeries, SeriesKey } from './cache.js';
+import { validCachedPoints, type CachedSeries, type SeriesKey, type SeriesStore } from './cache.js';
 import { INDICATORS, type Binding, type Indicator } from './catalog.js';
 import { allowsStaleFallback, DataSourceError } from './errors.js';
 import { fetchFred } from './fred/index.js';
@@ -46,7 +46,8 @@ export function createSeriesService(deps: SeriesServiceDeps) {
   // A broken cache must not break a chart: read and write failures count as a miss.
   const read = (key: SeriesKey): CachedSeries | undefined => {
     try {
-      return deps.store.get(key);
+      const value = deps.store.get(key);
+      return value && validCachedPoints(value.points, key.from, key.to) ? value : undefined;
     } catch {
       return undefined;
     }
@@ -100,8 +101,10 @@ export function createSeriesService(deps: SeriesServiceDeps) {
           'This series comes from FRED: add a FRED API key in the settings.',
         );
       }
-      // The API key is deliberately not part of the cache or merge key.
-      const flightKey = JSON.stringify(key);
+      // The API key stays out of the cache, database, logs and errors; it joins the in-memory
+      // flight key for FRED so concurrent calls with different keys are not merged.
+      const flightKey =
+        binding.source === 'fred' ? JSON.stringify([key, fredApiKey]) : JSON.stringify(key);
       try {
         cached = await flights.run(flightKey, options.signal, async (signal) => {
           const points = await download(binding, key, fredApiKey, signal);
@@ -130,7 +133,7 @@ export function createSeriesService(deps: SeriesServiceDeps) {
       country,
       years: [from, to],
       frequency: 'annual',
-      title: indicator.title,
+      title: binding.title ?? indicator.title,
       unit: binding.unit,
       note: binding.note,
       source: {

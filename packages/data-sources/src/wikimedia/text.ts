@@ -24,7 +24,8 @@ export function plainText(html: string, maxLength = 200): string {
           const code = /^#x/i.test(name) ? parseInt(name.slice(2), 16) : Number(name.slice(1));
           return code <= 0x10ffff ? String.fromCodePoint(code) : ' ';
         }
-        return ENTITIES[name.toLowerCase()] ?? whole;
+        const key = name.toLowerCase();
+        return Object.hasOwn(ENTITIES, key) ? (ENTITIES[key] ?? whole) : whole;
       })
       // no markup survives decoding; control and bidi-override characters go too
       .replace(/[<>\p{Cc}\p{Cf}]/gu, ' ')

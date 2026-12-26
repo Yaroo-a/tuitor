@@ -137,6 +137,36 @@ describe('licence and file filter', () => {
   it('rejects a file without metadata', () => {
     expect(toFreeImage('File:Chart.png', { ...info(), extmetadata: undefined })).toBeUndefined();
   });
+
+  it.each(['Non-free', 'non free', 'Nonfree', 'Fair use', 'Fair-use', 'CC BY-NC', 'CC BY ND'])(
+    'rejects contradicting label %s even with a free code',
+    (label) => {
+      expect(
+        toFreeImage('File:Chart.png', info({}, { LicenseShortName: value(label) })),
+      ).toBeUndefined();
+    },
+  );
+
+  it.each<[string, string]>([
+    ['cc-by-sa-4.0', 'CC BY-SA 4.0'],
+    ['cc0', 'CC0'],
+    ['pd', 'Public domain'],
+  ])('accepts free code %s with label %s', (code, label) => {
+    expect(
+      toFreeImage(
+        'File:Chart.png',
+        info({}, { License: value(code), LicenseShortName: value(label) }),
+      ),
+    ).toBeDefined();
+  });
+
+  it.each([
+    'https://upload.wikimedia.org/wikipedia/en/a/aa/Chart.png',
+    'https://thumb.wikimedia.org/wikipedia/en/thumb/a/aa/Chart.png/1280px-Chart.png',
+    'https://upload.wikimedia.org/other/Chart.png',
+  ])('rejects allowed host outside commons path prefix %s', (thumburl) => {
+    expect(toFreeImage('File:Chart.png', info({ thumburl }))).toBeUndefined();
+  });
 });
 
 describe('plainText', () => {
@@ -146,6 +176,14 @@ describe('plainText', () => {
     const clean = plainText(dirty);
     expect(clean).toBe('Ann & img src=x onerror=1');
     expect(clean).not.toMatch(/[<>]|steal|onclick/);
+  });
+
+  it('keeps unknown and prototype HTML entities as literal text without tags', () => {
+    const dirty = '&constructor; &toString; &__proto__; &nosuch; <b>Ann</b>';
+    expect(plainText(dirty)).toBe('&constructor; &toString; &__proto__; &nosuch; Ann');
+    const image = toFreeImage('File:Chart.png', info({}, { Artist: value(dirty) }));
+    expect(image?.attribution).toContain('&constructor;');
+    expect(image?.attribution).not.toMatch(/[<>]|function\s+Object/);
   });
 });
 
@@ -172,5 +210,20 @@ describe('image download', () => {
     }
     expect(http.calls).toHaveLength(0);
     await expect(data.downloadImage(image)).rejects.toMatchObject({ code: 'too_large' });
+  });
+
+  it('refuses allowed hosts outside the commons path prefix', async () => {
+    const http = fakeHttp(() => file(PNG));
+    const data = createDataSources({ http });
+    for (const url of [
+      'https://upload.wikimedia.org/wikipedia/en/a/aa/Chart.png',
+      'https://thumb.wikimedia.org/wikipedia/en/thumb/a/aa/Chart.png/1280px-Chart.png',
+      'https://upload.wikimedia.org/other/Chart.png',
+    ]) {
+      await expect(data.downloadImage({ ...image, url })).rejects.toMatchObject({
+        code: 'blocked_url',
+      });
+    }
+    expect(http.calls).toHaveLength(0);
   });
 });

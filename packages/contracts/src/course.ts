@@ -186,6 +186,8 @@ export const COURSE_ERROR_CODES = [
   'course_limit',
   /** `source:sync` of a kind of source the app cannot sync (no adapter). */
   'sync_not_supported',
+  /** `course:delete` while a lesson of the course starts or runs. */
+  'lesson_active',
 ] as const;
 export const CourseErrorCode = z.enum(COURSE_ERROR_CODES);
 export type CourseErrorCode = z.infer<typeof CourseErrorCode>;
@@ -224,7 +226,7 @@ export type CourseArchiveRequest = z.infer<typeof CourseArchiveRequest>;
 
 /**
  * Deletes the course and its DB data. `keepFiles` has no default: the app asks whether library
- * files stay or go to trash. Reuses `unknown_course` and `lesson_active` from `IpcErrorCode`.
+ * files stay or go to trash. Refused with `unknown_course`, or `lesson_active` during its lesson.
  */
 export const CourseDeleteRequest = z.strictObject({
   courseId: CourseId,

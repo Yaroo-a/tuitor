@@ -2,13 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { parseIpcRequest, parseIpcResponse } from './ipc.js';
 import {
   DEFAULT_LESSON_LIST_LIMIT,
+  lessonHistoryState,
   LessonListRequest,
   LessonListResponse,
-  LessonOpenResponse,
   LessonSummary,
   LessonSummaryStage,
+  MAX_BOARD_THUMBNAIL_BASE64_CHARS,
   MAX_LESSON_LIST_LIMIT,
 } from './lesson-history.js';
+import { LESSON_STATUSES } from './lesson.js';
 
 const TS_START = '2026-12-20T10:00:00.000Z';
 const TS_END = '2026-12-20T10:45:00.000Z';
@@ -51,14 +53,10 @@ describe('lesson:list', () => {
   });
 
   it('validates summaries and rejects over-limit responses', () => {
-    const stopped: LessonSummary = {
-      ...finishedLesson,
-      lessonId: 'lesson-3',
-      state: 'stopped',
-    };
-    expect(
-      parseIpcResponse('lesson:list', { lessons: [unfinishedLesson, finishedLesson, stopped] }).ok,
-    ).toBe(true);
+    expect(parseIpcResponse('lesson:list', { lessons: [unfinishedLesson, finishedLesson] }).ok).toBe(
+      true,
+    );
+    expect(LessonSummary.safeParse({ ...finishedLesson, state: 'stopped' }).success).toBe(false);
 
     const tooMany = Array.from({ length: MAX_LESSON_LIST_LIMIT + 1 }, (_, i) => ({
       ...finishedLesson,
@@ -80,13 +78,6 @@ describe('lesson:list', () => {
     expect(
       LessonSummary.safeParse({ ...finishedLesson, currentStage: { id: 'case' } }).success,
     ).toBe(false);
-    expect(
-      LessonSummary.safeParse({
-        ...finishedLesson,
-        state: 'stopped',
-        currentStage: { id: 'case' },
-      }).success,
-    ).toBe(false);
     expect(LessonSummary.safeParse({ ...unfinishedLesson, solvedTasksCount: -1 }).success).toBe(
       false,
     );
@@ -94,31 +85,31 @@ describe('lesson:list', () => {
   });
 });
 
+describe('lessonHistoryState', () => {
+  it('covers every status of the database; a stopped lesson can be continued', () => {
+    expect(LESSON_STATUSES.map((status) => [status, lessonHistoryState(status)])).toEqual([
+      ['active', 'unfinished'],
+      ['paused', 'unfinished'],
+      ['completed', 'finished'],
+    ]);
+  });
+});
+
 describe('lesson:open', () => {
-  it('returns a read-only summary without raw paths or thumbnails', () => {
+  it('returns a read-only summary and a bounded board picture, never a path', () => {
     expect(parseIpcRequest('lesson:open', { lessonId: 'lesson-1' }).ok).toBe(true);
     expect(parseIpcRequest('lesson:open', { lessonId: 'lesson-1', extra: 1 }).ok).toBe(false);
-    expect(
-      parseIpcResponse('lesson:open', {
-        lesson: unfinishedLesson,
-        summaryText: 'Covered market equilibrium.',
-      }).ok,
-    ).toBe(true);
-    expect(parseIpcResponse('lesson:open', { lesson: finishedLesson, summaryText: null }).ok).toBe(
-      true,
-    );
-    expect(parseIpcResponse('lesson:open', { lesson: finishedLesson }).ok).toBe(true);
-    expect(
-      LessonOpenResponse.safeParse({
-        lesson: finishedLesson,
-        thumbnailPath: '/home/student/board.png',
-      }).success,
-    ).toBe(false);
-    expect(
-      LessonOpenResponse.safeParse({
-        lesson: finishedLesson,
-        thumbnail: 'data:image/png;base64,abc',
-      }).success,
-    ).toBe(false);
+    const open = (extra: object) =>
+      parseIpcResponse('lesson:open', { lesson: finishedLesson, ...extra }).ok;
+    const picture = (data: string, mimeType = 'image/png') => ({
+      boardThumbnail: { mimeType, data },
+    });
+    expect(open({})).toBe(true);
+    expect(open({ summaryText: 'Covered market equilibrium.' })).toBe(true);
+    expect(open(picture('iVBORw0KGgo='))).toBe(true);
+    expect(open(picture('/home/student/board.png'))).toBe(false);
+    expect(open(picture('iVBORw0KGgo=', 'image/svg+xml'))).toBe(false);
+    expect(open(picture('A'.repeat(MAX_BOARD_THUMBNAIL_BASE64_CHARS + 4)))).toBe(false);
+    expect(open({ thumbnailPath: '/home/student/board.png' })).toBe(false);
   });
 });

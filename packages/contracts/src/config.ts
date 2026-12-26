@@ -98,19 +98,22 @@ export type ThemeSchedule = z.infer<typeof ThemeSchedule>;
 
 export const DEFAULT_THEME_SCHEDULE: ThemeSchedule = ThemeSchedule.parse({});
 
-export const TEXT_SCALES = ['small', 'normal', 'large', 'xlarge'] as const;
+/** Size of the app's text; the board has its own zoom. */
+export const TEXT_SCALES = ['normal', 'large', 'xlarge'] as const;
 export const TextScale = z.enum(TEXT_SCALES);
 export type TextScale = z.infer<typeof TextScale>;
 
-export const MOTION_PREFERENCES = ['system', 'reduced'] as const;
+/** `reduced` and `full` win over the system setting. */
+export const MOTION_PREFERENCES = ['system', 'reduced', 'full'] as const;
 export const MotionPreference = z.enum(MOTION_PREFERENCES);
 export type MotionPreference = z.infer<typeof MotionPreference>;
 
 /**
- * Named student pen colours. Actual hex values live in `@tutor/board` (default `blue` is
- * `STUDENT_DEFAULT_STROKE_COLOR`); greens are excluded because green belongs to the tutor (п.35).
+ * Named student pen colours; the hex values live in `@tutor/board`. `blue` is
+ * `STUDENT_DEFAULT_STROKE_COLOR`, `ink` is the text colour of the board (dark on light, light on
+ * dark). No green (it belongs to the tutor, п.35) and no orange (the "partial" verdict).
  */
-export const PEN_COLORS = ['blue', 'graphite', 'indigo', 'plum', 'amber'] as const;
+export const PEN_COLORS = ['blue', 'ink', 'red'] as const;
 export const PenColor = z.enum(PEN_COLORS);
 export type PenColor = z.infer<typeof PenColor>;
 

@@ -407,6 +407,10 @@ function mergeProviders(current: AppConfig, patch: AppConfigPatch['providers']):
   return next;
 }
 
+type RequiredKey<T> = {
+  [K in keyof T]-?: undefined extends T[K] ? never : K;
+}[keyof T];
+
 /** `null` in a patch forgets the choice: the field leaves the file. */
 function languageField(
   key: 'appLanguage' | 'tutorLanguage',
@@ -417,7 +421,14 @@ function languageField(
   return value ? { [key]: value } : {};
 }
 
-function mergeConfig(current: AppConfig, patch: AppConfigPatch): unknown {
+/**
+ * Every key of `AppConfig` must be here (`Record` makes a missing one a compile error), otherwise
+ * a patch would silently reset it to its default.
+ */
+function mergeConfig(
+  current: AppConfig,
+  patch: AppConfigPatch,
+): Record<RequiredKey<AppConfig>, unknown> {
   const libraryPath =
     patch.libraryPath === undefined
       ? current.libraryPath
@@ -445,6 +456,12 @@ function mergeConfig(current: AppConfig, patch: AppConfigPatch): unknown {
         undo: patch.hotkeys.undo ?? current.hotkeys.undo,
       }
     : current.hotkeys;
+
+  // The merged pair is validated with the whole config: equal times are refused, nothing is written.
+  const themeSchedule = {
+    darkFrom: patch.themeSchedule?.darkFrom ?? current.themeSchedule.darkFrom,
+    lightFrom: patch.themeSchedule?.lightFrom ?? current.themeSchedule.lightFrom,
+  };
 
   const board = patch.board
     ? {
@@ -491,6 +508,13 @@ function mergeConfig(current: AppConfig, patch: AppConfigPatch): unknown {
     providers,
     hotkeys,
     theme: patch.theme ?? current.theme,
+    themeClock: patch.themeClock ?? current.themeClock,
+    themeSchedule,
+    eveningSky: patch.eveningSky ?? current.eveningSky,
+    textScale: patch.textScale ?? current.textScale,
+    motion: patch.motion ?? current.motion,
+    penColor: patch.penColor ?? current.penColor,
+    backdrop: patch.backdrop ?? current.backdrop,
     ...languageField('appLanguage', current.appLanguage, patch.appLanguage),
     ...languageField('tutorLanguage', current.tutorLanguage, patch.tutorLanguage),
     penless: patch.penless ?? current.penless,

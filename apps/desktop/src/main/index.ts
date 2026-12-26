@@ -226,7 +226,7 @@ if (!app.requestSingleInstanceLock()) {
         boardCommands,
         ...serviceHostAgentDeps(host, lessons),
         ...lessonHostDeps(lessons),
-        courses: createCourseHandlers(courses),
+        courses: createCourseHandlers(courses, (courseId) => lessons.hasLesson(courseId)),
       }),
       (event) => isTrustedIpcSender(event, paths, policy),
       { logError: logAs('ipc') },

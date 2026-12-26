@@ -570,13 +570,14 @@ describe('look settings (CONTRACT-17)', () => {
 
   it('rejects unknown enum values and unknown keys', () => {
     expect(TextScale.safeParse('huge').success).toBe(false);
+    expect(TextScale.safeParse('small').success).toBe(false);
     expect(MotionPreference.safeParse('off').success).toBe(false);
     expect(PenColor.safeParse('green').success).toBe(false);
     expect(PenColor.safeParse('#2B568F').success).toBe(false);
     expect(Backdrop.safeParse('desert').success).toBe(false);
     expect(AppConfig.safeParse({ textScale: 'giant' }).success).toBe(false);
     expect(AppConfig.safeParse({ motion: 'fast' }).success).toBe(false);
-    expect(AppConfig.safeParse({ penColor: 'red' }).success).toBe(false);
+    expect(AppConfig.safeParse({ penColor: 'amber' }).success).toBe(false);
     expect(AppConfig.safeParse({ backdrop: 'city' }).success).toBe(false);
     expect(AppConfig.safeParse({ themeClock: 'yes' }).success).toBe(false);
     expect(AppConfig.safeParse({ eveningSky: 1 }).success).toBe(false);
@@ -606,7 +607,7 @@ describe('look settings (CONTRACT-17)', () => {
       eveningSky: false,
       textScale: 'large' as const,
       motion: 'reduced' as const,
-      penColor: 'plum' as const,
+      penColor: 'red' as const,
       backdrop: 'mountains' as const,
     };
     expect(AppConfigPatch.parse(fullPatch)).toEqual(fullPatch);

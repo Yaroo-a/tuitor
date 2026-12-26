@@ -905,6 +905,80 @@
           "system"
         ]
       },
+      "themeClock": {
+        "default": false,
+        "description": "Follow themeSchedule by local clock time instead of theme (separate from ThemeMode so existing UI maps stay exhaustive).",
+        "type": "boolean"
+      },
+      "themeSchedule": {
+        "default": {
+          "darkFrom": "20:00",
+          "lightFrom": "07:00"
+        },
+        "type": "object",
+        "properties": {
+          "darkFrom": {
+            "default": "20:00",
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "24-hour local wall-clock time in \"HH:MM\" format."
+          },
+          "lightFrom": {
+            "default": "07:00",
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "24-hour local wall-clock time in \"HH:MM\" format."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Local wall-clock times when dark and light themes start (must differ)."
+      },
+      "eveningSky": {
+        "default": true,
+        "description": "Show evening sky tint in the landscape backdrop (QUESTIONS п.40).",
+        "type": "boolean"
+      },
+      "textScale": {
+        "default": "normal",
+        "type": "string",
+        "enum": [
+          "normal",
+          "large",
+          "xlarge"
+        ]
+      },
+      "motion": {
+        "default": "system",
+        "type": "string",
+        "enum": [
+          "system",
+          "reduced",
+          "full"
+        ]
+      },
+      "penColor": {
+        "default": "blue",
+        "description": "Named student pen colour; hex values belong to @tutor/board.",
+        "type": "string",
+        "enum": [
+          "blue",
+          "ink",
+          "red"
+        ]
+      },
+      "backdrop": {
+        "default": "pet",
+        "type": "string",
+        "enum": [
+          "pet",
+          "meadow",
+          "forest",
+          "mountains",
+          "coast",
+          "autumn",
+          "snow"
+        ]
+      },
       "appLanguage": {
         "description": "Language of the interface (QUESTIONS п.37). Absent: not chosen, follows the system.",
         "type": "string",
@@ -1300,6 +1374,64 @@
           "light",
           "dark",
           "system"
+        ]
+      },
+      "themeClock": {
+        "type": "boolean"
+      },
+      "themeSchedule": {
+        "type": "object",
+        "properties": {
+          "darkFrom": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "24-hour local wall-clock time in \"HH:MM\" format."
+          },
+          "lightFrom": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "24-hour local wall-clock time in \"HH:MM\" format."
+          }
+        },
+        "additionalProperties": false
+      },
+      "eveningSky": {
+        "type": "boolean"
+      },
+      "textScale": {
+        "type": "string",
+        "enum": [
+          "normal",
+          "large",
+          "xlarge"
+        ]
+      },
+      "motion": {
+        "type": "string",
+        "enum": [
+          "system",
+          "reduced",
+          "full"
+        ]
+      },
+      "penColor": {
+        "type": "string",
+        "enum": [
+          "blue",
+          "ink",
+          "red"
+        ]
+      },
+      "backdrop": {
+        "type": "string",
+        "enum": [
+          "pet",
+          "meadow",
+          "forest",
+          "mountains",
+          "coast",
+          "autumn",
+          "snow"
         ]
       },
       "appLanguage": {
@@ -1817,6 +1949,73 @@
           "light",
           "dark",
           "system"
+        ]
+      },
+      "themeClock": {
+        "description": "Always sent by main; absent means false.",
+        "type": "boolean"
+      },
+      "themeSchedule": {
+        "description": "Always sent by main; absent means 20:00 dark / 07:00 light.",
+        "type": "object",
+        "properties": {
+          "darkFrom": {
+            "default": "20:00",
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "24-hour local wall-clock time in \"HH:MM\" format."
+          },
+          "lightFrom": {
+            "default": "07:00",
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "24-hour local wall-clock time in \"HH:MM\" format."
+          }
+        },
+        "additionalProperties": false
+      },
+      "eveningSky": {
+        "description": "Always sent by main; absent means true.",
+        "type": "boolean"
+      },
+      "textScale": {
+        "description": "Always sent by main; absent means \"normal\".",
+        "type": "string",
+        "enum": [
+          "normal",
+          "large",
+          "xlarge"
+        ]
+      },
+      "motion": {
+        "description": "Always sent by main; absent means \"system\".",
+        "type": "string",
+        "enum": [
+          "system",
+          "reduced",
+          "full"
+        ]
+      },
+      "penColor": {
+        "description": "Always sent by main; absent means \"blue\".",
+        "type": "string",
+        "enum": [
+          "blue",
+          "ink",
+          "red"
+        ]
+      },
+      "backdrop": {
+        "description": "Always sent by main; absent means \"pet\".",
+        "type": "string",
+        "enum": [
+          "pet",
+          "meadow",
+          "forest",
+          "mountains",
+          "coast",
+          "autumn",
+          "snow"
         ]
       },
       "appLanguage": {
@@ -3482,6 +3681,72 @@
       "light",
       "dark",
       "system"
+    ]
+  },
+  "ClockTime": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+    "description": "24-hour local wall-clock time in \"HH:MM\" format."
+  },
+  "ThemeSchedule": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "darkFrom": {
+        "default": "20:00",
+        "type": "string",
+        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+        "description": "24-hour local wall-clock time in \"HH:MM\" format."
+      },
+      "lightFrom": {
+        "default": "07:00",
+        "type": "string",
+        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+        "description": "24-hour local wall-clock time in \"HH:MM\" format."
+      }
+    },
+    "additionalProperties": false,
+    "description": "Local wall-clock times when dark and light themes start (must differ)."
+  },
+  "TextScale": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": [
+      "normal",
+      "large",
+      "xlarge"
+    ]
+  },
+  "MotionPreference": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": [
+      "system",
+      "reduced",
+      "full"
+    ]
+  },
+  "PenColor": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": [
+      "blue",
+      "ink",
+      "red"
+    ]
+  },
+  "Backdrop": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": [
+      "pet",
+      "meadow",
+      "forest",
+      "mountains",
+      "coast",
+      "autumn",
+      "snow"
     ]
   },
   "BoardConfig": {

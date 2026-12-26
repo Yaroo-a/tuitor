@@ -399,6 +399,73 @@
             "system"
           ]
         },
+        "themeClock": {
+          "description": "Always sent by main; absent means false.",
+          "type": "boolean"
+        },
+        "themeSchedule": {
+          "description": "Always sent by main; absent means 20:00 dark / 07:00 light.",
+          "type": "object",
+          "properties": {
+            "darkFrom": {
+              "default": "20:00",
+              "type": "string",
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+              "description": "24-hour local wall-clock time in \"HH:MM\" format."
+            },
+            "lightFrom": {
+              "default": "07:00",
+              "type": "string",
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+              "description": "24-hour local wall-clock time in \"HH:MM\" format."
+            }
+          },
+          "additionalProperties": false
+        },
+        "eveningSky": {
+          "description": "Always sent by main; absent means true.",
+          "type": "boolean"
+        },
+        "textScale": {
+          "description": "Always sent by main; absent means \"normal\".",
+          "type": "string",
+          "enum": [
+            "normal",
+            "large",
+            "xlarge"
+          ]
+        },
+        "motion": {
+          "description": "Always sent by main; absent means \"system\".",
+          "type": "string",
+          "enum": [
+            "system",
+            "reduced",
+            "full"
+          ]
+        },
+        "penColor": {
+          "description": "Always sent by main; absent means \"blue\".",
+          "type": "string",
+          "enum": [
+            "blue",
+            "ink",
+            "red"
+          ]
+        },
+        "backdrop": {
+          "description": "Always sent by main; absent means \"pet\".",
+          "type": "string",
+          "enum": [
+            "pet",
+            "meadow",
+            "forest",
+            "mountains",
+            "coast",
+            "autumn",
+            "snow"
+          ]
+        },
         "appLanguage": {
           "description": "The chosen one; absent when not chosen.",
           "type": "string",
@@ -840,6 +907,64 @@
                 "light",
                 "dark",
                 "system"
+              ]
+            },
+            "themeClock": {
+              "type": "boolean"
+            },
+            "themeSchedule": {
+              "type": "object",
+              "properties": {
+                "darkFrom": {
+                  "type": "string",
+                  "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                  "description": "24-hour local wall-clock time in \"HH:MM\" format."
+                },
+                "lightFrom": {
+                  "type": "string",
+                  "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                  "description": "24-hour local wall-clock time in \"HH:MM\" format."
+                }
+              },
+              "additionalProperties": false
+            },
+            "eveningSky": {
+              "type": "boolean"
+            },
+            "textScale": {
+              "type": "string",
+              "enum": [
+                "normal",
+                "large",
+                "xlarge"
+              ]
+            },
+            "motion": {
+              "type": "string",
+              "enum": [
+                "system",
+                "reduced",
+                "full"
+              ]
+            },
+            "penColor": {
+              "type": "string",
+              "enum": [
+                "blue",
+                "ink",
+                "red"
+              ]
+            },
+            "backdrop": {
+              "type": "string",
+              "enum": [
+                "pet",
+                "meadow",
+                "forest",
+                "mountains",
+                "coast",
+                "autumn",
+                "snow"
               ]
             },
             "appLanguage": {
@@ -1363,6 +1488,73 @@
             "light",
             "dark",
             "system"
+          ]
+        },
+        "themeClock": {
+          "description": "Always sent by main; absent means false.",
+          "type": "boolean"
+        },
+        "themeSchedule": {
+          "description": "Always sent by main; absent means 20:00 dark / 07:00 light.",
+          "type": "object",
+          "properties": {
+            "darkFrom": {
+              "default": "20:00",
+              "type": "string",
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+              "description": "24-hour local wall-clock time in \"HH:MM\" format."
+            },
+            "lightFrom": {
+              "default": "07:00",
+              "type": "string",
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+              "description": "24-hour local wall-clock time in \"HH:MM\" format."
+            }
+          },
+          "additionalProperties": false
+        },
+        "eveningSky": {
+          "description": "Always sent by main; absent means true.",
+          "type": "boolean"
+        },
+        "textScale": {
+          "description": "Always sent by main; absent means \"normal\".",
+          "type": "string",
+          "enum": [
+            "normal",
+            "large",
+            "xlarge"
+          ]
+        },
+        "motion": {
+          "description": "Always sent by main; absent means \"system\".",
+          "type": "string",
+          "enum": [
+            "system",
+            "reduced",
+            "full"
+          ]
+        },
+        "penColor": {
+          "description": "Always sent by main; absent means \"blue\".",
+          "type": "string",
+          "enum": [
+            "blue",
+            "ink",
+            "red"
+          ]
+        },
+        "backdrop": {
+          "description": "Always sent by main; absent means \"pet\".",
+          "type": "string",
+          "enum": [
+            "pet",
+            "meadow",
+            "forest",
+            "mountains",
+            "coast",
+            "autumn",
+            "snow"
           ]
         },
         "appLanguage": {
@@ -4903,6 +5095,276 @@
       "additionalProperties": false
     }
   },
+  "lesson:list": {
+    "kind": "invoke",
+    "description": "Lessons of a course, newest first.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Course id from the user configuration."
+        },
+        "limit": {
+          "default": 20,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "courseId"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "lessons": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "lessonId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                "description": "Id of a lesson instance."
+              },
+              "courseId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                "description": "Course id from the user configuration."
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "startedAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+              },
+              "endedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                    "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "unfinished",
+                  "finished"
+                ]
+              },
+              "currentStage": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                    "description": "Stage id from the active lesson template, e.g. \"recap\", \"overview\", \"case\"."
+                  },
+                  "index": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              "solvedTasksCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "hasSavedBoard": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "lessonId",
+              "courseId",
+              "title",
+              "startedAt",
+              "endedAt",
+              "state"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "lessons"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "lesson:open": {
+    "kind": "invoke",
+    "description": "Read-only summary of one lesson with a small picture of its board; never file paths.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "lessonId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of a lesson instance."
+        }
+      },
+      "required": [
+        "lessonId"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "lesson": {
+          "type": "object",
+          "properties": {
+            "lessonId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "description": "Id of a lesson instance."
+            },
+            "courseId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+              "description": "Course id from the user configuration."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "startedAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+              "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+            },
+            "endedAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                  "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "unfinished",
+                "finished"
+              ]
+            },
+            "currentStage": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                  "description": "Stage id from the active lesson template, e.g. \"recap\", \"overview\", \"case\"."
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            "solvedTasksCount": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "hasSavedBoard": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "lessonId",
+            "courseId",
+            "title",
+            "startedAt",
+            "endedAt",
+            "state"
+          ],
+          "additionalProperties": false
+        },
+        "summaryText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        },
+        "boardThumbnail": {
+          "description": "Absent: no saved board or no picture.",
+          "type": "object",
+          "properties": {
+            "mimeType": {
+              "type": "string",
+              "const": "image/png"
+            },
+            "data": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 524288,
+              "format": "base64",
+              "contentEncoding": "base64",
+              "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+            }
+          },
+          "required": [
+            "mimeType",
+            "data"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "lesson"
+      ],
+      "additionalProperties": false
+    }
+  },
   "lesson:state": {
     "kind": "push",
     "description": "Full lesson screen snapshot: plan stages, step of the current stage, the task \"Check\" is about and its hint step. No reference answers, hint texts or rubrics.",
@@ -5508,6 +5970,26 @@
                         "omitted"
                       ],
                       "additionalProperties": false
+                    },
+                    "progress": {
+                      "type": "object",
+                      "properties": {
+                        "done": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "done",
+                        "total"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -5864,6 +6346,26 @@
                       "removed",
                       "skipped",
                       "omitted"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "progress": {
+                    "type": "object",
+                    "properties": {
+                      "done": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "total": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "done",
+                      "total"
                     ],
                     "additionalProperties": false
                   }
@@ -6281,6 +6783,26 @@
                       "omitted"
                     ],
                     "additionalProperties": false
+                  },
+                  "progress": {
+                    "type": "object",
+                    "properties": {
+                      "done": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "total": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "done",
+                      "total"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -6638,6 +7160,26 @@
                       "omitted"
                     ],
                     "additionalProperties": false
+                  },
+                  "progress": {
+                    "type": "object",
+                    "properties": {
+                      "done": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "total": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "done",
+                      "total"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -6663,6 +7205,43 @@
       },
       "required": [
         "course"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "course:delete": {
+    "kind": "invoke",
+    "description": "Delete a course and its DB data; keepFiles chooses whether library files stay or go to trash.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Course id from the user configuration."
+        },
+        "keepFiles": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "courseId",
+        "keepFiles"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "deleted": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "deleted"
       ],
       "additionalProperties": false
     }
@@ -7140,6 +7719,26 @@
                       "omitted"
                     ],
                     "additionalProperties": false
+                  },
+                  "progress": {
+                    "type": "object",
+                    "properties": {
+                      "done": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "total": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "done",
+                      "total"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -7501,6 +8100,26 @@
                       "removed",
                       "skipped",
                       "omitted"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "progress": {
+                    "type": "object",
+                    "properties": {
+                      "done": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "total": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "done",
+                      "total"
                     ],
                     "additionalProperties": false
                   }
@@ -7870,6 +8489,26 @@
                       "omitted"
                     ],
                     "additionalProperties": false
+                  },
+                  "progress": {
+                    "type": "object",
+                    "properties": {
+                      "done": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "total": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "done",
+                      "total"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -8155,6 +8794,26 @@
             "removed",
             "skipped",
             "omitted"
+          ],
+          "additionalProperties": false
+        },
+        "progress": {
+          "type": "object",
+          "properties": {
+            "done": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "done",
+            "total"
           ],
           "additionalProperties": false
         }

@@ -457,13 +457,13 @@ export const ipcChannels = {
   },
   'lesson:list': {
     kind: 'invoke',
-    description: 'List summaries of a course lessons, newest first, with a bounded limit.',
+    description: 'Lessons of a course, newest first.',
     request: LessonListRequest,
     response: LessonListResponse,
   },
   'lesson:open': {
     kind: 'invoke',
-    description: 'Open a read-only summary of a single lesson (no raw file paths or thumbnails).',
+    description: 'Read-only summary of one lesson with a small picture of its board; never file paths.',
     request: LessonOpenRequest,
     response: LessonOpenResponse,
   },

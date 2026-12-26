@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   AppConfig,
   AppConfigPatch,
+  BACKDROPS,
+  Backdrop,
   BoardConfig,
   CONFIG_LOAD_ERROR_REASONS,
+  ClockTime,
   ConfigLoadErrorReason,
   ConfigLoadErrorState,
   CourseConfig,
@@ -12,12 +15,20 @@ import {
   DEFAULT_EVIDENCE_WEIGHTS,
   DEFAULT_HOTKEYS,
   DEFAULT_LEARNING_CONFIG,
+  DEFAULT_THEME_SCHEDULE,
   HotkeysConfig,
   LearningConfig,
+  MOTION_PREFERENCES,
+  MotionPreference,
   MoodleUrl,
+  PEN_COLORS,
+  PenColor,
   ProvidersConfig,
   RedactedAppConfig,
   SECRET_CONFIG_PATHS,
+  TEXT_SCALES,
+  TextScale,
+  ThemeSchedule,
   buildAntigravityProviderConfig,
   buildClaudeCodeProviderConfig,
   redactConfigSecrets,
@@ -33,6 +44,14 @@ describe('DEFAULT_APP_CONFIG', () => {
     expect(DEFAULT_APP_CONFIG.provider).toBe('antigravity');
     expect(DEFAULT_APP_CONFIG.providers).toEqual({});
     expect(DEFAULT_APP_CONFIG.theme).toBe('system');
+    expect(DEFAULT_APP_CONFIG.themeClock).toBe(false);
+    expect(DEFAULT_APP_CONFIG.themeSchedule).toEqual({ darkFrom: '20:00', lightFrom: '07:00' });
+    expect(DEFAULT_APP_CONFIG.themeSchedule).toEqual(DEFAULT_THEME_SCHEDULE);
+    expect(DEFAULT_APP_CONFIG.eveningSky).toBe(true);
+    expect(DEFAULT_APP_CONFIG.textScale).toBe('normal');
+    expect(DEFAULT_APP_CONFIG.motion).toBe('system');
+    expect(DEFAULT_APP_CONFIG.penColor).toBe('blue');
+    expect(DEFAULT_APP_CONFIG.backdrop).toBe('pet');
     expect(DEFAULT_APP_CONFIG.hotkeys).toEqual({
       check: 'CommandOrControl+Enter',
       hint: 'CommandOrControl+H',
@@ -490,5 +509,117 @@ describe('valid and invalid config fields', () => {
         }).success,
       ).toBe(false);
     }
+  });
+});
+
+describe('look settings (CONTRACT-17)', () => {
+  it('parses an old schemaVersion 1 config with documented look defaults', () => {
+    const parsed = AppConfig.parse({ schemaVersion: 1, theme: 'dark' });
+    expect(parsed.schemaVersion).toBe(1);
+    expect(parsed.theme).toBe('dark');
+    expect(parsed.themeClock).toBe(false);
+    expect(parsed.themeSchedule).toEqual({ darkFrom: '20:00', lightFrom: '07:00' });
+    expect(parsed.eveningSky).toBe(true);
+    expect(parsed.textScale).toBe('normal');
+    expect(parsed.motion).toBe('system');
+    expect(parsed.penColor).toBe('blue');
+    expect(parsed.backdrop).toBe('pet');
+    expect(parsed.penless).toBe(false);
+  });
+
+  it('includes look settings in RedactedAppConfig and stays additive when omitted', () => {
+    const redacted = redactConfigSecrets(DEFAULT_APP_CONFIG);
+    expect(RedactedAppConfig.parse(redacted)).toMatchObject({
+      themeClock: false,
+      themeSchedule: { darkFrom: '20:00', lightFrom: '07:00' },
+      eveningSky: true,
+      textScale: 'normal',
+      motion: 'system',
+      penColor: 'blue',
+      backdrop: 'pet',
+    });
+
+    const {
+      themeClock: _tc,
+      themeSchedule: _ts,
+      eveningSky: _es,
+      textScale: _sc,
+      motion: _mo,
+      penColor: _pc,
+      backdrop: _bd,
+      ...legacyRedacted
+    } = redacted;
+    expect(RedactedAppConfig.safeParse(legacyRedacted).success).toBe(true);
+  });
+
+  it('validates ClockTime and rejects equal or invalid schedule times', () => {
+    expect(ClockTime.safeParse('00:00').success).toBe(true);
+    expect(ClockTime.safeParse('23:59').success).toBe(true);
+    for (const bad of ['24:00', '25:00', '7:00', '07:60', '07:0', '07:00:00', ' 07:00', 'nope']) {
+      expect(ClockTime.safeParse(bad).success).toBe(false);
+      expect(ThemeSchedule.safeParse({ darkFrom: bad, lightFrom: '07:00' }).success).toBe(false);
+      expect(ThemeSchedule.safeParse({ darkFrom: '20:00', lightFrom: bad }).success).toBe(false);
+    }
+    expect(ThemeSchedule.safeParse({ darkFrom: '07:00', lightFrom: '07:00' }).success).toBe(false);
+    expect(
+      AppConfigPatch.safeParse({ themeSchedule: { darkFrom: '20:00', lightFrom: '20:00' } })
+        .success,
+    ).toBe(false);
+    expect(ThemeSchedule.safeParse({ darkFrom: '20:00', extra: '07:00' }).success).toBe(false);
+  });
+
+  it('rejects unknown enum values and unknown keys', () => {
+    expect(TextScale.safeParse('huge').success).toBe(false);
+    expect(TextScale.safeParse('small').success).toBe(false);
+    expect(MotionPreference.safeParse('off').success).toBe(false);
+    expect(PEN_COLORS).toEqual(['blue', 'black', 'red', 'green', 'orange', 'purple']);
+    expect(PenColor.safeParse('ink').success).toBe(false);
+    expect(PenColor.safeParse('#2B568F').success).toBe(false);
+    expect(Backdrop.safeParse('desert').success).toBe(false);
+    expect(AppConfig.safeParse({ textScale: 'giant' }).success).toBe(false);
+    expect(AppConfig.safeParse({ motion: 'fast' }).success).toBe(false);
+    expect(AppConfig.safeParse({ penColor: 'amber' }).success).toBe(false);
+    expect(AppConfig.safeParse({ backdrop: 'city' }).success).toBe(false);
+    expect(AppConfig.safeParse({ themeClock: 'yes' }).success).toBe(false);
+    expect(AppConfig.safeParse({ eveningSky: 1 }).success).toBe(false);
+    expect(
+      AppConfigPatch.safeParse({ themeSchedule: { darkFrom: '21:00', extra: 1 } }).success,
+    ).toBe(false);
+    expect(AppConfigPatch.safeParse({ unknownLook: true }).success).toBe(false);
+  });
+
+  it('supports patch round trip for every new look field', () => {
+    for (const textScale of TEXT_SCALES) {
+      expect(AppConfigPatch.parse({ textScale })).toEqual({ textScale });
+    }
+    for (const motion of MOTION_PREFERENCES) {
+      expect(AppConfigPatch.parse({ motion })).toEqual({ motion });
+    }
+    for (const penColor of PEN_COLORS) {
+      expect(AppConfigPatch.parse({ penColor })).toEqual({ penColor });
+    }
+    for (const backdrop of BACKDROPS) {
+      expect(AppConfigPatch.parse({ backdrop })).toEqual({ backdrop });
+    }
+
+    const fullPatch = {
+      themeClock: true,
+      themeSchedule: { darkFrom: '21:30', lightFrom: '06:45' },
+      eveningSky: false,
+      textScale: 'large' as const,
+      motion: 'reduced' as const,
+      penColor: 'red' as const,
+      backdrop: 'mountains' as const,
+    };
+    expect(AppConfigPatch.parse(fullPatch)).toEqual(fullPatch);
+    expect(AppConfigPatch.parse({ themeSchedule: { darkFrom: '22:00' } })).toEqual({
+      themeSchedule: { darkFrom: '22:00' },
+    });
+    expect(AppConfigPatch.parse({ themeClock: false, eveningSky: true })).toEqual({
+      themeClock: false,
+      eveningSky: true,
+    });
+    expect(AppConfigPatch.safeParse({ themeClock: null }).success).toBe(false);
+    expect(AppConfigPatch.safeParse({ backdrop: null }).success).toBe(false);
   });
 });

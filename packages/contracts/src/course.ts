@@ -115,11 +115,20 @@ export function capSyncReport(full: Omit<SyncReport, 'omitted'>): SyncReport {
   };
 }
 
+export const SourceSyncProgress = z
+  .strictObject({
+    done: z.int().min(0),
+    total: z.int().min(0),
+  })
+  .refine((p) => p.done <= p.total, 'done must be <= total');
+export type SourceSyncProgress = z.infer<typeof SourceSyncProgress>;
+
 const syncStateShape = {
   status: SourceStatus,
   lastSyncedAt: IsoTimestamp.optional(),
   errorCode: SourceErrorCode.optional(),
   report: SyncReport.optional(),
+  progress: SourceSyncProgress.optional(),
 };
 
 // ---------------------------------------------------------------------------
@@ -177,6 +186,8 @@ export const COURSE_ERROR_CODES = [
   'course_limit',
   /** `source:sync` of a kind of source the app cannot sync (no adapter). */
   'sync_not_supported',
+  /** `course:delete` while a lesson of the course starts or runs. */
+  'lesson_active',
 ] as const;
 export const CourseErrorCode = z.enum(COURSE_ERROR_CODES);
 export type CourseErrorCode = z.infer<typeof CourseErrorCode>;
@@ -212,6 +223,19 @@ export type CourseUpdateRequest = z.infer<typeof CourseUpdateRequest>;
 /** Archiving hides the course and keeps its data; `archived: false` brings it back. */
 export const CourseArchiveRequest = z.strictObject({ courseId: CourseId, archived: z.boolean() });
 export type CourseArchiveRequest = z.infer<typeof CourseArchiveRequest>;
+
+/**
+ * Deletes the course and its DB data. `keepFiles` has no default: the app asks whether library
+ * files stay or go to trash. Refused with `unknown_course`, or `lesson_active` during its lesson.
+ */
+export const CourseDeleteRequest = z.strictObject({
+  courseId: CourseId,
+  keepFiles: z.boolean(),
+});
+export type CourseDeleteRequest = z.infer<typeof CourseDeleteRequest>;
+
+export const CourseDeleteResponse = z.strictObject({ deleted: z.literal(true) });
+export type CourseDeleteResponse = z.infer<typeof CourseDeleteResponse>;
 
 // ---------------------------------------------------------------------------
 // Picking files: grants

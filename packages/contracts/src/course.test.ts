@@ -9,15 +9,18 @@ import {
 } from './config.js';
 import {
   capSyncReport,
+  CourseDeleteRequest,
+  CourseDeleteResponse,
   CourseView,
   NewSource,
   SourceStatePayload,
+  SourceSyncProgress,
   SourceView,
   SyncReport,
 } from './course.js';
 import { MaterialSourceRow } from './db/rows.js';
 import { sampleCourseView } from './fixtures/course.js';
-import { ipcChannels, parseIpcRequest } from './ipc.js';
+import { ipcChannels, parseIpcRequest, parseIpcResponse } from './ipc.js';
 import { ipcJsonSchemas } from './json-schema.js';
 import {
   CourseSource,
@@ -263,6 +266,7 @@ describe('course channels', () => {
       'course:create': { title: 'T' },
       'course:update': { courseId: 'c' },
       'course:archive': { courseId: 'c', archived: true },
+      'course:delete': { courseId: 'c', keepFiles: true },
       'source:pick': { kind: 'folder' },
       'source:add': { courseId: 'c', source: { kind: 'folder', grantId: 'g' } },
       'source:update': { courseId: 'c', sourceId: 'f', autosync: true },
@@ -280,5 +284,49 @@ describe('course channels', () => {
     const request = { courseId: 'c', sourceId: 'f' };
     expect(parseIpcRequest('source:remove', request).ok).toBe(false);
     expect(parseIpcRequest('source:remove', { ...request, files: 'keep' }).ok).toBe(true);
+  });
+
+  it('validates course:delete and requires explicit keepFiles', () => {
+    expect(CourseDeleteRequest.safeParse({ courseId: 'c' }).success).toBe(false);
+    expect(
+      CourseDeleteRequest.safeParse({ courseId: 'c', keepFiles: true, extra: 1 }).success,
+    ).toBe(false);
+    expect(parseIpcRequest('course:delete', { courseId: 'c', keepFiles: true }).ok).toBe(true);
+    expect(parseIpcRequest('course:delete', { courseId: 'c', keepFiles: false }).ok).toBe(true);
+    expect(parseIpcResponse('course:delete', { deleted: true }).ok).toBe(true);
+    expect(CourseDeleteResponse.safeParse({ deleted: false }).success).toBe(false);
+    expect(CourseDeleteResponse.safeParse({ deleted: true, extra: 1 }).success).toBe(false);
+  });
+
+  it('validates optional source progress in views and state events', () => {
+    expect(SourceSyncProgress.parse({ done: 3, total: 10 })).toEqual({ done: 3, total: 10 });
+    expect(SourceSyncProgress.parse({ done: 5, total: 5 })).toEqual({ done: 5, total: 5 });
+    expect(SourceSyncProgress.parse({ done: 0, total: 0 })).toEqual({ done: 0, total: 0 });
+    expect(SourceSyncProgress.safeParse({ done: 6, total: 5 }).success).toBe(false);
+    expect(SourceSyncProgress.safeParse({ done: -1, total: 5 }).success).toBe(false);
+    expect(SourceSyncProgress.safeParse({ done: 1.5, total: 5 }).success).toBe(false);
+    expect(SourceSyncProgress.safeParse({ done: 1, total: 5, extra: 0 }).success).toBe(false);
+
+    const source = sampleCourseView.sources[0]!;
+    expect(SourceView.safeParse({ ...source, progress: { done: 2, total: 4 } }).success).toBe(true);
+    expect(SourceView.safeParse({ ...source, progress: { done: 5, total: 4 } }).success).toBe(
+      false,
+    );
+    expect(
+      parseIpcRequest('source:state', {
+        courseId: 'c',
+        sourceId: 'f',
+        status: 'syncing',
+        progress: { done: 2, total: 4 },
+      }).ok,
+    ).toBe(true);
+    expect(
+      parseIpcRequest('source:state', {
+        courseId: 'c',
+        sourceId: 'f',
+        status: 'syncing',
+        progress: { done: 5, total: 4 },
+      }).ok,
+    ).toBe(false);
   });
 });

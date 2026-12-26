@@ -91,7 +91,9 @@ describe('LessonHost: start and stop', () => {
   it('refuses a second start while a lesson starts or runs', async () => {
     const { host, lessons, spawn } = setup();
     await host.start();
+    expect(lessons.hasLesson(COURSE.id)).toBe(false);
     const first = lessons.start({ courseId: COURSE.id });
+    expect(lessons.hasLesson(COURSE.id)).toBe(true);
     await expect(lessons.start({ courseId: COURSE.id })).rejects.toMatchObject({
       code: 'lesson_active',
     });
@@ -100,6 +102,10 @@ describe('LessonHost: start and stop', () => {
       code: 'lesson_active',
     });
     expect(spawn).toHaveBeenCalledTimes(1);
+    expect(lessons.hasLesson(COURSE.id)).toBe(true);
+    expect(lessons.hasLesson('other')).toBe(false);
+    await lessons.stop();
+    expect(lessons.hasLesson(COURSE.id)).toBe(false);
   });
 
   it('lesson:stop kills the CLI, tolerates a repeat, refuses a foreign id; then start works', async () => {

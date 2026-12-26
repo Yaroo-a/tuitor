@@ -90,6 +90,7 @@ interface RunningLesson {
 
 interface Lesson {
   readonly id: string;
+  readonly courseId: string;
   /** Aborted when the lesson ends; the reason is a `LessonHostError`. */
   readonly end: AbortController;
   running: RunningLesson | null;
@@ -146,6 +147,7 @@ export class LessonHost {
 
     const lesson: Lesson = {
       id: randomUUID(),
+      courseId: course.id,
       end: new AbortController(),
       running: null,
       tail: Promise.resolve(),
@@ -185,6 +187,11 @@ export class LessonHost {
     } finally {
       if (this.#starting === lesson) this.#starting = null;
     }
+  }
+
+  /** Whether a lesson of the course starts or runs. */
+  hasLesson(courseId: string): boolean {
+    return this.#lesson?.courseId === courseId || this.#starting?.courseId === courseId;
   }
 
   /** `lesson:stop`. Resolves when the CLI is gone; repeating it while it stops is fine. */

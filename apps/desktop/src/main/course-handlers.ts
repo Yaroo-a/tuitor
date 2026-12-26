@@ -30,12 +30,22 @@ async function guard<T>(run: () => T | Promise<T>): Promise<T> {
   }
 }
 
-export function createCourseHandlers(service: CourseService): CourseHandlers {
+export function createCourseHandlers(
+  service: CourseService,
+  hasLesson: (courseId: string) => boolean,
+): CourseHandlers {
   return {
     'course:list': () => guard(() => ({ courses: service.list() })),
     'course:create': (request) => guard(() => ({ course: service.create(request) })),
     'course:update': (request) => guard(() => ({ course: service.update(request) })),
     'course:archive': (request) => guard(() => ({ course: service.archive(request) })),
+    'course:delete': (request) => {
+      if (hasLesson(request.courseId)) {
+        throw new IpcError('lesson_active', 'a lesson of the course is active');
+      }
+      // SHELL-16 deletes the data and the files; until then nothing is touched.
+      throw new IpcError('not_implemented', 'deleting a course is not implemented yet');
+    },
     'source:pick': (request) => guard(async () => ({ grants: await service.pick(request.kind) })),
     'source:add': (request) =>
       guard(() => ({ course: service.addSource(request.courseId, request.source) })),

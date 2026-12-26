@@ -151,4 +151,4 @@
 | PET-04 | Own pet pack | ui-pet | M4 | M | PET-03, CONTRACT-20 | todo |  |
 | UI-10 | Design polish iterations | ui-pet | M4 | M | UI-03, UI-07, UI-08, PET-02 | todo |  |
 | QA-05 | Cross-OS builds & pen checklist | qa | M4 | M | SHELL-01, UI-10 | todo |  |
-| QA-06 | E2E pinned to one interface language | qa | M2 | S | CONTRACT-15 | in-progress |  |
+| QA-06 | E2E pinned to one interface language | qa | M2 | S | CONTRACT-15 | review | tuitor#58 |

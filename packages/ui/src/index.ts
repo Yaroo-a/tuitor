@@ -7,7 +7,14 @@ export { Cells, type CellsProps } from './components/cells';
 export { Dialog, type DialogProps } from './components/dialog';
 export { Field, type FieldProps } from './components/field';
 export { List, ListRow, type ListRowProps } from './components/list';
-export { Menu, MenuItem, type MenuItemProps, type MenuProps } from './components/menu';
+export {
+  Menu,
+  MenuItem,
+  MenuSegments,
+  type MenuItemProps,
+  type MenuProps,
+  type MenuSegmentsProps,
+} from './components/menu';
 export { Tabs, type TabsProps } from './components/tabs';
 export { ThemeToggle } from './components/theme-toggle';
 export { Icon, type IconName, type IconProps } from './icons/icon';

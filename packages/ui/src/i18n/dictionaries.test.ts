@@ -48,6 +48,9 @@ const SAME = new Set([
   'Claude Code',
   'Codex',
   'Moodle ·',
+  // A language is always called by its own name.
+  'Українська',
+  'English',
   '… (Enter)',
   '… (Ctrl+\\)',
 ]);

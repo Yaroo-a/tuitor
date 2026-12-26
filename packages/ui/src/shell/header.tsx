@@ -1,7 +1,7 @@
-import type { ProviderId, ThemeMode } from '@tutor/contracts';
+import { LANGUAGES, type Language, type ProviderId, type ThemeMode } from '@tutor/contracts';
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
-import { Menu, MenuItem } from '../components/menu';
+import { Menu, MenuItem, MenuSegments } from '../components/menu';
 import { Icon, type IconName } from '../icons/icon';
 import type { Text } from '../i18n/messages';
 import { useLanguage } from '../i18n/use-language';
@@ -18,6 +18,14 @@ const PROVIDER_LABELS: Record<ProviderId, string> = {
   'claude-code': 'Claude Code',
   codex: 'Codex',
 };
+
+/** Each in its own words, so that it is found from an interface one cannot read. */
+const LANGUAGE_NAMES: Record<Language, string> = { uk: 'Українська', en: 'English' };
+const LANGUAGE_OPTIONS = LANGUAGES.map((value) => ({
+  value,
+  name: LANGUAGE_NAMES[value],
+  lang: value,
+}));
 
 const AGENT_LABELS: Record<AgentStatus, Text | null> = {
   unknown: null,
@@ -118,7 +126,7 @@ export function MeMenu({
   connection: ConnectionState;
   onSettings: () => void;
 }) {
-  const { t } = useLanguage();
+  const { language, t, setLanguage } = useLanguage();
   const { provider, agent, moodleLogin } = connection;
   const agentLabel = AGENT_LABELS[agent];
   const agentAttention = agent !== 'unknown' && agent !== 'connected';
@@ -157,6 +165,12 @@ export function MeMenu({
       <MenuItem icon="settings-2" onSelect={onSettings}>
         {t.shell.settings}
       </MenuItem>
+      <MenuSegments
+        label={t.me.language}
+        value={language}
+        options={LANGUAGE_OPTIONS}
+        onSelect={setLanguage}
+      />
     </Menu>
   );
 }

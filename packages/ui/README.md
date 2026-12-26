@@ -77,6 +77,7 @@ Theme switching needs no restart: `ThemeProvider` (`src/theme/use-theme.tsx`) re
   `const { t } = useLanguage()`. A test fails on a missing key and on a caption written in the code.
 - `LanguageProvider` follows `config.effectiveLanguages.app`; `setLanguage` saves `appLanguage`
   (`null`: the language of the system). Nothing is remounted, so a running lesson goes on.
+  The student chooses it in the menu «Я» (`MenuSegments`); the language of the tutor is not there yet.
 - A store keeps a line as `Text`, `(t) => t.turn.limit`, not as words: lines already in the chat
   change with the language.
 - Refusals of main: `formatIpcError(error)`, or the formatter of the request in `errors.ts`. An

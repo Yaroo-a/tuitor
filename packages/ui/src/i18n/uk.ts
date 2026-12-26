@@ -50,6 +50,7 @@ export const uk = {
     limit: 'ліміт вичерпано',
     exited: 'агент завершив роботу',
     startFailed: 'сесія не запустилась',
+    language: 'Мова застосунку',
   },
   courses: {
     title: 'Мої курси',

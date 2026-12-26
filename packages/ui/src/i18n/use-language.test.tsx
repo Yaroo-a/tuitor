@@ -10,6 +10,7 @@ import { LessonToolbar } from '../lesson/LessonToolbar';
 import { LessonStore } from '../lesson/lesson-store';
 import { AppShell } from '../shell/app-shell';
 import { ConnectionStore } from '../shell/connection-store';
+import { MeMenu } from '../shell/header';
 import type { TutorApi } from '../theme/bridge';
 import { ThemeProvider } from '../theme/use-theme';
 import { MESSAGES } from './messages';
@@ -142,6 +143,56 @@ describe('LanguageProvider', () => {
   });
 });
 
+describe('the language in the menu «Я»', () => {
+  function renderMenu(api: TutorApi) {
+    render(
+      <LanguageProvider api={api}>
+        <MeMenu
+          connection={{ provider: null, agent: 'unknown', moodleLogin: false }}
+          onSettings={() => undefined}
+        />
+      </LanguageProvider>,
+    );
+  }
+  const option = (name: string) => screen.getByRole('menuitemradio', { name });
+
+  it('shows the current one, each in its own words, and saves only the language of the app', async () => {
+    const { api } = fakeMain('uk-UA');
+    const invoke = vi.spyOn(api, 'invoke');
+    renderMenu(api);
+    await userEvent.click(await screen.findByRole('button', { name: 'Я' }));
+    expect(screen.getByRole('group', { name: 'Мова застосунку' })).toBeTruthy();
+    expect(option('Українська').getAttribute('aria-checked')).toBe('true');
+    expect(option('English').getAttribute('aria-checked')).toBe('false');
+    expect(option('English').lang).toBe('en');
+    // The name of the choice is not a choice.
+    await userEvent.click(screen.getByText('Мова застосунку'));
+    await userEvent.click(option('English'));
+    expect(invoke).toHaveBeenLastCalledWith('config:update', { patch: { appLanguage: 'en' } });
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Me' }));
+    expect(screen.getByRole('group', { name: 'App language' })).toBeTruthy();
+    expect(option('Українська').getAttribute('aria-checked')).toBe('false');
+    expect(option('English').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('is chosen from the keyboard, and the focus returns to the button', async () => {
+    renderMenu(fakeMain('uk-UA').api);
+    (await screen.findByRole('button', { name: 'Я' })).focus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Налаштування' }));
+    await userEvent.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(option('Українська'));
+    await userEvent.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(option('English'));
+    await userEvent.keyboard('{ArrowRight}{ArrowLeft}{Enter}');
+    const button = screen.getByRole('button', { name: 'Me' });
+    expect(document.activeElement).toBe(button);
+    expect(document.documentElement.lang).toBe('en');
+  });
+});
+
 describe('changing the language during a lesson', () => {
   it('changes every caption, also lines already in the chat; the lesson and the draft stay', async () => {
     const { api, calls, push } = fakeMain('uk-UA');
@@ -189,7 +240,8 @@ describe('changing the language during a lesson', () => {
     expect(screen.getByText(uk.errors.codes.no_verdict)).toBeTruthy();
     const before = calls.length;
 
-    await choose('en');
+    await userEvent.click(screen.getByRole('button', { name: uk.me.label }));
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'English' }));
     expect(screen.getByText(en.errors.codes.no_verdict)).toBeTruthy();
     expect(screen.getByRole('log', { name: en.chat.log }).textContent).toContain('tool · waiting');
     expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: en.chat.input }).value).toBe(

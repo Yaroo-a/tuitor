@@ -15,6 +15,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const { chromium } = createRequire(join(root, 'packages/testkit/package.json'))('playwright-core');
 const site = join(root, 'apps/desktop/out/renderer');
 const out = process.argv[2];
+const NAMES = { uk: 'Українська', en: 'English' };
 const SIZE = { width: 1100, height: 700 };
 
 /** Captions the run itself needs to find controls. */
@@ -75,6 +76,7 @@ function fakeMain({ language, courses, hold }) {
       };
     },
     invoke: (channel, request) => {
+      if (request?.patch?.appLanguage) state.language = request.patch.appLanguage;
       if (channel === 'board:command-result') {
         replies.push(request);
         return Promise.resolve({ accepted: true });
@@ -219,7 +221,7 @@ async function look(page, language, name) {
   const { cut, seen } = await page.evaluate(findCut, ['ZZ']);
   problems.push(...cut.map((line) => `[${language} ${name}] ${line}`));
   const foreign = language === 'en' ? /\p{Script=Cyrillic}/u : /^[A-Z][a-z]+ [a-z]/;
-  for (const text of seen.filter((t) => foreign.test(t))) {
+  for (const text of seen.filter((t) => foreign.test(t) && !Object.values(NAMES).includes(t))) {
     problems.push(`[${language} ${name}] «${text}» is in the other language`);
   }
   checked += seen.length;
@@ -394,14 +396,23 @@ for (const [language, other] of [
   await running.waitForTimeout(800);
   await boardSpeaks(running, other);
   await look(running, other, `changed-from-${language}`);
-  const kept = await running.evaluate(
-    (id) =>
-      document.querySelector('.excalidraw canvas') === window.fake.canvas &&
-      document.querySelector(`[data-answer-frame-id="${id}"]`) !== null &&
-      document.querySelector('textarea[maxlength]').value === 'ZZ draft',
-    answerId,
-  );
-  if (!kept) problems.push(`[${language} → ${other}] the board or the draft was lost`);
+  const isKept = () =>
+    running.evaluate(
+      (id) =>
+        document.querySelector('.excalidraw canvas') === window.fake.canvas &&
+        document.querySelector(`[data-answer-frame-id="${id}"]`) !== null &&
+        document.querySelector('textarea[maxlength]').value === 'ZZ draft',
+      answerId,
+    );
+  if (!(await isKept())) problems.push(`[${language} → ${other}] the board or the draft was lost`);
+  // And back again, by the student's own choice in the menu.
+  await button(running, WORDS[other].me).click();
+  await look(running, other, 'me-menu-lesson');
+  await running.getByRole('menuitemradio', { name: NAMES[language], exact: true }).click();
+  await button(running, WORDS[language].stop).waitFor();
+  await running.waitForTimeout(800);
+  await boardSpeaks(running, language);
+  if (!(await isKept())) problems.push(`[${other} → ${language}] the board or the draft was lost`);
   await running.close();
 
   const empty = await open(language, []);

@@ -78,7 +78,10 @@ export type ConfigLoadError = {
 export type ConfigLoadResult = {
   readonly config: AppConfig;
   readonly error: ConfigLoadError | null;
-  /** Something small was replaced by its default; the rest of the file is used as it is. */
+  /**
+   * Something small was replaced by its default; the rest of the file is used as it is. The next
+   * write drops the replaced value, so `ConfigStore` copies the file first.
+   */
   readonly warning?: string;
 };
 
@@ -141,13 +144,31 @@ function issuePaths(issues: readonly { path: readonly PropertyKey[] }[]): string
   return [...new Set(issues.map((issue) => issue.path.map(String).join('.') || '(root)'))];
 }
 
-/** Written by hand: both times of `themeSchedule` are valid but the same (the only refine there). */
-function hasOnlyEqualScheduleTimes(
+/**
+ * Small mistakes of a hand-written file that must not cost the rest of the config: any mistake in
+ * `hotkeys` or `externalTools`, and valid but equal times in `themeSchedule` (the only refine
+ * there). Returns the config with the defaults of those fields, or the paths of everything wrong.
+ */
+function withoutSmallMistakes(
+  raw: unknown,
   issues: readonly { code: string; path: readonly PropertyKey[] }[],
-): boolean {
-  return issues.every(
-    ({ code, path }) => code === 'custom' && path.length === 1 && path[0] === 'themeSchedule',
+): { config: AppConfig; fields: string[] } | { config: null; paths: string[] } {
+  const small = issues.every(
+    ({ code, path }) =>
+      path[0] === 'hotkeys' ||
+      path[0] === 'externalTools' ||
+      (code === 'custom' && path.length === 1 && path[0] === 'themeSchedule'),
   );
+  if (!small) return { config: null, paths: issuePaths(issues) };
+  const fields = [...new Set(issues.map(({ path }) => String(path[0])))];
+  const rest = Object.entries(raw as Record<string, unknown>).filter(
+    ([field]) => !fields.includes(field),
+  );
+  // May still fail: the checks between fields run only when every field is valid.
+  const parsed = AppConfig.safeParse(Object.fromEntries(rest));
+  return parsed.success
+    ? { config: parsed.data, fields }
+    : { config: null, paths: issuePaths([...issues, ...parsed.error.issues]) };
 }
 
 /**
@@ -187,16 +208,16 @@ export function loadConfigFile(filePath: string): ConfigLoadResult {
   }
 
   const parsed = AppConfig.safeParse(raw);
-  if (!parsed.success && hasOnlyEqualScheduleTimes(parsed.error.issues)) {
-    const { themeSchedule: _equal, ...rest } = raw as Record<string, unknown>;
-    return {
-      config: AppConfig.parse(rest),
-      error: null,
-      warning: 'themeSchedule has equal times, using its default',
-    };
-  }
   if (!parsed.success) {
-    const paths = issuePaths(parsed.error.issues);
+    const repaired = withoutSmallMistakes(raw, parsed.error.issues);
+    if (repaired.config) {
+      return {
+        config: repaired.config,
+        error: null,
+        warning: `invalid ${repaired.fields.join(', ')}, using the default`,
+      };
+    }
+    const { paths } = repaired;
     return {
       config: DEFAULT_APP_CONFIG,
       error: {
@@ -538,6 +559,7 @@ function mergeConfig(
     ...languageField('tutorLanguage', current.tutorLanguage, patch.tutorLanguage),
     penless: patch.penless ?? current.penless,
     board,
+    externalTools: current.externalTools,
     dataSources: fredApiKey !== undefined ? { fredApiKey } : {},
     learning,
   };
@@ -567,6 +589,8 @@ export type ConfigStoreOptions = {
 export class ConfigStore {
   private config: AppConfig = DEFAULT_APP_CONFIG;
   private loadError: ConfigLoadError | null = null;
+  /** The file has something that is not in `config`: broken, or replaced by a default. */
+  private backupBeforeWrite = false;
   private lastBackupPath: string | null = null;
   private readonly pathVerifier: PathVerifier;
   private readonly logError: (line: string) => void;
@@ -587,6 +611,7 @@ export class ConfigStore {
     const result = loadConfigFile(this.filePath);
     this.config = result.config;
     this.loadError = result.error;
+    this.backupBeforeWrite = result.error !== null || result.warning !== undefined;
     if (result.warning) this.logError(`[config] ${result.warning}`);
     if (result.error) {
       this.logError(`[config] ${result.error.code}: ${result.error.message}`);
@@ -628,7 +653,7 @@ export class ConfigStore {
   }
 
   /**
-   * Validates and applies `rawPatch`, verifies provider paths, backs up a broken existing file
+   * Validates and applies `rawPatch`, verifies provider paths, backs up a file with mistakes
    * before rewriting, persists atomically, and notifies main listeners.
    */
   update(rawPatch: unknown): AppConfig {
@@ -670,12 +695,12 @@ export class ConfigStore {
     return this.#persist(parsed.data, ['courses']);
   }
 
-  /** Backup of a broken file, atomic write, listeners. Courses are written in their new form. */
+  /** Backup of a file with mistakes, atomic write, listeners. Courses are written in their new form. */
   #persist(config: AppConfig, changedKeys: readonly ConfigKey[]): AppConfig {
     const nextConfig = { ...config, courses: config.courses.map(migrateCourseConfig) };
 
     let backupPath: string | null = null;
-    if (this.loadError !== null && fileExists(this.filePath)) {
+    if (this.backupBeforeWrite && fileExists(this.filePath)) {
       try {
         backupPath = backupFile(this.filePath);
       } catch {
@@ -696,6 +721,7 @@ export class ConfigStore {
 
     this.config = nextConfig;
     this.loadError = null;
+    this.backupBeforeWrite = false;
     if (backupPath !== null) this.lastBackupPath = backupPath;
 
     const redacted = redactConfigSecrets(nextConfig, this.systemLocale());

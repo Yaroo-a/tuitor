@@ -869,28 +869,28 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
           },
           "hint": {
             "default": "CommandOrControl+H",
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
           },
           "toggleChat": {
             "default": "CommandOrControl+\\",
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
           },
           "undo": {
             "default": "CommandOrControl+Z",
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
           }
         },
         "additionalProperties": false,
@@ -1023,6 +1023,26 @@
         },
         "additionalProperties": false,
         "description": "Board rendering and Electron platform compatibility options (ADR 0001)."
+      },
+      "externalTools": {
+        "default": {},
+        "type": "object",
+        "properties": {
+          "ytDlpPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+          },
+          "libreOfficePath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Optional paths to external programs; they win over the search. Set only in the config file: main runs these programs, so the renderer can neither set nor read them."
       },
       "dataSources": {
         "default": {},
@@ -1348,25 +1368,25 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
           },
           "hint": {
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
           },
           "toggleChat": {
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
           },
           "undo": {
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
           }
         },
         "additionalProperties": false
@@ -1922,28 +1942,28 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
           },
           "hint": {
             "default": "CommandOrControl+H",
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
           },
           "toggleChat": {
             "default": "CommandOrControl+\\",
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
           },
           "undo": {
             "default": "CommandOrControl+Z",
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+            "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
           }
         },
         "additionalProperties": false,
@@ -3656,28 +3676,28 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 64,
-        "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+        "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
       },
       "hint": {
         "default": "CommandOrControl+H",
         "type": "string",
         "minLength": 1,
         "maxLength": 64,
-        "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+        "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
       },
       "toggleChat": {
         "default": "CommandOrControl+\\",
         "type": "string",
         "minLength": 1,
         "maxLength": 64,
-        "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+        "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
       },
       "undo": {
         "default": "CommandOrControl+Z",
         "type": "string",
         "minLength": 1,
         "maxLength": 64,
-        "description": "Keyboard accelerator string (Electron syntax, e.g. \"CommandOrControl+Enter\")."
+        "description": "Keyboard shortcut in Electron syntax (e.g. \"CommandOrControl+Enter\"): one key with Ctrl, Cmd or Alt, or a function key."
       }
     },
     "additionalProperties": false,
@@ -3778,6 +3798,26 @@
     },
     "additionalProperties": false,
     "description": "Board rendering and Electron platform compatibility options (ADR 0001)."
+  },
+  "ExternalToolsConfig": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "ytDlpPath": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1024,
+        "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+      },
+      "libreOfficePath": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1024,
+        "description": "Absolute directory or file path supplied by app config (never hardcoded)."
+      }
+    },
+    "additionalProperties": false,
+    "description": "Optional paths to external programs; they win over the search. Set only in the config file: main runs these programs, so the renderer can neither set nor read them."
   },
   "DataSourcesConfig": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",

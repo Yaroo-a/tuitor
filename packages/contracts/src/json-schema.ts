@@ -34,6 +34,7 @@ import {
   ConfigLoadErrorState,
   CourseConfig,
   DataSourcesConfig,
+  ExternalToolsConfig,
   HotkeysConfig,
   LearningConfig,
   ManualDeadlineConfig,
@@ -316,6 +317,7 @@ export const configSchemas = {
   PenColor,
   Backdrop,
   BoardConfig,
+  ExternalToolsConfig,
   DataSourcesConfig,
   LearningConfig,
 } satisfies Record<string, z.ZodType>;

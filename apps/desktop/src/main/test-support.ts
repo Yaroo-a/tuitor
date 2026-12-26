@@ -22,6 +22,7 @@ export const unwiredChannels = {
     'material:update': unwired,
   },
   tools: { 'tools:status': unwired },
+  window: { 'window:text-scale': unwired },
   getActiveSessionId: () => null,
   agentPrompt: unwired,
   agentCancel: unwired,

@@ -30,8 +30,13 @@ const LICENSES = new Map<string, FreeLicense>([
   ),
 ]);
 
+const SEPARATORS = /[\s_\p{Pd}\u2212]+/gu;
+const RESTRICTIVE_LABEL =
+  /\b(nc|nd)\b|fair ?use|non ?free|non ?commercial|\bno ?deriv(?:ative)?s?\b/i;
+
 export function freeLicense(code: string | undefined, shortName = ''): FreeLicense | undefined {
   // A contradicting label wins over the machine code.
-  if (/\b(NC|ND)\b|fair\s*use|non\s*free/i.test(shortName.replaceAll('-', ' '))) return undefined;
+  const normalized = shortName.replace(SEPARATORS, ' ');
+  if (RESTRICTIVE_LABEL.test(normalized)) return undefined;
   return code ? LICENSES.get(code.trim().toLowerCase()) : undefined;
 }

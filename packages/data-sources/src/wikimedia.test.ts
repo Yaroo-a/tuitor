@@ -138,19 +138,42 @@ describe('licence and file filter', () => {
     expect(toFreeImage('File:Chart.png', { ...info(), extmetadata: undefined })).toBeUndefined();
   });
 
-  it.each(['Non-free', 'non free', 'Nonfree', 'Fair use', 'Fair-use', 'CC BY-NC', 'CC BY ND'])(
-    'rejects contradicting label %s even with a free code',
-    (label) => {
-      expect(
-        toFreeImage('File:Chart.png', info({}, { LicenseShortName: value(label) })),
-      ).toBeUndefined();
-    },
-  );
+  it.each([
+    'Non-free',
+    'non free',
+    'Nonfree',
+    'non_free',
+    'Non\u2011free',
+    'Non\u2010free',
+    'Non\u2013free',
+    'Non\u00a0free',
+    'nOn\u2011FrEe',
+    'Fair use',
+    'Fair-use',
+    'Non-commercial',
+    'NonCommercial',
+    'Non commercial',
+    'Non_commercial',
+    'No derivatives',
+    'NoDerivatives',
+    'No-Derivs',
+    'no_derivs',
+    'CC BY-NC',
+    'CC BY ND',
+  ])('rejects contradicting label %s even with a free code', (label) => {
+    expect(
+      toFreeImage('File:Chart.png', info({}, { LicenseShortName: value(label) })),
+    ).toBeUndefined();
+  });
 
   it.each<[string, string]>([
     ['cc-by-sa-4.0', 'CC BY-SA 4.0'],
+    ['cc-by-sa-3.0', 'CC BY-SA 3.0'],
+    ['cc-by-4.0', 'CC BY 4.0'],
     ['cc0', 'CC0'],
+    ['cc0', 'CC0 1.0'],
     ['pd', 'Public domain'],
+    ['pd', 'PD-old-100'],
   ])('accepts free code %s with label %s', (code, label) => {
     expect(
       toFreeImage(

@@ -75,8 +75,18 @@ export class StrokeWidths {
   }
 }
 
-/** Let Excalidraw's buttons read the widths of this board. */
-export function publishStrokeWidths(widths: StrokeWidths): void {
+const published: StrokeWidths[] = [];
+
+/**
+ * Let Excalidraw's buttons read the widths of this board. Returns the undo for its unmount: the
+ * board mounted before it, if there is one, gets its buttons back.
+ */
+export function publishStrokeWidths(widths: StrokeWidths): () => void {
   const target = globalThis as unknown as Record<string, unknown>;
-  target[STROKE_WIDTHS_GLOBAL] = (level: StrokeLevel) => widths.value(level);
+  target[STROKE_WIDTHS_GLOBAL] = (level: StrokeLevel) => published.at(-1)?.value(level);
+  published.push(widths);
+  return () => {
+    const at = published.lastIndexOf(widths);
+    if (at >= 0) published.splice(at, 1);
+  };
 }

@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **75 / 146**
+Готово: **78 / 174**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -75,7 +75,7 @@
 | SHELL-16 | Delete a course | architect | M2 | S | CONTRACT-17 | todo |  |
 | SHELL-17 | Moodle sign-in | architect | M2 | M | INGEST-02, CONTRACT-14 | todo |  |
 | SHELL-18 | Save and reopen the board | architect | M2 | M | CONTRACT-21, SHELL-14 | todo |  |
-| SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | in-progress |  |
+| SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | review | контракти tuitor#60; main після нього |
 | SHELL-10 | Course and source service | architect | M2 | M | CONTRACT-11, SHELL-03 | done | tuitor#42 |
 | SHELL-13 | Course service follow-ups | architect | M2 | S | SHELL-10 | done | tuitor#48, tuitor#49 |
 | SHELL-11 | Course chat host | architect | M2 | M | CONTRACT-12, AGENT-06 | todo |  |
@@ -85,10 +85,10 @@
 | BOARD-09 | Slide with annotations | board-engine | M2 | M | BOARD-03, INGEST-01 | todo |  |
 | BOARD-10 | Image + Annotation primitives | board-engine | M2 | M | BOARD-03, DATA-01 | todo |  |
 | BOARD-11 | Diagram (blocks/arrows + Mermaid) | board-engine | M2 | M | BOARD-03 | todo |  |
-| BOARD-12 | Board persistence | board-engine | M2 | S | BOARD-01 | review | tuitor#55 |
+| BOARD-12 | Board persistence | board-engine | M2 | S | BOARD-01 | done | tuitor#55 |
 | BOARD-19 | Answer frame title in both languages | board-engine | M2 | S | UI-21 | todo |  |
 | BOARD-18 | Student pen colour | board-engine | M2 | S | CONTRACT-17 | todo |  |
-| BOARD-20 | Tools stay selected, thinner strokes | board-engine | M1 | M | BOARD-15 | todo |  |
+| BOARD-20 | Tools stay selected, thinner strokes | board-engine | M1 | M | BOARD-15 | in-progress |  |
 | AGENT-06 | MCP tools (M2): board rest + materials | agent-bridge | M2 | M | AGENT-03, BOARD-08, BOARD-09, BOARD-10, BOARD-11, STORE-02 | todo |  |
 | AGENT-07 | Context economy | agent-bridge | M2 | M | AGENT-01, LESSON-02 | todo |  |
 | AGENT-08 | Usage, limits, resume, Codex | agent-bridge | M2 | M | AGENT-02, BOARD-12, LESSON-04 | todo |  |
@@ -99,13 +99,13 @@
 | INGEST-04 | Moodle assignments & exam dates | data-ingest | M2 | S | INGEST-03 | todo |  |
 | INGEST-05 | YouTube subtitles + term reconciliation | data-ingest | M2 | M | INGEST-03, INGEST-01 | todo |  |
 | BOARD-16 | Answers without a pen | board-engine | M2 | S | BOARD-14 | done | tuitor#31 |
-| LESSON-10 | Lessons without a pen | learning-engine | M2 | S | LESSON-02, CONTRACT-10 | todo |  |
+| LESSON-10 | Answer form per task | learning-engine | M2 | M | LESSON-02, CONTRACT-23, AGENT-10 | todo |  |
 | LESSON-11 | Tutor language | learning-engine | M2 | S | LESSON-07, CONTRACT-15 | done | tuitor#51 |
 | LESSON-12 | Pet character and teaching approaches | learning-engine | M2 | M | LESSON-11, CONTRACT-19 | todo |  |
 | INGEST-06 | Folder, file and link sources | data-ingest | M2 | M | INGEST-01, CONTRACT-11, SHELL-13 | todo |  |
 | DATA-01 | External data: World Bank, FRED, NBU, Wikimedia | data-ingest | M2 | M | STORE-01 | done | tuitor#46 |
 | DATA-02 | External data follow-ups | data-ingest | M2 | S | DATA-01 | done | tuitor#52 |
-| DATA-03 | Cache rows and licence words | data-ingest | M2 | S | DATA-02 | in-progress | Antigravity |
+| DATA-03 | Cache rows and licence words | data-ingest | M2 | S | DATA-02 | done | tuitor#59 |
 | LESSON-02 | Full default template runner | learning-engine | M2 | M | LESSON-01, AGENT-06 | todo |  |
 | LESSON-03 | Hint ladder | learning-engine | M2 | S | LESSON-02, SHELL-09, CONTRACT-13 | todo |  |
 | LESSON-04 | Lesson summary & save | learning-engine | M2 | S | LESSON-02, SHELL-18 | todo |  |
@@ -115,14 +115,33 @@
 | UI-06 | Materials & lesson history | ui-pet | M2 | M | UI-16, STORE-02, LESSON-04 | todo |  |
 | UI-15 | App shell and navigation | ui-pet | M2 | M | UI-14 | done | tuitor#33 |
 | UI-20 | Design foundation | ui-pet | M2 | M | UI-15 | done | tuitor#39 |
-| UI-21 | Interface in Ukrainian and English | ui-pet | M2 | M | UI-20, CONTRACT-15 | review | tuitor#56 |
-| UI-22 | Landscape and course cards | ui-pet | M2 | M | UI-20, CONTRACT-17 | todo |  |
+| UI-21 | Interface in Ukrainian and English | ui-pet | M2 | M | UI-20, CONTRACT-15 | done | tuitor#56 |
+| UI-22 | Landscape and course cards | ui-pet | M2 | M | UI-20, CONTRACT-17 | in-progress |  |
 | UI-23 | Experience bar and rules | ui-pet | M2 | S | UI-22, LEARN-08 | todo |  |
 | UI-16 | Course page | ui-pet | M2 | S | UI-04, SHELL-16 | todo |  |
 | UI-17 | New course wizard | ui-pet | M2 | M | UI-04, SHELL-10, CONTRACT-14, INGEST-03, INGEST-04, INGEST-06 | todo |  |
 | UI-18 | Sources tab and new materials | ui-pet | M2 | M | UI-16, SHELL-10, INGEST-05, INGEST-06 | todo |  |
 | UI-19 | Tutor chat on home and course pages | ui-pet | M2 | S | UI-04, SHELL-11 | todo |  |
-| QA-03 | M2 e2e + fixtures | qa | M2 | M | AGENT-06, AGENT-08, LESSON-04, INGEST-05, UI-03, UI-05, UI-06, UI-17, UI-18, UI-19, BOARD-16, LESSON-10, LESSON-11 | todo |  |
+| QA-03 | M2 e2e + fixtures | qa | M2 | M | AGENT-06, AGENT-08, LESSON-04, INGEST-05, UI-03, UI-05, UI-06, UI-17, UI-18, UI-19, BOARD-16, LESSON-10, LESSON-11, QA-07 | todo |  |
+| UI-24 | Design: answers without a pen | ui-pet | M2 | M | UI-22 | todo |  |
+| UI-34 | Hotkeys from the config | ui-pet | M2 | S | SHELL-04, UI-22 | todo |  |
+| BOARD-26 | Undo from outside | board-engine | M2 | S | SHELL-04, BOARD-20 | todo |  |
+| CONTRACT-22 | Input mode and new hotkeys | architect | M2 | S | SHELL-04 | todo |  |
+| CONTRACT-23 | Answer forms | architect | M2 | M | CONTRACT-17 | todo |  |
+| LESSON-13 | Typed formulas | learning-engine | M2 | S | CONTRACT-23 | todo |  |
+| LESSON-14 | Dialogue form | learning-engine | M2 | S | LESSON-10 | todo |  |
+| AGENT-10 | Answer forms in MCP tools | agent-bridge | M2 | S | CONTRACT-23 | todo |  |
+| SHELL-19 | Check typed answers | architect | M2 | M | CONTRACT-23, LESSON-13, AGENT-10 | todo |  |
+| SHELL-20 | «Не згоден» | architect | M2 | S | SHELL-19 | todo |  |
+| UI-25 | Answer sheet | ui-pet | M2 | M | UI-24, CONTRACT-23 | todo |  |
+| UI-26 | Formula lines | ui-pet | M2 | M | UI-25, LESSON-13 | todo |  |
+| UI-27 | Centre follows the task | ui-pet | M2 | M | UI-25, UI-03 | todo |  |
+| UI-28 | Wide conversation | ui-pet | M2 | S | UI-27, LESSON-14 | todo |  |
+| BOARD-21 | Input switch and touchpad help | board-engine | M2 | M | CONTRACT-22, UI-24, BOARD-20 | todo |  |
+| UI-29 | First-run input choice | ui-pet | M2 | S | UI-24, CONTRACT-22 | todo |  |
+| SHELL-21 | Hotkeys on every layout | architect | M2 | S | CONTRACT-22, UI-34, BOARD-26 | todo |  |
+| UI-30 | Keys settings and list | ui-pet | M2 | S | UI-24, UI-05, SHELL-21 | todo |  |
+| QA-07 | Lessons from the keyboard | qa | M2 | S | SHELL-20, SHELL-21, UI-26, UI-27, UI-28, UI-29, UI-30, BOARD-21, LESSON-10 | todo |  |
 | LEARN-01 | Concept graph core | learning-engine | M3 | S | CONTRACT-05, STORE-01 | done | tuitor#45 |
 | LEARN-02 | Build concept graph (explicit action) | learning-engine | M3 | M | LEARN-01, AGENT-09, STORE-02 | todo |  |
 | PLAN-01 | Course plan storage & ops | learning-engine | M3 | S | CONTRACT-05, STORE-01 | done | tuitor#50 |
@@ -144,6 +163,15 @@
 | UI-08 | Course plan view & edit | ui-pet | M3 | M | PLAN-01, PLAN-03, UI-01 | todo |  |
 | UI-09 | Daily review screen | ui-pet | M3 | S | REVIEW-02, REVIEW-03, UI-04 | todo |  |
 | QA-04 | M3 e2e + learning simulation | qa | M3 | M | PLAN-03, LESSON-06, REVIEW-03, UI-08, UI-09 | todo |  |
+| UI-31 | Design: graph builder, source, pen test | ui-pet | M3 | M | UI-24 | todo |  |
+| CONTRACT-24 | Graph, source, diagram and pen settings | architect | M3 | M | CONTRACT-23 | todo |  |
+| BOARD-22 | Graph builder | board-engine | M3 | M | UI-31, CONTRACT-24 | todo |  |
+| BOARD-23 | Graph builder: keyboard and own curve | board-engine | M3 | S | BOARD-22 | todo |  |
+| CHECK-02 | Check a built graph | learning-engine | M3 | M | CONTRACT-24 | todo |  |
+| UI-32 | Source next to the sheet | ui-pet | M3 | M | UI-31, UI-27, CONTRACT-24 | todo |  |
+| BOARD-24 | Diagram from blocks | board-engine | M3 | M | UI-31, CONTRACT-24, BOARD-11 | todo |  |
+| BOARD-25 | Pen feel | board-engine | M3 | M | CONTRACT-24, BOARD-20 | todo |  |
+| UI-33 | Pen settings with a test strip | ui-pet | M3 | S | UI-31, UI-05, BOARD-25 | todo |  |
 | PET-01 | Pet character & sprites | ui-pet | M4 | M | UI-01 | done | tuitor#12 |
 | PET-02 | Pet runtime, growth & mood | ui-pet | M4 | M | PET-01, SHELL-02, LEARN-06, LEARN-07 | todo |  |
 | PET-03 | Pet voice and character settings | ui-pet | M4 | M | PET-02, LESSON-12, UI-05 | todo |  |

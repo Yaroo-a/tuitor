@@ -14,6 +14,7 @@ import {
 import type { ReactNode } from 'react';
 import { Button } from '../components/button';
 import { Icon } from '../icons/icon';
+import { useLanguage } from '../i18n/use-language';
 import { cn } from '../lib';
 import type { LessonStore } from '../lesson/lesson-store';
 import { Meadow } from '../pixel/art';
@@ -52,6 +53,7 @@ export function AppShell({
   trail,
   onScreenChange,
 }: AppShellProps) {
+  const { t } = useLanguage();
   const lesson = useSyncExternalStore(lessonStore.subscribe, lessonStore.getState);
   const connection = useSyncExternalStore(connectionStore.subscribe, connectionStore.getState);
   // The app opens on the board: the home screen has no content of its own before UI-04.
@@ -108,15 +110,15 @@ export function AppShell({
   if (screen.name === 'course' && course) crumbs.push({ label: course.title });
   if (onLesson) {
     if (course) crumbs.push({ label: course.title, onSelect: () => goCourse(course.id) });
-    crumbs.push({ label: 'Урок', keep: true });
+    crumbs.push({ label: t.lesson.title, keep: true });
   }
 
   const otherCourse = screen.name === 'course' && screen.courseId !== lesson.selectedCourseId;
   const chatInactive =
     lesson.phase !== 'active'
-      ? 'Писати тютору можна лише під час уроку.'
+      ? t.shell.chatNeedsLesson
       : otherCourse
-        ? 'Триває урок іншого курсу: повернися до нього, щоб писати.'
+        ? t.shell.chatOtherCourse
         : undefined;
 
   return (
@@ -137,7 +139,7 @@ export function AppShell({
               ref={lessonLayer}
               tabIndex={-1}
               role="region"
-              aria-label="Дошка уроку"
+              aria-label={t.shell.board}
               data-testid="board-area"
               inert={!onLesson}
               className={cn(
@@ -173,7 +175,7 @@ export function AppShell({
         <aside
           ref={column}
           {...{ [CHROME_ATTRIBUTE]: '' }}
-          aria-label="Пет і чат"
+          aria-label={t.shell.column}
           className="flex min-h-0 shrink-0 flex-col transition-[flex-basis]"
           style={{ flexBasis: open ? 'var(--tt-chat-width)' : 'var(--tt-strip-w)', minWidth: 0 }}
         >
@@ -184,10 +186,10 @@ export function AppShell({
                 ref={showButton}
                 variant="ghost"
                 size="icon"
-                aria-label="Показати чат"
+                aria-label={t.shell.showChat}
                 aria-expanded={false}
                 aria-controls={chatId}
-                title="Показати чат (Ctrl+\)"
+                title={`${t.shell.showChat} (Ctrl+\\)`}
                 onClick={toggle}
                 className="mt-gap self-center"
               >
@@ -207,17 +209,17 @@ export function AppShell({
                 ref={hideButton}
                 variant="ghost"
                 size="icon"
-                aria-label="Сховати чат"
+                aria-label={t.shell.hideChat}
                 aria-expanded={true}
                 aria-controls={chatId}
-                title="Сховати чат (Ctrl+\)"
+                title={`${t.shell.hideChat} (Ctrl+\\)`}
                 onClick={toggle}
                 className="absolute top-pad right-pad text-fg"
               >
                 <Icon name="panel-right-close" size="lg" />
               </Button>
             </Meadow>
-            <section aria-label="Чат" className="min-h-0 flex-1">
+            <section aria-label={t.shell.chat} className="min-h-0 flex-1">
               {chat(chatInactive)}
             </section>
           </div>
@@ -228,14 +230,14 @@ export function AppShell({
           <Header connection={connection} onSettings={goSettings}>
             <Button variant="ghost" onClick={goHome} className="-ml-pad-x-lg">
               <Icon name="arrow-left" />
-              Головна
+              {t.shell.home}
             </Button>
             <h1
               ref={heading}
               tabIndex={-1}
               className="min-w-0 flex-1 truncate rounded-tt-sm font-title text-heading focus-ring"
             >
-              Налаштування
+              {t.shell.settings}
             </h1>
           </Header>
           <main className="min-h-0 flex-1 overflow-y-auto px-page py-pad-x">

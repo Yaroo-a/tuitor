@@ -13,21 +13,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TutorApi } from '../theme/bridge';
 import { LessonToolbar } from './LessonToolbar';
-import {
-  LESSON_CHECK_ERROR_CODES,
-  LESSON_CHECK_ERROR_MESSAGES,
-  LESSON_START_ERROR_CODES,
-  LESSON_START_ERROR_MESSAGES,
-  UNKNOWN_LESSON_CHECK_ERROR,
-  UNKNOWN_LESSON_START_ERROR,
-  UNKNOWN_LESSON_STOP_ERROR,
-  extractIpcErrorCode,
-  formatLessonCheckError,
-  formatLessonStartError,
-  formatLessonStopError,
-} from './errors';
+import { uk } from '../i18n/uk';
 import { matchesHotkey, parseHotkey, useCheckHotkey } from './hotkey';
-import { LessonStore, NO_COURSES_NOTICE } from './lesson-store';
+import { LessonStore } from './lesson-store';
 
 afterEach(() => {
   cleanup();
@@ -113,7 +101,7 @@ describe('LessonStore and LessonToolbar', () => {
       if (channel === 'config:get') return makeConfig([]);
       throw new Error(`unexpected ${channel}`);
     });
-    const store = new LessonStore(api, { onNotice: (text) => notices.push(text) });
+    const store = new LessonStore(api, { onNotice: (text) => notices.push(text(uk)) });
     const disconnect = store.connect();
     await waitFor(() => expect(store.getState().coursesLoaded).toBe(true));
 
@@ -123,7 +111,7 @@ describe('LessonStore and LessonToolbar', () => {
     );
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Стоп' }).disabled).toBe(true);
     expect(screen.queryByLabelText('Курс')).toBeNull();
-    expect(notices).toEqual([NO_COURSES_NOTICE]);
+    expect(notices).toEqual([uk.lesson.noCourses]);
 
     disconnect();
   });
@@ -283,11 +271,11 @@ describe('LessonStore and LessonToolbar', () => {
     const { api, calls } = createFakeApi(() => {
       throw new Error('should not be called');
     });
-    const store = new LessonStore(api, { onNotice: (text) => notices.push(text) });
+    const store = new LessonStore(api, { onNotice: (text) => notices.push(text(uk)) });
     await store.check(SAMPLE_CHECK_PAYLOAD);
 
     expect(calls).toHaveLength(0);
-    expect(notices).toEqual([LESSON_CHECK_ERROR_MESSAGES.no_lesson]);
+    expect(notices).toEqual([uk.errors.check.no_lesson]);
   });
 
   it('does not show a late verdict after the lesson stops or the board changes', async () => {
@@ -355,49 +343,6 @@ describe('LessonStore and LessonToolbar', () => {
     await Promise.resolve();
     expect(store.getState().selectedCourseId).toBe('c1');
     view.unmount();
-  });
-});
-
-describe('lesson error mapping', () => {
-  it('maps every known lesson:start error code to a safe Ukrainian line', () => {
-    for (const code of LESSON_START_ERROR_CODES) {
-      const text = formatLessonStartError(
-        new Error(`Error invoking remote method 'lesson:start': Error: [${code}] /secret/path`),
-      );
-      expect(text).toBe(LESSON_START_ERROR_MESSAGES[code]);
-      expect(text).not.toContain('/secret/path');
-      expect(text).not.toContain(code);
-    }
-    expect(formatLessonStartError(new Error('[unknown_xyz] /abs/path'))).toBe(
-      UNKNOWN_LESSON_START_ERROR,
-    );
-    expect(formatLessonStopError(new Error('[unknown_xyz] stack'))).toBe(UNKNOWN_LESSON_STOP_ERROR);
-  });
-
-  it('maps every known lesson:check error code to a safe Ukrainian line', () => {
-    for (const code of LESSON_CHECK_ERROR_CODES) {
-      const text = formatLessonCheckError(
-        new Error(`Error invoking remote method 'lesson:check': Error: [${code}] raw detail`),
-      );
-      expect(text).toBe(LESSON_CHECK_ERROR_MESSAGES[code]);
-      expect(text).not.toContain('raw detail');
-      expect(text).not.toContain(code);
-    }
-    expect(LESSON_CHECK_ERROR_MESSAGES.check_cancelled).toBe('Перевірку скасовано.');
-    expect(LESSON_CHECK_ERROR_MESSAGES.no_verdict).toContain('Перевір');
-    expect(formatLessonCheckError(new Error('raw error /home/user/secret'))).toBe(
-      UNKNOWN_LESSON_CHECK_ERROR,
-    );
-    expect(formatLessonCheckError(new Error('[toString] nope'))).toBe(UNKNOWN_LESSON_CHECK_ERROR);
-  });
-
-  it('extracts IPC error codes safely', () => {
-    expect(extractIpcErrorCode(new Error('[no_verdict] the tutor gave no verdict'))).toBe(
-      'no_verdict',
-    );
-    expect(extractIpcErrorCode('[session_failed] boom')).toBe('session_failed');
-    expect(extractIpcErrorCode(new Error('no code here'))).toBeNull();
-    expect(extractIpcErrorCode(new Error('[C:\\secret] path'))).toBeNull();
   });
 });
 
@@ -547,12 +492,6 @@ describe('stop notifications and texts', () => {
     stop.reject(new Error('[internal] x'));
     await stopped;
     expect(order).toEqual(['stopping', 'failed']);
-  });
-
-  it('tells to press «Стоп» first when the tutor session has ended', () => {
-    expect(formatLessonCheckError(new Error('[session_ended] x'))).toContain(
-      'натисни „Стоп“ і почни новий урок',
-    );
   });
 });
 

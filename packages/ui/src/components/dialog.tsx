@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useLanguage } from '../i18n/use-language';
 import { Icon } from '../icons/icon';
 import { Button } from './button';
 
@@ -53,6 +54,7 @@ function restoreDialogFocus({ opener, dialog, activeElement }: FocusRestoreOptio
  * does not close it: a half-filled form must not be lost by a slip.
  */
 export function Dialog({ open, onClose, title, children, footer }: DialogProps) {
+  const { t } = useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
@@ -110,7 +112,7 @@ export function Dialog({ open, onClose, title, children, footer }: DialogProps) 
         <h2 id={titleId} className="min-w-0 flex-1 font-title text-heading">
           {title}
         </h2>
-        <Button variant="ghost" size="icon" aria-label="Закрити" onClick={onClose}>
+        <Button variant="ghost" size="icon" aria-label={t.common.close} onClick={onClose}>
           <Icon name="x" />
         </Button>
       </div>

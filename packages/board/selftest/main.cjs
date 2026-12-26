@@ -2451,6 +2451,178 @@ async function runSelfTest(win) {
     await B('setBoardHeight(null)');
     await frames(wc, 6);
 
+    // 11q. Saving (BOARD-12): save → restart (a real page load) → the same board.
+    await B(`addCurveTo(${JSON.stringify(lesson.frameId)}, 'demand', { from: 0, to: 20 })`);
+    await B('addStudentVariety()');
+    // The curve has moved the answer frame: draw the answer where it is now.
+    const strokeInAnswer = async (yFrac) => {
+      await B(`focus(${JSON.stringify(lesson.answerId)})`);
+      await B("setTool('freedraw')");
+      await frames(wc, 8);
+      const r = await B(`rect(${JSON.stringify(lesson.answerId)})`);
+      return drawNewStroke(() =>
+        penStroke(
+          wc,
+          wave({ x: r.x + r.w * 0.1, y: r.y, w: r.w * 0.8, h: r.h }, 30, yFrac, 0.05),
+          (i) => 0.2 + i / 60,
+        ),
+      );
+    };
+    const answerInk = await strokeInAnswer(0.15);
+    await B(
+      `showVerdict(${JSON.stringify({
+        taskId: 'mt-freehand',
+        frameId: lesson.answerId,
+        status: 'wrong',
+        summary: 'Перевір напрямок зсуву.',
+        comments: [],
+        checkedBy: 'model',
+      })})`,
+    );
+    await wait(1500);
+    const png = async (id) =>
+      (await js(wc, `window.boardTest.snapshot(${JSON.stringify(id)})`)).snapshot.image.data;
+    const collect = async () => ({
+      layers: await B('layers()'),
+      frame: await png(lesson.frameId),
+      answer: await png(lesson.answerId),
+      scroll: await B('scroll()'),
+      verdict: await B(`verdictUi(${JSON.stringify(lesson.answerId)})`),
+    });
+    const shootBoard = async (name) => {
+      await frames(wc, 10);
+      save(outDir, `${name}.png`, (await wc.capturePage()).toPNG());
+    };
+    const beforeRestart = await collect();
+    await shootBoard('board12-before');
+    const saved = await B('saveForRestart()');
+    const unsavedAfterSave = await B('unsaved()');
+    save(outDir, 'board12-save.json', saved.json);
+    const cspBeforeRestart = await B('cspViolations()');
+    const loaded = new Promise((r) => wc.once('did-finish-load', r));
+    await win.loadFile(join(distDir, 'index.html'), { query: { restore: '1' } });
+    await loaded;
+    await waitFor(wc, 'Boolean(window.boardTest && window.boardTest.ready())');
+    const info = await B('restoreInfo()');
+    const unsavedAfterRestore = await B('unsaved()');
+    await frames(wc, 10);
+    const afterRestart = await collect();
+    await shootBoard('board12-after');
+    const same = (key) => JSON.stringify(beforeRestart[key]) === JSON.stringify(afterRestart[key]);
+    M.board12 = {
+      info,
+      bytes: Buffer.byteLength(saved.json),
+      skipped: saved.skipped,
+      elements: beforeRestart.layers.length,
+      firstDifference: beforeRestart.layers
+        .map((e, i) => [e, afterRestart.layers[i]])
+        .find(([a, b]) => a !== b),
+    };
+    check(
+      'save: restore from onReady waits for Excalidraw and gives both layers back in the same order',
+      info.startedWhileLoading &&
+        saved.skipped.length === 0 &&
+        beforeRestart.layers.length > 10 &&
+        same('layers'),
+      M.board12,
+    );
+    save(outDir, 'board12-answer-before.png', Buffer.from(beforeRestart.answer, 'base64'));
+    save(outDir, 'board12-answer-after.png', Buffer.from(afterRestart.answer, 'base64'));
+    check(
+      'save: PNG of the tutor frame and of the answer frame are byte-identical after a restart',
+      answerInk.frameId === lesson.answerId && same('frame') && same('answer'),
+      { frame: beforeRestart.frame.length, answer: beforeRestart.answer.length },
+    );
+    check(
+      'save: view and verdict are back, curves do not play again, nothing is unsaved',
+      same('scroll') &&
+        same('verdict') &&
+        beforeRestart.verdict !== null &&
+        info.shiftCalls === 0 &&
+        !unsavedAfterSave &&
+        !unsavedAfterRestore,
+      { scroll: afterRestart.scroll, info, unsavedAfterSave, unsavedAfterRestore },
+    );
+    for (let i = 0; i < 3; i++) await undo(wc);
+    const afterUndo = await B('layers()');
+    check(
+      'save: undo right after a restore changes nothing',
+      JSON.stringify(afterUndo) === JSON.stringify(beforeRestart.layers),
+      { elements: afterUndo.length },
+    );
+    const themes = {};
+    for (const theme of ['light', 'dark']) {
+      nativeTheme.themeSource = theme;
+      await wait(500);
+      themes[theme] = {
+        seen: (await B('env()')).themeClass,
+        samePng: (await png(lesson.answerId)) === beforeRestart.answer,
+      };
+      await shootBoard(`board12-after-${theme}`);
+    }
+    nativeTheme.themeSource = 'system';
+    check(
+      'save: themes work on a restored board and do not change the answer PNG',
+      themes.light.seen === 'light' &&
+        themes.dark.seen === 'dark' &&
+        themes.light.samePng &&
+        themes.dark.samePng,
+      themes,
+    );
+    const newInk = await strokeInAnswer(0.35);
+    const staleNow = (await B(`verdictUi(${JSON.stringify(lesson.answerId)})`)).stale;
+    const unsavedAfterStroke = await B('unsaved()');
+    await undo(wc);
+    const undone = await B('layers()');
+    const nextId = await B(`addTextToFrame(${JSON.stringify(lesson.frameId)}, 'Далі')`);
+    const oldIds = JSON.parse(saved.json).tutor.elements.map((e) => e.id);
+    check(
+      'save: the lesson goes on — a pen stroke with pressure, undo of only that stroke, new tutor ids',
+      !newInk.simulatePressure &&
+        newInk.pressures.distinct >= 5 &&
+        staleNow &&
+        unsavedAfterStroke &&
+        JSON.stringify(undone) === JSON.stringify(beforeRestart.layers) &&
+        !oldIds.includes(nextId),
+      { stroke: newInk, staleNow, unsavedAfterStroke, nextId },
+    );
+    const json = await B('saveJson()');
+    const refusals = {
+      truncated: await B(`restoreError(${JSON.stringify(json.slice(0, -40))})`),
+      newer: await B(
+        `restoreError(${JSON.stringify(JSON.stringify({ ...JSON.parse(json), version: 99 }))})`,
+      ),
+    };
+    check(
+      'save: a damaged or newer file is a typed error and leaves the board alone',
+      refusals.truncated === 'corrupt' &&
+        refusals.newer === 'unsupported_version' &&
+        (await B('saveJson()')) === json,
+      refusals,
+    );
+    M.boardLife = await B('boardLife()');
+    const good = { unsaved: false, save: 'same' };
+    const refused = { unsaved: false, save: 'not_ready' };
+    check(
+      'save: a board that is starting, hidden or unmounted refuses to save; shown again it is whole',
+      JSON.stringify(M.boardLife) ===
+        JSON.stringify({
+          starting: refused,
+          restored: good,
+          drawn: good,
+          hidden: refused,
+          shown: good,
+          unmounted: refused,
+        }),
+      M.boardLife,
+    );
+    M.bigLesson = await B('bigLesson(12, 2000, 100)');
+    check(
+      'save: a long lesson (12 steps, 2000 strokes) comes back identical',
+      M.bigLesson.identical,
+      M.bigLesson,
+    );
+
     // 11r. The tool the student picked stays (BOARD-20).
     const line = (a, b, n = 12) =>
       Array.from({ length: n + 1 }, (_, i) => ({
@@ -2516,6 +2688,9 @@ async function runSelfTest(win) {
     const roundOk = (r) =>
       r.kept && r.arrows === 2 && r.movedStraight && r.erasedOnlyThatOne && r.wrote;
     M.tools = {};
+    // Away from the tutor's frames: a frame cuts off an arrow that starts inside it.
+    await B('emptyView()');
+    await frames(wc, 4);
     M.tools.mouse = await toolRound(drags.mouse, pickers.toolbar);
     M.tools.pen = await toolRound(drags.pen, pickers.toolbar);
     M.tools.keys = await toolRound(drags.mouse, pickers.keys);
@@ -2539,6 +2714,40 @@ async function runSelfTest(win) {
       turn = false;
       await tutorTurn;
     }
+    // After «Перевір»: an answer is written, submitted and gets a verdict.
+    const checked = await B(`addAnswerDemoFrame('freehand')`);
+    const checkedId = JSON.stringify(checked.answerId);
+    await B(`focus(${checkedId})`);
+    await frames(wc, 5);
+    await click(
+      wc,
+      await B(
+        `center('[data-answer-frame-id="${checked.answerId}"] .tutor-answer-confidence input[value="confident"]')`,
+      ),
+    );
+    await pickers.toolbar('freedraw');
+    const checkedRect = await B(`rect(${checkedId})`);
+    await drawNewStroke(() => penStroke(wc, horizontalLine(checkedRect, 14, 0.25), () => 0.6));
+    await frames(wc, 3);
+    M.toolsSubmitted = await B(`submitCheck(${checkedId})`);
+    await B(
+      `showVerdict(${JSON.stringify({
+        taskId: 'mt-freehand',
+        frameId: checked.answerId,
+        status: 'partial',
+        summary: 'Майже.',
+        comments: [],
+        checkedBy: 'model',
+      })})`,
+    );
+    await wait(800);
+    M.toolsVerdict = await B(`verdictUi(${checkedId})`);
+    M.tools.afterCheck = await toolRound(drags.mouse, pickers.toolbar);
+    check(
+      'tools: the round after «Перевір» ran with a submitted answer and a verdict shown',
+      M.toolsSubmitted === true && M.toolsVerdict?.status === 'partial',
+      { submitted: M.toolsSubmitted, verdict: M.toolsVerdict },
+    );
     await js(wc, "window.dispatchEvent(new Event('blur')); document.activeElement?.blur()");
     await js(wc, "window.dispatchEvent(new Event('focus'))");
     M.tools.afterFocus = await toolRound(drags.pen, pickers.toolbar);
@@ -2591,6 +2800,9 @@ async function runSelfTest(win) {
     };
     const checkedWidth = async () =>
       (await B('widthButtons()')).filter((w) => w.checked).map((w) => w.name);
+    const oldInk = await B('widthSheet([[4, 2, 1]])');
+    const oldWidths = () => B(`inkWidths(${JSON.stringify(oldInk)})`);
+    const oldBefore = await oldWidths();
     await pickers.toolbar('freedraw');
     await frames(wc, 4);
     const widths = { initial: [await B('strokeWidth()'), await checkedWidth()] };
@@ -2615,6 +2827,13 @@ async function runSelfTest(win) {
           penAgain: [0.25, ['thin']],
         }),
       widths,
+    );
+    const oldAfter = await oldWidths();
+    check(
+      'widths: strokes drawn before keep the width they were drawn with',
+      JSON.stringify(oldAfter) === JSON.stringify(oldBefore) &&
+        JSON.stringify([...new Set(oldAfter)]) === '[4,2,1]',
+      oldAfter,
     );
     check('no tool hint over the board', !(await B('hintVisible()')), {});
     await pickWidth('bold');
@@ -2650,7 +2869,7 @@ async function runSelfTest(win) {
     check('no network requests (fully offline)', network.length === 0, network);
     // A CSP-blocked load never reaches onBeforeRequest: count attempts on the page and in the
     // console as well (Excalidraw's esm.sh font fallback is stripped by @tutor/board/vite).
-    const csp = await B('cspViolations()');
+    const csp = [...cspBeforeRestart, ...(await B('cspViolations()'))];
     const cspConsole = consoleErrors.filter((m) => /Content Security Policy|esm\.sh/.test(m));
     M.remoteAttempts = { cspViolations: csp, cspConsoleErrors: cspConsole };
     check(

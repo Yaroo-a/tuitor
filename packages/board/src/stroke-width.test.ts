@@ -62,12 +62,21 @@ describe('stroke widths (BOARD-20)', () => {
     expect(w.update(state('freedraw', 0.5), [])).toBeNull();
   });
 
-  it('publishes the values for the patched Excalidraw', () => {
-    const w = new StrokeWidths();
-    publishStrokeWidths(w);
-    const read = (globalThis as unknown as Record<string, (l: StrokeLevel) => number>)[
-      STROKE_WIDTHS_GLOBAL
-    ]!;
+  it('the buttons read the board on the screen, also after another one is unmounted', () => {
+    const read = (level: StrokeLevel) =>
+      (globalThis as unknown as Record<string, (l: StrokeLevel) => number | undefined>)[
+        STROKE_WIDTHS_GLOBAL
+      ]!(level);
+    const first = new StrokeWidths();
+    const second = new StrokeWidths();
+    const removeFirst = publishStrokeWidths(first);
+    const removeSecond = publishStrokeWidths(second);
+    first.update(state('arrow', 1), []);
     expect(read('extraBold')).toBe(1);
+    removeSecond();
+    expect(read('extraBold')).toBe(2);
+    removeFirst();
+    // Excalidraw's own values take over.
+    expect(read('extraBold')).toBeUndefined();
   });
 });

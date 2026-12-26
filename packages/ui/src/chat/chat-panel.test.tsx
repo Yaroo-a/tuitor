@@ -7,20 +7,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentTurnPayload, IpcRequest, PromptResult } from '@tutor/contracts';
 import type { TutorApi } from '../theme/bridge';
 import { ChatPanel } from './chat-panel';
-import {
-  ChatStore,
-  NO_LESSON_QUEUE_ERROR,
-  SESSION_CHANGED_QUEUE_ERROR,
-  TASK_NOT_READY_NOTICE,
-} from './chat-store';
-import {
-  CANCEL_SESSION_ENDED_ERROR,
-  PROMPT_ERROR_MESSAGES,
-  PROMPT_SESSION_ENDED_ERROR,
-  UNKNOWN_CANCEL_ERROR,
-  UNKNOWN_PROMPT_ERROR,
-  formatPromptError,
-} from './errors';
+import { ChatStore } from './chat-store';
+import { formatPromptError } from '../i18n/errors';
+import { uk } from '../i18n/uk';
 
 afterEach(cleanup);
 
@@ -377,7 +366,7 @@ describe('ChatPanel', () => {
     failNext(new Error('a turn is already in progress in this session'));
     await ask('питання');
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain(UNKNOWN_PROMPT_ERROR);
+    expect(alert.textContent).toContain(uk.errors.prompt.unknown);
     expect(alert.textContent).not.toContain('already in progress');
     expect(screen.getByRole('list', { name: 'Черга повідомлень' }).textContent).toContain(
       'питання',
@@ -538,8 +527,8 @@ describe('ChatPanel', () => {
       store
         .getState()
         .items.filter((i) => i.kind === 'notice')
-        .map((i) => i.text),
-    ).toEqual(['Досягнуто ліміт провайдера.', TASK_NOT_READY_NOTICE]);
+        .map((i) => i.text(uk)),
+    ).toEqual(['Досягнуто ліміт провайдера.', uk.turn.noTask]);
 
     // Check turn ends with timeout -> one notice
     emitTurn({
@@ -553,8 +542,8 @@ describe('ChatPanel', () => {
       store
         .getState()
         .items.filter((i) => i.kind === 'notice')
-        .map((i) => i.text),
-    ).toEqual(['Досягнуто ліміт провайдера.', TASK_NOT_READY_NOTICE, 'Агент не відповів вчасно.']);
+        .map((i) => i.text(uk)),
+    ).toEqual(['Досягнуто ліміт провайдера.', uk.turn.noTask, 'Агент не відповів вчасно.']);
 
     // Chat turn: agent:turn finished arrives before prompt resolves -> only one notice
     store.send('привіт');
@@ -567,14 +556,16 @@ describe('ChatPanel', () => {
       stopReason: 'cancelled',
     });
     expect(
-      store.getState().items.filter((i) => i.kind === 'notice' && i.text === 'Відповідь зупинено.'),
+      store
+        .getState()
+        .items.filter((i) => i.kind === 'notice' && i.text(uk) === 'Відповідь зупинено.'),
     ).toHaveLength(0);
     resolvePrompt({ stopReason: 'cancelled' });
     await waitFor(() =>
       expect(
         store
           .getState()
-          .items.filter((i) => i.kind === 'notice' && i.text === 'Відповідь зупинено.'),
+          .items.filter((i) => i.kind === 'notice' && i.text(uk) === 'Відповідь зупинено.'),
       ).toHaveLength(1),
     );
 
@@ -584,7 +575,9 @@ describe('ChatPanel', () => {
     resolvePrompt({ stopReason: 'error', errorMessage: 'boom' });
     await waitFor(() =>
       expect(
-        store.getState().items.filter((i) => i.kind === 'notice' && i.text.startsWith('Помилка')),
+        store
+          .getState()
+          .items.filter((i) => i.kind === 'notice' && i.text(uk).startsWith('Помилка')),
       ).toHaveLength(1),
     );
     emitTurn({
@@ -595,7 +588,7 @@ describe('ChatPanel', () => {
       stopReason: 'error',
     });
     expect(
-      store.getState().items.filter((i) => i.kind === 'notice' && i.text.startsWith('Помилка')),
+      store.getState().items.filter((i) => i.kind === 'notice' && i.text(uk).startsWith('Помилка')),
     ).toHaveLength(1);
 
     disconnect();
@@ -748,7 +741,7 @@ function manualBridge() {
     store
       .getState()
       .items.filter((i) => i.kind === 'notice')
-      .map((i) => i.text);
+      .map((i) => i.text(uk));
   return { store, sent, pending, turn, event, bubbles, queued, notices };
 }
 
@@ -773,7 +766,7 @@ describe('ChatStore around «Стоп» and between lessons', () => {
     store.retireSession();
     expect(sent).toEqual([]);
     expect(queued()).toEqual(['з черги']);
-    expect(store.getState().sendError).toBe(NO_LESSON_QUEUE_ERROR);
+    expect(store.getState().sendError?.(uk)).toBe(uk.turn.lessonStopped);
   });
 
   it('sends the queue on when the stop fails', () => {
@@ -801,14 +794,14 @@ describe('ChatStore around «Стоп» and between lessons', () => {
     store.send('між уроками');
     expect(sent).toEqual([]);
     expect(queued()).toEqual(['між уроками']);
-    expect(store.getState().sendError).toBe(NO_LESSON_QUEUE_ERROR);
+    expect(store.getState().sendError?.(uk)).toBe(uk.turn.lessonStopped);
     store.retry();
     expect(sent).toEqual([]);
-    expect(store.getState().sendError).toBe(NO_LESSON_QUEUE_ERROR);
+    expect(store.getState().sendError?.(uk)).toBe(uk.turn.lessonStopped);
 
     store.setSessionId('s2');
     expect(sent).toEqual([]);
-    expect(store.getState().sendError).toBe(SESSION_CHANGED_QUEUE_ERROR);
+    expect(store.getState().sendError?.(uk)).toBe(uk.turn.sessionChanged);
     store.retry();
     expect(sent).toEqual([{ sessionId: 's2', text: 'між уроками' }]);
   });
@@ -820,7 +813,7 @@ describe('ChatStore around «Стоп» and between lessons', () => {
     store.send('після падіння');
     expect(sent).toEqual([]);
     expect(queued()).toEqual(['після падіння']);
-    expect(store.getState().sendError).toBe(PROMPT_SESSION_ENDED_ERROR);
+    expect(store.getState().sendError?.(uk)).toBe(uk.errors.prompt.sessionEnded);
   });
 
   it.each([
@@ -837,8 +830,8 @@ describe('ChatStore around «Стоп» and between lessons', () => {
     await tick();
     expect(bubbles()).toEqual([]);
     expect(queued()).toEqual(['одне']);
-    expect(store.getState().sendError).toBe(
-      replaced ? SESSION_CHANGED_QUEUE_ERROR : NO_LESSON_QUEUE_ERROR,
+    expect(store.getState().sendError?.(uk)).toBe(
+      replaced ? uk.turn.sessionChanged : uk.turn.lessonStopped,
     );
     if (!replaced) store.setSessionId('s2');
     store.retry();
@@ -849,23 +842,26 @@ describe('ChatStore around «Стоп» and between lessons', () => {
   });
 
   it.each([
-    ['invalid_session', PROMPT_SESSION_ENDED_ERROR],
-    ...Object.entries(PROMPT_ERROR_MESSAGES),
-    ['something_new', UNKNOWN_PROMPT_ERROR],
+    ['invalid_session', uk.errors.prompt.sessionEnded],
+    ['invalid_request', uk.errors.prompt.invalid_request],
+    ['invalid_response', uk.errors.codes.invalid_response],
+    ['untrusted_sender', uk.errors.codes.untrusted_sender],
+    ['internal', uk.errors.codes.internal],
+    ['something_new', uk.errors.prompt.unknown],
   ])('shows a fixed line for a refusal with [%s]', async (code, line) => {
     const { store, pending } = manualBridge();
     store.setSessionId('s1');
     store.send('питання');
     pending[0]?.reject(new Error(`${RAW} [${code}] /home/x/secret.ts:1 at foo`));
     await tick();
-    expect(store.getState().sendError).toBe(line);
+    expect(store.getState().sendError?.(uk)).toBe(line);
   });
 
   it('never shows the text of an unknown error, a failed stop or a provider message', async () => {
-    expect(formatPromptError('boom at /home/x')).toBe(UNKNOWN_PROMPT_ERROR);
+    expect(formatPromptError('boom at /home/x')(uk)).toBe(uk.errors.prompt.unknown);
     for (const [code, line] of [
-      ['internal', UNKNOWN_CANCEL_ERROR],
-      ['invalid_session', CANCEL_SESSION_ENDED_ERROR],
+      ['internal', uk.errors.cancel.unknown],
+      ['invalid_session', uk.errors.cancel.sessionEnded],
     ]) {
       const { store, pending, turn, notices } = manualBridge();
       store.setSessionId('s1');

@@ -496,7 +496,49 @@ describe('ConfigStore look settings (CONTRACT-17)', () => {
     const course = { id: 'c1', title: 'One' };
     writeFileSync(file, JSON.stringify({ hotkeys: { check: 5 }, courses: [course, course] }));
     const store = new ConfigStore(file, { logError: vi.fn() });
-    expect(store.load().error?.code).toBe('config_invalid_schema');
+    expect(store.load().error).toMatchObject({
+      code: 'config_invalid_schema',
+      paths: ['hotkeys.check', 'courses.1.id'],
+    });
+  });
+
+  it.each([
+    { hotkeys: { check: '7', hint: 'Ctrl+J' } },
+    { hotkeys: { check: 5 } },
+    { externalTools: { libreOfficePath: 'lo/soffice' } },
+    { externalTools: { libreOfficePath: '~/lo/soffice' } },
+    { themeSchedule: { lightFrom: '20:00' } },
+  ])('copies the file once before %o is written over', (mistake) => {
+    const text = JSON.stringify({ theme: 'dark', ...mistake });
+    const writes = [
+      (store: ConfigStore) => store.update({ penless: true }),
+      (store: ConfigStore) => store.updateCourses((courses) => courses),
+    ];
+    for (const [i, write] of writes.entries()) {
+      const name = `config-${i}.json`;
+      const file = makeConfigPath(name);
+      writeFileSync(file, text);
+      writeFileSync(`${file}.bak`, 'an earlier copy');
+      const store = new ConfigStore(file, { logError: vi.fn() });
+      store.load();
+      const copies = () => readdirSync(tempDir).filter((f) => f.startsWith(`${name}.bak.`));
+      expect(copies()).toEqual([]);
+      write(store);
+      write(store);
+      expect(copies()).toHaveLength(1);
+      expect(readFileSync(join(tempDir, copies()[0]!), 'utf8')).toBe(text);
+      expect(readFileSync(`${file}.bak`, 'utf8')).toBe('an earlier copy');
+      expect(store.getConfig().theme).toBe('dark');
+    }
+  });
+
+  it('makes no copy of a file without mistakes', () => {
+    const file = makeConfigPath();
+    writeFileSync(file, JSON.stringify({ theme: 'dark' }));
+    const store = new ConfigStore(file, { logError: vi.fn() });
+    store.load();
+    store.update({ penless: true });
+    expect(existsSync(`${file}.bak`)).toBe(false);
   });
 
   it('keeps the tool paths of the file when another setting changes, and never sends them', () => {

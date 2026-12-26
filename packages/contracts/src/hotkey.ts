@@ -2,8 +2,11 @@
 // a key press is one of them. Pure, no DOM types: `KeyStroke` is the part of `KeyboardEvent` used.
 //
 // - A binding needs Ctrl, Cmd or Alt (or is a function key), so it never takes a plain key.
-// - Letters and signs work in any layout: when the typed character is not ASCII (Ukrainian), the
-//   physical key decides.
+// - A letter is the typed Latin letter; in another alphabet (Ukrainian) the physical key decides.
+// - Digits of the main row and signs are places on the keyboard, named as on the US layout. The
+//   Ukrainian layout types `.` on the `/` key, so the typed sign cannot decide. For the numeric pad
+//   the typed character does, so without Num Lock its `1` is `End`.
+// - There is no `Plus` (write `Shift+=`) and no `AltGr`, which types characters.
 // - Auto-repeat never fires an action a second time.
 
 export const HOTKEY_ACTIONS = ['check', 'hint', 'toggleChat', 'undo'] as const;
@@ -59,6 +62,7 @@ const NAMED_KEYS: ReadonlyMap<string, string> = new Map([
   ['enter', 'enter'],
   ['return', 'enter'],
   ['space', ' '],
+  ['spacebar', ' '],
   ['tab', 'tab'],
   ['backspace', 'backspace'],
   ['delete', 'delete'],
@@ -75,28 +79,27 @@ const NAMED_KEYS: ReadonlyMap<string, string> = new Map([
   ['pagedown', 'pagedown'],
 ]);
 
-const SIGN_CODES: ReadonlyMap<string, string> = new Map([
-  ['\\', 'Backslash'],
-  ['/', 'Slash'],
-  ['.', 'Period'],
-  [',', 'Comma'],
-  [';', 'Semicolon'],
-  ["'", 'Quote'],
-  ['[', 'BracketLeft'],
-  [']', 'BracketRight'],
-  ['-', 'Minus'],
-  ['=', 'Equal'],
-  ['`', 'Backquote'],
+const SIGNS_BY_CODE: ReadonlyMap<string, string> = new Map([
+  ['Backslash', '\\'],
+  ['Slash', '/'],
+  ['Period', '.'],
+  ['Comma', ','],
+  ['Semicolon', ';'],
+  ['Quote', "'"],
+  ['BracketLeft', '['],
+  ['BracketRight', ']'],
+  ['Minus', '-'],
+  ['Equal', '='],
+  ['Backquote', '`'],
 ]);
+const SIGNS: ReadonlySet<string> = new Set(SIGNS_BY_CODE.values());
 
 const FUNCTION_KEY_RE = /^f([1-9]|1\d|2[0-4])$/;
 
 function parseKey(token: string): string | null {
   const known = NAMED_KEYS.get(token);
   if (known !== undefined) return known;
-  return /^[a-z0-9]$/.test(token) || SIGN_CODES.has(token) || FUNCTION_KEY_RE.test(token)
-    ? token
-    : null;
+  return /^[a-z0-9]$/.test(token) || SIGNS.has(token) || FUNCTION_KEY_RE.test(token) ? token : null;
 }
 
 /** Parses a binding in Electron syntax; `null` when it cannot be a hotkey of the app. */
@@ -142,14 +145,16 @@ function isForeign(key: string): boolean {
   return key === 'Dead' || (key.length <= 2 && key.charCodeAt(0) > 0x7f);
 }
 
-function keyMatches(key: string, stroke: KeyStroke): boolean {
-  if (stroke.key.toLowerCase() === key) return true;
-  const { code } = stroke;
-  if (/^[0-9]$/.test(key)) return code === `Digit${key}` || code === `Numpad${key}`;
-  if (/^[a-z]$/.test(key)) return isForeign(stroke.key) && code === `Key${key.toUpperCase()}`;
-  const signCode = SIGN_CODES.get(key);
-  // Shift turns a sign into another one, so there the physical key decides too.
-  return signCode !== undefined && (isForeign(stroke.key) || stroke.shiftKey) && code === signCode;
+/** The one key a press means, so that no press can mean two different bindings. */
+function pressedKey({ key, code = '' }: KeyStroke): string {
+  const digit = /^Digit(\d)$/.exec(code)?.[1];
+  if (digit !== undefined) return digit;
+  const typed = key.toLowerCase();
+  if (/^[a-z]$/.test(typed)) return typed;
+  const sign = SIGNS_BY_CODE.get(code);
+  if (sign !== undefined) return sign;
+  const letter = /^Key([A-Z])$/.exec(code)?.[1];
+  return letter !== undefined && isForeign(key) ? letter.toLowerCase() : typed;
 }
 
 export function hotkeyMatches(binding: string, stroke: KeyStroke): boolean {
@@ -161,7 +166,7 @@ export function hotkeyMatches(binding: string, stroke: KeyStroke): boolean {
     hotkey.alt === stroke.altKey &&
     hotkey.shift === stroke.shiftKey &&
     modifiersMatch(hotkey, stroke.ctrlKey, stroke.metaKey) &&
-    keyMatches(hotkey.key, stroke)
+    hotkey.key === pressedKey(stroke)
   );
 }
 

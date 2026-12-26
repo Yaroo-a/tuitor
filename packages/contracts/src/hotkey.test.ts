@@ -35,6 +35,7 @@ describe('parseHotkey', () => {
 
   it.each([
     ...['', '+', 'Ctrl', 'Ctrl+', 'Ctrl+A+B', 'Ctrl+Ctrl+A', 'CommandOrControl+Ctrl+A'],
+    ...['Ctrl+Plus', 'Ctrl++', 'AltGr+A'],
     ...['Ctrl+Nope', 'Ctrl+Я', 'Ctrl+constructor', '7', 'Enter', 'Shift+A', 'Space', 'F25'],
   ])('refuses %j', (binding) => {
     expect(parseHotkey(binding)).toBeNull();
@@ -111,11 +112,39 @@ describe('matchHotkey', () => {
     expect(hotkeyMatches('Ctrl+Shift+1', ctrl('@', 'Digit2', { shiftKey: true }))).toBe(false);
   });
 
+  it('takes a sign from its place on the keyboard, in every layout', () => {
+    // Ukrainian: `.` is typed on the `/` key, and `ю` on the `.` key.
+    expect(hotkeyMatches('Ctrl+/', ctrl('.', 'Slash'))).toBe(true);
+    expect(hotkeyMatches('Ctrl+.', ctrl('.', 'Slash'))).toBe(false);
+    expect(hotkeyMatches('Ctrl+.', ctrl('ю', 'Period'))).toBe(true);
+    expect(hotkeyMatches('Ctrl+`', ctrl("'", 'Backquote'))).toBe(true);
+    expect(hotkeyMatches('Ctrl+/', ctrl('/', 'Slash'))).toBe(true);
+    // Dead keys and the German `#` on the `\\` key.
+    expect(hotkeyMatches('Ctrl+`', ctrl('Dead', 'Backquote'))).toBe(true);
+    expect(hotkeyMatches('Ctrl+\\', ctrl('#', 'Backslash'))).toBe(true);
+    // Dvorak types a letter there: the letter wins.
+    expect(match(ctrl('z', 'Slash'))?.action).toBe('undo');
+    expect(hotkeyMatches('Ctrl+/', ctrl('z', 'Slash'))).toBe(false);
+  });
+
+  it('reads a dead key on a letter by its place', () => {
+    expect(hotkeyMatches('Alt+E', stroke('Dead', { altKey: true, code: 'KeyE' }))).toBe(true);
+  });
+
+  it('takes the numeric pad as typed, so one press is never two hotkeys', () => {
+    expect(hotkeyMatches('Ctrl+1', ctrl('1', 'Numpad1'))).toBe(true);
+    expect(hotkeyMatches('Ctrl+/', ctrl('/', 'NumpadDivide'))).toBe(true);
+    // Without Num Lock.
+    expect(hotkeyMatches('Ctrl+1', ctrl('End', 'Numpad1'))).toBe(false);
+    expect(hotkeyMatches('Ctrl+End', ctrl('End', 'Numpad1'))).toBe(true);
+  });
+
   it('keeps out of the way while the student is typing', () => {
     const check = ctrl('Enter', 'Enter');
     const undo = ctrl('я', 'KeyZ');
     expect(match(check, 'line')?.action).toBe('check');
     expect(match(check, 'text')).toBeNull();
+    expect(match(ctrl('р', 'KeyH'), 'text')?.action).toBe('hint');
     expect(match(undo, 'line')).toBeNull();
     expect(match(undo, 'text')).toBeNull();
     expect(match(ctrl('\\', 'Backslash'), 'text')?.action).toBe('toggleChat');

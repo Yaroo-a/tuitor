@@ -13,3 +13,5 @@ export declare function excalidrawAssets(): Plugin;
 export declare const REMOTE_FONT_ORIGIN: string;
 /** Cuts Excalidraw's remote font fallback out of a module; `null` if nothing to patch. */
 export declare function stripRemoteFontFallback(code: string, id: string): string | null;
+/** Makes Excalidraw read its three stroke widths from the board; `null` if nothing to patch. */
+export declare function patchStrokeWidths(code: string): string | null;

@@ -22,7 +22,10 @@ import { BoardController } from './controller';
 import { INITIAL_BOARD_DATA } from './initial-data';
 import { measureInsets } from './panel-inset';
 import { installPenAddon, type PenAddon } from './pen/addon';
+import { installArrowDrag } from './arrow-drag';
 import { createPointerTracker } from './pointer-tracker';
+import { publishStrokeWidths, StrokeWidths } from './stroke-width';
+import { installToolWatch, type ToolWatch } from './tool-keys';
 import { VerdictOverlay, type PartialVerdictLabels } from './verdict';
 import { installWheelForwarder } from './wheel-forward';
 
@@ -90,6 +93,11 @@ export interface BoardProps {
    * stay in the frame.
    */
   checkControls?: CheckControlsMode | undefined;
+  /**
+   * Text scale of the operating system (1 = normal) if it enlarges the page, as on Wayland: new
+   * strokes are thinner by as much, so they look the same. The page cannot find it out itself.
+   */
+  textScale?: number | undefined;
   /** Called when the student submits an answer frame (button or `handle.submitCheck`). */
   onCheck?: OnCheckCallback | undefined;
   /** Host-controlled pending state while a check request is in flight (prevents double submit). */
@@ -159,6 +167,7 @@ export function Board({
   renderTopLeft,
   showMenu = true,
   checkControls = 'frame',
+  textScale = 1,
   onCheck,
   pending = false,
   labels,
@@ -182,6 +191,32 @@ export function Board({
   pendingRef.current = pending;
   const checkControlsRef = useRef<CheckControlsMode>(checkControls);
   checkControlsRef.current = checkControls;
+
+  const toolWatch = useRef<ToolWatch | null>(null);
+  const [strokeWidths] = useState(() => new StrokeWidths());
+  strokeWidths.textScale = textScale;
+
+  const syncStrokeWidth = (api: ExcalidrawImperativeAPI) => {
+    const st = api.getAppState();
+    const selected = Object.keys(st.selectedElementIds);
+    const types =
+      selected.length === 0
+        ? []
+        : api
+            .getSceneElements()
+            .filter((e) => st.selectedElementIds[e.id])
+            .map((e) => e.type);
+    const width = strokeWidths.update(st, types);
+    if (width === null) return;
+    api.updateScene({
+      appState: { currentItemStrokeWidth: width },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+  };
+
+  useEffect(() => {
+    if (excalidraw && !excalidraw.getAppState().isLoading) syncStrokeWidth(excalidraw);
+  }, [excalidraw, textScale]);
 
   // Measured from the DOM: Excalidraw's own `offsetLeft` lags behind a layout change.
   const measureOffset = () => {
@@ -209,6 +244,10 @@ export function Board({
   useEffect(() => {
     if (!excalidraw) return;
     const pen = installPenAddon(excalidraw);
+    const removeArrowDrag = installArrowDrag(excalidraw);
+    const watch = installToolWatch();
+    toolWatch.current = watch;
+    publishStrokeWidths(strokeWidths);
     // One controller and one onReady per Excalidraw instance: StrictMode re-runs effects, and
     // the tutor document must survive that. Only the window listeners of the pen are per-run.
     if (handle.current?.excalidraw !== excalidraw) {
@@ -325,10 +364,14 @@ export function Board({
       resizeObserver?.disconnect();
       controller.current?.cancelAllAnimations();
       pen.dispose();
+      removeArrowDrag();
+      watch.dispose();
     };
-  }, [excalidraw]);
+  }, [excalidraw, strokeWidths]);
 
   const onChange = (_: unknown, appState: AppState) => {
+    toolWatch.current?.toolIs(appState.activeTool.type);
+    if (excalidraw) syncStrokeWidth(excalidraw);
     controller.current?.guard();
     controller.current?.deselectTutor(appState);
     controller.current?.notifyIfAnswerMarksChanged();

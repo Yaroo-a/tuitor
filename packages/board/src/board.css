@@ -176,6 +176,8 @@
 .excalidraw .HelpDialog__header,
 .tutor-board .default-sidebar-trigger,
 .tutor-board .help-icon,
+/* Tool hints lie over the frames and speak of shortcuts (BOARD-20). */
+.tutor-board .HintViewer,
 .tutor-board [data-testid='toolbar-embeddable'],
 .tutor-board .sidebar-triggers [id$='-trigger-library'],
 .tutor-board .layer-ui__library {

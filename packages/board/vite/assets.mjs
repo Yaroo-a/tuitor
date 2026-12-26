@@ -7,6 +7,7 @@
 //   out of Excalidraw's code at build time (and in the dev pre-bundle), so no remote font load
 //   is ever attempted. If a new Excalidraw version changes that code, the build fails loudly
 //   instead of silently shipping the fallback again.
+// - Excalidraw's three stroke widths come from the board (BOARD-20, `patchStrokeWidths`).
 // - `process.env.IS_PREACT` is defined, as Excalidraw's build expects.
 // Plain ESM (no TypeScript) so a Vite config can import it without a loader.
 import { cpSync, createReadStream, existsSync, statSync } from 'node:fs';
@@ -56,14 +57,35 @@ export function stripRemoteFontFallback(code, id) {
   return patched;
 }
 
+// `STROKE_WIDTH = { thin: 1, bold: 2, extraBold: 4 }`: the values of the three width buttons.
+const STROKE_WIDTH = /\{\s*thin:\s*1,\s*bold:\s*2,\s*extraBold:\s*4,?\s*\}/g;
+const STROKE_WIDTH_GLOBAL = '__tutorStrokeWidths';
+
+/**
+ * Excalidraw has no option for the widths it offers (BOARD-20). The constant becomes getters that
+ * ask the board (`src/stroke-width.ts`), so they can follow the tool.
+ * @param {string} code
+ * @returns {string | null}
+ */
+export function patchStrokeWidths(code) {
+  const getter = (name, own) =>
+    `get ${name}(){return globalThis.${STROKE_WIDTH_GLOBAL}?.("${name}")??${own}}`;
+  const patched = code.replace(
+    STROKE_WIDTH,
+    `{${[getter('thin', 1), getter('bold', 2), getter('extraBold', 4)].join(',')}}`,
+  );
+  return patched === code ? null : patched;
+}
+
 /** Rolldown/Vite transform shared by the build and the dev dependency pre-bundle. */
 const offlineFontsTransform = {
   name: 'tutor-board-excalidraw-offline-fonts',
   /** @param {string} code @param {string} id */
   transform(code, id) {
     if (!EXCALIDRAW_DIST.test(id)) return null;
-    const patched = stripRemoteFontFallback(code, id);
-    return patched === null ? null : { code: patched, map: null };
+    const offline = stripRemoteFontFallback(code, id) ?? code;
+    const patched = patchStrokeWidths(offline) ?? offline;
+    return patched === code ? null : { code: patched, map: null };
   },
 };
 
@@ -83,6 +105,15 @@ export function excalidrawAssets() {
     },
     transform: offlineFontsTransform.transform,
     generateBundle(_options, bundle) {
+      const chunks = Object.values(bundle).filter((out) => out.type === 'chunk');
+      if (
+        chunks.some((c) => Object.keys(c.modules).some((id) => EXCALIDRAW_DIST.test(id))) &&
+        !chunks.some((c) => c.code.includes(STROKE_WIDTH_GLOBAL + '?.'))
+      ) {
+        this.error(
+          '@tutor/board/vite: Excalidraw stroke widths not found; update patchStrokeWidths',
+        );
+      }
       for (const [name, out] of Object.entries(bundle)) {
         if (out.type === 'chunk' && out.code.includes(REMOTE_FONT_ORIGIN)) {
           this.error(`remote font origin ${REMOTE_FONT_ORIGIN} left in ${name}`);

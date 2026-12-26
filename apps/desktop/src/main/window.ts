@@ -1,7 +1,7 @@
 // Electron wiring of the security policy (`security.ts`) and the single main window.
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BrowserWindow, net, screen, type Session, type WebContents } from 'electron';
+import { app, BrowserWindow, net, screen, type Session, type WebContents } from 'electron';
 import {
   CONTENT_SECURITY_POLICY,
   contentSecurityPolicyForUrl,
@@ -14,7 +14,7 @@ import {
   type DevCspNonceSource,
   type RequestPolicy,
 } from './security.js';
-import { windowSize } from './window-size.js';
+import { isWaylandWindow, openingSizeForTextScale, windowSize } from './window-size.js';
 
 export type ShellPaths = {
   /** Built renderer directory (`out/renderer`); the only `file:` tree the renderer may read. */
@@ -136,9 +136,26 @@ export type MainWindowOptions = {
   readonly hidden: boolean;
 };
 
+/**
+ * Electron has no API for the system text scale. Before a Wayland window is shown its pages have
+ * a device pixel ratio equal to the text scale (the screen scale is added when the compositor
+ * places the window), measured with Electron 45 (ADR 0022).
+ */
+async function fitToTextScale(win: BrowserWindow): Promise<void> {
+  const textScale: unknown = await win.webContents.executeJavaScript('window.devicePixelRatio');
+  if (win.isDestroyed() || win.isVisible() || typeof textScale !== 'number') return;
+  const size = openingSizeForTextScale(screen.getPrimaryDisplay().workAreaSize, textScale);
+  win.setSize(size.width, size.height);
+}
+
 export function createMainWindow(options: MainWindowOptions): BrowserWindow {
+  const wayland = isWaylandWindow(
+    process.platform,
+    app.commandLine.getSwitchValue('ozone-platform'),
+    process.env,
+  );
   const win = new BrowserWindow({
-    ...windowSize(screen.getPrimaryDisplay().workAreaSize),
+    ...windowSize(screen.getPrimaryDisplay().workAreaSize, wayland),
     show: false,
     webPreferences: {
       preload: options.paths.preload,
@@ -163,7 +180,11 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     const show = (): void => {
       if (!win.isDestroyed() && !win.isVisible()) win.show();
     };
-    win.once('ready-to-show', show);
+    // The timer below still shows the window if the page never answers.
+    win.once('ready-to-show', () => {
+      if (wayland) void fitToTextScale(win).then(show, show);
+      else show();
+    });
     win.webContents.once('did-finish-load', () => setTimeout(show, SHOW_FALLBACK_MS));
   }
 

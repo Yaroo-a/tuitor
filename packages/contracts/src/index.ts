@@ -20,3 +20,4 @@ export * from './mcp.js';
 export * from './provider.js';
 export * from './source.js';
 export * from './tools.js';
+export * from './window.js';

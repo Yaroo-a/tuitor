@@ -88,12 +88,16 @@ export async function launchTutorApp(options: LaunchOptions = {}): Promise<Tutor
   const userData = mkdtempSync(join(tmpdir(), 'tutor-e2e-'));
   const agent = options.scenario ? createFakeAgent(options.scenario, { dir: userData }) : null;
 
-  const base: AppConfigInput = agent
-    ? {
-        provider: 'antigravity',
-        providers: { antigravity: { id: 'antigravity', command: agent.command } },
-      }
-    : {};
+  const base: AppConfigInput = {
+    // The specs look for Ukrainian labels; without this the app follows the system language.
+    appLanguage: 'uk',
+    ...(agent
+      ? {
+          provider: 'antigravity' as const,
+          providers: { antigravity: { id: 'antigravity' as const, command: agent.command } },
+        }
+      : {}),
+  };
   // Parsing validates the file the app will read; the app falls back to defaults on a bad one.
   const config = AppConfig.parse({ ...base, ...options.config });
   mkdirSync(userData, { recursive: true });

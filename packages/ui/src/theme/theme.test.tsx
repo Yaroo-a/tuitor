@@ -80,7 +80,9 @@ describe('ThemeProvider + ThemeToggle', () => {
 
     await userEvent.click(screen.getByRole('radio', { name: 'Темна' }));
     expect(document.documentElement.dataset.theme).toBe('dark');
-    expect(invoke).toHaveBeenCalledWith('config:update', { patch: { theme: 'dark' } });
+    expect(invoke).toHaveBeenCalledWith('config:update', {
+      patch: { theme: 'dark', themeClock: false },
+    });
 
     await userEvent.click(screen.getByRole('radio', { name: 'Світла' }));
     expect(document.documentElement.dataset.theme).toBe('light');

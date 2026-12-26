@@ -295,7 +295,6 @@ export function AppShell({
             {folded && (
               <Button
                 variant="subtle"
-                aria-label={t.shell.showChat}
                 aria-expanded={false}
                 aria-controls={chatId}
                 title={`${t.shell.showChat} (Ctrl+\\)`}

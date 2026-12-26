@@ -12,7 +12,7 @@ import { useLanguage } from '../i18n/use-language';
 import { cn } from '../lib';
 import { useTheme } from '../theme/use-theme';
 import type { Mood, Place } from './palettes';
-import { artPixel, useArtPixel, usePixelRatio } from './pixel-scale';
+import { artPixel, artSize, useArtPixel, useOnPixelGrid, usePixelRatio } from './pixel-scale';
 import { drawCard, drawPlant, PLANT_SIZE, type PlantName } from './plants';
 import type { Picture } from './raster';
 import { drawClouds, drawScene, type SceneOptions } from './scene';
@@ -29,6 +29,7 @@ interface PixelArtProps {
 /** Puts a picture on the screen. Drawn again only when the picture is another one. */
 function PixelArt({ picture, px, className, style, ref }: PixelArtProps) {
   const own = useRef<HTMLCanvasElement | null>(null);
+  useOnPixelGrid(own);
   useLayoutEffect(() => {
     // jsdom has no canvas.
     if (typeof ImageData === 'undefined' || picture.width === 0 || picture.height === 0) return;
@@ -46,7 +47,7 @@ function PixelArt({ picture, px, className, style, ref }: PixelArtProps) {
       width={picture.width}
       height={picture.height}
       className={cn('tt-art', className)}
-      style={{ ...style, width: picture.width * px, height: picture.height * px }}
+      style={{ ...style, width: artSize(picture.width, px), height: artSize(picture.height, px) }}
     />
   );
 }
@@ -63,19 +64,22 @@ export interface PetStillProps {
 /** One standing frame of the pet, without motion (the living pet is PET-02). */
 export function PetStill({ stage, state = 'idle', px, className, style }: PetStillProps) {
   const { t } = useLanguage();
+  const box = useRef<HTMLDivElement>(null);
+  useOnPixelGrid(box);
   const { url, frameWidth, frameHeight, durationsMs } = petManifest.stages[stage][state];
   return (
     <div
+      ref={box}
       role="img"
       aria-label={t.pet.calf}
       data-testid="pet"
       className={cn('tt-pet', className)}
       style={{
         ...style,
-        width: frameWidth * px,
-        height: frameHeight * px,
+        width: artSize(frameWidth, px),
+        height: artSize(frameHeight, px),
         backgroundImage: `url("${url}")`,
-        backgroundSize: `${frameWidth * durationsMs.length * px}px ${frameHeight * px}px`,
+        backgroundSize: `${artSize(frameWidth * durationsMs.length, px)}px ${artSize(frameHeight, px)}px`,
       }}
     />
   );

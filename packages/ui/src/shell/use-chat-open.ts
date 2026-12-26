@@ -1,7 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-
-/** The smallest window the app is designed for is 1100 wide (QUESTIONS п.33). */
-export const NARROW_QUERY = '(max-width: 1099.98px)';
+import { useCallback, useEffect, useState } from 'react';
 
 /** QUESTIONS п.15: collapse chat = Ctrl/Cmd+\. */
 export function isChatHotkey(
@@ -11,38 +8,25 @@ export function isChatHotkey(
 }
 
 /**
- * Whether the right column is open. It folds to a strip when the window becomes narrower than
- * the smallest supported one and comes back when the window is wide again.
+ * Whether the conversation is open: the column of a wide window, at first open, or the layer over
+ * the board of a narrow one, at first closed. Each keeps its own state when the window changes.
  */
 export function useChatOpen(
+  narrow: boolean,
   hotkeyEnabled: boolean,
-  /** Called before the column folds or unfolds, while the focus is still where it was. */
+  /** Called before a change, while the focus is still where it was. */
   beforeChange: () => void,
-): { open: boolean; toggle: () => void } {
-  const [open, setOpen] = useState(true);
-  const beforeNarrow = useRef(true);
-  const openRef = useRef(open);
-  openRef.current = open;
-  const toggle = useCallback(() => {
-    beforeChange();
-    setOpen((value) => !value);
-  }, [beforeChange]);
-
-  useEffect(() => {
-    if (typeof matchMedia !== 'function') return;
-    const query = matchMedia(NARROW_QUERY);
-    const onChange = (event: { matches: boolean }) => {
+): { open: boolean; setOpen: (open: boolean) => void } {
+  const [state, setState] = useState({ column: true, over: false });
+  const part = narrow ? 'over' : 'column';
+  const open = state[part];
+  const setOpen = useCallback(
+    (next: boolean) => {
       beforeChange();
-      if (event.matches) {
-        beforeNarrow.current = openRef.current;
-        setOpen(false);
-      } else {
-        setOpen((value) => value || beforeNarrow.current);
-      }
-    };
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, [beforeChange]);
+      setState((old) => ({ ...old, [part]: next }));
+    },
+    [beforeChange, part],
+  );
 
   useEffect(() => {
     if (!hotkeyEnabled) return;
@@ -50,11 +34,11 @@ export function useChatOpen(
     const onKey = (e: KeyboardEvent) => {
       if (!isChatHotkey(e)) return;
       e.preventDefault();
-      toggle();
+      setOpen(!open);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [hotkeyEnabled, toggle]);
+  }, [hotkeyEnabled, open, setOpen]);
 
-  return { open, toggle };
+  return { open, setOpen };
 }

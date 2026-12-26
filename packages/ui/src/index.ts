@@ -19,16 +19,17 @@ export { Tabs, type TabsProps } from './components/tabs';
 export { ThemeToggle } from './components/theme-toggle';
 export { Icon, type IconName, type IconProps } from './icons/icon';
 export {
-  Meadow,
+  Landscape,
   PetStill,
   Plant,
-  PlantStrip,
-  type MeadowProps,
+  PlantCard,
+  type LandscapeProps,
   type PetStillProps,
+  type PlantCardProps,
   type PlantProps,
-  type PlantStripProps,
+  type Scene,
 } from './pixel/art';
-export { PLANT_NAMES, plantForCourse, type PlantName } from './pixel/plants';
+export { PLANT_NAMES, plantForCourse, plantsForCourses, type PlantName } from './pixel/plants';
 export {
   ThemeProvider,
   useTheme,
@@ -45,6 +46,6 @@ export {
   type LanguageProviderProps,
   type LanguageState,
 } from './i18n/use-language';
-export { ChatPanel, type ChatPanelProps } from './chat/chat-panel';
+export { ChatPanel, type ChatPanelProps, type ChatSlot } from './chat/chat-panel';
 export { getTutorApi, type TutorApi } from './theme/bridge';
 export { isChatHotkey } from './shell/use-chat-open';

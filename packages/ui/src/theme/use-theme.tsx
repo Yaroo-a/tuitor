@@ -1,7 +1,17 @@
-import type { ThemeMode } from '@tutor/contracts';
+import {
+  DEFAULT_APP_CONFIG,
+  type AppConfigPatch,
+  type Backdrop,
+  type MotionPreference,
+  type RedactedAppConfig,
+  type ThemeMode,
+  type ThemeSchedule,
+} from '@tutor/contracts';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import type { Mood } from '../pixel/palettes';
 import { getTutorApi, type TutorApi } from './bridge';
+import { EVENING_FROM, moodOf, themeByClock, useLastMoment } from './sky';
 import {
   applyTheme,
   resolveTheme,
@@ -10,10 +20,32 @@ import {
   type ResolvedTheme,
 } from './theme';
 
+/** What the config says about the look. */
+interface Look {
+  theme: ThemeMode;
+  /** The theme follows `themeSchedule` instead of `theme`. */
+  themeClock: boolean;
+  themeSchedule: ThemeSchedule;
+  eveningSky: boolean;
+  backdrop: Backdrop;
+  motion: MotionPreference;
+}
+
 export interface ThemeState {
   mode: ThemeMode;
+  /** The theme changes by the clock; `mode` is what it goes back to. */
+  byClock: boolean;
   resolved: ResolvedTheme;
   setMode: (mode: ThemeMode) => void;
+  setByClock: () => void;
+  /** The sky of the landscape. */
+  mood: Mood;
+  eveningSky: boolean;
+  setEveningSky: (on: boolean) => void;
+  backdrop: Backdrop;
+  setBackdrop: (backdrop: Backdrop) => void;
+  /** Less motion was asked for, here or in the system. */
+  reducedMotion: boolean;
 }
 
 const ThemeContext = createContext<ThemeState | null>(null);
@@ -26,23 +58,44 @@ export interface ThemeProviderProps {
   initialMode?: ThemeMode;
 }
 
+const MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+
+function useMedia(query: string, initial: () => boolean): boolean {
+  const [matches, setMatches] = useState(initial);
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return;
+    const media = matchMedia(query);
+    const onChange = () => setMatches(media.matches);
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, [query]);
+  return matches;
+}
+const systemReducesMotion = () =>
+  typeof matchMedia === 'function' && matchMedia(MOTION_QUERY).matches;
+
+/** Main always sends the new fields; the contract lets them be absent. */
+function lookOf(config: Pick<RedactedAppConfig, keyof Look>): Look {
+  const { theme, themeClock, themeSchedule, eveningSky, backdrop, motion } = {
+    ...DEFAULT_APP_CONFIG,
+    ...config,
+  };
+  return { theme, themeClock, themeSchedule, eveningSky, backdrop, motion };
+}
+
 /**
- * Keeps the theme mode from `config.theme` (via `config:get`), follows the OS in `system` mode
- * and applies the result to <html>. A change updates the DOM immediately and is saved with
- * `config:update`; nothing needs a restart.
+ * Keeps the look from the config (via `config:get`), follows the OS in `system` mode and the clock
+ * where it was asked for, and applies the theme to <html>. A change is seen immediately and is
+ * saved with `config:update`; nothing needs a restart.
  */
 export function ThemeProvider({ children, api, initialMode = 'system' }: ThemeProviderProps) {
   const bridge = api ?? getTutorApi();
-  const [mode, setModeState] = useState<ThemeMode>(initialMode);
-  const [systemDark, setSystemDark] = useState(systemPrefersDark);
-
-  useEffect(() => {
-    if (typeof matchMedia !== 'function') return;
-    const mq = matchMedia(THEME_QUERY);
-    const on = () => setSystemDark(mq.matches);
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  }, []);
+  const [look, setLook] = useState<Look>(() => ({
+    ...lookOf(DEFAULT_APP_CONFIG),
+    theme: initialMode,
+  }));
+  const systemDark = useMedia(THEME_QUERY, systemPrefersDark);
+  const systemReduced = useMedia(MOTION_QUERY, systemReducesMotion);
 
   useEffect(() => {
     if (!bridge) return;
@@ -50,7 +103,7 @@ export function ThemeProvider({ children, api, initialMode = 'system' }: ThemePr
     bridge
       .invoke('config:get', {})
       .then((config) => {
-        if (!cancelled) setModeState(config.theme);
+        if (!cancelled) setLook(lookOf(config));
       })
       .catch((error: unknown) => console.error('config:get failed', error));
     return () => {
@@ -58,22 +111,42 @@ export function ThemeProvider({ children, api, initialMode = 'system' }: ThemePr
     };
   }, [bridge]);
 
-  const resolved = resolveTheme(mode, systemDark);
+  const { theme, themeClock, themeSchedule, eveningSky, backdrop, motion } = look;
+  const { darkFrom, lightFrom } = themeSchedule;
+  const minute = useLastMoment([lightFrom, EVENING_FROM, darkFrom]);
+  const resolved = themeClock
+    ? themeByClock({ darkFrom, lightFrom }, minute)
+    : resolveTheme(theme, systemDark);
   useEffect(() => {
     applyTheme(document.documentElement, resolved);
   }, [resolved]);
 
-  const setMode = useCallback(
-    (next: ThemeMode) => {
-      setModeState(next);
+  const save = useCallback(
+    (patch: Partial<Look> & AppConfigPatch) => {
+      setLook((old) => ({ ...old, ...patch }));
       bridge
-        ?.invoke('config:update', { patch: { theme: next } })
+        ?.invoke('config:update', { patch })
         .catch((error: unknown) => console.error('config:update failed', error));
     },
     [bridge],
   );
 
-  const value = useMemo(() => ({ mode, resolved, setMode }), [mode, resolved, setMode]);
+  const value = useMemo<ThemeState>(
+    () => ({
+      mode: theme,
+      byClock: themeClock,
+      resolved,
+      setMode: (mode) => save({ theme: mode, themeClock: false }),
+      setByClock: () => save({ themeClock: true }),
+      mood: moodOf(resolved, eveningSky, minute),
+      eveningSky,
+      setEveningSky: (on) => save({ eveningSky: on }),
+      backdrop,
+      setBackdrop: (next) => save({ backdrop: next }),
+      reducedMotion: motion === 'reduced' || (motion === 'system' && systemReduced),
+    }),
+    [theme, themeClock, resolved, eveningSky, minute, backdrop, motion, systemReduced, save],
+  );
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

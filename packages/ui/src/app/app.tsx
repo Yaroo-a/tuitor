@@ -77,9 +77,7 @@ function Lesson({ api }: { api: TutorApi | undefined }) {
       connectionStore={connectionStore}
       onScreenChange={onScreenChange}
       lessonControls={<LessonToolbar store={lessonStore} />}
-      chat={(inactiveReason) => (
-        <ChatPanel api={api} store={chatStore} inactiveReason={inactiveReason} />
-      )}
+      chat={(slot) => <ChatPanel api={api} store={chatStore} {...slot} />}
       board={
         <Board
           onReady={onBoardReady}

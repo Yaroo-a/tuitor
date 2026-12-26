@@ -19,12 +19,25 @@ export const uk = {
     close: 'Закрити',
   },
   theme: {
+    byClock: 'За часом',
     label: 'Тема',
     modes: {
       system: 'Системна',
       light: 'Світла',
       dark: 'Темна',
     } satisfies Record<ThemeMode, string>,
+  },
+  look: {
+    backdrop: 'Тло',
+    backdrops: {
+      pet: 'Під пета',
+      meadow: 'Галявина',
+      forest: 'Ліс',
+      mountains: 'Гори',
+      coast: 'Узбережжя',
+    },
+    eveningSky: 'Вечірнє небо',
+    eveningSkyNote: 'У світлій темі після 17:00 небо теплішає.',
   },
   pet: {
     calf: 'Слоненя',
@@ -33,7 +46,6 @@ export const uk = {
     path: 'Шлях',
     home: 'Головна',
     settings: 'Налаштування',
-    noSettings: 'Розділів налаштувань ще немає.',
     board: 'Дошка уроку',
     column: 'Пет і чат',
     chat: 'Чат',
@@ -53,10 +65,11 @@ export const uk = {
     language: 'Мова застосунку',
   },
   courses: {
+    first: 'Привіт! Почнімо з першого курсу',
+    find: 'Знайти курс',
+    notFound: 'Немає курсу з такою назвою.',
     title: 'Мої курси',
     list: 'Курси',
-    none: 'Курсів ще немає.',
-    needed: 'Для уроку потрібен курс',
   },
   lesson: {
     title: 'Урок',
@@ -74,6 +87,7 @@ export const uk = {
     verdictNotShown: 'Не вдалося показати вердикт на дошці.',
   },
   chat: {
+    unread: 'Є нові повідомлення',
     log: 'Повідомлення чату',
     input: 'Повідомлення',
     placeholder: 'Напиши питання',

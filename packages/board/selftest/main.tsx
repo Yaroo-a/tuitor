@@ -14,13 +14,14 @@ import type {
 } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFiles } from '@excalidraw/excalidraw/types';
 import type { AnswerFramePrimitive, Verdict } from '@tutor/contracts';
-import { StrictMode, useState } from 'react';
+import { Activity, StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Board,
   curveElementIds,
   formulaShifts,
   isBoardApiError,
+  isBoardSaveError,
   linearElementGeometry,
   plotArea,
   semanticKey,
@@ -101,8 +102,25 @@ const visible = (el: Element) => {
   return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
 };
 
+// BOARD-12: `?restore=1` is the "application restart": the page opens with the save its previous
+// load left behind and restores it straight from `onReady`, while Excalidraw is still starting.
+const SAVE_KEY = 'board-selftest-save';
+const restoreMode = new URLSearchParams(location.search).has('restore');
+const restoreInfo = { startedWhileLoading: false, done: false, error: '' };
+
 async function setup(h: BoardHandle) {
   instrumentShift(h);
+  if (restoreMode) {
+    handle = h;
+    restoreInfo.startedWhileLoading = h.excalidraw.getAppState().isLoading;
+    try {
+      await h.restore(sessionStorage.getItem(SAVE_KEY));
+      restoreInfo.done = true;
+    } catch (e) {
+      restoreInfo.error = String(e);
+    }
+    return;
+  }
   const { api } = h;
   ids.step = (await api.add({ element: { frame: 'Крок 2: зсув попиту' } })).id;
   ids.formula = (
@@ -309,9 +327,207 @@ async function errorCode(p: Promise<unknown>) {
   }
 }
 
+/**
+ * Both layers bottom to top: tutor by meaning, student field by field, without the bookkeeping
+ * Excalidraw renews when it loads a scene.
+ */
+const layers = () =>
+  H()
+    .excalidraw.getSceneElements()
+    .map((e) => {
+      if (e.customData?.author === 'tutor') return semanticKey(e);
+      const { index: _i, version: _v, versionNonce: _n, updated: _u, ...rest } = e;
+      return JSON.stringify(rest, Object.keys(rest).sort());
+    });
+
+const round = (ms: number) => Math.round(ms * 10) / 10;
+const nextFrames = (n: number) =>
+  new Promise<void>((done) => {
+    const tick = (left: number) => (left ? requestAnimationFrame(() => tick(left - 1)) : done());
+    tick(n);
+  });
+
+/** JSON of a save regardless of the order of keys. */
+const sameData = (a: string, b: string) => {
+  const sorted = (text: string) =>
+    JSON.stringify(JSON.parse(text), (_key, value: unknown) =>
+      value !== null && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).sort(([x], [y]) => (x < y ? -1 : 1)))
+        : value,
+    );
+  return sorted(a) === sorted(b);
+};
+
 const rt = {
+  // BOARD-12 save/restore hooks.
+  /** A second board through StrictMode, hiding, showing and unmounting (real Excalidraw). */
+  boardLife: async () => {
+    const json = H().serialize().json;
+    const box = document.body.appendChild(document.createElement('div'));
+    box.style.cssText = 'position:fixed;inset:0;z-index:10;background:#fff';
+    const root = createRoot(box);
+    const timeout = async <T,>(p: Promise<T>) =>
+      Promise.race([
+        p,
+        new Promise<never>((_r, reject) =>
+          setTimeout(() => reject(new Error('board life: timeout')), 10_000),
+        ),
+      ]);
+    const look = (h: BoardHandle) => {
+      const unsaved = h.hasUnsavedChanges();
+      try {
+        const save = h.serialize().json;
+        return { unsaved, save: sameData(save, json) ? 'same' : 'different' };
+      } catch (e) {
+        return { unsaved, save: isBoardSaveError(e) ? e.code : String(e) };
+      }
+    };
+    const show = (mode: 'visible' | 'hidden', onReady: (h: BoardHandle) => void) =>
+      root.render(
+        <StrictMode>
+          <Activity mode={mode}>
+            <Board onReady={onReady} />
+          </Activity>
+        </StrictMode>,
+      );
+    let onReady: (h: BoardHandle) => void = () => {};
+    const ready = new Promise<BoardHandle>((resolve) => (onReady = resolve));
+    try {
+      show('visible', onReady);
+      const h = await timeout(ready);
+      const starting = look(h);
+      await timeout(h.restore(json));
+      const restored = look(h);
+      await nextFrames(3);
+      const drawn = look(h);
+      show('hidden', onReady);
+      await nextFrames(3);
+      const hidden = look(h);
+      show('visible', onReady);
+      await new Promise((r) => setTimeout(r, 500));
+      const shown = look(h);
+      root.unmount();
+      const unmounted = look(h);
+      return { starting, restored, drawn, hidden, shown, unmounted };
+    } finally {
+      root.unmount();
+      box.remove();
+    }
+  },
+  restoreInfo: () => ({ ...restoreInfo, shiftCalls: shiftWork.length }),
+  layers,
+  unsaved: () => H().hasUnsavedChanges(),
+  /** Leave the save for the next load of the page. */
+  saveForRestart: () => {
+    const { json, skipped, revision } = H().serialize();
+    sessionStorage.setItem(SAVE_KEY, json);
+    H().markSaved(revision);
+    return { json, skipped };
+  },
+  saveJson: () => H().serialize().json,
+  restoreError: async (json: string) => {
+    try {
+      await H().restore(json);
+      return 'ok';
+    } catch (e) {
+      return isBoardSaveError(e) ? e.code : `untyped: ${String(e)}`;
+    }
+  },
+  /** A grouped pair, a labelled box and an image, one of them sent below the tutor layer. */
+  addStudentVariety: () => {
+    const built = convertToExcalidrawElements([
+      { type: 'rectangle', x: -400, y: 0, width: 160, height: 80, label: { text: 'попит' } },
+      { type: 'ellipse', x: -400, y: 120, width: 60, height: 60, groupIds: ['g1'] },
+      { type: 'diamond', x: -320, y: 120, width: 60, height: 60, groupIds: ['g1'] },
+      {
+        type: 'image',
+        x: -400,
+        y: 220,
+        width: 80,
+        height: 80,
+        fileId: 'selftest-photo' as never,
+        status: 'saved',
+      },
+    ]);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 8;
+    canvas.getContext('2d')!.fillRect(0, 0, 4, 4);
+    H().excalidraw.addFiles([
+      {
+        id: 'selftest-photo' as never,
+        mimeType: 'image/png',
+        dataURL: canvas.toDataURL('image/png') as never,
+        created: 1,
+      },
+    ]);
+    const [first, ...rest] = built;
+    H().excalidraw.updateScene({
+      elements: [first!, ...H().excalidraw.getSceneElementsIncludingDeleted(), ...rest],
+    });
+  },
+  /** Save and reopen a long lesson; coordinates carry full precision, as at a fractional zoom. */
+  bigLesson: async (steps: number, strokes: number, pointsPerStroke: number) => {
+    const { api, excalidraw } = H();
+    for (let i = 0; i < steps; i++) {
+      const frameId = (await api.add({ element: { frame: `Крок ${i + 1}` } })).id;
+      await api.add({ frameId, element: { text: `P_{${i}} = a - bQ`, latex: true } });
+      await api.add({ frameId, element: { text: 'Попит зростає: що станеться з ціною?' } });
+      await api.add({ frameId, element: { curve: 'demand', shift: { from: 0, to: 20 } } });
+      await api.add({ frameId, element: { answer: `mt-big-${i}`, check: 'freehand' } });
+    }
+    await new Promise((r) => setTimeout(r, 900));
+    const sample = freedraws().find((e) => !e.simulatePressure)!;
+    const ink = Array.from({ length: strokes }, (_, i) => ({
+      ...sample,
+      id: `big-${i}`,
+      frameId: null,
+      versionNonce: i + 1,
+      x: (i % 40) * 61.803398875,
+      y: Math.floor(i / 40) * 61.803398875,
+      width: 50,
+      height: 50,
+      points: Array.from({ length: pointsPerStroke }, (_p, j) => [
+        25 + 25 * Math.sin(i + j / 9),
+        25 + 25 * Math.cos(i + j / 7),
+      ]),
+      pressures: Array.from({ length: pointsPerStroke }, (_p, j) => 0.5 + 0.4 * Math.sin(j / 5)),
+    })) as unknown as ExcalidrawElement[];
+    excalidraw.updateScene({
+      elements: [...excalidraw.getSceneElementsIncludingDeleted(), ...ink],
+    });
+    await nextFrames(3);
+    const before = layers();
+    const t0 = performance.now();
+    const { json } = H().serialize();
+    const t1 = performance.now();
+    // The next autosave after a tutor command, which copies every element.
+    await api.add({ element: { frame: 'Далі' } });
+    const t1b = performance.now();
+    H().serialize();
+    const t2 = performance.now();
+    for (let i = 0; i < 20; i++) H().controller.trackChanges();
+    const t3 = performance.now();
+    await H().restore(json);
+    const t4 = performance.now();
+    await nextFrames(2);
+    const t5 = performance.now();
+    const after = layers();
+    return {
+      elements: before.length,
+      strokes,
+      pointsPerStroke,
+      megabytes: Math.round((new Blob([json]).size / 1e6) * 100) / 100,
+      firstSerializeMs: round(t1 - t0),
+      nextSerializeMs: round(t2 - t1b),
+      trackChangesMs: Math.round(((t3 - t2) / 20) * 1000) / 1000,
+      restoreMs: round(t4 - t3),
+      firstFramesMs: round(t5 - t4),
+      identical: before.length === after.length && before.every((e, i) => e === after[i]),
+    };
+  },
   ready: () =>
     handle !== null &&
+    (!restoreMode || restoreInfo.done) &&
     H().controller.tutorElements().length > 0 &&
     document.fonts.status === 'loaded',
   ids: () => ids,
@@ -768,8 +984,8 @@ const rt = {
     confidence: 'confident' | 'unsure' | 'guessing',
   ) => H().submitCheck(frameId, { confidence }),
   answerStatus: (frameId?: string) => H().answerStatus(frameId),
-  addCurveTo: async (frameId: string, curve: string) =>
-    (await H().api.add({ frameId, element: { curve } })).id,
+  addCurveTo: async (frameId: string, curve: string, shift?: { from: number; to: number }) =>
+    (await H().api.add({ frameId, element: { curve, ...(shift ? { shift } : {}) } })).id,
   currentStrokeColor: () => H().excalidraw.getAppState().currentItemStrokeColor,
   setStrokeColor: (color: string) =>
     H().excalidraw.updateScene({ appState: { currentItemStrokeColor: color } }),

@@ -14,7 +14,12 @@ import type {
   ExcalidrawTextElement,
   NonDeleted,
 } from '@excalidraw/excalidraw/element/types';
-import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
+import type {
+  AppState,
+  BinaryFileData,
+  BinaryFiles,
+  ExcalidrawImperativeAPI,
+} from '@excalidraw/excalidraw/types';
 import {
   AnswerValue,
   BoardElementId,
@@ -75,7 +80,22 @@ import {
   type ScrollViewport,
   type ViewInsets,
 } from './layout';
-import { TutorDocument } from './tutor/document';
+import {
+  BoardSaveError,
+  ChangeTracker,
+  MAX_COORDINATE,
+  MAX_SAVE_LENGTH,
+  MAX_STUDENT_ELEMENTS,
+  mergeLayers,
+  parseSavedBoard,
+  StudentLayerWriter,
+  reviveStudent,
+  sceneStamp,
+  type SavedAnswer,
+  type SavedBoard,
+} from './persistence';
+import { SAVED_BOARD_FORMAT, SAVED_BOARD_VERSION } from './persistence/format';
+import { TutorDocument, assertSupported } from './tutor/document';
 import { guardTutor, isTutor } from './tutor/guard';
 import { ORIGIN, buildTutorScene, type TutorSceneSpec } from './tutor/scene';
 import {
@@ -124,7 +144,60 @@ export type ExcalidrawHost = Pick<
   | 'getSceneElements'
   | 'getSceneElementsIncludingDeleted'
   | 'updateScene'
->;
+> & {
+  /** Undo history; optional for fakes. Spelled out: its published type is unresolved. */
+  readonly history?: { clear: () => void };
+};
+
+/** Result of `BoardController.serialize()`. */
+export interface BoardSave {
+  /** JSON text of a `SavedBoard`: write it to the file as it is. */
+  readonly json: string;
+  /** Pass to `markSaved` once the data is written. */
+  readonly revision: number;
+  /** Ids of student elements left out because they could not be read back (normally none). */
+  readonly skipped: readonly string[];
+}
+
+/** A validated save with its tutor layer already rebuilt: only Excalidraw can still refuse it. */
+interface PreparedRestore {
+  readonly board: SavedBoard;
+  readonly spec: TutorSceneSpec;
+  readonly shifts: ReadonlyMap<string, number>;
+  readonly elements: readonly SceneElement[];
+}
+
+type SavedView = SavedBoard['view'];
+
+/** The scene as `<Board>` left it when React detached it, to be put back if it returns. */
+interface KeptScene {
+  /** Excalidraw's own array: a different one afterwards means Excalidraw was unmounted. */
+  readonly scene: readonly SceneElement[];
+  readonly elements: readonly SceneElement[];
+  readonly files: readonly BinaryFileData[];
+  readonly view: SavedView;
+}
+
+const finite = (v: number | undefined, fallback: number, limit: number): number =>
+  v !== undefined && Number.isFinite(v) ? Math.max(-limit, Math.min(limit, v)) : fallback;
+
+const savedViewOf = (appState: Partial<AppState>): SavedView => ({
+  scrollX: finite(appState.scrollX, 0, MAX_COORDINATE),
+  scrollY: finite(appState.scrollY, 0, MAX_COORDINATE),
+  zoom: appState.zoom?.value ?? 1,
+  background: appState.viewBackgroundColor || DEFAULT_CANVAS_BACKGROUND,
+});
+
+/** A listener of the host that throws must not make a finished restore look like a failed one. */
+function notifySafely(notify: () => void): void {
+  try {
+    notify();
+  } catch (error) {
+    queueMicrotask(() => {
+      throw error;
+    });
+  }
+}
 
 export interface GuardStats {
   /** Tutor elements restored by the guard since start. */
@@ -219,6 +292,30 @@ function snapshotTextElement(el: ExcalidrawTextElement): SceneElement {
   };
 }
 
+const isDefaultAnswer = (a: SavedAnswer): boolean =>
+  a.confidence === null &&
+  a.value === null &&
+  a.rawNumber === undefined &&
+  a.excluded === undefined &&
+  !a.sent;
+
+/**
+ * Rough.js draws even straight tutor lines with a trace of randomness: a seed that follows from the
+ * id makes a rebuilt layer the same picture, pixel by pixel.
+ */
+const seedOf = (id: string): number => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193);
+  return (h >>> 1) + 1;
+};
+
+const tutorElementsOf = (spec: TutorSceneSpec) =>
+  convertToExcalidrawElements(spec.skeletons, { regenerateIds: false }).map((e) => ({
+    ...e,
+    seed: seedOf(e.id),
+    locked: true,
+  }));
+
 export class BoardController {
   readonly doc = new TutorDocument();
   readonly catalog: CurveCatalog;
@@ -296,6 +393,36 @@ export class BoardController {
   private readonly isTextEntryFocused: (() => boolean) | undefined;
   private pointerDown = false;
   private disposed = false;
+  private readonly changes = new ChangeTracker();
+  private readonly studentWriter = new StudentLayerWriter();
+  /** Tutor document as `trackChanges` last saw it (its elements are replaced, never edited). */
+  private seenDoc: readonly BoardElement[] = [];
+  /** Scene and view as `trackChanges` last saw them; `null` until the board has loaded. */
+  private seen: {
+    readonly scene: number;
+    readonly view: ViewStamp;
+    readonly background: string;
+  } | null = null;
+  /** Answers and verdicts as last seen by `trackAnswers`. */
+  private seenAnswers = '[[],null,[]]';
+  /**
+   * A restore waiting for Excalidraw: for its asynchronous start, which would wipe the scene, or
+   * (once `applied`) for the restored view, which React puts into `appState` a moment later.
+   */
+  private pendingRestore: {
+    readonly prepared: PreparedRestore;
+    applied: boolean;
+    readonly resolve: () => void;
+    readonly reject: (error: unknown) => void;
+  } | null = null;
+  /** `appState` values handed to Excalidraw and not seen there yet (compared by identity). */
+  private arriving: Pick<AppState, 'zoom' | 'selectedElementIds' | 'selectedGroupIds'> | null =
+    null;
+  /** `<Board>` is not mounted: Excalidraw answers with an empty scene. */
+  private detached = false;
+  private kept: KeptScene | null = null;
+  /** The empty scene of a remounted Excalidraw, until its start replaces it. */
+  private blankScene: readonly SceneElement[] | null = null;
 
   constructor(
     readonly host: ExcalidrawHost,
@@ -317,6 +444,13 @@ export class BoardController {
    * (never in the student's undo stack). Student elements are kept as they are.
    */
   sync(): TutorSceneSpec {
+    if (this.pendingRestore || this.blankScene) {
+      throw new BoardApiError('not_ready', 'the saved board is still being restored');
+    }
+    return this.syncScene();
+  }
+
+  private syncScene(): TutorSceneSpec {
     const docList = this.doc.list();
     const currentCurves = new Map<string, CurveShift | null>();
     for (const el of docList) {
@@ -362,9 +496,7 @@ export class BoardController {
       shifts: nextShifts,
       ...(layoutWidth !== null ? { viewportWidth: layoutWidth } : {}),
     });
-    const built = convertToExcalidrawElements(spec.skeletons, { regenerateIds: false }).map(
-      (e) => ({ ...e, locked: true }),
-    );
+    const built = tutorElementsOf(spec);
     this.host.addFiles(spec.files);
     const fresh = new Map(built.map((e) => [e.id, e]));
     const merged: SceneElement[] = [];
@@ -968,6 +1100,51 @@ export class BoardController {
     this.submittedChecks.clear();
     this.answerStatusCache.clear();
     this.animator.dispose();
+    this.rejectPendingRestore();
+  }
+
+  private rejectPendingRestore(): void {
+    const restore = this.pendingRestore;
+    this.pendingRestore = null;
+    restore?.reject(new BoardSaveError('not_ready', 'the board was removed before the restore'));
+  }
+
+  /**
+   * `<Board>` is about to be unmounted (called while Excalidraw still has its scene). From here on
+   * Excalidraw reports an empty board, so saving is refused and nothing counts as unsaved.
+   */
+  detach(): void {
+    if (this.detached) return;
+    this.detached = true;
+    // A scene that never came back since the last time stays the one to keep.
+    if (!this.kept && !this.isHostLoading()) {
+      const scene = this.host.getSceneElementsIncludingDeleted();
+      this.kept = {
+        scene,
+        elements: [...scene],
+        files: Object.values(this.host.getFiles()),
+        view: savedViewOf(this.host.getAppState()),
+      };
+    }
+    // StrictMode attaches the board again at once: only a board that stays away gives up.
+    queueMicrotask(() => {
+      if (this.detached) this.rejectPendingRestore();
+    });
+  }
+
+  /** `<Board>` is mounted (again). A remounted Excalidraw starts empty: its scene is put back. */
+  attach(): void {
+    if (!this.detached) return;
+    this.detached = false;
+    const scene = this.host.getSceneElementsIncludingDeleted();
+    if (this.kept?.scene === scene) {
+      this.kept = null;
+      this.trackAnswers();
+      return;
+    }
+    this.blankScene = scene;
+    this.arriving = null;
+    if (this.pendingRestore) this.pendingRestore.applied = false;
   }
 
   /** Restore any tutor SVG files missing from Excalidraw (e.g. after async scene reset). */
@@ -1039,10 +1216,12 @@ export class BoardController {
   }
 
   private notifyAnswers(): void {
+    this.trackAnswers();
     for (const listener of this.answerListeners) listener();
   }
 
   private notifyVerdicts(): void {
+    this.trackAnswers();
     for (const listener of this.verdictListeners) listener();
   }
 
@@ -1678,5 +1857,404 @@ export class BoardController {
   /** Board elements of the tutor document (for serialisation and tests). */
   documentElements(): readonly BoardElement[] {
     return this.doc.list();
+  }
+
+  // --- Saving and restoring (BOARD-12) ---------------------------------------------------------
+
+  /**
+   * The whole board as JSON text: the tutor document (its scene is rebuilt from it), the
+   * student layer as it is, answers, verdicts and the view. Writing it somewhere is up to the
+   * host. Throws `not_ready` whenever Excalidraw does not hold the board: before it has started,
+   * while a restore is pending and after `<Board>` was unmounted. An empty scene must never
+   * overwrite a good save.
+   */
+  serialize(): BoardSave {
+    if (!this.isSettled()) {
+      throw new BoardSaveError('not_ready', 'the board is not mounted or is still being restored');
+    }
+    this.trackChanges();
+    const { studentJson, studentIds, order, skipped } = this.studentWriter.write(
+      this.host.getSceneElementsIncludingDeleted(),
+      this.host.getFiles(),
+      new Set(this.canonical.keys()),
+    );
+    const rest: Omit<SavedBoard, 'student'> = {
+      format: SAVED_BOARD_FORMAT,
+      version: SAVED_BOARD_VERSION,
+      tutor: {
+        elements: [...this.doc.list()],
+        seq: this.doc.lastSeq,
+        layoutWidth: this.frozenLayoutWidth,
+      },
+      order,
+      answers: this.savedAnswers().flatMap(({ excluded, ...answer }) => {
+        const left = excluded?.filter((id) => studentIds.has(id)) ?? [];
+        const saved = { ...answer, ...(left.length > 0 ? { excluded: left } : {}) };
+        return isDefaultAnswer(saved) ? [] : [saved];
+      }),
+      activeAnswer: this.activeAnswerFrameId,
+      verdicts: [...this.verdicts].map(([frameId, { verdict, stale }]) => ({
+        frameId,
+        verdict,
+        stale,
+      })),
+      view: savedViewOf(this.host.getAppState()),
+    };
+    const json = `${JSON.stringify(rest).slice(0, -1)},"student":${studentJson}}`;
+    if (json.length > MAX_SAVE_LENGTH || studentIds.size > MAX_STUDENT_ELEMENTS) {
+      throw new BoardSaveError('too_large', 'the board is too large to be read back from a save');
+    }
+    return {
+      json,
+      revision: this.changes.revision,
+      skipped,
+    };
+  }
+
+  /**
+   * Replace everything on the board with a save (JSON text or parsed value). Rejects with a
+   * `BoardSaveError` and leaves the board as it was if the save is damaged, newer than this
+   * application or has content the board cannot render, or with `not_ready` if the board is
+   * unmounted before the save is on it.
+   *
+   * Resolves once the board shows the save, view included. Right after mounting that is not
+   * immediate: Excalidraw resets its scene when its asynchronous start finishes, so the restore
+   * waits for it and tutor commands are refused with `not_ready` until then. Restored content is
+   * not in the undo history, curves stand at their final position without playing, and the board
+   * counts as saved.
+   */
+  restore(input: unknown): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (this.disposed || this.detached || this.pendingRestore) {
+        throw new BoardSaveError('not_ready', 'the board is removed or already being restored');
+      }
+      const board = parseSavedBoard(input);
+      // Excalidraw mutates its elements in place: never hand it the caller's own objects.
+      const own = typeof input === 'string' ? board : structuredClone(board);
+      const prepared = this.prepareRestore(own);
+      this.pendingRestore = { prepared, applied: false, resolve, reject };
+      this.advanceRestore();
+    });
+  }
+
+  /**
+   * `onChange` hook (Excalidraw does not call it before it has loaded): finish what waited for
+   * Excalidraw. `true`: the scene is not the board's yet, or was replaced just now and the hook
+   * runs again for the new one, so there is nothing else to do for this call.
+   */
+  flushPendingRestore(): boolean {
+    if (this.detached || this.isHostLoading()) return this.detached || this.blankScene !== null;
+    this.blankScene = null;
+    if (this.pendingRestore) {
+      this.kept = null;
+      return this.advanceRestore();
+    }
+    if (!this.kept) return false;
+    const { elements, files, view } = this.kept;
+    this.kept = null;
+    if (files.length > 0) this.host.addFiles([...files]);
+    this.putScene(elements, view);
+    // Only if the tutor went on while the board was away: a sync gives all ink new versions.
+    if (this.isDocChanged()) this.syncScene();
+    this.trackAnswers();
+    return true;
+  }
+
+  /** Take the pending restore as far as Excalidraw allows. Returns whether it wrote the scene. */
+  private advanceRestore(): boolean {
+    const pending = this.pendingRestore;
+    if (!pending || this.isHostLoading()) return false;
+    const write = !pending.applied;
+    if (write) {
+      try {
+        this.applyRestore(pending.prepared);
+      } catch (error) {
+        this.pendingRestore = null;
+        pending.reject(error);
+        return true;
+      }
+      pending.applied = true;
+    }
+    if (this.hasViewArrived()) {
+      this.pendingRestore = null;
+      pending.resolve();
+    }
+    return write;
+  }
+
+  private isHostLoading(): boolean {
+    // Right after a remount `isLoading` is still that of the previous life.
+    if (this.blankScene && this.blankScene === this.host.getSceneElementsIncludingDeleted()) {
+      return true;
+    }
+    const appState: Partial<AppState> = this.host.getAppState();
+    return appState.isLoading === true;
+  }
+
+  /** Whether Excalidraw holds the whole board right now. */
+  private isSettled(): boolean {
+    return (
+      !this.disposed &&
+      !this.detached &&
+      !this.pendingRestore &&
+      !this.kept &&
+      !this.isHostLoading() &&
+      this.hasViewArrived()
+    );
+  }
+
+  /** Replace the scene and the view, outside the undo history. */
+  private putScene(elements: readonly SceneElement[], view: SavedView): void {
+    const arriving = {
+      zoom: { value: view.zoom as AppState['zoom']['value'] },
+      selectedElementIds: {},
+      selectedGroupIds: {},
+    };
+    this.host.updateScene({
+      elements,
+      appState: {
+        ...arriving,
+        scrollX: view.scrollX,
+        scrollY: view.scrollY,
+        viewBackgroundColor: view.background,
+        editingGroupId: null,
+      },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+    this.arriving = arriving;
+  }
+
+  /**
+   * React applies `appState` later than Excalidraw replaces its elements. The student may already
+   * have zoomed or selected something in between, so one of the values is proof enough.
+   */
+  private hasViewArrived(): boolean {
+    const { arriving } = this;
+    if (!arriving) return true;
+    const now = this.host.getAppState();
+    const arrived =
+      now.zoom === arriving.zoom ||
+      now.selectedElementIds === arriving.selectedElementIds ||
+      now.selectedGroupIds === arriving.selectedGroupIds;
+    if (arrived) this.arriving = null;
+    return arrived;
+  }
+
+  private prepareRestore(board: SavedBoard): PreparedRestore {
+    const shifts = new Map<string, number>();
+    try {
+      for (const { id, primitive } of board.tutor.elements) {
+        assertSupported(primitive);
+        if ('curve' in primitive) shifts.set(id, primitive.shift?.to ?? 0);
+      }
+      const spec = buildTutorScene(board.tutor.elements, {
+        catalog: this.catalog,
+        shifts,
+        ...(board.tutor.layoutWidth !== null ? { viewportWidth: board.tutor.layoutWidth } : {}),
+      });
+      const tutor: SceneElement[] = tutorElementsOf(spec);
+      const student = reviveStudent(board.student.elements) as unknown as SceneElement[];
+      const elements = mergeLayers<SceneElement>(
+        tutor.map((e) => ({ ...e, index: null })),
+        student,
+        board.order,
+      );
+      return { board, spec, shifts, elements };
+    } catch (error) {
+      if (!isBoardApiError(error)) throw error;
+      throw new BoardSaveError('unsupported_content', error.message, error.details);
+    }
+  }
+
+  /** Excalidraw goes first: if it fails, the scene is put back and nothing else has changed. */
+  private applyRestore({ board, spec, shifts, elements }: PreparedRestore): void {
+    const files = [...spec.files, ...(board.student.files as unknown as BinaryFileData[])];
+    const previous = [...this.host.getSceneElementsIncludingDeleted()];
+    const previousView = savedViewOf(this.host.getAppState());
+    try {
+      if (files.length > 0) this.host.addFiles(files);
+      this.putScene(elements, board.view);
+      this.host.history?.clear();
+    } catch (error) {
+      try {
+        this.putScene(previous, previousView);
+      } catch {
+        // Excalidraw is broken altogether; the first error says why.
+      }
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new BoardSaveError('unsupported_content', `Excalidraw refused the save: ${reason}`);
+    }
+
+    for (const id of this.curveSpecs.keys()) this.animator.forget(id);
+    this.curveSpecs.clear();
+    this.shifts.clear();
+    this.doc.load(board.tutor.elements, board.tutor.seq);
+    for (const { id, primitive } of board.tutor.elements) {
+      if (!('curve' in primitive)) continue;
+      const shift = primitive.shift ?? null;
+      this.curveSpecs.set(id, shift);
+      this.shifts.set(id, shifts.get(id) ?? 0);
+      if (shift) this.animator.register(id, shift.from, shift.to, this.animationDurationMs);
+    }
+    this.frozenLayoutWidth = board.tutor.elements.length > 0 ? board.tutor.layoutWidth : null;
+    this.last = spec;
+
+    this.pendingScroll = null;
+    this.pendingVerdictScroll = null;
+    this.latestFrame = null;
+    this.autoPlaced = null;
+    this.textEntryDone = false;
+    for (const timer of this.voidCheckTimers) clearTimeout(timer);
+    this.voidCheckTimers.clear();
+    this.inFlightChecks.clear();
+    this.submittedFingerprints.clear();
+    this.submittedChecks.clear();
+    this.answerStatusCache.clear();
+
+    this.answerStates.clear();
+    this.answerKeys.clear();
+    this.sentAnswerFrames.clear();
+    this.excludedElementIds.clear();
+    this.excludedVersion++;
+    for (const answer of board.answers) {
+      this.answerStates.set(answer.frameId, this.answerStateOf(answer));
+      if (answer.sent) this.sentAnswerFrames.add(answer.frameId);
+      if (answer.excluded) this.excludedElementIds.set(answer.frameId, new Set(answer.excluded));
+    }
+    reconcileAnswerStates(this.answerStates, this.answerKeys, board.tutor.elements);
+    this.answerIds = new Set(this.answerKeys.keys());
+    this.activeAnswerFrameId = board.activeAnswer;
+    this.verdicts.clear();
+    for (const { frameId, verdict, stale } of board.verdicts) {
+      this.verdicts.set(frameId, { verdict, stale });
+    }
+
+    this.refreshCanonical();
+    // Restored ink is not new ink: it must neither pick the active frame nor age a verdict.
+    this.ink.update(
+      this.host.getSceneElements(),
+      this.answerIds,
+      this.excludedElementIds,
+      this.excludedVersion,
+    );
+    this.answerMarkCountsDirty = false;
+
+    this.seen = {
+      scene: sceneStamp(this.host.getSceneElementsIncludingDeleted()),
+      view: { scrollX: board.view.scrollX, scrollY: board.view.scrollY, zoom: board.view.zoom },
+      background: board.view.background,
+    };
+    this.seenDoc = [...this.doc.list()];
+    this.seenAnswers = this.answersKey();
+    notifySafely(() => this.changes.reset());
+    notifySafely(() => this.notifyAnswers());
+    notifySafely(() => this.notifyVerdicts());
+  }
+
+  private answerStateOf(answer: SavedAnswer): AnswerFrameState {
+    const { confidence, value } = answer;
+    const ownRaw = value?.check === 'number' ? (value.raw ?? '') : '';
+    const rawNumber = answer.rawNumber ?? ownRaw;
+    if (value !== null) {
+      const numberStatus = value.check === 'number' ? 'valid' : 'empty';
+      return { confidence, rawNumber, numberStatus, numberError: null, value };
+    }
+    const primitive = asAnswerPrimitive(this.doc.get(answer.frameId));
+    const unit = primitive?.check === 'number' ? primitive.unit : undefined;
+    const parsed = parseAnswerNumber(rawNumber, unit);
+    return {
+      confidence,
+      rawNumber,
+      numberStatus: parsed.status,
+      numberError: parsed.status === 'invalid' ? parsed.reason : null,
+      value: null,
+    };
+  }
+
+  private savedAnswers(): SavedAnswer[] {
+    return [...this.answerIds].map((frameId) => {
+      const { confidence, value, rawNumber } = this.answerState(frameId);
+      const ownRaw = value?.check === 'number' ? (value.raw ?? '') : '';
+      const excluded = this.excludedElementIds.get(frameId);
+      return {
+        frameId,
+        confidence,
+        value,
+        ...(rawNumber !== ownRaw ? { rawNumber } : {}),
+        // The answer to a check that is still running would be lost: let the student send again.
+        sent: this.sentAnswerFrames.has(frameId) && !this.inFlightChecks.has(frameId),
+        ...(excluded && excluded.size > 0 ? { excluded: [...excluded] } : {}),
+      };
+    });
+  }
+
+  private answersKey(): string {
+    const answers = this.savedAnswers().filter((a) => !isDefaultAnswer(a));
+    return JSON.stringify([answers, this.activeAnswerFrameId, [...this.verdicts]]);
+  }
+
+  private trackAnswers(): void {
+    // Seen again by `attach`: an unmounted board must not ask the host for a save.
+    if (this.detached) return;
+    const next = this.answersKey();
+    if (next === this.seenAnswers) return;
+    this.seenAnswers = next;
+    this.changes.touch();
+  }
+
+  private isDocChanged(): boolean {
+    const doc = this.doc.list();
+    return doc.length !== this.seenDoc.length || doc.some((e, i) => e !== this.seenDoc[i]);
+  }
+
+  /** `onChange` hook: notice edits of either layer, the order, the view and the background. */
+  trackChanges(): void {
+    if (!this.isSettled()) return;
+    if (this.isDocChanged()) {
+      this.seenDoc = [...this.doc.list()];
+      this.changes.touch();
+    }
+    const elements = this.host.getSceneElementsIncludingDeleted();
+    const appState: Partial<AppState> = this.host.getAppState();
+    const prev = this.seen;
+    const next = {
+      scene: sceneStamp(elements),
+      view: viewStamp(appState),
+      background: appState.viewBackgroundColor || DEFAULT_CANVAS_BACKGROUND,
+    };
+    if (
+      prev &&
+      prev.scene === next.scene &&
+      prev.background === next.background &&
+      sameView(prev.view, next.view)
+    ) {
+      return;
+    }
+    this.seen = next;
+    // The first look at an untouched board is the starting point, not a change.
+    if (prev || elements.some((e) => !e.isDeleted)) this.changes.touch();
+  }
+
+  /**
+   * Whether the board differs from what was last restored or marked as saved. Always `false`
+   * after `<Board>` was unmounted: there is nothing left to save then.
+   */
+  hasUnsavedChanges(): boolean {
+    if (this.detached || this.disposed) return false;
+    this.trackChanges();
+    return this.changes.dirty;
+  }
+
+  /** The save with this `revision` is written. Changes made since stay unsaved. */
+  markSaved(revision: number): void {
+    this.changes.markSaved(revision);
+  }
+
+  /**
+   * Called on every change worth saving, up to once per frame while the student draws: only
+   * (re)start a pause timer here and call `serialize()` when it fires.
+   */
+  subscribeChanges(listener: () => void): () => void {
+    return this.changes.subscribe(listener);
   }
 }

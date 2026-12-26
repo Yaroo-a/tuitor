@@ -1,4 +1,4 @@
-// @tutor/learning — learning-engine: concept graph core (LEARN-01).
+// @tutor/learning — learning-engine: concept graph core (LEARN-01) and course plan (PLAN-01).
 export {
   CONCEPT_GRAPH_ERROR_CODES,
   ConceptGraphError,
@@ -26,3 +26,41 @@ export type {
 
 export { syncConcepts } from './sync.js';
 export type { ConceptSyncReport, ConceptsDb, ConceptsStatement, SqlValue } from './sync.js';
+
+export { PLAN_ERROR_CODES, PlanError, isPlanError } from './plan-types.js';
+export type { PlanErrorCode, PlanErrorOptions, PlanNormalization } from './plan-types.js';
+
+export {
+  completeLesson,
+  completeTopic,
+  moveLesson,
+  moveTopic,
+  reorderLessons,
+  reorderTopics,
+  skipLesson,
+  skipTopic,
+  unskipLesson,
+  unskipTopic,
+} from './plan-ops.js';
+export type { CompleteLessonOptions } from './plan-ops.js';
+
+export {
+  DEFAULT_MAX_PLAN_FILE_BYTES,
+  applyPlanOperation,
+  loadPlan,
+  savePlan,
+  syncPlan,
+} from './plan-store.js';
+export type {
+  ApplyPlanOperationOptions,
+  ApplyPlanOperationResult,
+  LoadPlanOptions,
+  LoadPlanResult,
+  PlanDb,
+  PlanStatement,
+  PlanSyncReport,
+  PlanTransaction,
+  SavePlanOptions,
+  SavePlanResult,
+  SyncPlanOptions,
+} from './plan-store.js';

@@ -126,7 +126,7 @@
 | UI-24 | Design: answers without a pen | ui-pet | M2 | M | UI-22 | todo |  |
 | UI-34 | Hotkeys from the config | ui-pet | M2 | S | SHELL-04, UI-22 | todo |  |
 | BOARD-26 | Undo from outside | board-engine | M2 | S | SHELL-04, BOARD-20 | todo |  |
-| SHELL-22 | Board diagnostics and text scale | architect | M1 | S | BOARD-20, SHELL-14 | in-progress | контракт tuitor#63 змерджено; далі споживач |
+| SHELL-22 | Board diagnostics and text scale | architect | M1 | S | BOARD-20, SHELL-14 | review | tuitor#66 |
 | BOARD-27 | Remaining tool resets | board-engine | M2 | S | BOARD-20 | todo |  |
 | CONTRACT-22 | Input mode and new hotkeys | architect | M2 | S | SHELL-04 | todo |  |
 | CONTRACT-23 | Answer forms | architect | M2 | M | CONTRACT-17 | todo |  |

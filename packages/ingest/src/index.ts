@@ -12,3 +12,21 @@ export {
   type ProcessedDocument,
   type WarningCode,
 } from './documents/types.js';
+export {
+  MoodleClient,
+  type CallOptions,
+  type MoodleClientOptions,
+  type MoodleCourse,
+  type MoodleFile,
+  type MoodleLink,
+  type MoodleModule,
+  type MoodleSection,
+  type MoodleSite,
+} from './moodle/client.js';
+export { MoodleError, type MoodleErrorCode } from './moodle/errors.js';
+export { safeFileName } from './moodle/file-name.js';
+export {
+  DEFAULT_MOODLE_LIMITS,
+  type DownloadedFile,
+  type MoodleLimits,
+} from './moodle/transport.js';

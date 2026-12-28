@@ -65,5 +65,11 @@ export type {
   SyncPlanOptions,
 } from './plan-store.js';
 
-export { isDue, isFading, ratingForEvidence, recallProbability, reviewMemory } from './memory.js';
-export type { MemoryState } from './memory.js';
+export {
+  isDue,
+  isFading,
+  memoryFromEvidence,
+  ratingForEvidence,
+  recallProbability,
+} from './memory.js';
+export type { MemoryEvidence, MemoryState } from './memory.js';

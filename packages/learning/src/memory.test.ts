@@ -7,19 +7,21 @@ import {
   type Confidence,
   type FsrsRating,
   type HintLevel,
+  type IsoDate,
   type VerdictStatus,
 } from '@tutor/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   isDue,
   isFading,
+  memoryFromEvidence,
   ratingForEvidence,
   recallProbability,
-  reviewMemory,
+  type MemoryEvidence,
   type MemoryState,
 } from './index.js';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const START_DAY: IsoDate = '2026-01-01';
 const START = new Date('2026-01-01T10:00:00.000Z');
 const MemoryStateSchema = MemoryStateRow.omit({ course_id: true, concept_id: true });
 
@@ -44,19 +46,68 @@ const EXPECTED_RATINGS: Record<VerdictStatus, Record<HintLevel, Record<Confidenc
   },
 };
 
+function utcDay(at: Date): IsoDate {
+  return at.toISOString().slice(0, 10);
+}
+
+function utcPlus2Day(at: Date): IsoDate {
+  return new Date(at.getTime() + 2 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function makeEvidenceForRating(id: number, rating: 1 | 2 | 3, createdAt: string): MemoryEvidence {
+  switch (rating) {
+    case 1:
+      return {
+        id,
+        verdict: 'wrong',
+        confidence: 'confident',
+        hint_level: 'none',
+        created_at: createdAt,
+      };
+    case 2:
+      return {
+        id,
+        verdict: 'correct',
+        confidence: 'confident',
+        hint_level: 'hint',
+        created_at: createdAt,
+      };
+    case 3:
+      return {
+        id,
+        verdict: 'correct',
+        confidence: 'confident',
+        hint_level: 'none',
+        created_at: createdAt,
+      };
+  }
+}
+
 function runDueSchedule(
-  ratings: readonly FsrsRating[],
+  ratings: readonly (1 | 2 | 3)[],
   desiredRetention: number,
-  start: Date = START,
+  initialEvidence: readonly MemoryEvidence[] = [],
+  startDay: IsoDate = START_DAY,
 ): readonly MemoryState[] {
   const states: MemoryState[] = [];
-  let current: MemoryState | null = null;
-  let reviewAt = new Date(start.getTime());
+  const history: MemoryEvidence[] = [...initialEvidence];
+  let nextId = history.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+  let reviewDay = startDay;
 
   for (const rating of ratings) {
-    current = reviewMemory(current, rating, reviewAt, { desiredRetention });
-    states.push(current);
-    reviewAt = new Date(current.due);
+    const reviewMoment = new Date(`${reviewDay}T10:00:00.000Z`);
+    history.push(makeEvidenceForRating(nextId++, rating, reviewMoment.toISOString()));
+    const state = memoryFromEvidence(history, {
+      dayOf: utcDay,
+      now: reviewMoment,
+      config: { desiredRetention },
+    });
+    expect(state).not.toBeNull();
+    if (state === null) {
+      throw new Error('Expected non-null MemoryState during schedule simulation.');
+    }
+    states.push(state);
+    reviewDay = state.due.slice(0, 10);
   }
   return states;
 }
@@ -114,7 +165,7 @@ describe('ratingForEvidence', () => {
   });
 });
 
-describe('reviewMemory — schedule simulation and retention', () => {
+describe('memoryFromEvidence — schedule simulation and retention', () => {
   it('grows on successes, shortens on failure, and grows again (retention 0.9)', () => {
     const states = runDueSchedule([3, 3, 3, 1, 3], 0.9);
     expect(states.map((s) => s.scheduled_days)).toEqual([3, 14, 57, 3, 8]);
@@ -152,103 +203,299 @@ describe('reviewMemory — schedule simulation and retention', () => {
     }
   });
 
-  it('produces non-longer intervals for higher desiredRetention from the same state', () => {
-    const base = reviewMemory(null, 3, START, { desiredRetention: 0.9 });
-    const reviewAt = new Date(base.due);
-
-    for (const rating of [1, 2, 3, 4] as const) {
-      const at080 = reviewMemory(base, rating, reviewAt, { desiredRetention: 0.8 });
-      const at090 = reviewMemory(base, rating, reviewAt, { desiredRetention: 0.9 });
-      const at095 = reviewMemory(base, rating, reviewAt, { desiredRetention: 0.95 });
-
-      expect(at095.scheduled_days).toBeLessThanOrEqual(at090.scheduled_days);
-      expect(at090.scheduled_days).toBeLessThanOrEqual(at080.scheduled_days);
-    }
-
+  it('uses desiredRetention: 0.8 gives strictly longer 3rd interval than 0.95', () => {
     const seq080 = runDueSchedule([3, 3, 3], 0.8);
-    const seq090 = runDueSchedule([3, 3, 3], 0.9);
     const seq095 = runDueSchedule([3, 3, 3], 0.95);
-    for (let i = 0; i < 3; i++) {
-      expect(seq095[i]?.scheduled_days).toBeLessThanOrEqual(seq090[i]?.scheduled_days ?? 0);
-      expect(seq090[i]?.scheduled_days).toBeLessThanOrEqual(seq080[i]?.scheduled_days ?? 0);
+    const third080 = seq080[2];
+    const third095 = seq095[2];
+    expect(third080).toBeDefined();
+    expect(third095).toBeDefined();
+    if (third080 && third095) {
+      expect(third080.scheduled_days).toBeGreaterThan(third095.scheduled_days);
     }
   });
 });
 
-describe('reviewMemory — contracts, determinism, immutability, edge cases', () => {
-  it('parses with MemoryStateRow and survives JSON round-trip identically', () => {
-    const s1 = reviewMemory(null, 3, START, { desiredRetention: 0.9 });
+describe('memoryFromEvidence — per-day collapse, local days, and order independence', () => {
+  it('collapses three mistakes in one day into one mistake and identical future schedule', () => {
+    const config = { desiredRetention: 0.9 };
+    const oneMistake = [makeEvidenceForRating(1, 1, '2026-01-01T10:00:00.000Z')];
+    const threeMistakes = [
+      makeEvidenceForRating(1, 1, '2026-01-01T10:00:00.000Z'),
+      makeEvidenceForRating(2, 1, '2026-01-01T10:02:00.000Z'),
+      makeEvidenceForRating(3, 1, '2026-01-01T10:05:00.000Z'),
+    ];
+    const now = new Date('2026-01-01T10:05:00.000Z');
+
+    const sOne = memoryFromEvidence(oneMistake, { dayOf: utcDay, now, config });
+    const sThree = memoryFromEvidence(threeMistakes, { dayOf: utcDay, now, config });
+    expect(sThree).toEqual(sOne);
+    expect(sOne).not.toBeNull();
+    if (sOne === null) return;
+
+    const firstDue = sOne.due.slice(0, 10);
+    const followOne = runDueSchedule([3, 3, 3], 0.9, oneMistake, firstDue);
+    const followThree = runDueSchedule([3, 3, 3], 0.9, threeMistakes, firstDue);
+    expect(followThree).toEqual(followOne);
+  });
+
+  it('collapses three hinted answers in one day into one and identical future schedule', () => {
+    const config = { desiredRetention: 0.9 };
+    const oneHint = [makeEvidenceForRating(1, 2, '2026-01-01T10:00:00.000Z')];
+    const threeHints = [
+      makeEvidenceForRating(1, 2, '2026-01-01T10:00:00.000Z'),
+      makeEvidenceForRating(2, 2, '2026-01-01T10:03:00.000Z'),
+      makeEvidenceForRating(3, 2, '2026-01-01T10:06:00.000Z'),
+    ];
+    const now = new Date('2026-01-01T10:06:00.000Z');
+
+    const sOne = memoryFromEvidence(oneHint, { dayOf: utcDay, now, config });
+    const sThree = memoryFromEvidence(threeHints, { dayOf: utcDay, now, config });
+    expect(sThree).toEqual(sOne);
+    expect(sOne).not.toBeNull();
+    if (sOne === null) return;
+
+    const firstDue = sOne.due.slice(0, 10);
+    const followOne = runDueSchedule([3, 3, 3], 0.9, oneHint, firstDue);
+    const followThree = runDueSchedule([3, 3, 3], 0.9, threeHints, firstDue);
+    expect(followThree).toEqual(followOne);
+  });
+
+  it('uses the lowest rating of the day regardless of order within the day', () => {
+    const config = { desiredRetention: 0.9 };
+    const now = new Date('2026-01-01T10:10:00.000Z');
+    const onlyMistake = memoryFromEvidence(
+      [makeEvidenceForRating(1, 1, '2026-01-01T10:00:00.000Z')],
+      { dayOf: utcDay, now, config },
+    );
+    const onlyCorrect = memoryFromEvidence(
+      [makeEvidenceForRating(1, 3, '2026-01-01T10:00:00.000Z')],
+      { dayOf: utcDay, now, config },
+    );
+    const mistakeThenCorrect = memoryFromEvidence(
+      [
+        makeEvidenceForRating(1, 1, '2026-01-01T10:00:00.000Z'),
+        makeEvidenceForRating(2, 3, '2026-01-01T10:05:00.000Z'),
+      ],
+      { dayOf: utcDay, now, config },
+    );
+    const correctThenMistake = memoryFromEvidence(
+      [
+        makeEvidenceForRating(1, 3, '2026-01-01T10:00:00.000Z'),
+        makeEvidenceForRating(2, 1, '2026-01-01T10:05:00.000Z'),
+      ],
+      { dayOf: utcDay, now, config },
+    );
+
+    expect(onlyMistake).not.toEqual(onlyCorrect);
+    expect(mistakeThenCorrect).toEqual(onlyMistake);
+    expect(correctThenMistake).toEqual(onlyMistake);
+  });
+
+  it('produces the exact same state regardless of input array order', () => {
+    const config = { desiredRetention: 0.9 };
+    const now = new Date('2026-01-25T18:00:00.000Z');
+    const e1 = makeEvidenceForRating(1, 3, '2026-01-01T09:00:00.000Z');
+    const e2 = makeEvidenceForRating(2, 3, '2026-01-04T11:00:00.000Z');
+    const e3 = makeEvidenceForRating(3, 1, '2026-01-04T11:02:00.000Z');
+    const e4 = makeEvidenceForRating(4, 2, '2026-01-10T14:00:00.000Z');
+    const e5 = makeEvidenceForRating(5, 3, '2026-01-10T14:03:00.000Z');
+    const e6 = makeEvidenceForRating(6, 3, '2026-01-25T12:00:00.000Z');
+    const ordered: readonly MemoryEvidence[] = [e1, e2, e3, e4, e5, e6];
+    const shuffled: readonly MemoryEvidence[] = [e5, e2, e6, e1, e3, e4];
+
+    const fromOrdered = memoryFromEvidence(ordered, { dayOf: utcDay, now, config });
+    const fromShuffled = memoryFromEvidence(shuffled, { dayOf: utcDay, now, config });
+    const fromReversed = memoryFromEvidence([...ordered].reverse(), { dayOf: utcDay, now, config });
+
+    expect(fromShuffled).toEqual(fromOrdered);
+    expect(fromReversed).toEqual(fromOrdered);
+  });
+
+  it('groups days in the caller local time zone (UTC+2 boundary checks)', () => {
+    const config = { desiredRetention: 0.9 };
+
+    // 21:59Z -> 23:59 UTC+2 (Jan 1); 22:01Z -> 00:01 UTC+2 (Jan 2): two distinct local days.
+    const twoLocalDays = memoryFromEvidence(
+      [
+        makeEvidenceForRating(1, 3, '2026-01-01T21:59:00.000Z'),
+        makeEvidenceForRating(2, 3, '2026-01-01T22:01:00.000Z'),
+      ],
+      { dayOf: utcPlus2Day, now: new Date('2026-01-01T22:05:00.000Z'), config },
+    );
+    expect(twoLocalDays?.reps).toBe(2);
+    expect(twoLocalDays?.last_review).toBe('2026-01-02T00:00:00.000Z');
+
+    // 22:01Z on Jan 1 -> 00:01 UTC+2 (Jan 2); 21:59Z on Jan 2 -> 23:59 UTC+2 (Jan 2): one local day.
+    const oneLocalDay = memoryFromEvidence(
+      [
+        makeEvidenceForRating(1, 3, '2026-01-01T22:01:00.000Z'),
+        makeEvidenceForRating(2, 3, '2026-01-02T21:59:00.000Z'),
+      ],
+      { dayOf: utcPlus2Day, now: new Date('2026-01-02T22:05:00.000Z'), config },
+    );
+    expect(oneLocalDay?.reps).toBe(1);
+    expect(oneLocalDay?.last_review).toBe('2026-01-02T00:00:00.000Z');
+  });
+
+  it('treats evidence dated after today as today without pushing due into the future', () => {
+    const config = { desiredRetention: 0.9 };
+    const now = new Date('2026-01-05T10:00:00.000Z');
+
+    const fromFuture = memoryFromEvidence(
+      [makeEvidenceForRating(1, 3, '2026-08-20T12:00:00.000Z')],
+      { dayOf: utcDay, now, config },
+    );
+    const fromToday = memoryFromEvidence(
+      [makeEvidenceForRating(1, 3, '2026-01-05T10:00:00.000Z')],
+      { dayOf: utcDay, now, config },
+    );
+
+    expect(fromFuture).toEqual(fromToday);
+    expect(fromFuture?.last_review).toBe('2026-01-05T00:00:00.000Z');
+    expect(fromFuture?.due).toBe('2026-01-08T00:00:00.000Z');
+
+    const mixedWithFutureMistake = memoryFromEvidence(
+      [
+        makeEvidenceForRating(1, 3, '2026-01-05T10:00:00.000Z'),
+        makeEvidenceForRating(2, 1, '2026-08-20T12:00:00.000Z'),
+      ],
+      { dayOf: utcDay, now, config },
+    );
+    const todayMistake = memoryFromEvidence(
+      [makeEvidenceForRating(1, 1, '2026-01-05T10:00:00.000Z')],
+      { dayOf: utcDay, now, config },
+    );
+    expect(mixedWithFutureMistake).toEqual(todayMistake);
+  });
+
+  it('recomputing with a later now and the same evidence changes only updated_at', () => {
+    const config = { desiredRetention: 0.9 };
+    const evidence = [makeEvidenceForRating(1, 3, '2026-01-01T10:00:00.000Z')];
+
+    const early = memoryFromEvidence(evidence, {
+      dayOf: utcDay,
+      now: new Date('2026-01-01T12:00:00.000Z'),
+      config,
+    });
+    const later = memoryFromEvidence(evidence, {
+      dayOf: utcDay,
+      now: new Date('2026-01-20T15:30:00.000Z'),
+      config,
+    });
+
+    expect(early).not.toBeNull();
+    expect(later).not.toBeNull();
+    if (early && later) {
+      const { updated_at: u1, ...restEarly } = early;
+      const { updated_at: u2, ...restLater } = later;
+      expect(restLater).toEqual(restEarly);
+      expect(u1).toBe('2026-01-01T12:00:00.000Z');
+      expect(u2).toBe('2026-01-20T15:30:00.000Z');
+    }
+  });
+});
+
+describe('memoryFromEvidence — contracts, immutability, edge cases', () => {
+  it('returns null for empty evidence', () => {
+    expect(
+      memoryFromEvidence([], { dayOf: utcDay, now: START, config: { desiredRetention: 0.9 } }),
+    ).toBeNull();
+  });
+
+  it('parses with MemoryStateRow and stores midnight UTC dates for due and last_review', () => {
+    const state = memoryFromEvidence([makeEvidenceForRating(1, 3, START.toISOString())], {
+      dayOf: utcDay,
+      now: START,
+      config: { desiredRetention: 0.9 },
+    });
+    expect(state).not.toBeNull();
+    if (state === null) return;
+
     const row = MemoryStateRow.parse({
       course_id: 'econ-101',
       concept_id: 'supply-demand',
-      ...s1,
+      ...state,
     });
     expect(row.elapsed_days).toBe(0);
-    expect(row.last_review).toBe(START.toISOString());
+    expect(row.last_review).toBe('2026-01-01T00:00:00.000Z');
+    expect(row.due).toBe('2026-01-04T00:00:00.000Z');
     expect(row.updated_at).toBe(START.toISOString());
 
-    const rawRoundTripped: unknown = JSON.parse(JSON.stringify(s1));
+    const rawRoundTripped: unknown = JSON.parse(JSON.stringify(state));
     const roundTripped = MemoryStateSchema.parse(rawRoundTripped);
-    const nextAt = new Date(s1.due);
-
-    const fromOriginal = reviewMemory(s1, 3, nextAt, { desiredRetention: 0.9 });
-    const fromRoundTrip = reviewMemory(roundTripped, 3, nextAt, { desiredRetention: 0.9 });
-    expect(fromRoundTrip).toEqual(fromOriginal);
+    expect(roundTripped).toEqual(state);
   });
 
-  it('is deterministic and does not mutate frozen inputs', () => {
+  it('does not mutate frozen inputs', () => {
     const config = Object.freeze({ desiredRetention: 0.9 });
-    const s1 = Object.freeze(reviewMemory(null, 3, START, config));
-    const snapshot = structuredClone(s1);
+    const evidence = Object.freeze([
+      Object.freeze(makeEvidenceForRating(1, 3, '2026-01-01T10:00:00.000Z')),
+      Object.freeze(makeEvidenceForRating(2, 2, '2026-01-04T10:00:00.000Z')),
+    ]);
+    const options = Object.freeze({
+      dayOf: utcDay,
+      now: new Date('2026-01-04T12:00:00.000Z'),
+      config,
+    });
+    const snapshot = structuredClone(evidence);
 
-    const nextAt = new Date(s1.due);
-    const a = reviewMemory(s1, 2, nextAt, config);
-    const b = reviewMemory(s1, 2, nextAt, config);
+    const a = memoryFromEvidence(evidence, options);
+    const b = memoryFromEvidence(evidence, options);
 
     expect(a).toEqual(b);
-    expect(s1).toEqual(snapshot);
+    expect(evidence).toEqual(snapshot);
   });
 
-  it('clamps review time to last_review when clock moves back, keeping updated_at', () => {
-    const s1 = reviewMemory(null, 3, START, { desiredRetention: 0.9 });
-    const earlierNow = new Date(START.getTime() - 2 * DAY_MS);
+  it('returns finite values after a year without reviews', () => {
+    const oneYearLater = new Date('2027-01-01T10:00:00.000Z');
+    const state = memoryFromEvidence(
+      [
+        makeEvidenceForRating(1, 3, '2026-01-01T10:00:00.000Z'),
+        makeEvidenceForRating(2, 3, oneYearLater.toISOString()),
+      ],
+      { dayOf: utcDay, now: oneYearLater, config: { desiredRetention: 0.9 } },
+    );
 
-    const clamped = reviewMemory(s1, 3, earlierNow, { desiredRetention: 0.9 });
-    const atLastReview = reviewMemory(s1, 3, START, { desiredRetention: 0.9 });
+    expect(state).not.toBeNull();
+    if (state === null) return;
 
-    expect(clamped.updated_at).toBe(earlierNow.toISOString());
-    expect(clamped.last_review).toBe(atLastReview.last_review);
-    expect(clamped.due).toBe(atLastReview.due);
-    expect(clamped.stability).toBe(atLastReview.stability);
-    expect(clamped.difficulty).toBe(atLastReview.difficulty);
-    expect(clamped.scheduled_days).toBe(atLastReview.scheduled_days);
-    const parsed = MemoryStateRow.safeParse({ course_id: 'c1', concept_id: 'k1', ...clamped });
+    expect(Number.isFinite(state.stability)).toBe(true);
+    expect(Number.isFinite(state.difficulty)).toBe(true);
+    expect(Number.isFinite(state.scheduled_days)).toBe(true);
+    expect(state.stability).toBeGreaterThan(0);
+    expect(state.scheduled_days).toBeGreaterThan(0);
+    const parsed = MemoryStateRow.safeParse({ course_id: 'c1', concept_id: 'k1', ...state });
     expect(parsed.success).toBe(true);
   });
 
-  it('returns finite values on a very late review (one year later)', () => {
-    const s1 = reviewMemory(null, 3, START, { desiredRetention: 0.9 });
-    const oneYearLater = new Date(START.getTime() + 365 * DAY_MS);
+  it('throws RangeError for invalid Date, created_at, or non-calendar dayOf results', () => {
+    const config = { desiredRetention: 0.9 };
+    const validEvidence = [makeEvidenceForRating(1, 3, START.toISOString())];
 
-    const late = reviewMemory(s1, 3, oneYearLater, { desiredRetention: 0.9 });
-    expect(Number.isFinite(late.stability)).toBe(true);
-    expect(Number.isFinite(late.difficulty)).toBe(true);
-    expect(Number.isFinite(late.scheduled_days)).toBe(true);
-    expect(late.stability).toBeGreaterThan(0);
-    expect(late.scheduled_days).toBeGreaterThan(0);
-    const parsed = MemoryStateRow.safeParse({ course_id: 'c1', concept_id: 'k1', ...late });
-    expect(parsed.success).toBe(true);
-  });
-
-  it('throws RangeError when now is an invalid Date', () => {
-    const invalid = new Date(Number.NaN);
-    const s1 = reviewMemory(null, 3, START, { desiredRetention: 0.9 });
-    const fadeCfg = { desiredRetention: 0.9, fadingThreshold: 0.85 };
-
-    expect(() => reviewMemory(s1, 3, invalid, { desiredRetention: 0.9 })).toThrow(RangeError);
-    expect(() => recallProbability(s1, invalid, { desiredRetention: 0.9 })).toThrow(RangeError);
-    expect(() => isFading(s1, invalid, fadeCfg)).toThrow(RangeError);
-    expect(() => isDue(s1, invalid)).toThrow(RangeError);
+    expect(() =>
+      memoryFromEvidence(validEvidence, { dayOf: utcDay, now: new Date(Number.NaN), config }),
+    ).toThrow(RangeError);
+    expect(() =>
+      memoryFromEvidence(validEvidence, { dayOf: () => '2026-02-30', now: START, config }),
+    ).toThrow(RangeError);
+    expect(() =>
+      memoryFromEvidence(validEvidence, { dayOf: () => '2026-02-29', now: START, config }),
+    ).toThrow(RangeError);
+    expect(() =>
+      memoryFromEvidence([makeEvidenceForRating(1, 3, 'not-a-timestamp')], {
+        dayOf: utcDay,
+        now: START,
+        config,
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      memoryFromEvidence(validEvidence, {
+        dayOf: (at) => (at.getTime() === START.getTime() ? '2026-13-01' : utcDay(at)),
+        now: new Date('2026-01-02T10:00:00.000Z'),
+        config,
+      }),
+    ).toThrow(RangeError);
   });
 });
 
@@ -257,62 +504,110 @@ describe('recallProbability, isFading, isDue', () => {
     const config = { desiredRetention: 0.9, fadingThreshold: 0.85 };
     const newState = makeNewState(START);
 
-    expect(recallProbability(null, START, config)).toBe(0);
-    expect(recallProbability(newState, START, config)).toBe(0);
-    expect(isFading(null, START, config)).toBe(false);
-    expect(isFading(newState, START, config)).toBe(false);
-    expect(isDue(null, START)).toBe(false);
-    expect(isDue(newState, START)).toBe(false);
+    expect(recallProbability(null, START_DAY, config)).toBe(0);
+    expect(recallProbability(newState, START_DAY, config)).toBe(0);
+    expect(isFading(null, START_DAY, config)).toBe(false);
+    expect(isFading(newState, START_DAY, config)).toBe(false);
+    expect(isDue(null, START_DAY)).toBe(false);
+    expect(isDue(newState, START_DAY)).toBe(false);
   });
 
-  it('returns 1 before/at last_review and decreases monotonically over elapsed days', () => {
+  it('returns 1 before/at last_review and decreases monotonically over days', () => {
     const config = { desiredRetention: 0.9 };
-    const s1 = reviewMemory(null, 3, START, config);
+    const state = memoryFromEvidence([makeEvidenceForRating(1, 3, START.toISOString())], {
+      dayOf: utcDay,
+      now: START,
+      config,
+    });
+    expect(state).not.toBeNull();
+    if (state === null) return;
 
-    expect(recallProbability(s1, new Date(START.getTime() - DAY_MS), config)).toBe(1);
-    expect(recallProbability(s1, START, config)).toBe(1);
+    expect(recallProbability(state, '2025-12-31', config)).toBe(1);
+    expect(recallProbability(state, '2026-01-01', config)).toBe(1);
 
-    const pAtDue = recallProbability(s1, new Date(s1.due), config);
-    const pAt14d = recallProbability(s1, new Date(START.getTime() + 14 * DAY_MS), config);
-    const pAt60d = recallProbability(s1, new Date(START.getTime() + 60 * DAY_MS), config);
-    const pAt365d = recallProbability(s1, new Date(START.getTime() + 365 * DAY_MS), config);
+    const pAtDue = recallProbability(state, state.due.slice(0, 10), config);
+    const pAt15d = recallProbability(state, '2026-01-16', config);
+    const pAt60d = recallProbability(state, '2026-03-02', config);
+    const pAt365d = recallProbability(state, '2027-01-01', config);
 
-    for (const p of [pAtDue, pAt14d, pAt60d, pAt365d]) {
+    for (const p of [pAtDue, pAt15d, pAt60d, pAt365d]) {
       expect(Number.isFinite(p)).toBe(true);
       expect(p).toBeGreaterThanOrEqual(0);
       expect(p).toBeLessThanOrEqual(1);
     }
 
     expect(pAtDue).toBeLessThan(1);
-    expect(pAt14d).toBeLessThan(pAtDue);
-    expect(pAt60d).toBeLessThan(pAt14d);
+    expect(pAt15d).toBeLessThan(pAtDue);
+    expect(pAt60d).toBeLessThan(pAt15d);
     expect(pAt365d).toBeLessThan(pAt60d);
   });
 
   it('evaluates isFading strictly below fadingThreshold on both sides', () => {
-    const s1 = reviewMemory(null, 3, START, { desiredRetention: 0.9 });
-    const probeAt = new Date(START.getTime() + 10 * DAY_MS);
-    const p = recallProbability(s1, probeAt, { desiredRetention: 0.9 });
+    const state = memoryFromEvidence([makeEvidenceForRating(1, 3, START.toISOString())], {
+      dayOf: utcDay,
+      now: START,
+      config: { desiredRetention: 0.9 },
+    });
+    expect(state).not.toBeNull();
+    if (state === null) return;
+
+    const probeDay: IsoDate = '2026-01-11';
+    const p = recallProbability(state, probeDay, { desiredRetention: 0.9 });
 
     expect(p).toBeGreaterThan(0);
     expect(p).toBeLessThan(1);
 
-    expect(isFading(s1, probeAt, { desiredRetention: 0.9, fadingThreshold: p })).toBe(false);
-    expect(isFading(s1, probeAt, { desiredRetention: 0.9, fadingThreshold: p - 1e-6 })).toBe(false);
-    expect(isFading(s1, probeAt, { desiredRetention: 0.9, fadingThreshold: p + 1e-6 })).toBe(true);
+    expect(isFading(state, probeDay, { desiredRetention: 0.9, fadingThreshold: p })).toBe(false);
+    expect(isFading(state, probeDay, { desiredRetention: 0.9, fadingThreshold: p - 1e-6 })).toBe(
+      false,
+    );
+    expect(isFading(state, probeDay, { desiredRetention: 0.9, fadingThreshold: p + 1e-6 })).toBe(
+      true,
+    );
 
-    expect(isFading(s1, START, { desiredRetention: 0.9, fadingThreshold: 0.85 })).toBe(false);
-    const longAfter = new Date(START.getTime() + 120 * DAY_MS);
-    expect(recallProbability(s1, longAfter, { desiredRetention: 0.9 })).toBeLessThan(0.85);
-    expect(isFading(s1, longAfter, { desiredRetention: 0.9, fadingThreshold: 0.85 })).toBe(true);
+    expect(isFading(state, START_DAY, { desiredRetention: 0.9, fadingThreshold: 0.85 })).toBe(
+      false,
+    );
+    expect(recallProbability(state, '2026-05-01', { desiredRetention: 0.9 })).toBeLessThan(0.85);
+    expect(isFading(state, '2026-05-01', { desiredRetention: 0.9, fadingThreshold: 0.85 })).toBe(
+      true,
+    );
   });
 
-  it('evaluates isDue at exact due timestamp and one millisecond earlier', () => {
-    const s1 = reviewMemory(null, 3, START, { desiredRetention: 0.9 });
-    const due = new Date(s1.due);
+  it('evaluates isDue as false the day before and true on the due day and after', () => {
+    const state = memoryFromEvidence([makeEvidenceForRating(1, 3, START.toISOString())], {
+      dayOf: utcDay,
+      now: START,
+      config: { desiredRetention: 0.9 },
+    });
+    expect(state).not.toBeNull();
+    if (state === null) return;
 
-    expect(isDue(s1, new Date(due.getTime() - 1))).toBe(false);
-    expect(isDue(s1, due)).toBe(true);
-    expect(isDue(s1, new Date(due.getTime() + 1))).toBe(true);
+    expect(state.due.slice(0, 10)).toBe('2026-01-04');
+    expect(isDue(state, '2026-01-03')).toBe(false);
+    expect(isDue(state, '2026-01-04')).toBe(true);
+    expect(isDue(state, '2026-01-05')).toBe(true);
+  });
+
+  it('throws RangeError when today is not a valid calendar date', () => {
+    const state = memoryFromEvidence([makeEvidenceForRating(1, 3, START.toISOString())], {
+      dayOf: utcDay,
+      now: START,
+      config: { desiredRetention: 0.9 },
+    });
+    const fadeCfg = { desiredRetention: 0.9, fadingThreshold: 0.85 };
+
+    for (const invalidDay of ['2026-02-29', '2026-02-30', '2026-13-01', '2026-1-1', 'bad']) {
+      expect(() => recallProbability(state, invalidDay, { desiredRetention: 0.9 })).toThrow(
+        RangeError,
+      );
+      expect(() => recallProbability(null, invalidDay, { desiredRetention: 0.9 })).toThrow(
+        RangeError,
+      );
+      expect(() => isFading(state, invalidDay, fadeCfg)).toThrow(RangeError);
+      expect(() => isFading(null, invalidDay, fadeCfg)).toThrow(RangeError);
+      expect(() => isDue(state, invalidDay)).toThrow(RangeError);
+      expect(() => isDue(null, invalidDay)).toThrow(RangeError);
+    }
   });
 });

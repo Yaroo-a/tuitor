@@ -4,13 +4,26 @@ import type {
   EvidenceRow,
   FsrsRating,
   FsrsState,
+  IsoDate,
   LearningConfig,
   MemoryStateRow,
 } from '@tutor/contracts';
 import { FSRS, createEmptyCard, type Card } from 'ts-fsrs';
 
-/** FSRS memory state of one concept without storage keys (`course_id`, `concept_id`). */
+/**
+ * FSRS memory state of one concept without storage keys (`course_id`, `concept_id`).
+ * `due` and `last_review` store the student's local calendar dates written as midnight UTC
+ * (`YYYY-MM-DDT00:00:00.000Z`).
+ */
 export type MemoryState = Omit<MemoryStateRow, 'course_id' | 'concept_id'>;
+
+/** Minimal practice evidence slice needed to compute a concept's FSRS memory state. */
+export type MemoryEvidence = Pick<
+  EvidenceRow,
+  'id' | 'verdict' | 'confidence' | 'hint_level' | 'created_at'
+>;
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function assertValidDate(date: Date, label: string): void {
   if (!(date instanceof Date) || !Number.isFinite(date.getTime())) {
@@ -18,20 +31,27 @@ function assertValidDate(date: Date, label: string): void {
   }
 }
 
-function parseIsoDate(iso: string, label: string): Date {
+function parseIsoTimestamp(iso: string, label: string): Date {
   const parsed = new Date(iso);
   if (!Number.isFinite(parsed.getTime())) {
-    throw new RangeError(`Invalid "${label}" ISO timestamp in MemoryState: "${iso}".`);
+    throw new RangeError(`Invalid "${label}" ISO timestamp: "${iso}".`);
+  }
+  return parsed;
+}
+
+function parseCalendarDate(day: string, label: string): Date {
+  if (!ISO_DATE_RE.test(day)) {
+    throw new RangeError(`Invalid "${label}" calendar date: "${day}". Expected YYYY-MM-DD.`);
+  }
+  const parsed = new Date(`${day}T00:00:00.000Z`);
+  // Reject non-existent dates (e.g. 2026-02-29, 2026-04-31) that Date.parse rolls forward.
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day) {
+    throw new RangeError(`Invalid "${label}" calendar date: "${day}". Expected a real date.`);
   }
   return parsed;
 }
 
 function createScheduler(desiredRetention: number): FSRS {
-  if (!Number.isFinite(desiredRetention) || desiredRetention <= 0 || desiredRetention > 1) {
-    throw new RangeError(
-      `Invalid desiredRetention: ${String(desiredRetention)}. Expected a finite number in (0, 1].`,
-    );
-  }
   return new FSRS({
     request_retention: desiredRetention,
     enable_fuzz: false,
@@ -57,9 +77,9 @@ function toFsrsState(state: Card['state']): FsrsState {
 }
 
 function toCard(state: MemoryState): { readonly card: Card; readonly lastReview: Date | null } {
-  const due = parseIsoDate(state.due, 'due');
+  const due = parseIsoTimestamp(state.due, 'due');
   const lastReview =
-    state.last_review !== null ? parseIsoDate(state.last_review, 'last_review') : null;
+    state.last_review !== null ? parseIsoTimestamp(state.last_review, 'last_review') : null;
   const card: Card = {
     due,
     stability: state.stability,
@@ -91,69 +111,90 @@ export function ratingForEvidence(
 }
 
 /**
- * Advances FSRS memory state by one review at `now`, returning a fresh `MemoryState`.
- * Never mutates `previous`. If `now` precedes `previous.last_review` (clock moved back),
- * `last_review` is used for FSRS scheduling while `updated_at` still records `now`.
+ * Recomputes a concept's FSRS memory state from its full evidence history, grouping by the
+ * student's local calendar day (`dayOf`) so each day counts as at most one review (using the
+ * lowest rating of that day). Evidence dated after `dayOf(now)` is clamped to today.
+ *
+ * In the returned state, `due` and `last_review` are the student's local calendar dates written as
+ * midnight UTC (`YYYY-MM-DDT00:00:00.000Z`), `updated_at` is `now`, and `elapsed_days` is `0`.
+ * Returns `null` when `evidence` is empty.
  */
-export function reviewMemory(
-  previous: MemoryState | null,
-  rating: FsrsRating,
-  now: Date,
-  config: Pick<LearningConfig, 'desiredRetention'>,
-): MemoryState {
-  assertValidDate(now, 'now');
-  const scheduler = createScheduler(config.desiredRetention);
-
-  let card: Card;
-  let reviewAt: Date;
-  if (previous === null) {
-    reviewAt = new Date(now.getTime());
-    card = createEmptyCard(reviewAt);
-  } else {
-    const converted = toCard(previous);
-    card = converted.card;
-    const { lastReview } = converted;
-    reviewAt =
-      lastReview !== null && now.getTime() < lastReview.getTime()
-        ? new Date(lastReview.getTime())
-        : new Date(now.getTime());
+export function memoryFromEvidence(
+  evidence: readonly MemoryEvidence[],
+  options: {
+    readonly dayOf: (at: Date) => IsoDate;
+    readonly now: Date;
+    readonly config: Pick<LearningConfig, 'desiredRetention'>;
+  },
+): MemoryState | null {
+  assertValidDate(options.now, 'now');
+  const today = options.dayOf(new Date(options.now.getTime()));
+  const todayDate = parseCalendarDate(today, 'dayOf(now)');
+  if (evidence.length === 0) {
+    return null;
   }
 
-  const { card: nextCard } = scheduler.next(card, reviewAt, rating);
+  const byDay = new Map<IsoDate, { readonly date: Date; rating: FsrsRating }>();
+  for (const item of evidence) {
+    const createdAt = parseIsoTimestamp(item.created_at, 'created_at');
+    const rawDay = options.dayOf(createdAt);
+    const rawDate = parseCalendarDate(rawDay, 'dayOf(created_at)');
+    const effectiveDay = rawDay > today ? today : rawDay;
+    const effectiveDate = rawDay > today ? todayDate : rawDate;
+    const rating = ratingForEvidence(item);
+    const existing = byDay.get(effectiveDay);
+    if (existing === undefined) {
+      byDay.set(effectiveDay, { date: effectiveDate, rating });
+    } else if (rating < existing.rating) {
+      existing.rating = rating;
+    }
+  }
+
+  const days = [...byDay.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const scheduler = createScheduler(options.config.desiredRetention);
+  let card: Card | null = null;
+  for (const [, entry] of days) {
+    // Use midnight UTC of each local day so ts-fsrs UTC day math matches local days across DST.
+    card = scheduler.next(card ?? createEmptyCard(entry.date), entry.date, entry.rating).card;
+  }
+  if (card === null) {
+    return null;
+  }
+
   return {
-    due: nextCard.due.toISOString(),
-    stability: nextCard.stability,
-    difficulty: nextCard.difficulty,
+    due: card.due.toISOString(),
+    stability: card.stability,
+    difficulty: card.difficulty,
     elapsed_days: 0,
-    scheduled_days: nextCard.scheduled_days,
-    learning_steps: nextCard.learning_steps,
-    reps: nextCard.reps,
-    lapses: nextCard.lapses,
-    state: toFsrsState(nextCard.state),
-    last_review: nextCard.last_review !== undefined ? nextCard.last_review.toISOString() : null,
-    updated_at: now.toISOString(),
+    scheduled_days: card.scheduled_days,
+    learning_steps: card.learning_steps,
+    reps: card.reps,
+    lapses: card.lapses,
+    state: toFsrsState(card.state),
+    last_review: card.last_review !== undefined ? card.last_review.toISOString() : null,
+    updated_at: options.now.toISOString(),
   };
 }
 
 /**
- * Computes estimated recall probability in `[0, 1]` at `now`.
- * Returns `0` for `null` or `New` (`state === 0`), and `1` when `now` precedes `last_review`.
+ * Computes estimated recall probability in `[0, 1]` on local calendar date `today`.
+ * Returns `0` for `null` or `New` (`state === 0`), and `1` when `today` precedes `last_review`.
  */
 export function recallProbability(
   state: MemoryState | null,
-  now: Date,
+  today: IsoDate,
   config: Pick<LearningConfig, 'desiredRetention'>,
 ): number {
-  assertValidDate(now, 'now');
-  const scheduler = createScheduler(config.desiredRetention);
+  const todayDate = parseCalendarDate(today, 'today');
   if (state === null || state.state === 0) {
     return 0;
   }
   const { card, lastReview } = toCard(state);
-  if (lastReview !== null && now.getTime() < lastReview.getTime()) {
+  if (lastReview !== null && todayDate.getTime() < lastReview.getTime()) {
     return 1;
   }
-  const raw = scheduler.retrievability(card, new Date(now.getTime()));
+  const scheduler = createScheduler(config.desiredRetention);
+  const raw = scheduler.retrievability(card, todayDate);
   if (!Number.isFinite(raw)) {
     return 0;
   }
@@ -161,34 +202,29 @@ export function recallProbability(
 }
 
 /**
- * Returns `true` when `state` is non-null, not `New`, and recall probability at `now` is below
+ * Returns `true` when `state` is non-null, not `New`, and recall probability on `today` is below
  * `config.fadingThreshold`.
  */
 export function isFading(
   state: MemoryState | null,
-  now: Date,
+  today: IsoDate,
   config: Pick<LearningConfig, 'desiredRetention' | 'fadingThreshold'>,
 ): boolean {
-  assertValidDate(now, 'now');
-  if (!Number.isFinite(config.fadingThreshold)) {
-    throw new RangeError(
-      `Invalid fadingThreshold: ${String(config.fadingThreshold)}. Expected a finite number.`,
-    );
-  }
+  const probability = recallProbability(state, today, config);
   if (state === null || state.state === 0) {
     return false;
   }
-  return recallProbability(state, now, config) < config.fadingThreshold;
+  return probability < config.fadingThreshold;
 }
 
 /**
- * Returns `true` when `state` is non-null, not `New`, and `due <= now`.
+ * Returns `true` when `state` is non-null, not `New`, and `today` is on or after the due date.
  */
-export function isDue(state: MemoryState | null, now: Date): boolean {
-  assertValidDate(now, 'now');
+export function isDue(state: MemoryState | null, today: IsoDate): boolean {
+  parseCalendarDate(today, 'today');
   if (state === null || state.state === 0) {
     return false;
   }
-  const due = parseIsoDate(state.due, 'due');
-  return due.getTime() <= now.getTime();
+  const due = parseIsoTimestamp(state.due, 'due');
+  return due.toISOString().slice(0, 10) <= today;
 }

@@ -9305,5 +9305,31 @@
       ],
       "additionalProperties": false
     }
+  },
+  "window:text-scale": {
+    "kind": "invoke",
+    "description": "How much the text size of the system enlarges the page; the page cannot tell it from the screen scale.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "systemTextScale": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 4,
+          "description": "How much the text size of the system enlarges the whole page: 1 when it does not or when it is unknown. Measured once per window. Not the `textScale` setting of the app."
+        }
+      },
+      "required": [
+        "systemTextScale"
+      ],
+      "additionalProperties": false
+    }
   }
 }

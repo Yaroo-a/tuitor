@@ -55,6 +55,7 @@ describe('ipcChannels registry', () => {
       'material:list',
       'material:update',
       'tools:status',
+      'window:text-scale',
     ]);
     for (const name of IPC_CHANNEL_NAMES) {
       const def = ipcChannels[name];

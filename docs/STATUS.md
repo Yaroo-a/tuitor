@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **78 / 175**
+Готово: **79 / 176**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -75,7 +75,7 @@
 | SHELL-16 | Delete a course | architect | M2 | S | CONTRACT-17 | todo |  |
 | SHELL-17 | Moodle sign-in | architect | M2 | M | INGEST-02, CONTRACT-14 | todo |  |
 | SHELL-18 | Save and reopen the board | architect | M2 | M | CONTRACT-21, SHELL-14 | todo |  |
-| SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | in-progress | контракти tuitor#60 змерджено; далі main |
+| SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | review | tuitor#62 |
 | SHELL-10 | Course and source service | architect | M2 | M | CONTRACT-11, SHELL-03 | done | tuitor#42 |
 | SHELL-13 | Course service follow-ups | architect | M2 | S | SHELL-10 | done | tuitor#48, tuitor#49 |
 | SHELL-11 | Course chat host | architect | M2 | M | CONTRACT-12, AGENT-06 | todo |  |
@@ -84,11 +84,11 @@
 | BOARD-08 | Real data series primitive | board-engine | M2 | M | BOARD-03, DATA-03, CONTRACT-14 | todo |  |
 | BOARD-09 | Slide with annotations | board-engine | M2 | M | BOARD-03, INGEST-01 | todo |  |
 | BOARD-10 | Image + Annotation primitives | board-engine | M2 | M | BOARD-03, DATA-01 | todo |  |
-| BOARD-11 | Diagram (blocks/arrows + Mermaid) | board-engine | M2 | M | BOARD-03 | todo |  |
+| BOARD-11 | Diagram (blocks/arrows + Mermaid) | board-engine | M2 | M | BOARD-03 | review | tuitor#64: блоки; Mermaid чекає рішення людини |
 | BOARD-12 | Board persistence | board-engine | M2 | S | BOARD-01 | done | tuitor#55 |
 | BOARD-19 | Answer frame title in both languages | board-engine | M2 | S | UI-21 | todo |  |
 | BOARD-18 | Student pen colour | board-engine | M2 | S | CONTRACT-17 | todo |  |
-| BOARD-20 | Tools stay selected, thinner strokes | board-engine | M1 | M | BOARD-15 | in-progress |  |
+| BOARD-20 | Tools stay selected, thinner strokes | board-engine | M1 | M | BOARD-15 | done | tuitor#61 |
 | AGENT-06 | MCP tools (M2): board rest + materials | agent-bridge | M2 | M | AGENT-03, BOARD-08, BOARD-09, BOARD-10, BOARD-11, STORE-02 | todo |  |
 | AGENT-07 | Context economy | agent-bridge | M2 | M | AGENT-01, LESSON-02 | todo |  |
 | AGENT-08 | Usage, limits, resume, Codex | agent-bridge | M2 | M | AGENT-02, BOARD-12, LESSON-04 | todo |  |
@@ -126,7 +126,8 @@
 | UI-24 | Design: answers without a pen | ui-pet | M2 | M | UI-22 | todo |  |
 | UI-34 | Hotkeys from the config | ui-pet | M2 | S | SHELL-04, UI-22 | todo |  |
 | BOARD-26 | Undo from outside | board-engine | M2 | S | SHELL-04, BOARD-20 | todo |  |
-| SHELL-22 | Board diagnostics and text scale | architect | M1 | S | BOARD-20, SHELL-14 | todo |  |
+| SHELL-22 | Board diagnostics and text scale | architect | M1 | S | BOARD-20, SHELL-14 | in-progress | контракт tuitor#63 змерджено; далі споживач |
+| BOARD-27 | Remaining tool resets | board-engine | M2 | S | BOARD-20 | todo |  |
 | CONTRACT-22 | Input mode and new hotkeys | architect | M2 | S | SHELL-04 | todo |  |
 | CONTRACT-23 | Answer forms | architect | M2 | M | CONTRACT-17 | todo |  |
 | LESSON-13 | Typed formulas | learning-engine | M2 | S | CONTRACT-23 | todo |  |

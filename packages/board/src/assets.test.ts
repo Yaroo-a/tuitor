@@ -7,6 +7,7 @@ import {
   REMOTE_FONT_ORIGIN,
   excalidrawAssets,
   excalidrawFontsDir,
+  patchStrokeWidths,
   stripRemoteFontFallback,
 } from '../vite/assets.mjs';
 
@@ -84,5 +85,31 @@ describe('stripRemoteFontFallback (no esm.sh font loads, UI-01)', () => {
     expect(plugin.config().optimizeDeps.rolldownOptions.plugins.map((p) => p.name)).toContain(
       'tutor-board-excalidraw-offline-fonts',
     );
+  });
+});
+
+describe('patchStrokeWidths (BOARD-20)', () => {
+  const dist = dirname(dirname(excalidrawFontsDir()));
+
+  it.each(['prod', 'dev'])('finds the three widths in the installed Excalidraw (%s)', (sub) => {
+    const patched = readdirSync(join(dist, sub))
+      .filter((f) => f.endsWith('.js'))
+      .map((f) => patchStrokeWidths(readFileSync(join(dist, sub, f), 'utf8')))
+      .filter((code) => code !== null);
+    expect(patched).toHaveLength(1);
+    expect(patched[0]!.match(/__tutorStrokeWidths/g)).toHaveLength(3);
+  });
+
+  it('asks the board and falls back to the values of Excalidraw', () => {
+    const code = patchStrokeWidths('return {thin:1,bold:2,extraBold:4}')!;
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval, @typescript-eslint/no-unsafe-call
+    const widths = new Function(code)() as Record<string, number>;
+    const target = globalThis as unknown as Record<string, unknown>;
+    delete target.__tutorStrokeWidths;
+    expect({ ...widths }).toEqual({ thin: 1, bold: 2, extraBold: 4 });
+    target.__tutorStrokeWidths = (level: string) => (level === 'thin' ? 0.25 : 0.5);
+    expect(widths.thin).toBe(0.25);
+    delete target.__tutorStrokeWidths;
+    expect(patchStrokeWidths('const a = 1;')).toBeNull();
   });
 });

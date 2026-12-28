@@ -19,6 +19,7 @@ import type { LessonHost } from './lesson-host.js';
 import { ServiceHostError, type ServiceHost } from './service-host.js';
 import { TurnNotStartedError } from './session-turns.js';
 import type { ToolsHandlers } from './tools-handlers.js';
+import { unimplementedWindowHandlers } from './window-handlers.js';
 
 export type AppHandlerDeps = {
   readonly courses: CourseHandlers;
@@ -95,6 +96,7 @@ export function createAppHandlers(deps: AppHandlerDeps): InvokeHandlers {
     ...unimplementedHintHandlers(),
     ...unimplementedLessonHistoryHandlers(),
     ...deps.tools,
+    ...unimplementedWindowHandlers(),
     ...deps.courses,
   };
 }

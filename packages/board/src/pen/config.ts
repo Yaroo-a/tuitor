@@ -61,7 +61,10 @@ export const ADR_0001_SMOOTHING_PARAMS = {
 export const EXCALIDRAW_FREEDRAW_PARAMS = {
   excalidrawVersion: '0.18.1',
   sizeMultiplier: { value: 4.25, configurable: false },
-  strokeWidthInput: { value: '1 | 2 | 4 (default 2)', configurable: true },
+  strokeWidthInput: {
+    value: '0.25 | 0.5 | 1 (default 0.5, see stroke-width.ts)',
+    configurable: true,
+  },
   thinning: { value: 0.6, configurable: false },
   streamline: { value: 0.5, configurable: false },
   smoothing: { value: 0.5, configurable: false },

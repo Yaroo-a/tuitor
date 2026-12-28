@@ -26,6 +26,8 @@ vi.mock('@excalidraw/excalidraw', async () => {
     scrollY: 0,
     zoom: { value: 1 },
     viewBackgroundColor: '#ffffff',
+    activeTool: { type: 'freedraw' },
+    currentItemStrokeWidth: 0.5,
     selectedElementIds: {},
     selectedGroupIds: {},
     width: 1280,

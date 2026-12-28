@@ -151,7 +151,7 @@
 | PLAN-03 | Update plan after sync | learning-engine | M3 | M | PLAN-02, INGEST-03 | todo |  |
 | AGENT-09 | Learning MCP tools | agent-bridge | M3 | S | AGENT-03, LEARN-01, PLAN-01 | todo |  |
 | LEARN-03 | Understanding score | learning-engine | M3 | S | LEARN-01, LESSON-03 | todo |  |
-| LEARN-04 | FSRS memory | learning-engine | M3 | S | LEARN-01 | in-progress |  |
+| LEARN-04 | FSRS memory | learning-engine | M3 | S | LEARN-01 | review | tuitor#68 (Antigravity) |
 | LEARN-05 | Misconceptions + propagation | learning-engine | M3 | M | LEARN-03 | todo |  |
 | LEARN-06 | Concept states, events, manual control | learning-engine | M3 | S | LEARN-03, LEARN-04 | todo |  |
 | LEARN-07 | Experience scale | learning-engine | M3 | S | LEARN-03, LEARN-08 | todo |  |

@@ -123,6 +123,9 @@ function syntaxError(error: unknown) {
   if (text.startsWith('Invalid date')) {
     return mermaidError('syntax', 'a date does not match dateFormat.');
   }
+  if (text.startsWith('Edge limit')) {
+    return mermaidError('too_large', `more than ${MAX_MERMAID_EDGES} arrows; split the diagram.`);
+  }
   const found = /line\s*:?\s*(\d+)/i.exec(text)?.[1];
   const line = found === undefined ? undefined : Number(found);
   return mermaidError(

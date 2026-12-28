@@ -2569,7 +2569,6 @@ async function runSelfTest(win) {
       const shot = (await js(wc, `window.boardTest.snapshot(${JSON.stringify(frameId)})`)).snapshot
         .image.data;
       save(outDir, `board11-mermaid-${type}-snapshot.png`, Buffer.from(shot, 'base64'));
-      save(outDir, `board11-mermaid-${type}.svg`, drawn.svg);
       const seen = await B(`analyse(${JSON.stringify(shot)})`);
       delete drawn.svg;
       M.mermaid[type] = { ...drawn, ink: seen.whole };
@@ -2622,7 +2621,7 @@ async function runSelfTest(win) {
       ],
       [
         'edges',
-        'syntax',
+        'too_large',
         `flowchart TD\n${Array.from({ length: 130 }, (_, i) => `  A${i % 9} --> B${i % 7}`).join('\n')}`,
       ],
     ]) {

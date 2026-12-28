@@ -27,8 +27,8 @@
 - `src/api.ts` — `createBoardApi(engine): BoardApi`: zod-валідація входу/виходу на межі, помилки
   `BoardApiError` з `code` (`invalid_input`, `unsupported_primitive`, `not_found`, `kind_mismatch`,
   `conflict`, `not_ready`, `render_failed`). Зараз рендеряться `frame`, `text` (+ `latex` через
-  MathJax 4 SVG), `curve`, `diagram: "blocks"` (`src/diagram`) і фрейм відповіді;
-  `series/slide/image/annotate` і `diagram: "mermaid"` фасад відхиляє з `unsupported_primitive`.
+  MathJax 4 SVG), `curve`, `diagram` (`blocks` — `src/diagram`, `mermaid` — `src/mermaid`) і фрейм відповіді;
+  `series/slide/image/annotate` фасад відхиляє з `unsupported_primitive`.
 - `parentId` фрейму відповіді = id фрейму тютора, біля якого він стоїть (CONTRACT-06).
 - `snapshotFrame` — PNG рівно одного фрейму, світла палітра незалежно від теми, ×2.
 

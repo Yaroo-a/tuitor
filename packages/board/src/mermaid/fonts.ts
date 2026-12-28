@@ -1,3 +1,7 @@
+// The packages that compile this source with their own settings need the declaration of `?inline`.
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference -- a .d.ts cannot be imported
+/// <reference path="../env.d.ts" />
+
 // The board's hand-drawn font for Mermaid pictures (BOARD-11). An SVG shown as an image cannot use
 // the fonts of the page, so the subsets it needs go inside it. The page gets the same files under
 // the same name, because Mermaid measures its labels there. Part of the lazy Mermaid chunk.

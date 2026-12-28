@@ -86,12 +86,15 @@ vi.mock('@excalidraw/excalidraw', () => ({
         type,
         x: typeof sk.x === 'number' ? sk.x : 0,
         y: typeof sk.y === 'number' ? sk.y : 0,
+        // Like the real one: a text gets the size it measures, whatever the skeleton says.
         width:
-          typeof sk.width === 'number' ? sk.width : (lineSize?.width ?? (type === 'text' ? 40 : 0)),
+          type === 'text' ? 40 : typeof sk.width === 'number' ? sk.width : (lineSize?.width ?? 0),
         height:
-          typeof sk.height === 'number'
-            ? sk.height
-            : (lineSize?.height ?? (type === 'text' ? 20 : 0)),
+          type === 'text'
+            ? 20
+            : typeof sk.height === 'number'
+              ? sk.height
+              : (lineSize?.height ?? 0),
         angle: 0,
         version: 1,
         versionNonce: 1,
@@ -277,6 +280,31 @@ function expectLineGeometryClose(
     expect(Math.abs(aPoints[i]![1] - expected.points[i]![1])).toBeLessThanOrEqual(eps);
   }
 }
+
+describe('BoardController diagram of blocks', () => {
+  it('its texts keep the box of the layout, not the measured one', () => {
+    const fake = createFakeHost();
+    const controller = new BoardController(fake.host);
+    const f = controller.doc.add({ element: { frame: 'Крок 1' } });
+    const { id } = controller.doc.add({
+      frameId: f.id,
+      element: {
+        diagram: 'blocks',
+        blocks: [
+          { id: 'a', label: 'Держава' },
+          { id: 'b', label: 'Податки' },
+        ],
+        arrows: [{ from: 'a', to: 'b', label: 'ДОВГОСТРОКОВА' }],
+      },
+    });
+    controller.sync();
+    const block = fake.byId(`${id}::block-0`)!;
+    const text = fake.byId(`${id}::text-0`)!;
+    expect(text).toMatchObject({ x: block.x, width: block.width, height: block.height - 20 });
+    // The mock measures every text as 40x20.
+    expect(fake.byId(`${id}::label-0`)!.width).toBeGreaterThan(130);
+  });
+});
 
 describe('BoardController curve lifecycle', () => {
   it('sync starts shift animation, updates only moving elements with NEVER, and ends at shift.to', () => {

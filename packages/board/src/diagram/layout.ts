@@ -5,12 +5,20 @@
 // - horizontally in the channel above or below a row, one track per net;
 // - vertically inside a channel, or in a lane at the left or right edge past several rows.
 // A net is all the arrows into one block: they join and enter it through one arrowhead, from
-// above. An arrow label stands next to the stem that leaves its own source block.
+// above.
+//
+// A label stands next to a stretch of its own arrow, and no line runs through it:
+// - at the stem that leaves the source block, if the space beside it is free;
+// - else above the target block, if no other arrow enters it (a fan);
+// - else in a column of its own at the right edge: the arrow makes a detour around it. Nothing
+//   else is ever there, so there is a clean place for every label of every diagram.
+// An arrow from a block to itself has its label in the row, beside the block.
 //
 // Verticals keep to three classes of x (mod GRID), so that lines of different nets never lie on
 // top of each other inside a channel: entering a block 0, leaving down 4, leaving up 8. Only a
 // block with more arrows than places for them shares a place.
-import { AVG_GLYPH, wrapText } from '../tutor/text';
+import { longestLine, longestWord, wrapDiagramText } from './text';
+import type { WrappedText } from '../tutor/text';
 
 export interface DiagramBlock {
   readonly id: string;
@@ -63,18 +71,27 @@ const GAP_X = 36;
 const MIN_BLOCK_W = 72;
 /** Text wider than this wraps. */
 const MAX_BLOCK_W = 240;
+/** A label wraps at this width, unless a word of it is longer (up to the second one). */
 const ARROW_LABEL_W = 120;
+const ARROW_WORD_W = 168;
 const LABEL_GAP = 5;
+/** Free space beside a line, and beside a line that ends in an arrowhead. */
+const LINE_ROOM = 3;
+const HEAD_HALF = 9;
+/** Around a label in the column: the detour above and below it. */
+const DETOUR = 4;
 const TRACK = 12;
 /** Straight run above the first track and room for an arrowhead below the last one. */
 const CHANNEL_TOP = 16;
 const CHANNEL_BOTTOM = 30;
 const ROW_GAP = 24;
 const LANE = 12;
+/** Rows keep at least this much when lanes take their width. */
+const MIN_ROW = 120;
 /** Narrower than this the layout engine scales the finished diagram down. */
 const MIN_WIDTH = 240;
 const PART_GAP = 36;
-/** How far an arrow from a block to itself stands out; less than the first lane. */
+/** How far an arrow from a block to itself stands out. */
 const LOOP_OUT = 8;
 
 const up = (v: number, step: number) => Math.ceil(v / step) * step;
@@ -84,12 +101,18 @@ interface Node {
   readonly label: string;
   readonly minW: number;
   readonly naturalW: number;
+  /** Labels of the arrows to itself, in order; null for an arrow without one. */
+  readonly loops: readonly (string | null)[];
   row: number;
   x: number;
   y: number;
   w: number;
   h: number;
   text: string;
+  /** Loops and their labels: width to the right of the block, texts, height of all of them. */
+  side: number;
+  loopTexts: (WrappedText | null)[];
+  loopH: number;
 }
 
 interface Edge {
@@ -101,25 +124,48 @@ interface Edge {
 
 const byIndex = (a: { index: number }, b: { index: number }) => a.index - b.index;
 
-function makeNode(block: DiagramBlock, index: number, maxW: number): Node {
-  const glyph = BLOCK_FONT_SIZE * AVG_GLYPH;
+function makeNode(
+  block: DiagramBlock,
+  index: number,
+  maxW: number,
+  loops: readonly (string | null)[],
+): Node {
   const cap = Math.floor(Math.min(MAX_BLOCK_W, maxW) / (2 * GRID)) * 2 * GRID;
-  const width = (chars: number) =>
-    Math.min(cap, up(Math.max(MIN_BLOCK_W, chars * glyph + 2 * PAD_X), 2 * GRID));
-  const longestWord = Math.max(...block.label.split(/\s+/).map((w) => w.length));
-  const longestLine = Math.max(...block.label.split(/\r?\n/).map((l) => l.length));
+  const width = (text: number) =>
+    Math.min(cap, up(Math.max(MIN_BLOCK_W, text + 2 * PAD_X), 2 * GRID));
   return {
     index,
     label: block.label,
-    minW: width(longestWord),
-    naturalW: width(longestLine),
+    minW: width(longestWord(block.label, BLOCK_FONT_SIZE)),
+    naturalW: width(longestLine(block.label, BLOCK_FONT_SIZE)),
+    loops,
     row: 0,
     x: 0,
     y: 0,
     w: 0,
     h: 0,
     text: '',
+    side: 0,
+    loopTexts: [],
+    loopH: 0,
   };
+}
+
+/** Width an arrow label wraps to where there is room. */
+const labelWidth = (label: string): number =>
+  Math.max(ARROW_LABEL_W, Math.min(ARROW_WORD_W, longestWord(label, ARROW_FONT_SIZE)));
+
+/** Room for the loops of a block and their labels. Leaves the block at least MIN_BLOCK_W. */
+function measureLoops(n: Node, avail: number) {
+  if (n.loops.length === 0) return;
+  const room = avail - MIN_BLOCK_W - LOOP_OUT - LABEL_GAP;
+  n.loopTexts = n.loops.map((l) =>
+    l === null ? null : wrapDiagramText(l, Math.min(labelWidth(l), room), ARROW_FONT_SIZE),
+  );
+  const texts = n.loopTexts.filter((t) => t !== null);
+  const w = texts.length > 0 ? LABEL_GAP + Math.max(...texts.map((t) => t.w)) : 0;
+  n.side = up(LOOP_OUT + w, 2 * GRID);
+  n.loopH = texts.reduce((sum, t) => sum + t.h + 2, 0);
 }
 
 /** Connected parts, in the order of their first block; blocks without arrows form the last one. */
@@ -212,12 +258,15 @@ function layersOf(nodes: readonly Node[], edges: readonly Edge[]): Node[][] {
 
 /** Cut layers that are too wide into rows, then share the width of each row out. */
 function rowsOf(layers: readonly (readonly Node[])[], avail: number): Node[][] {
+  const least = (n: Node) => Math.min(n.minW, avail - n.side);
+  const natural = (n: Node) => Math.min(n.naturalW, avail - n.side);
   const rows: Node[][] = [];
   for (const layer of layers) {
     let row: Node[] = [];
     let used = 0;
     for (const n of layer) {
-      const w = Math.min(n.minW, avail);
+      measureLoops(n, avail);
+      const w = least(n) + n.side;
       if (row.length > 0 && used + GAP_X + w > avail) {
         rows.push(row);
         row = [];
@@ -229,15 +278,14 @@ function rowsOf(layers: readonly (readonly Node[])[], avail: number): Node[][] {
     rows.push(row);
   }
   rows.forEach((row, r) => {
-    const free = avail - GAP_X * (row.length - 1);
-    const min = row.reduce((s, n) => s + Math.min(n.minW, avail), 0);
-    const natural = row.reduce((s, n) => s + Math.min(n.naturalW, avail), 0);
-    const share = natural <= free ? 1 : Math.max(0, (free - min) / (natural - min));
+    const free = avail - GAP_X * (row.length - 1) - row.reduce((s, n) => s + n.side, 0);
+    const min = row.reduce((s, n) => s + least(n), 0);
+    const all = row.reduce((s, n) => s + natural(n), 0);
+    const share = all <= free ? 1 : Math.max(0, (free - min) / (all - min));
     for (const n of row) {
-      const least = Math.min(n.minW, avail);
-      const w = least + (Math.min(n.naturalW, avail) - least) * share;
-      n.w = Math.max(least, Math.floor(w / (2 * GRID)) * 2 * GRID);
-      const t = wrapText(n.label, n.w - 2 * PAD_X, BLOCK_FONT_SIZE);
+      const w = least(n) + (natural(n) - least(n)) * share;
+      n.w = Math.max(least(n), Math.floor(w / (2 * GRID)) * 2 * GRID);
+      const t = wrapDiagramText(n.label, n.w - 2 * PAD_X, BLOCK_FONT_SIZE);
       n.text = t.text;
       n.h = t.h + 2 * PAD_Y;
       n.row = r;
@@ -249,25 +297,32 @@ function rowsOf(layers: readonly (readonly Node[])[], avail: number): Node[][] {
 /** Put each block under the blocks that point at it, as far as its row has room. */
 function placeRows(rows: readonly (readonly Node[])[], edges: readonly Edge[], avail: number) {
   for (const row of rows) {
-    const total = row.reduce((s, n) => s + n.w, 0) + GAP_X * (row.length - 1);
+    const total = row.reduce((s, n) => s + n.w + n.side, 0) + GAP_X * (row.length - 1);
     let x = (avail - total) / 2;
     const wanted = row.map((n) => {
       const above = edges.filter((e) => e.to === n && e.from.row < n.row).map((e) => e.from);
       const own = x;
-      x += n.w + GAP_X;
+      x += n.w + n.side + GAP_X;
       if (above.length === 0) return own;
       return above.reduce((s, m) => s + m.x + m.w / 2, 0) / above.length - n.w / 2;
     });
     let least = 0;
     row.forEach((n, i) => {
       n.x = Math.max(least, wanted[i]!);
-      least = n.x + n.w + GAP_X;
+      least = n.x + n.w + n.side + GAP_X;
     });
+    // Blocks that want the same place were pushed to the right: centre them on it.
+    const drift = row.reduce((sum, n, i) => sum + wanted[i]! - n.x, 0) / row.length;
+    least = 0;
+    for (const n of row) {
+      n.x = Math.max(least, n.x + drift);
+      least = n.x + n.w + n.side + GAP_X;
+    }
     let most = avail;
     for (let i = row.length - 1; i >= 0; i--) {
       const n = row[i]!;
       // Both ends of the room are on the grid, so rounding down cannot push a block out.
-      n.x = Math.max(0, Math.floor(Math.min(n.x, most - n.w) / GRID) * GRID);
+      n.x = Math.max(0, Math.floor(Math.min(n.x, most - n.w - n.side) / GRID) * GRID);
       most = n.x - GAP_X;
     }
   }
@@ -294,10 +349,14 @@ interface Port {
 }
 
 /** Spread the arrows that leave one side of a block over it, ordered by where they go. */
-function placePorts(node: Node, edges: readonly Edge[], phase: number, straight: boolean): Port[] {
-  const sorted = [...edges].sort(
-    (a, b) => a.to.x + a.to.w / 2 - (b.to.x + b.to.w / 2) || a.index - b.index,
-  );
+function placePorts(
+  node: Node,
+  edges: readonly Edge[],
+  phase: number,
+  straight: boolean,
+  goal: (e: Edge) => number,
+): Port[] {
+  const sorted = [...edges].sort((a, b) => goal(a) - goal(b) || a.index - b.index);
   const spots: number[] = [];
   for (let x = up(node.x + 6 - phase, GRID) + phase; x <= node.x + node.w - 6; x += GRID) {
     if (phase !== LEAVE_UP || Math.abs(x - node.x - node.w / 2) >= HEAD_ROOM) spots.push(x);
@@ -314,55 +373,95 @@ function placePorts(node: Node, edges: readonly Edge[], phase: number, straight:
   return ports;
 }
 
-interface Label {
-  readonly edge: Edge;
-  readonly text: string;
-  readonly w: number;
-  readonly h: number;
-  readonly align: 'left' | 'right';
-  x: number;
-  y: number;
+function groupBySource(ports: readonly Port[]): Port[][] {
+  const groups = new Map<Node, Port[]>();
+  for (const p of ports) groups.set(p.edge.from, [...(groups.get(p.edge.from) ?? []), p]);
+  return [...groups.values()];
 }
 
-/**
- * Labels of the arrows leaving one row on one side: next to the stem, clear of every other line
- * and label. Offsets count from the row. Returns the height they take.
- */
-function placeLabels(
-  ports: readonly Port[],
-  stems: readonly number[],
-  width: number,
-  out: Map<Edge, Label>,
-): number {
-  const placed: Label[] = [];
-  for (const port of ports) {
-    if (port.edge.label === null) continue;
-    const t = wrapText(port.edge.label, ARROW_LABEL_W, ARROW_FONT_SIZE);
-    const sides = [port.x + LABEL_GAP, port.x - LABEL_GAP - t.w].filter(
-      (x) => x >= 0 && x + t.w <= width,
-    );
-    const crossed = (x: number) => stems.filter((s) => s > x - 3 && s < x + t.w + 3).length;
-    sides.sort((a, b) => crossed(a) - crossed(b));
-    const x = sides[0] ?? Math.max(0, Math.min(port.x + LABEL_GAP, width - t.w));
-    let y = 6;
-    for (;;) {
-      const hit = placed.find(
-        (p) => x < p.x + p.w + 4 && p.x < x + t.w + 4 && y < p.y + p.h + 2 && p.y < y + t.h + 2,
-      );
-      if (!hit) break;
-      y = hit.y + hit.h + 2;
-    }
-    const align = x < port.x ? ('right' as const) : ('left' as const);
-    const label = { edge: port.edge, text: t.text, w: t.w, h: t.h, align, x, y };
-    placed.push(label);
-    out.set(port.edge, label);
+/** A vertical line in the part of a channel where labels are; `half` is its free space. */
+interface Line {
+  readonly x: number;
+  readonly half: number;
+}
+
+/** Where a label stands: beside a line at x, or (x is null) in the column. */
+interface Spot {
+  readonly x: number | null;
+  readonly text: WrappedText;
+  readonly align: 'left' | 'right';
+}
+
+/** A clean place beside the line at `own`, or null. Words are not broken to make one. */
+function spotBeside(
+  label: string,
+  own: number,
+  gap: number,
+  lines: readonly Line[],
+  right: number,
+): Spot | null {
+  const most = labelWidth(label);
+  const word = Math.min(most, longestWord(label, ARROW_FONT_SIZE));
+  const others = lines.filter((l) => Math.abs(l.x - own) > 0.5);
+  const until = Math.min(right, ...others.filter((l) => l.x > own).map((l) => l.x - l.half));
+  const since = Math.max(0, ...others.filter((l) => l.x < own).map((l) => l.x + l.half));
+  const wrap = (room: number) =>
+    room >= word ? wrapDiagramText(label, Math.min(most, room), ARROW_FONT_SIZE) : null;
+  const after = wrap(until - own - gap);
+  const before = wrap(own - gap - since);
+  if (after && !(before && before.lines < after.lines)) {
+    return { x: own + gap, text: after, align: 'left' };
   }
-  return Math.max(0, ...placed.map((p) => p.y + p.h));
+  return before && { x: own - gap - before.w, text: before, align: 'right' };
+}
+
+/** Labels on one side of a row. Offsets count from the row. */
+class LabelZone {
+  readonly labels: { edge: Edge; x: number; y: number; w: number; h: number }[] = [];
+  readonly detours = new Map<Edge, { from: number; to: number }>();
+  height = 0;
+
+  constructor(
+    spots: readonly (readonly [Edge, Spot])[],
+    columnX: number,
+    /** Detours keep off the arrowheads. */
+    firstDetour: number,
+  ) {
+    for (const [edge, { x, text }] of spots) {
+      if (x === null) continue;
+      let y = 6;
+      for (;;) {
+        const hit = this.labels.find(
+          (p) =>
+            x < p.x + p.w + 4 && p.x < x + text.w + 4 && y < p.y + p.h + 2 && p.y < y + text.h + 2,
+        );
+        if (!hit) break;
+        y = hit.y + hit.h + 2;
+      }
+      this.labels.push({ edge, x, y, w: text.w, h: text.h });
+      this.height = Math.max(this.height, y + text.h);
+    }
+    for (const [edge, { x, text }] of spots) {
+      if (x !== null) continue;
+      const from = Math.max(firstDetour, this.height + 6);
+      const to = from + text.h + 2 * DETOUR;
+      this.detours.set(edge, { from, to });
+      this.labels.push({
+        edge,
+        x: columnX + LABEL_GAP,
+        y: from + DETOUR,
+        w: text.w,
+        h: text.h,
+      });
+      this.height = to;
+    }
+  }
 }
 
 /** Rows an arrow passes on its way, or null if one channel is enough. */
 function laneSpan(e: Edge): { from: number; to: number } | null {
-  if (e.from === e.to || e.to.row === e.from.row + 1 || e.to.row === e.from.row) return null;
+  // Blocks of one row are never linked: an arrow always leads to another layer.
+  if (e.to.row === e.from.row + 1) return null;
   // Channel c is above row c.
   const start = e.to.row > e.from.row ? e.from.row + 1 : e.from.row;
   return { from: Math.min(start, e.to.row), to: Math.max(start, e.to.row) };
@@ -378,14 +477,15 @@ function layoutPart(
   edges: readonly Edge[],
   fullWidth: number,
   arrows: PlacedArrow[],
+  /** Width of the labels in the column, 0 without one. */
+  columnW = 0,
 ): Part {
-  const loopSpace = edges.some((e) => e.from === e.to) ? LOOP_OUT : 0;
-  const width = fullWidth - loopSpace;
+  const width = fullWidth - (columnW > 0 ? LANE / 2 + LABEL_GAP + columnW : 0);
   const layers = layersOf(nodes, edges);
   const plain = edges.filter((e) => e.from !== e.to);
 
   // Lanes take width from the rows and rows decide which arrows need a lane: grow to a fixpoint.
-  const maxLanes = Math.floor(width / 4 / LANE);
+  const maxLanes = Math.floor(Math.min(width / 4, width - MIN_ROW) / LANE);
   let reserved = 0;
   let rows: Node[][];
   let lanes: { target: Node; from: number; to: number }[];
@@ -420,7 +520,7 @@ function layoutPart(
   const leftSpace = up((reserved * LANE * leftCount) / Math.max(1, packed.count), GRID);
   const rightSpace = Math.max(0, reserved * LANE - leftSpace);
   for (const n of nodes) n.x += leftSpace;
-  const bodyRight = Math.max(...nodes.map((n) => n.x + n.w));
+  const bodyRight = Math.max(...nodes.map((n) => n.x + n.w + n.side));
   const laneX = new Map<Node, number>();
   lanes.forEach((lane, i) => {
     const slot = packed.slots[i]!;
@@ -430,11 +530,12 @@ function layoutPart(
       lane.target,
       slot % 2 === 0
         ? leftSpace - k * step(leftSpace, leftCount)
-        : bodyRight + loopSpace + k * step(rightSpace, packed.count - leftCount),
+        : bodyRight + k * step(rightSpace, packed.count - leftCount),
     );
   });
 
   const entry = (n: Node) => n.x + n.w / 2;
+  const goal = (e: Edge) => (laneSpan(e) ? laneX.get(e.to)! : entry(e.to));
   const down = new Map<Node, Edge[]>();
   const upward = new Map<Node, Edge[]>();
   for (const e of plain) {
@@ -443,7 +544,9 @@ function layoutPart(
   }
   const portX = new Map<Edge, number>();
   const portsOf = (row: readonly Node[], side: Map<Node, Edge[]>, phase: number) => {
-    const ports = row.flatMap((n) => placePorts(n, side.get(n) ?? [], phase, phase === LEAVE_DOWN));
+    const ports = row.flatMap((n) =>
+      placePorts(n, side.get(n) ?? [], phase, phase === LEAVE_DOWN, goal),
+    );
     for (const p of ports) portX.set(p.edge, p.x);
     return ports;
   };
@@ -451,15 +554,72 @@ function layoutPart(
   const upPorts = rows.map((row) => portsOf(row, upward, LEAVE_UP));
   const entries = rows.map((row) => row.filter((n) => plain.some((e) => e.to === n)).map(entry));
 
+  // Lines beside the labels below row c - 1 and above row c. A lane counts for its whole length.
+  const lanesAt = (c: number): Line[] =>
+    lanes
+      .filter((l) => l.from <= c && c <= l.to)
+      .map((l) => ({ x: laneX.get(l.target)!, half: LINE_ROOM }));
+  const stem = (p: Port): Line => ({ x: p.x, half: LINE_ROOM });
+  const topLines = [...rows, null].map((_, c) => [
+    ...(downPorts[c - 1] ?? []).map(stem),
+    ...lanesAt(c),
+  ]);
+  const bottomLines = rows.map((_, c) => [
+    ...upPorts[c]!.map(stem),
+    ...entries[c]!.map((x) => ({ x, half: HEAD_HALF })),
+    ...lanesAt(c),
+  ]);
+  const columnX = bodyRight + rightSpace + LANE / 2;
+  const labelRight = columnW > 0 ? columnX - LINE_ROOM : width;
+  const inDegree = new Map<Node, number>();
+  for (const e of plain) inDegree.set(e.to, (inDegree.get(e.to) ?? 0) + 1);
+  const topSpots: [Edge, Spot][][] = topLines.map(() => []);
+  const bottomSpots: [Edge, Spot][][] = topLines.map(() => []);
+  const spots = new Map<Edge, Spot>();
+  for (const ports of [...downPorts, ...upPorts].flatMap((row) => groupBySource(row))) {
+    const labelled = ports.flatMap(({ edge, x }) => {
+      const { label } = edge;
+      if (label === null) return [];
+      const goesDown = edge.to.row > edge.from.row;
+      const lines = goesDown ? topLines[edge.from.row + 1]! : bottomLines[edge.from.row]!;
+      return [
+        { edge, label, goesDown, atStem: spotBeside(label, x, LABEL_GAP, lines, labelRight) },
+      ];
+    });
+    // Labels of one block stand alike: all at its stems, or all at the targets that allow it.
+    const allAtStems = labelled.every((l) => l.atStem);
+    for (const { edge, label, goesDown, atStem } of labelled) {
+      const target = edge.to;
+      const atTarget =
+        allAtStems || inDegree.get(target) !== 1
+          ? null
+          : spotBeside(label, entry(target), HEAD_HALF, bottomLines[target.row]!, labelRight);
+      let spot = atTarget ?? atStem;
+      if (!spot) {
+        if (columnW === 0) {
+          const need = plain.map((e) =>
+            Math.min(labelWidth(e.label ?? ''), longestLine(e.label ?? '', ARROW_FONT_SIZE)),
+          );
+          const w = Math.min(Math.floor(fullWidth / 3), Math.ceil(Math.max(44, ...need)));
+          return layoutPart(nodes, edges, fullWidth, arrows, w);
+        }
+        spot = { x: null, text: wrapDiagramText(label, columnW, ARROW_FONT_SIZE), align: 'left' };
+      }
+      spots.set(edge, spot);
+      if (atTarget) bottomSpots[target.row]!.push([edge, spot]);
+      else if (goesDown) topSpots[edge.from.row + 1]!.push([edge, spot]);
+      else bottomSpots[edge.from.row]!.push([edge, spot]);
+    }
+  }
+  const topZones = topSpots.map((s) => new LabelZone(s, columnX, 6));
+  const bottomZones = bottomSpots.map((s) => new LabelZone(s, columnX, 20));
+
   // Channel c lies above row c: labels of row c - 1, tracks, labels of row c.
-  const labels = new Map<Edge, Label>();
   const trackY = new Map<string, number>();
   const labelTop: number[] = [];
   const labelBottom: number[] = [];
   let y = 0;
   for (let c = 0; c <= rows.length; c++) {
-    const above = downPorts[c - 1] ?? [];
-    const below = upPorts[c] ?? [];
     const nets = new Map<Node, number[]>();
     const reach = (target: Node, x: number) => nets.set(target, [...(nets.get(target) ?? []), x]);
     for (const e of plain) {
@@ -477,39 +637,33 @@ function layoutPart(
     const tracks = packIntervals(runs, 6);
 
     labelTop[c] = y;
-    // An arrow from a block to itself has its label below the block.
-    const loopPorts = edges
-      .filter((e) => e.from === e.to && e.from.row === c - 1)
-      .map((edge) => ({ edge, x: edge.from.x + edge.from.w }));
-    const topLabels = placeLabels(
-      [...above, ...loopPorts],
-      above.map((p) => p.x),
-      width,
-      labels,
-    );
-    y += topLabels;
+    y += topZones[c]!.height;
     if (nets.size > 0) {
       runs.forEach((r, i) => {
         trackY.set(`${c}:${r.target.index}`, y + CHANNEL_TOP + tracks.slots[i]! * TRACK);
       });
       y += CHANNEL_TOP + Math.max(0, tracks.count - 1) * TRACK;
     }
-    const bottomLabels = placeLabels(
-      below,
-      [...below.map((p) => p.x), ...(entries[c] ?? [])],
-      width,
-      labels,
-    );
-    y += bottomLabels;
+    y += bottomZones[c]!.height;
     if (nets.size > 0) y += CHANNEL_BOTTOM;
     else if (c > 0 && c < rows.length) y += ROW_GAP;
     labelBottom[c] = y;
     const row = rows[c];
     if (!row) break;
-    const h = Math.max(...row.map((n) => n.h));
+    const h = Math.max(...row.map((n) => Math.max(n.h, n.loopH)));
     for (const n of row) n.y = y + Math.floor((h - n.h) / 2);
     y += h;
   }
+
+  const placedLabels = new Map<Edge, PlacedLabel>();
+  const place = (zone: LabelZone, top: (l: { y: number; h: number }) => number) => {
+    for (const l of zone.labels) {
+      const { text, align } = spots.get(l.edge)!;
+      placedLabels.set(l.edge, { x: l.x, y: top(l), w: l.w, h: l.h, text: text.text, align });
+    }
+  };
+  topZones.forEach((zone, c) => place(zone, (l) => labelTop[c]! + l.y));
+  bottomZones.forEach((zone, c) => place(zone, (l) => labelBottom[c]! - l.y - l.h));
 
   const loops = new Map<Node, number>();
   let right = 0;
@@ -519,7 +673,16 @@ function layoutPart(
       const nth = loops.get(n) ?? 0;
       loops.set(n, nth + 1);
       const out = n.x + n.w + LOOP_OUT - Math.min(nth, 2) * 3;
-      const l = labels.get(e);
+      const t = n.loopTexts[nth] ?? null;
+      const before = n.loopTexts.slice(0, nth).reduce((sum, u) => sum + (u ? u.h + 2 : 0), 0);
+      const label: PlacedLabel | null = t && {
+        x: n.x + n.w + LOOP_OUT + LABEL_GAP,
+        y: n.y + Math.floor((n.h - n.loopH) / 2) + 1 + before,
+        w: t.w,
+        h: t.h,
+        text: t.text,
+        align: 'left',
+      };
       const inset = Math.min(n.h / 2 - 4, 8 + nth * 3);
       arrows[e.index] = {
         points: [
@@ -528,11 +691,9 @@ function layoutPart(
           { x: out, y: n.y + inset },
           { x: n.x + n.w, y: n.y + inset },
         ],
-        label: l
-          ? { x: l.x, y: labelTop[n.row + 1]! + l.y, w: l.w, h: l.h, text: l.text, align: l.align }
-          : null,
+        label,
       };
-      right = Math.max(right, out, l ? l.x + l.w : 0);
+      right = Math.max(right, out, label ? label.x + label.w : 0);
       continue;
     }
     const goesDown = e.to.row > e.from.row;
@@ -540,31 +701,25 @@ function layoutPart(
     const x1 = entry(e.to);
     const start = { x: x0, y: goesDown ? e.from.y + e.from.h : e.from.y };
     const end = { x: x1, y: e.to.y };
-    const first = trackY.get(`${goesDown ? e.from.row + 1 : e.from.row}:${e.to.index}`);
+    const c = goesDown ? e.from.row + 1 : e.from.row;
+    const first = trackY.get(`${c}:${e.to.index}`);
     const last = trackY.get(`${e.to.row}:${e.to.index}`);
     const points: DiagramPoint[] = [start];
+    const detour = (goesDown ? topZones : bottomZones)[c]!.detours.get(e);
+    if (detour) {
+      const at = (d: number) => (goesDown ? labelTop[c]! + d : labelBottom[c]! - d);
+      points.push({ x: x0, y: at(detour.from) }, { x: columnX, y: at(detour.from) });
+      points.push({ x: columnX, y: at(detour.to) }, { x: x0, y: at(detour.to) });
+    }
     if (laneSpan(e)) {
       const lane = laneX.get(e.to)!;
       points.push({ x: x0, y: first! }, { x: lane, y: first! });
       points.push({ x: lane, y: last! }, { x: x1, y: last! });
     } else if (x0 !== x1) points.push({ x: x0, y: last! }, { x: x1, y: last! });
     points.push(end);
-    const l = labels.get(e);
-    arrows[e.index] = {
-      points,
-      label: l
-        ? {
-            x: l.x,
-            // Below its row, or above it.
-            y: goesDown ? labelTop[e.from.row + 1]! + l.y : labelBottom[e.from.row]! - l.y - l.h,
-            w: l.w,
-            h: l.h,
-            text: l.text,
-            align: l.align,
-          }
-        : null,
-    };
-    right = Math.max(right, ...points.map((p) => p.x), l ? l.x + l.w : 0);
+    const label = placedLabels.get(e) ?? null;
+    arrows[e.index] = { points, label };
+    right = Math.max(right, ...points.map((p) => p.x), label ? label.x + label.w : 0);
   }
   right = Math.max(right, bodyRight);
   return { w: right, h: y };
@@ -577,7 +732,14 @@ export function layoutDiagram(
   maxWidth: number,
 ): DiagramLayout {
   const width = Math.max(MIN_WIDTH, Math.floor(Number.isFinite(maxWidth) ? maxWidth : MIN_WIDTH));
-  const nodes = blocks.map((b, i) => makeNode(b, i, width));
+  const nodes = blocks.map((b, i) =>
+    makeNode(
+      b,
+      i,
+      width,
+      arrows.filter((a) => a.from === b.id && a.to === b.id).map((a) => a.label ?? null),
+    ),
+  );
   const byId = new Map(blocks.map((b, i) => [b.id, nodes[i]!]));
   const edges: Edge[] = arrows.map((a, index) => {
     const from = byId.get(a.from);

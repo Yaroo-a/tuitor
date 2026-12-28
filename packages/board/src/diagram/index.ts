@@ -8,4 +8,4 @@ export {
   type PlacedLabel,
   type PlacedText,
 } from './layout';
-export { buildDiagramSkeletons, DIAGRAM_BLOCK_FILL, type DiagramTutorPart } from './render';
+export { buildDiagramSkeletons, type DiagramTutorPart } from './render';

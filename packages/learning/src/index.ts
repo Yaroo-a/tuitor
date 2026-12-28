@@ -1,4 +1,4 @@
-// @tutor/learning — learning-engine: concept graph core (LEARN-01) and course plan (PLAN-01).
+// @tutor/learning — learning-engine: concept graph (LEARN-01), FSRS (LEARN-04), plan (PLAN-01).
 export {
   CONCEPT_GRAPH_ERROR_CODES,
   ConceptGraphError,
@@ -64,3 +64,6 @@ export type {
   SavePlanResult,
   SyncPlanOptions,
 } from './plan-store.js';
+
+export { isDue, isFading, ratingForEvidence, recallProbability, reviewMemory } from './memory.js';
+export type { MemoryState } from './memory.js';

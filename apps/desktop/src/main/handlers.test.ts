@@ -18,7 +18,6 @@ import { unimplementedLessonHistoryHandlers } from './lesson-history-handlers.js
 import { LessonHostError } from './lesson-errors.js';
 import { ServiceHostError } from './service-host.js';
 import { TurnNotStartedError } from './session-turns.js';
-import { unimplementedToolsHandlers } from './tools-handlers.js';
 import { unwiredChannels } from './test-support.js';
 
 const tempDirs: string[] = [];
@@ -143,12 +142,6 @@ describe('board save (CONTRACT-21)', () => {
     expect(() => board['lesson:board-flushed']({ requestId: 'f-1', unsaved: false })).toThrow(
       '[not_implemented]',
     );
-  });
-});
-
-describe('external tools (SHELL-04)', () => {
-  it('are refused as not implemented instead of looking missing', () => {
-    expect(() => unimplementedToolsHandlers()['tools:status']({})).toThrow('[not_implemented]');
   });
 });
 

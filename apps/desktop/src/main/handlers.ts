@@ -19,11 +19,13 @@ import { unimplementedLessonHistoryHandlers } from './lesson-history-handlers.js
 import type { LessonHost } from './lesson-host.js';
 import { ServiceHostError, type ServiceHost } from './service-host.js';
 import { TurnNotStartedError } from './session-turns.js';
-import { unimplementedToolsHandlers } from './tools-handlers.js';
-import { unimplementedWindowHandlers } from './window-handlers.js';
+import type { ToolsHandlers } from './tools-handlers.js';
+import type { WindowHandlers } from './window-handlers.js';
 
 export type AppHandlerDeps = {
   readonly courses: CourseHandlers;
+  readonly tools: ToolsHandlers;
+  readonly window: WindowHandlers;
   readonly configStore: ConfigStore;
   readonly boardCommands: BoardCommandBroker;
   readonly getActiveSessionId: () => string | null;
@@ -96,8 +98,8 @@ export function createAppHandlers(deps: AppHandlerDeps): InvokeHandlers {
     ...unimplementedHintHandlers(),
     ...unimplementedLessonHistoryHandlers(),
     ...unimplementedBoardSaveHandlers(),
-    ...unimplementedToolsHandlers(),
-    ...unimplementedWindowHandlers(),
+    ...deps.tools,
+    ...deps.window,
     ...deps.courses,
   };
 }

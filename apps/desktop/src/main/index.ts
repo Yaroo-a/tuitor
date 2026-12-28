@@ -9,6 +9,7 @@ import { createAgentProvider, createToolAllowlistHandler } from '@tutor/agent-br
 import { M1_TOOL_NAMES } from '@tutor/mcp-server';
 import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
 import { BoardCommandBroker, DEFAULT_BOARD_COMMAND_TIMEOUT_MS } from './board-command-broker.js';
+import { createBoardLog } from './board-log.js';
 import { BoardIpcServer, createBrokerCommandHandler } from './board-ipc-server.js';
 import { ConfigStore } from './config-store.js';
 import { createCourseHandlers } from './course-handlers.js';
@@ -16,6 +17,7 @@ import { CourseService } from './courses/course-service.js';
 import type { GrantKind } from './courses/grants.js';
 import type { SourceAdapters } from './courses/source-adapter.js';
 import { emitConfigLoadFailed, EventBus } from './event-bus.js';
+import { ExternalTools } from './external-tools.js';
 import { createAppHandlers, lessonHostDeps, serviceHostAgentDeps } from './handlers.js';
 import { registerDropGrantHandler, registerIpcHandlers, sendPush } from './ipc.js';
 import { LessonHost } from './lesson-host.js';
@@ -25,6 +27,8 @@ import { createDevCspNonceSource, devServerOrigin } from './security.js';
 import { createAgentEventPusher, createAgentTurnPusher, ServiceHost } from './service-host.js';
 import { isSmokeMode, runSmoke, watchContents } from './smoke.js';
 import { openStorage, type StorageHandle } from './storage.js';
+import { createToolsHandlers } from './tools-handlers.js';
+import { WindowTextScale, createWindowHandlers } from './window-handlers.js';
 import {
   applySessionSecurity,
   createMainWindow,
@@ -150,6 +154,10 @@ const courses = new CourseService({
   logger,
 });
 
+const externalTools = new ExternalTools({ getConfig: () => configStore.getConfig(), logger });
+const textScale = new WindowTextScale();
+const boardLog = createBoardLog({ logger });
+
 // Switches must be set before `ready` (ADR 0001).
 for (const [name, value] of chromiumSwitches(
   config.board,
@@ -182,12 +190,17 @@ if (!app.requestSingleInstanceLock()) {
 
   const open = (): void => {
     const startedAt = Date.now();
+    textScale.startMeasuring();
     const win = createMainWindow({
       paths,
       devUrl: policy.devOrigin ? devUrl : null,
       hidden: smoke,
+      onTextScale: (scale) => textScale.measured(scale),
     });
     mainWindow = win;
+    win.webContents.on('console-message', ({ message, frame }) =>
+      boardLog(message, isTrustedIpcSender({ senderFrame: frame }, paths, policy)),
+    );
     const webContentsId = win.webContents.id;
     const detachBus = eventBus.attachPushTarget(win.webContents);
     // The board lives in the page, so a lesson ends with it: no CLI keeps running without it.
@@ -212,7 +225,14 @@ if (!app.requestSingleInstanceLock()) {
       const watched = watchContents(win.webContents);
       win.once(
         'ready-to-show',
-        () => void runSmoke(win, watched, Date.now(), startedAt, () => host.status()),
+        () =>
+          void runSmoke(win, watched, Date.now(), startedAt, () => host.status(), {
+            logFile: logger.file,
+            setTextScale: (scale) => {
+              textScale.startMeasuring();
+              textScale.measured(scale);
+            },
+          }),
       );
     }
   };
@@ -227,6 +247,8 @@ if (!app.requestSingleInstanceLock()) {
         ...serviceHostAgentDeps(host, lessons),
         ...lessonHostDeps(lessons),
         courses: createCourseHandlers(courses, (courseId) => lessons.hasLesson(courseId)),
+        tools: createToolsHandlers(externalTools),
+        window: createWindowHandlers(textScale),
       }),
       (event) => isTrustedIpcSender(event, paths, policy),
       { logError: logAs('ipc') },
@@ -253,6 +275,7 @@ if (!app.requestSingleInstanceLock()) {
     if (quitState === 'stopping') return;
     quitState = 'stopping';
     boardCommands.dispose();
+    externalTools.stop();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<void>((resolve) => {
       timer = setTimeout(() => {

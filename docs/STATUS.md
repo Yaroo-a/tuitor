@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **82 / 176**
+Готово: **84 / 176**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -64,7 +64,7 @@
 | CONTRACT-12 | Chat outside a lesson | architect | M2 | S | CONTRACT-10 | done | tuitor#37 |
 | CONTRACT-13 | Hint request | architect | M2 | S | CONTRACT-10 | done | tuitor#38 |
 | CONTRACT-14 | Moodle connection channels | architect | M2 | S | CONTRACT-11, INGEST-02 | todo |  |
-| CONTRACT-21 | Board save channels | architect | M2 | S | BOARD-12, CONTRACT-17 | review | tuitor#67 |
+| CONTRACT-21 | Board save channels | architect | M2 | S | BOARD-12, CONTRACT-17 | done | tuitor#67 |
 | CONTRACT-15 | Language settings | architect | M2 | S | CONTRACT-10 | done | tuitor#44 |
 | CONTRACT-16 | Tool identity of agy 1.6 | architect | M1 | S | CONTRACT-15 | done | tuitor#53 |
 | SHELL-14 | Window size with enlarged text | architect | M1 | S | SHELL-13 | done | tuitor#54 |
@@ -151,7 +151,7 @@
 | PLAN-03 | Update plan after sync | learning-engine | M3 | M | PLAN-02, INGEST-03 | todo |  |
 | AGENT-09 | Learning MCP tools | agent-bridge | M3 | S | AGENT-03, LEARN-01, PLAN-01 | todo |  |
 | LEARN-03 | Understanding score | learning-engine | M3 | S | LEARN-01, LESSON-03 | todo |  |
-| LEARN-04 | FSRS memory | learning-engine | M3 | S | LEARN-01 | review | tuitor#68 (Antigravity) |
+| LEARN-04 | FSRS memory | learning-engine | M3 | S | LEARN-01 | done | tuitor#68 |
 | LEARN-05 | Misconceptions + propagation | learning-engine | M3 | M | LEARN-03 | todo |  |
 | LEARN-06 | Concept states, events, manual control | learning-engine | M3 | S | LEARN-03, LEARN-04 | todo |  |
 | LEARN-07 | Experience scale | learning-engine | M3 | S | LEARN-03, LEARN-08 | todo |  |

@@ -16,6 +16,7 @@ import { CourseService } from './courses/course-service.js';
 import type { GrantKind } from './courses/grants.js';
 import type { SourceAdapters } from './courses/source-adapter.js';
 import { emitConfigLoadFailed, EventBus } from './event-bus.js';
+import { ExternalTools } from './external-tools.js';
 import { createAppHandlers, lessonHostDeps, serviceHostAgentDeps } from './handlers.js';
 import { registerDropGrantHandler, registerIpcHandlers, sendPush } from './ipc.js';
 import { LessonHost } from './lesson-host.js';
@@ -25,6 +26,7 @@ import { createDevCspNonceSource, devServerOrigin } from './security.js';
 import { createAgentEventPusher, createAgentTurnPusher, ServiceHost } from './service-host.js';
 import { isSmokeMode, runSmoke, watchContents } from './smoke.js';
 import { openStorage, type StorageHandle } from './storage.js';
+import { createToolsHandlers } from './tools-handlers.js';
 import {
   applySessionSecurity,
   createMainWindow,
@@ -150,6 +152,8 @@ const courses = new CourseService({
   logger,
 });
 
+const externalTools = new ExternalTools({ getConfig: () => configStore.getConfig(), logger });
+
 // Switches must be set before `ready` (ADR 0001).
 for (const [name, value] of chromiumSwitches(
   config.board,
@@ -227,6 +231,7 @@ if (!app.requestSingleInstanceLock()) {
         ...serviceHostAgentDeps(host, lessons),
         ...lessonHostDeps(lessons),
         courses: createCourseHandlers(courses, (courseId) => lessons.hasLesson(courseId)),
+        tools: createToolsHandlers(externalTools),
       }),
       (event) => isTrustedIpcSender(event, paths, policy),
       { logError: logAs('ipc') },
@@ -253,6 +258,7 @@ if (!app.requestSingleInstanceLock()) {
     if (quitState === 'stopping') return;
     quitState = 'stopping';
     boardCommands.dispose();
+    externalTools.stop();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<void>((resolve) => {
       timer = setTimeout(() => {

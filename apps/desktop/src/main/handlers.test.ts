@@ -9,6 +9,7 @@ import {
 } from '@tutor/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BoardCommandBroker } from './board-command-broker.js';
+import { unimplementedBoardSaveHandlers } from './board-save-handlers.js';
 import { ConfigStore } from './config-store.js';
 import { emitConfigLoadFailed, EventBus } from './event-bus.js';
 import { createAppHandlers, lessonHostDeps, serviceHostAgentDeps } from './handlers.js';
@@ -127,6 +128,20 @@ describe('lesson history (CONTRACT-17)', () => {
       '[not_implemented]',
     );
     expect(() => history['lesson:open']({ lessonId: 'lesson-1' })).toThrow('[not_implemented]');
+  });
+});
+
+describe('board save (CONTRACT-21)', () => {
+  it('is refused as not implemented instead of looking saved or empty', () => {
+    const board = unimplementedBoardSaveHandlers();
+    const lessonId = 'lesson-1';
+    expect(() => board['lesson:board-save']({ lessonId, json: '{}', skippedCount: 0 })).toThrow(
+      '[not_implemented]',
+    );
+    expect(() => board['lesson:board-load']({ lessonId })).toThrow('[not_implemented]');
+    expect(() => board['lesson:board-flushed']({ requestId: 'f-1', unsaved: false })).toThrow(
+      '[not_implemented]',
+    );
   });
 });
 

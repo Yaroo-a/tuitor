@@ -1,5 +1,6 @@
 // @tutor/contracts — data shapes between packages: zod schemas, TS types, JSON Schema export.
 export * from './board.js';
+export * from './board-save.js';
 export * from './chat.js';
 export * from './config.js';
 export * from './course.js';

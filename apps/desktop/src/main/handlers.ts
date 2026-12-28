@@ -8,6 +8,7 @@
 // - `lesson:start` / `lesson:stop` / `lesson:check` run on the `LessonHost` (SHELL-08, SHELL-09).
 import type { IpcRequest, IpcResponse } from '@tutor/contracts';
 import type { BoardCommandBroker } from './board-command-broker.js';
+import { unimplementedBoardSaveHandlers } from './board-save-handlers.js';
 import { ConfigError, toConfigLoadErrorState, type ConfigStore } from './config-store.js';
 import { unimplementedHintHandlers } from './hint-handlers.js';
 import { unimplementedChatHandlers } from './chat-handlers.js';
@@ -96,6 +97,7 @@ export function createAppHandlers(deps: AppHandlerDeps): InvokeHandlers {
     'lesson:check': (request) => deps.lessonCheck(request),
     ...unimplementedHintHandlers(),
     ...unimplementedLessonHistoryHandlers(),
+    ...unimplementedBoardSaveHandlers(),
     ...deps.tools,
     ...deps.window,
     ...deps.courses,

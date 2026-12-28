@@ -19,6 +19,7 @@ export const uk = {
     close: 'Закрити',
   },
   theme: {
+    byClock: 'За часом',
     label: 'Тема',
     modes: {
       system: 'Системна',
@@ -26,14 +27,29 @@ export const uk = {
       dark: 'Темна',
     } satisfies Record<ThemeMode, string>,
   },
+  look: {
+    backdrop: 'Тло',
+    backdrops: {
+      pet: 'Під пета',
+      meadow: 'Галявина',
+      forest: 'Ліс',
+      mountains: 'Гори',
+      coast: 'Узбережжя',
+    },
+    eveningSky: 'Вечірнє небо',
+    eveningSkyNote: (from: string) => `У світлій темі після ${from} небо теплішає.`,
+    dismiss: 'Зрозуміло',
+  },
   pet: {
+    seedling: 'Паросток',
     calf: 'Слоненя',
+    teen: 'Молодий слон',
+    guardian: 'Дорослий слон',
   },
   shell: {
     path: 'Шлях',
     home: 'Головна',
     settings: 'Налаштування',
-    noSettings: 'Розділів налаштувань ще немає.',
     board: 'Дошка уроку',
     column: 'Пет і чат',
     chat: 'Чат',
@@ -53,10 +69,11 @@ export const uk = {
     language: 'Мова застосунку',
   },
   courses: {
+    first: 'Привіт! Почнімо з першого курсу',
+    find: 'Знайти курс',
+    notFound: 'Немає курсу з такою назвою.',
     title: 'Мої курси',
     list: 'Курси',
-    none: 'Курсів ще немає.',
-    needed: 'Для уроку потрібен курс',
   },
   lesson: {
     title: 'Урок',
@@ -74,6 +91,7 @@ export const uk = {
     verdictNotShown: 'Не вдалося показати вердикт на дошці.',
   },
   chat: {
+    unread: 'Є нові повідомлення',
     log: 'Повідомлення чату',
     input: 'Повідомлення',
     placeholder: 'Напиши питання',
@@ -112,6 +130,7 @@ export const uk = {
       'Урок зупинено. Почни новий урок і натисни «Повторити», щоб надіслати повідомлення.',
   },
   errors: {
+    look: 'Не вдалося зберегти вигляд. Він діятиме, доки не закриєш застосунок.',
     /** For a code this version does not know, or no code at all. */
     unknown: 'Не вдалося виконати дію. Спробуй ще раз.',
     codes: {

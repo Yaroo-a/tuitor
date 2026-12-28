@@ -9,6 +9,7 @@ export const en: Messages = {
     close: 'Close',
   },
   theme: {
+    byClock: 'By the clock',
     label: 'Theme',
     modes: {
       system: 'System',
@@ -16,14 +17,29 @@ export const en: Messages = {
       dark: 'Dark',
     },
   },
+  look: {
+    backdrop: 'Backdrop',
+    backdrops: {
+      pet: 'As the pet likes',
+      meadow: 'Meadow',
+      forest: 'Forest',
+      mountains: 'Mountains',
+      coast: 'Coast',
+    },
+    eveningSky: 'Evening sky',
+    eveningSkyNote: (from: string) => `After ${from} the sky of the light theme gets warmer.`,
+    dismiss: 'OK',
+  },
   pet: {
+    seedling: 'Seedling',
     calf: 'Baby elephant',
+    teen: 'Young elephant',
+    guardian: 'Grown elephant',
   },
   shell: {
     path: 'Breadcrumb',
     home: 'Home',
     settings: 'Settings',
-    noSettings: 'There are no settings sections yet.',
     board: 'Lesson board',
     column: 'Pet and chat',
     chat: 'Chat',
@@ -43,10 +59,11 @@ export const en: Messages = {
     language: 'App language',
   },
   courses: {
+    first: 'Hi! Let’s start with your first course',
+    find: 'Find a course',
+    notFound: 'No course with this name.',
     title: 'My courses',
     list: 'Courses',
-    none: 'No courses yet.',
-    needed: 'You need a course to start a lesson',
   },
   lesson: {
     title: 'Lesson',
@@ -64,6 +81,7 @@ export const en: Messages = {
     verdictNotShown: 'Couldn’t show the result on the board.',
   },
   chat: {
+    unread: 'New messages',
     log: 'Chat messages',
     input: 'Message',
     placeholder: 'Ask a question',
@@ -101,6 +119,7 @@ export const en: Messages = {
       'The lesson has stopped. Start a new one and press “Try again” to send the message.',
   },
   errors: {
+    look: 'The look could not be saved. It lasts until you close the app.',
     unknown: 'That didn’t work. Try again.',
     codes: {
       untrusted_sender: 'The app refused the request. Restart the app.',

@@ -17,11 +17,30 @@ import { ThemeProvider, useTheme } from '../theme/use-theme';
 /** Languages of the board editor (Excalidraw). */
 const BOARD_LANGUAGES: Record<Language, string> = { uk: 'uk-UA', en: 'en' };
 
+/** Known to main only: the page cannot tell the text scale of the system from the screen scale. */
+function useSystemTextScale(api: TutorApi | undefined): number {
+  const [scale, setScale] = useState(1);
+  useEffect(() => {
+    let mounted = true;
+    const ask = async () => {
+      const answer = await api?.invoke('window:text-scale', {});
+      if (mounted && answer) setScale(answer.systemTextScale);
+    };
+    // Without an answer the scale stays 1.
+    ask().catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [api]);
+  return scale;
+}
+
 function Lesson({ api }: { api: TutorApi | undefined }) {
   const { resolved } = useTheme();
   const { t } = useLanguage();
   const boardLanguage = useSettledLanguage();
   const onBridgeReady = useBoardBridge(api);
+  const systemTextScale = useSystemTextScale(api);
   const [chatStore] = useState(() => new ChatStore(api));
   const [connectionStore] = useState(() => new ConnectionStore(api));
   const [lessonStore] = useState(
@@ -77,15 +96,14 @@ function Lesson({ api }: { api: TutorApi | undefined }) {
       connectionStore={connectionStore}
       onScreenChange={onScreenChange}
       lessonControls={<LessonToolbar store={lessonStore} />}
-      chat={(inactiveReason) => (
-        <ChatPanel api={api} store={chatStore} inactiveReason={inactiveReason} />
-      )}
+      chat={(slot) => <ChatPanel api={api} store={chatStore} {...slot} />}
       board={
         <Board
           onReady={onBoardReady}
           onCheck={onCheck}
           pending={lessonState.checkPending}
           theme={resolved}
+          textScale={systemTextScale}
           langCode={BOARD_LANGUAGES[boardLanguage]}
           labels={t.answer}
           verdictLabels={t.verdict}

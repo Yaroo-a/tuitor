@@ -1,27 +1,35 @@
-// The frame of every screen: header with the path on the left, a full-height right column with
-// the pet on its meadow and the chat under it. The lesson screen (the board) is always
-// mounted and laid out: other screens cover it, so the lesson, the chat and unsaved input
-// survive every transition, and no transition calls the model.
+// The frame of every screen: one landscape under the whole window, the header on its sky, the
+// pet and the chat on the right. The lesson screen (the board) is always mounted and laid out:
+// other screens stand in front of it, so the lesson, the chat and unsaved input survive every
+// transition, and no transition calls the model.
 import {
   useCallback,
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
 import type { ReactNode } from 'react';
+import type { ChatSlot } from '../chat/chat-panel';
 import { Button } from '../components/button';
+import { Card } from '../components/card';
 import { Icon } from '../icons/icon';
 import { useLanguage } from '../i18n/use-language';
 import { cn } from '../lib';
 import type { LessonStore } from '../lesson/lesson-store';
-import { Meadow } from '../pixel/art';
+import { Landscape, PetStill } from '../pixel/art';
+import { placeOf } from '../pixel/palettes';
+import { usePixelRatio } from '../pixel/pixel-scale';
+import { plantsForCourses } from '../pixel/plants';
+import { useTheme } from '../theme/use-theme';
 import type { ConnectionStore } from './connection-store';
-import { Breadcrumb, Header, type Crumb } from './header';
+import { BackLink, Header, Path } from './header';
+import { NARROW_WIDTH, PET_SINK, seedlingPlace, shellLayout, useWindowSize } from './layout';
 import { APP_TITLE, type Screen } from './screen';
-import { CourseScreen, HomeScreen, SettingsScreen } from './screens';
+import { CourseScreen, FirstScreen, HomeScreen, SettingsScreen } from './screens';
 import { CHROME_ATTRIBUTE, useBoardKeys } from './use-board-keys';
 import { useChatOpen } from './use-chat-open';
 
@@ -29,11 +37,11 @@ export interface AppShellProps {
   lessonStore: LessonStore;
   connectionStore: ConnectionStore;
   board: ReactNode;
-  /** `inactiveReason` is set while there is no lesson a message could go to. */
-  chat: (inactiveReason: string | undefined) => ReactNode;
+  /** The chat, told where it stands and whether a message has somewhere to go. */
+  chat: (slot: ChatSlot) => ReactNode;
   /** Temporary lesson controls, shown in the header of the lesson screen. */
   lessonControls?: ReactNode;
-  /** Experience scale and course trail (M3); hidden while there is nothing to show. */
+  /** Level of the pet (UI-23) and course trail (M3); hidden while there is nothing to show. */
   progress?: ReactNode;
   trail?: ReactNode;
   /** Told which screen is shown, e.g. to switch lesson hotkeys off elsewhere. */
@@ -42,6 +50,8 @@ export interface AppShellProps {
 
 /** Growth is not counted yet: PET-02 and the mastery model (M3) replace this. */
 const PET_STAGE = 'calf';
+/** Width of the folded column. */
+const STRIP_WIDTH = 112;
 
 export function AppShell({
   lessonStore,
@@ -54,32 +64,56 @@ export function AppShell({
   onScreenChange,
 }: AppShellProps) {
   const { t } = useLanguage();
+  const { backdrop, mood, reducedMotion } = useTheme();
   const lesson = useSyncExternalStore(lessonStore.subscribe, lessonStore.getState);
   const connection = useSyncExternalStore(connectionStore.subscribe, connectionStore.getState);
   // The app opens on the board: the home screen has no content of its own before UI-04.
   const [screen, setScreen] = useState<Screen>({ name: 'lesson' });
-  // Folding the column hides the control that had the focus: it moves to the paired one.
+  const { width, height } = useWindowSize();
+  const ratio = usePixelRatio();
+  const narrow = width < NARROW_WIDTH;
+  // Folding hides the control that had the focus: it moves to the one that unfolds.
   const column = useRef<HTMLElement>(null);
-  const hideButton = useRef<HTMLButtonElement>(null);
-  const showButton = useRef<HTMLButtonElement>(null);
+  const toggleButton = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
   const rememberFocus = useCallback(() => {
-    refocus.current = column.current?.contains(document.activeElement) ?? false;
-  }, []);
-  const { open, toggle } = useChatOpen(screen.name !== 'settings', rememberFocus);
+    const focused = document.activeElement;
+    // In a narrow window the layer hides itself or what is under it; the composer stays.
+    refocus.current = narrow
+      ? Boolean(focused?.closest('[data-conversation], main'))
+      : (column.current?.contains(focused) ?? false);
+  }, [narrow]);
+  const { open, setOpen } = useChatOpen(narrow, screen.name !== 'settings', rememberFocus);
   useLayoutEffect(() => {
     if (!refocus.current) return;
     refocus.current = false;
-    (open ? hideButton : showButton).current?.focus();
+    toggleButton.current?.focus();
   }, [open]);
+  // Another layout can hide or remove what had the focus. The resize is heard before React.
+  const focusedBefore = useRef<Element | null>(null);
+  useEffect(() => {
+    const remember = () => {
+      focusedBefore.current = document.activeElement;
+    };
+    window.addEventListener('resize', remember, true);
+    return () => window.removeEventListener('resize', remember, true);
+  }, []);
+  useLayoutEffect(() => {
+    const element = focusedBefore.current;
+    if (!element || element === document.body) return;
+    if (!element.isConnected || element.closest('[inert]')) toggleButton.current?.focus();
+  }, [narrow]);
   const chatId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const lessonLayer = useRef<HTMLDivElement>(null);
   const shown = useRef(screen);
   const onLesson = screen.name === 'lesson';
   const inSettings = screen.name === 'settings';
+  const first = screen.name === 'home' && lesson.coursesLoaded && lesson.courses.length === 0;
 
-  useBoardKeys(onLesson);
+  /** The conversation of a narrow window stands over the board and the screens. */
+  const covered = narrow && open;
+  useBoardKeys(onLesson && !covered);
 
   useEffect(() => onScreenChange?.(screen.name), [screen.name, onScreenChange]);
 
@@ -91,27 +125,38 @@ export function AppShell({
     else heading.current?.focus();
   }, [screen]);
 
-  const goHome = useCallback(() => setScreen({ name: 'home' }), []);
-  const goSettings = useCallback(() => setScreen({ name: 'settings' }), []);
-  const goCourse = (courseId: string) => setScreen({ name: 'course', courseId });
-  const openBoard = () => setScreen({ name: 'lesson' });
+  const go = (next: Screen) => {
+    // The layer would hide what was asked for.
+    if (covered) setOpen(false);
+    setScreen(next);
+  };
+  const goHome = () => go({ name: 'home' });
+  const goSettings = () => go({ name: 'settings' });
+  const goCourse = (courseId: string) => go({ name: 'course', courseId });
+  const openBoard = () => go({ name: 'lesson' });
   const startLesson = (courseId: string) => {
     lessonStore.selectCourse(courseId);
     openBoard();
     void lessonStore.start();
   };
   const actions = { lesson, onStart: startLesson, onOpenBoard: openBoard };
+  const plants = useMemo(
+    () => plantsForCourses(lesson.courses.map((course) => course.id)),
+    [lesson.courses],
+  );
 
   const courseId = screen.name === 'course' ? screen.courseId : lesson.selectedCourseId;
   const course = lesson.courses.find((c) => c.id === courseId);
-  const crumbs: Crumb[] = [
-    { label: APP_TITLE, onSelect: screen.name === 'home' ? undefined : goHome },
-  ];
-  if (screen.name === 'course' && course) crumbs.push({ label: course.title });
-  if (onLesson) {
-    if (course) crumbs.push({ label: course.title, onSelect: () => goCourse(course.id) });
-    crumbs.push({ label: t.lesson.title, keep: true });
-  }
+
+  const folded = !narrow && !open;
+  const layout = shellLayout({
+    ...{ width, height, ratio },
+    kind: first ? 'first' : screen.name,
+    folded: folded ? STRIP_WIDTH : null,
+  });
+  const { head, petPixel, horizon, scene } = layout;
+  const heroHeight = horizon - head;
+  const seedling = seedlingPlace({ width, height, ratio }, layout);
 
   const otherCourse = screen.name === 'course' && screen.courseId !== lesson.selectedCourseId;
   const chatInactive =
@@ -120,21 +165,104 @@ export function AppShell({
       : otherCourse
         ? t.shell.chatOtherCourse
         : undefined;
+  const toggleLabel = open ? t.shell.hideChat : t.shell.showChat;
+  const slot: ChatSlot = {
+    inactiveReason: chatInactive,
+    beside: layout.pet === 'strip' && !folded && <PetStill stage={PET_STAGE} px={petPixel} />,
+    over: narrow ? { open, setOpen, toggleRef: toggleButton } : undefined,
+  };
 
   return (
-    <div className="relative h-full bg-bg text-fg" data-testid="app-shell">
-      <div className={cn('flex h-full', inSettings && 'invisible')} inert={inSettings}>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <Header
-            progress={progress}
-            trail={trail}
-            controls={onLesson ? lessonControls : undefined}
-            connection={connection}
-            onSettings={goSettings}
+    <div className="relative h-full overflow-hidden bg-bg text-fg" data-testid="app-shell">
+      <Landscape
+        scene={scene}
+        place={placeOf(backdrop)}
+        mood={mood}
+        moving={!onLesson && !reducedMotion}
+      />
+      {/* Under the text and the button of the first run, so it never takes their clicks. */}
+      {first && (
+        <PetStill
+          stage="seedling"
+          px={seedling.px}
+          className="absolute"
+          style={{ left: seedling.left, top: seedling.top }}
+        />
+      )}
+      <div
+        className={cn('relative flex h-full flex-col', inSettings && 'invisible')}
+        data-testid="workspace"
+        inert={inSettings}
+      >
+        <Header
+          height={head}
+          trail={trail}
+          controls={
+            <>
+              {onLesson && lessonControls}
+              {!narrow && !first && (
+                <Button
+                  ref={toggleButton}
+                  variant="ghost"
+                  size="icon"
+                  aria-label={toggleLabel}
+                  aria-expanded={open}
+                  aria-controls={chatId}
+                  title={`${toggleLabel} (Ctrl+\\)`}
+                  onClick={() => setOpen(!open)}
+                  className="text-scene hover:bg-glass hover:text-scene"
+                >
+                  <Icon name={open ? 'panel-right-close' : 'panel-right-open'} size="lg" />
+                </Button>
+              )}
+            </>
+          }
+          connection={connection}
+          onSettings={goSettings}
+        >
+          <Path>
+            {screen.name === 'home' && (
+              <p className="truncate font-brand text-brand" aria-current="page">
+                {APP_TITLE}
+              </p>
+            )}
+            {screen.name === 'course' && <BackLink label={t.courses.title} onSelect={goHome} />}
+            {onLesson && (
+              <>
+                {course ? (
+                  <BackLink label={course.title} onSelect={() => goCourse(course.id)} />
+                ) : (
+                  <BackLink label={t.courses.title} onSelect={goHome} />
+                )}
+                <span
+                  aria-current="page"
+                  className="shrink-0 border-l border-scene-muted pl-pad-x font-title"
+                >
+                  {t.lesson.title}
+                </span>
+              </>
+            )}
+          </Path>
+        </Header>
+        <div
+          data-testid="stage"
+          className={cn(
+            'relative min-h-0 flex-1',
+            // The board and the conversation share the first row, the composer is under them.
+            narrow ? 'grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto]' : 'flex',
+          )}
+          // What the layer covers is inert, so a press beside the layer lands here and closes it.
+          onPointerDown={(event) => {
+            if (covered && event.target === event.currentTarget) setOpen(false);
+          }}
+        >
+          <main
+            inert={covered}
+            className={cn(
+              'relative min-h-0 min-w-0',
+              narrow ? 'col-start-1 row-start-1' : 'flex-1',
+            )}
           >
-            <Breadcrumb crumbs={crumbs} />
-          </Header>
-          <main className="relative min-h-0 flex-1">
             <div
               ref={lessonLayer}
               tabIndex={-1}
@@ -143,8 +271,10 @@ export function AppShell({
               data-testid="board-area"
               inert={!onLesson}
               className={cn(
-                'isolate h-full overflow-hidden rounded-tr-card bg-board focus-ring',
-                !onLesson && 'invisible',
+                'isolate h-full overflow-hidden bg-board focus-ring',
+                !narrow && 'rounded-tr-card',
+                // Some controls of the editor set their own visibility.
+                !onLesson && 'invisible opacity-0',
               )}
             >
               {board}
@@ -152,12 +282,14 @@ export function AppShell({
             {(screen.name === 'home' || screen.name === 'course') && (
               <div
                 data-testid={`${screen.name}-screen`}
-                className="absolute inset-0 overflow-y-auto bg-bg px-page pt-pad-x pb-page"
+                className="absolute inset-0 overflow-y-auto"
               >
                 {screen.name === 'course' && course ? (
                   <CourseScreen
                     headingRef={heading}
                     course={course}
+                    plant={plants.get(course.id)!}
+                    heroHeight={heroHeight}
                     {...actions}
                     onOpenBoard={() => {
                       // Ignored while a lesson runs: its course stays selected.
@@ -165,77 +297,85 @@ export function AppShell({
                       openBoard();
                     }}
                   />
+                ) : first ? (
+                  <FirstScreen headingRef={heading} onOpenBoard={openBoard} />
                 ) : (
-                  <HomeScreen headingRef={heading} onCourse={goCourse} {...actions} />
+                  <HomeScreen
+                    headingRef={heading}
+                    plants={plants}
+                    heroHeight={heroHeight}
+                    onCourse={goCourse}
+                    {...actions}
+                  />
                 )}
               </div>
             )}
           </main>
-        </div>
-        <aside
-          ref={column}
-          {...{ [CHROME_ATTRIBUTE]: '' }}
-          aria-label={t.shell.column}
-          className="flex min-h-0 shrink-0 flex-col transition-[flex-basis]"
-          style={{ flexBasis: open ? 'var(--tt-chat-width)' : 'var(--tt-strip-w)', minWidth: 0 }}
-        >
-          {!open && (
-            <>
-              <Meadow pet={PET_STAGE} size="strip" />
+          <aside
+            ref={column}
+            {...{ [CHROME_ATTRIBUTE]: '' }}
+            aria-label={t.shell.column}
+            hidden={first}
+            className={cn(
+              'relative min-h-0 shrink-0 flex-col',
+              !first && (narrow ? 'contents' : 'flex'),
+            )}
+            style={narrow ? undefined : { width: folded ? STRIP_WIDTH : layout.side }}
+          >
+            {layout.pet === 'scene' && (
+              <div
+                data-testid="pet-slot"
+                className="relative flex-none"
+                style={{ height: heroHeight }}
+              >
+                <PetStill
+                  stage={PET_STAGE}
+                  px={petPixel}
+                  className={cn('absolute', folded ? 'left-0' : 'left-pad-xs')}
+                  style={{ bottom: -PET_SINK * petPixel }}
+                />
+                {progress !== undefined && !folded && (
+                  <div data-testid="progress-slot" className="absolute right-pad-x bottom-pad">
+                    {progress}
+                  </div>
+                )}
+              </div>
+            )}
+            {folded && (
               <Button
-                ref={showButton}
-                variant="ghost"
-                size="icon"
-                aria-label={t.shell.showChat}
+                variant="subtle"
                 aria-expanded={false}
                 aria-controls={chatId}
                 title={`${t.shell.showChat} (Ctrl+\\)`}
-                onClick={toggle}
-                className="mt-gap self-center"
+                onClick={() => setOpen(true)}
+                className="mx-pad-x mt-section h-auto flex-col gap-pad-xs py-pad text-small"
               >
-                <Icon name="panel-right-open" size="lg" />
+                <Icon name="message-square" />
+                {t.shell.chat}
               </Button>
-            </>
-          )}
-          <div
-            id={chatId}
-            data-testid="chat-area"
-            data-open={open}
-            inert={!open}
-            className={cn('flex min-h-0 flex-col overflow-hidden', open ? 'flex-1' : 'h-0 w-0')}
-          >
-            <Meadow pet={PET_STAGE}>
-              <Button
-                ref={hideButton}
-                variant="ghost"
-                size="icon"
-                aria-label={t.shell.hideChat}
-                aria-expanded={true}
-                aria-controls={chatId}
-                title={`${t.shell.hideChat} (Ctrl+\\)`}
-                onClick={toggle}
-                className="absolute top-pad right-pad text-fg"
-              >
-                <Icon name="panel-right-close" size="lg" />
-              </Button>
-            </Meadow>
-            <section aria-label={t.shell.chat} className="min-h-0 flex-1">
-              {chat(chatInactive)}
+            )}
+            <section
+              id={chatId}
+              aria-label={t.shell.chat}
+              data-testid="chat-area"
+              data-open={open}
+              inert={folded}
+              className={chatBox(narrow, folded)}
+            >
+              {chat(slot)}
             </section>
-          </div>
-        </aside>
+          </aside>
+        </div>
       </div>
+      <SaveLookNotice />
       {inSettings && (
-        <div className="absolute inset-0 flex flex-col bg-bg" data-testid="settings-screen">
-          <Header connection={connection} onSettings={goSettings}>
-            <Button variant="ghost" onClick={goHome} className="-ml-pad-x-lg">
-              <Icon name="arrow-left" />
-              {t.shell.home}
-            </Button>
+        <div className="absolute inset-0 flex flex-col" data-testid="settings-screen">
+          <Header height={head} connection={connection} onSettings={goSettings}>
+            <BackLink label={t.shell.home} onSelect={goHome} />
             <h1
               ref={heading}
               tabIndex={-1}
-              className="min-w-0 flex-1 truncate rounded-tt-sm font-title text-heading focus-ring"
+              className="ml-pad min-w-0 flex-1 truncate rounded-tt-sm font-title text-heading focus-ring"
             >
               {t.shell.settings}
             </h1>
@@ -247,4 +387,32 @@ export function AppShell({
       )}
     </div>
   );
+}
+
+/** The look is chosen in the header and in the settings, so its refusal is shown over both. */
+function SaveLookNotice() {
+  const { t } = useLanguage();
+  const { saveFailed, retrySave, dismissSaveFailed } = useTheme();
+  if (!saveFailed) return null;
+  return (
+    <Card
+      role="alert"
+      tone="warn"
+      className="absolute inset-x-0 top-over-header z-20 mx-auto w-fit max-w-dialog flex-row items-center text-small shadow-float"
+    >
+      <span className="min-w-0 flex-1">{t.errors.look}</span>
+      <Button size="sm" onClick={retrySave}>
+        {t.chat.retry}
+      </Button>
+      <Button size="sm" variant="ghost" onClick={dismissSaveFailed}>
+        {t.look.dismiss}
+      </Button>
+    </Card>
+  );
+}
+
+/** The folded chat keeps its place in the tree, without a size. */
+function chatBox(narrow: boolean, folded: boolean): string {
+  if (narrow) return 'contents';
+  return cn('min-h-0 min-w-0 overflow-hidden', folded ? 'h-0 w-0' : 'flex-1');
 }

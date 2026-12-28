@@ -1,7 +1,6 @@
 // The colours as they are in the real CSS files: WCAG contrast of every text pair of the app.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { PLANT_COLORS, PLANT_NAMES, plantRuns } from './pixel/plants';
 
 const read = (file: string) =>
   readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -45,10 +44,9 @@ const TEXT: [string, string[]][] = [
       'board',
       'island',
       'island-hover',
-      'sky',
     ],
   ],
-  ['fg-muted', ['bg', 'surface', 'sunken', 'board', 'island', 'island-hover', 'sky']],
+  ['fg-muted', ['bg', 'surface', 'sunken', 'board', 'island', 'island-hover']],
   ['accent', ['bg', 'surface']],
   ['accent-fg', ['accent', 'accent-hover']],
   ['leaf-fg', ['leaf']],
@@ -57,9 +55,6 @@ const TEXT: [string, string[]][] = [
   ['no', ['bg', 'surface', 'no-soft']],
   ['warn', ['bg', 'surface', 'sunken', 'warn-soft']],
   ['danger', ['bg', 'surface', 'sunken', 'island']],
-  ['hero-fg', ['hero']],
-  ['hero-muted', ['hero']],
-  ['hero-btn-fg', ['hero-btn']],
 ];
 
 describe.each(Object.entries(THEMES))('%s theme', (_, theme) => {
@@ -76,10 +71,6 @@ describe.each(Object.entries(THEMES))('%s theme', (_, theme) => {
       expect(contrast(theme['ring']!, theme[surface]!)).toBeGreaterThanOrEqual(3);
     },
   );
-
-  it('the focus ring on hero: 3:1', () => {
-    expect(contrast(theme['ring-on-hero']!, theme['hero']!)).toBeGreaterThanOrEqual(3);
-  });
 
   it.each(['surface', 'bg', 'sunken'])('the field border on %s: 3:1', (surface) => {
     expect(contrast(theme['line-field']!, theme[surface]!)).toBeGreaterThanOrEqual(3);
@@ -99,9 +90,9 @@ it('every --tt- variable in use is defined', () => {
   for (const name of used) expect(tokens, name).toContain(`${name}:`);
 });
 
-it('hero scope swaps the focus ring token and field shadows use the field border token', () => {
+it('text on the landscape swaps the focus ring token and field shadows use the field border token', () => {
   const styles = read('./styles.css');
-  expect(styles).toMatch(/\.bg-hero\s*\{[^}]*--tt-ring:\s*var\(--tt-ring-on-hero\)/);
+  expect(styles).toMatch(/\.tt-on-scene\s*\{[^}]*--tt-ring:\s*var\(--tt-on-scene\)/);
   expect(styles).toMatch(/--shadow-field:\s*inset 0 0 0 1px var\(--tt-line-field\)/);
 });
 
@@ -113,16 +104,4 @@ it('the font is bundled with its licence and has a name no system font has', () 
   expect(font.subarray(0, 4).toString('hex')).toBe('00010000');
   expect(read('./tokens.css')).toContain("--tt-font-sans: 'Tutor Manrope'");
   expect(read('./assets/fonts/OFL.txt')).toMatch(/Manrope Project Authors[\s\S]*Version 1\.1/);
-});
-
-it('plants use only known colours and stay inside their map', () => {
-  for (const name of PLANT_NAMES) {
-    const runs = plantRuns(name);
-    expect(runs.length).toBeGreaterThan(20);
-    for (const run of runs) {
-      expect(PLANT_COLORS[run.color], `${name} ${run.color}`).toBeDefined();
-      expect(run.x + run.width).toBeLessThanOrEqual(16);
-      expect(run.y).toBeLessThan(16);
-    }
-  }
 });

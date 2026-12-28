@@ -28,6 +28,15 @@ import {
   UpdateElementResult,
 } from './board.js';
 import {
+  LessonBoardFlushedRequest,
+  LessonBoardFlushedResponse,
+  LessonBoardFlushPayload,
+  LessonBoardLoadRequest,
+  LessonBoardLoadResponse,
+  LessonBoardSaveRequest,
+  LessonBoardSaveResponse,
+} from './board-save.js';
+import {
   ChatCancelResponse,
   ChatConversationRequest,
   ChatEventPayload,
@@ -72,6 +81,7 @@ import { LessonViewState } from './lesson-view.js';
 import { CourseId } from './mcp.js';
 import { AgentSessionEvent, PromptResult, StopReason } from './provider.js';
 import { ToolsStatusRequest, ToolsStatusResponse } from './tools.js';
+import { WindowTextScaleRequest, WindowTextScaleResponse } from './window.js';
 
 // ---------------------------------------------------------------------------
 // Limits and shared atoms
@@ -469,6 +479,32 @@ export const ipcChannels = {
     request: LessonOpenRequest,
     response: LessonOpenResponse,
   },
+  'lesson:board-save': {
+    kind: 'invoke',
+    description:
+      'Write the board of a lesson. Saves of one lesson are written in the order they were sent, so an older one never replaces a newer one.',
+    request: LessonBoardSaveRequest,
+    response: LessonBoardSaveResponse,
+  },
+  'lesson:board-load': {
+    kind: 'invoke',
+    description: 'Read the saved board of a lesson or its previous copy; never file paths.',
+    request: LessonBoardLoadRequest,
+    response: LessonBoardLoadResponse,
+  },
+  'lesson:board-flush': {
+    kind: 'push',
+    description:
+      'The window is closing: save the board if it has unsaved changes, then always answer with lesson:board-flushed.',
+    request: LessonBoardFlushPayload,
+    response: null,
+  },
+  'lesson:board-flushed': {
+    kind: 'invoke',
+    description: 'The answer to lesson:board-flush, sent after the save has settled.',
+    request: LessonBoardFlushedRequest,
+    response: LessonBoardFlushedResponse,
+  },
   'lesson:state': {
     kind: 'push',
     description:
@@ -567,6 +603,13 @@ export const ipcChannels = {
       'Check yt-dlp, LibreOffice and the agent CLIs on this computer. Local only: no network, no model, agent CLIs are not started; no file system paths.',
     request: ToolsStatusRequest,
     response: ToolsStatusResponse,
+  },
+  'window:text-scale': {
+    kind: 'invoke',
+    description:
+      'How much the text size of the system enlarges the page; the page cannot tell it from the screen scale.',
+    request: WindowTextScaleRequest,
+    response: WindowTextScaleResponse,
   },
 } as const satisfies Record<string, IpcChannelDefinition>;
 

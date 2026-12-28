@@ -9,9 +9,9 @@
  */
 :root {
   color-scheme: light;
-  --tt-bg: #ecf0e3;
+  --tt-bg: #e9f0da;
   --tt-surface: #fbfcf7;
-  --tt-sunken: #e0e7d3;
+  --tt-sunken: #dce6ca;
   --tt-line: #d0dac1;
   --tt-line-field: #718073;
   --tt-fg: #1b2a28;
@@ -22,7 +22,6 @@
   --tt-leaf: #cfe2ae;
   --tt-leaf-fg: #24413f;
   --tt-ring: #2f6f9f;
-  --tt-ring-on-hero: #8fc1e8;
   --tt-student: #2b568f;
   --tt-student-soft: #dce6f0;
   --tt-ok: #33692f;
@@ -34,35 +33,24 @@
   --tt-warn-soft: #f4e7c6;
   /* only for what cannot be undone and for field errors */
   --tt-danger: #a03a28;
-  --tt-hero: #2d5047;
-  --tt-hero-fg: #f8faea;
-  --tt-hero-muted: #c3d3bf;
-  --tt-hero-btn: #d3e7a8;
-  --tt-hero-btn-fg: #1b2a28;
   /* the sheet and the floating panels of the board */
   --tt-board: #ffffff;
   --tt-island: #ffffff;
   --tt-island-hover: #eef2e6;
-  /* pixel meadow */
-  --tt-sky: #e0e9d2;
-  --tt-far: #d2e0be;
-  --tt-near: #bed2a3;
-  --tt-bush: #a9c48b;
-  --tt-ground: #8eb482;
-  --tt-edge: #5f8d68;
-  --tt-soil: #a07c63;
-  --tt-star: transparent;
-  --tt-cloud: #f1f5e8;
-  --tt-plant-outline: #24413f;
+  /* text and panels straight on the landscape: pixel/palettes.test.ts checks them on all of it */
+  --tt-on-scene: #1b2a28;
+  --tt-on-scene-muted: #1f322c;
+  --tt-glass: rgb(251 252 247 / 0.78);
+  --tt-shadow-sheet: 0 1px 2px rgb(27 42 40 / 0.08), 0 6px 18px rgb(27 42 40 / 0.08);
   --tt-shadow-float: 0 1px 2px rgb(27 42 40 / 0.1), 0 8px 24px rgb(27 42 40 / 0.12);
   --tt-scrim: rgb(27 42 40 / 0.46);
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --tt-bg: #1a2321;
+  --tt-bg: #16211e;
   --tt-surface: #222d2a;
-  --tt-sunken: #141c1a;
+  --tt-sunken: #101816;
   --tt-line: #34433e;
   --tt-line-field: #718077;
   --tt-fg: #e7ecdd;
@@ -73,7 +61,6 @@
   --tt-leaf: #3a5240;
   --tt-leaf-fg: #e3eebd;
   --tt-ring: #8fc1e8;
-  --tt-ring-on-hero: #8fc1e8;
   --tt-student: #a5c6ec;
   --tt-student-soft: #273a50;
   --tt-ok: #b4d68c;
@@ -83,24 +70,13 @@
   --tt-warn: #e9c46f;
   --tt-warn-soft: #41371f;
   --tt-danger: #f0a090;
-  --tt-hero: #2b473f;
-  --tt-hero-fg: #f1f5e1;
-  --tt-hero-muted: #b4c6b4;
-  --tt-hero-btn: #aaca82;
-  --tt-hero-btn-fg: #16221f;
   --tt-board: #121615;
   --tt-island: #222d2a;
   --tt-island-hover: #2f3d38;
-  --tt-sky: #17211f;
-  --tt-far: #1e2c29;
-  --tt-near: #273a33;
-  --tt-bush: #30493d;
-  --tt-ground: #456e5c;
-  --tt-edge: #6e9a76;
-  --tt-soil: #6a5642;
-  --tt-star: #7f9488;
-  --tt-cloud: transparent;
-  --tt-plant-outline: #4a7358;
+  --tt-on-scene: #f1f5e1;
+  --tt-on-scene-muted: #c9d6cc;
+  --tt-glass: rgb(24 38 38 / 0.72);
+  --tt-shadow-sheet: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 18px rgb(0 0 0 / 0.22);
   --tt-shadow-float: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.45);
   --tt-scrim: rgb(8 12 11 / 0.66);
 }

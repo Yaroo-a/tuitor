@@ -16,7 +16,6 @@
   --tt-page: 2rem;
   --tt-section: 1.75rem;
   --tt-card-pad: 1rem;
-  --tt-hero-pad: 1.625rem;
   --tt-chat-pad: 1.25rem;
 
   /* controls */
@@ -33,25 +32,48 @@
   --tt-cell-gap: 0.1875rem;
 
   /* layout */
-  --tt-header-h: 3.5rem;
-  --tt-chat-width: clamp(340px, 27.5vw, 440px);
-  --tt-strip-w: 112px;
+  /* the conversation over the board of a narrow window */
+  --tt-over-h: 60vh;
+  /* a notice under the header */
+  --tt-notice-top: 3.75rem;
+  /* one line of the composer, the longest it grows to, the space around it */
+  --tt-composer-line: 1.375rem;
+  --tt-composer-max-h: min(8.25rem, 30vh);
+  --tt-composer-gap: 0.4375rem;
   --tt-crumbs-min-w: 16rem;
   --tt-select-max-w: 9rem;
   --tt-menu-w: 15rem;
   --tt-dialog-w: 40rem;
   --tt-bubble-max-w: 86%;
+  --tt-bubble-tutor-max-w: 92%;
+  --tt-settings-w: 47.5rem;
+  --tt-hero-max-w: 56%;
+  --tt-hero-top: 1.25rem;
+  --tt-search-w: 12.5rem;
+
+  /* course cards; from nine courses on, rows */
+  --tt-tiles-min-h: 11rem;
+  --tt-tile-min-w: 13.25rem;
+  --tt-tile-wide-w: 16.25rem;
+  --tt-tile-few-w: 56.25rem;
+  --tt-tile-art-h: 7.5rem;
+  --tt-row-min-w: 18.5rem;
+  --tt-row-h: 4.5rem;
+  --tt-preview-h: 4rem;
 
   /* shape */
   --tt-radius-sm: 0.5rem;
   --tt-radius: 0.625rem;
   --tt-radius-lg: 0.875rem;
-  --tt-radius-card: 1rem;
+  --tt-radius-tail: 0.3125rem;
+  --tt-radius-card: 1.125rem;
   --tt-radius-dialog: 1.25rem;
 
   /* type: size / line height */
   --tt-font-sans: 'Tutor Manrope', Inter, 'Noto Sans', system-ui, sans-serif;
   --tt-font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'DejaVu Sans Mono', monospace;
+  --tt-text-hero: 2.125rem;
+  --tt-text-hero-line: 2.5rem;
   --tt-text-title: 1.75rem;
   --tt-text-title-line: 2.125rem;
   --tt-text-heading: 1.125rem;
@@ -73,19 +95,28 @@
   --tt-duration: 140ms;
 }
 
-/* Compact window: narrower than 1280 or lower than 780. pixel-scale.ts has the same condition. */
+/* Compact window: narrower than 1280 or lower than 780. shell/layout.ts has the same condition. */
 @media (width < 1280px) or (height < 780px) {
   :root {
     --tt-page: 1.25rem;
     --tt-section: 1rem;
     --tt-card-pad: 0.875rem;
-    --tt-hero-pad: 1.25rem;
     --tt-chat-pad: 1rem;
-    --tt-header-h: 3.25rem;
+    --tt-hero-top: 0.375rem;
+    --tt-tile-min-w: 12.5rem;
+    --tt-row-min-w: 16.875rem;
+    --tt-text-hero: 1.6875rem;
+    --tt-text-hero-line: 2rem;
     --tt-text-title: 1.5rem;
     --tt-text-title-line: 1.8125rem;
     --tt-text-chat: 0.875rem;
     --tt-text-chat-line: 1.3125rem;
+  }
+}
+
+@media (width < 1280px) or (height < 860px) {
+  :root {
+    --tt-tile-art-h: 5.25rem;
   }
 }
 

@@ -39,6 +39,10 @@ describe('ipcChannels registry', () => {
       'lesson:hint',
       'lesson:list',
       'lesson:open',
+      'lesson:board-save',
+      'lesson:board-load',
+      'lesson:board-flush',
+      'lesson:board-flushed',
       'lesson:state',
       'lesson:verdict',
       'course:list',
@@ -55,6 +59,7 @@ describe('ipcChannels registry', () => {
       'material:list',
       'material:update',
       'tools:status',
+      'window:text-scale',
     ]);
     for (const name of IPC_CHANNEL_NAMES) {
       const def = ipcChannels[name];

@@ -18,6 +18,8 @@
 
 /* Tailwind utilities are mapped to tokens here; components use only these names. */
 @theme inline {
+  /* `NARROW_WIDTH` of layout.ts */
+  --breakpoint-wide: 700px;
   --color-bg: var(--tt-bg);
   --color-surface: var(--tt-surface);
   --color-sunken: var(--tt-sunken);
@@ -39,17 +41,16 @@
   --color-warn: var(--tt-warn);
   --color-warn-soft: var(--tt-warn-soft);
   --color-danger: var(--tt-danger);
-  --color-hero: var(--tt-hero);
-  --color-hero-fg: var(--tt-hero-fg);
-  --color-hero-muted: var(--tt-hero-muted);
-  --color-hero-btn: var(--tt-hero-btn);
-  --color-hero-btn-fg: var(--tt-hero-btn-fg);
   --color-board: var(--tt-board);
   --color-scrim: var(--tt-scrim);
+  --color-scene: var(--tt-on-scene);
+  --color-scene-muted: var(--tt-on-scene-muted);
+  --color-glass: var(--tt-glass);
 
   --radius-tt-sm: var(--tt-radius-sm);
   --radius-tt: var(--tt-radius);
   --radius-tt-lg: var(--tt-radius-lg);
+  --radius-tail: var(--tt-radius-tail);
   --radius-card: var(--tt-radius-card);
   --radius-dialog: var(--tt-radius-dialog);
 
@@ -57,7 +58,7 @@
   --shadow-outline: inset 0 0 0 1px var(--tt-line);
   --shadow-field: inset 0 0 0 1px var(--tt-line-field);
   --shadow-invalid: inset 0 0 0 1.5px var(--tt-danger);
-  --shadow-hero: inset 0 0 0 1px color-mix(in srgb, var(--tt-hero-fg) 35%, transparent);
+  --shadow-sheet: var(--tt-shadow-sheet);
 
   --spacing-pad-xs: var(--tt-pad-xs);
   --spacing-gap: var(--tt-gap);
@@ -67,7 +68,6 @@
   --spacing-page: var(--tt-page);
   --spacing-section: var(--tt-section);
   --spacing-card: var(--tt-card-pad);
-  --spacing-hero: var(--tt-hero-pad);
   --spacing-chat: var(--tt-chat-pad);
   --spacing-control: var(--tt-control-h);
   --spacing-control-sm: var(--tt-control-h-sm);
@@ -79,15 +79,30 @@
   --spacing-dot: var(--tt-dot);
   --spacing-cell: var(--tt-cell);
   --spacing-cell-gap: var(--tt-cell-gap);
-  --spacing-header: var(--tt-header-h);
   --spacing-crumbs: var(--tt-crumbs-min-w);
   --spacing-select: var(--tt-select-max-w);
   --spacing-menu: var(--tt-menu-w);
   --spacing-dialog: var(--tt-dialog-w);
   --spacing-bubble: var(--tt-bubble-max-w);
+  --spacing-bubble-tutor: var(--tt-bubble-tutor-max-w);
+  --spacing-composer: var(--tt-composer-max-h);
+  --spacing-composer-gap: var(--tt-composer-gap);
+  --spacing-over-header: var(--tt-notice-top);
+  --spacing-over: var(--tt-over-h);
+  --spacing-pane: var(--tt-settings-w);
+  --spacing-hero-top: var(--tt-hero-top);
+  --spacing-hero: var(--tt-hero-max-w);
+  --spacing-search: var(--tt-search-w);
+  --spacing-tiles: var(--tt-tiles-min-h);
+  --spacing-few: var(--tt-tile-few-w);
+  --spacing-tile-art: var(--tt-tile-art-h);
+  --spacing-row: var(--tt-row-h);
+  --spacing-preview: var(--tt-preview-h);
 
   --font-sans: var(--tt-font-sans);
   --font-mono: var(--tt-font-mono);
+  --text-hero: var(--tt-text-hero);
+  --text-hero--line-height: var(--tt-text-hero-line);
   --text-title: var(--tt-text-title);
   --text-title--line-height: var(--tt-text-title-line);
   --text-heading: var(--tt-text-heading);
@@ -100,6 +115,7 @@
   --text-body--line-height: var(--tt-text-body-line);
   --text-small: var(--tt-text-small);
   --text-small--line-height: var(--tt-text-small-line);
+  --leading-composer: var(--tt-composer-line);
   --font-weight-body: var(--tt-weight-body);
   --font-weight-control: var(--tt-weight-control);
   --font-weight-title: var(--tt-weight-title);
@@ -136,9 +152,44 @@
 }
 
 @layer components {
-  /* On the dark hero block the page ring is too dim; swap it for the whole scope. */
-  .bg-hero {
-    --tt-ring: var(--tt-ring-on-hero);
+  /* Straight on the landscape the blue ring is too dim on the green hills. */
+  .tt-on-scene {
+    --tt-ring: var(--tt-on-scene);
+    color: var(--tt-on-scene);
+  }
+  /* The conversation fades out under the pet, the courses at both ends. */
+  .tt-fade-top {
+    mask: linear-gradient(transparent, #000 1.25rem);
+  }
+  .tt-fade-ends {
+    mask: linear-gradient(transparent, #000 0.625rem, #000 calc(100% - 1.5rem), transparent);
+  }
+  .tt-tiles {
+    display: grid;
+    gap: var(--tt-pad-x-lg);
+    grid-template-columns: repeat(auto-fill, minmax(min(var(--tt-tile-min-w), 100%), 1fr));
+    &[data-size='few'] {
+      max-width: var(--tt-tile-few-w);
+      grid-template-columns: repeat(auto-fill, minmax(min(var(--tt-tile-wide-w), 100%), 1fr));
+    }
+    &[data-size='rows'] {
+      gap: var(--tt-gap);
+      grid-template-columns: repeat(auto-fill, minmax(min(var(--tt-row-min-w), 100%), 1fr));
+    }
+  }
+  .tt-tile {
+    transition:
+      translate var(--tt-duration),
+      box-shadow var(--tt-duration);
+    &:hover {
+      translate: 0 -3px;
+      box-shadow: var(--tt-shadow-float);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      &:hover {
+        translate: none;
+      }
+    }
   }
   .tt-icon {
     flex: none;

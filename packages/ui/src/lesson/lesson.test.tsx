@@ -109,7 +109,7 @@ describe('LessonStore and LessonToolbar', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Почати урок' }).disabled).toBe(
       true,
     );
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Стоп' }).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Стоп' })).toBeNull();
     expect(screen.queryByLabelText('Курс')).toBeNull();
     expect(notices).toEqual([uk.lesson.noCourses]);
 
@@ -163,7 +163,7 @@ describe('LessonStore and LessonToolbar', () => {
     disconnect();
   });
 
-  it('sends one start request on double click and keeps stop disabled while starting', async () => {
+  it('sends one start request on double click and offers stop only when the lesson runs', async () => {
     const startDeferred = createDeferred<IpcResponse<'lesson:start'>>();
     const sessions: string[] = [];
     const ended: number[] = [];
@@ -183,8 +183,9 @@ describe('LessonStore and LessonToolbar', () => {
     await waitFor(() => expect(store.getState().selectedCourseId).toBe('c1'));
 
     render(<LessonToolbar store={store} />);
+    // One button for both, so the focus is not lost when a lesson starts.
     const startBtn = screen.getByRole<HTMLButtonElement>('button', { name: 'Почати урок' });
-    const stopBtn = screen.getByRole<HTMLButtonElement>('button', { name: 'Стоп' });
+    const stopBtn = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Стоп' });
 
     // Trigger double start synchronously
     let starts: Promise<void>[] = [];
@@ -193,7 +194,7 @@ describe('LessonStore and LessonToolbar', () => {
     });
     expect(store.getState().phase).toBe('starting');
     expect(startBtn.disabled).toBe(true);
-    expect(stopBtn.disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Стоп' })).toBeNull();
     await store.stop();
     expect(calls.filter((c) => c.channel === 'lesson:start')).toHaveLength(1);
     expect(calls.filter((c) => c.channel === 'lesson:stop')).toHaveLength(0);
@@ -204,9 +205,10 @@ describe('LessonStore and LessonToolbar', () => {
     });
     expect(store.getState().phase).toBe('active');
     expect(sessions).toEqual(['s1']);
-    expect(stopBtn.disabled).toBe(false);
+    expect(stopBtn()).toBe(startBtn);
+    expect(stopBtn().disabled).toBe(false);
 
-    await userEvent.click(stopBtn);
+    await userEvent.click(stopBtn());
     await waitFor(() => expect(store.getState().phase).toBe('idle'));
     expect(ended).toHaveLength(1);
     expect(calls).toContainEqual({ channel: 'lesson:stop', request: { lessonId: 'l1' } });
@@ -513,9 +515,7 @@ describe('toolbar in a narrow window', () => {
     expect(select.classList).toContain('truncate');
     expect(select.parentElement?.classList).toContain('min-w-0');
     expect(screen.getByTestId('lesson-toolbar').classList).toContain('min-w-0');
-    for (const name of ['Почати урок', 'Стоп']) {
-      expect(screen.getByRole('button', { name }).classList).toContain('shrink-0');
-    }
+    expect(screen.getByRole('button', { name: 'Почати урок' }).classList).toContain('shrink-0');
     disconnect();
   });
 });

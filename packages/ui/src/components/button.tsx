@@ -17,9 +17,8 @@ export const buttonVariants = cva(
         ghost: 'bg-transparent text-fg-muted hover:bg-sunken hover:text-fg',
         /** What cannot be undone. */
         danger: 'bg-surface text-danger shadow-outline hover:bg-sunken',
-        /** On the dark block of the lesson to go on with. */
-        hero: 'bg-hero-btn text-hero-btn-fg hover:opacity-90',
-        heroSubtle: 'bg-transparent text-hero-fg shadow-hero hover:opacity-80',
+        /** On the landscape. */
+        glass: 'bg-glass text-fg hover:bg-surface',
       },
       size: {
         md: 'h-control px-pad-x-lg',

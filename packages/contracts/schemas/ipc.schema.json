@@ -5374,6 +5374,275 @@
       "additionalProperties": false
     }
   },
+  "lesson:board-save": {
+    "kind": "invoke",
+    "description": "Write the board of a lesson. Saves of one lesson are written in the order they were sent, so an older one never replaces a newer one.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "lessonId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of a lesson instance."
+        },
+        "json": {
+          "type": "string",
+          "minLength": 1,
+          "description": "JSON text of the board, opaque for main. Longer than MAX_BOARD_SAVE_CHARS is answered with `too_large`, not with an invalid request."
+        },
+        "skippedCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Student elements the board left out because they cannot be read back; logged."
+        }
+      },
+      "required": [
+        "lessonId",
+        "json",
+        "skippedCount"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "saved": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": [
+            "saved"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "saved": {
+              "type": "boolean",
+              "const": false
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "unknown_lesson",
+                "too_large",
+                "not_opened",
+                "write_failed"
+              ]
+            }
+          },
+          "required": [
+            "saved",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "lesson:board-load": {
+    "kind": "invoke",
+    "description": "Read the saved board of a lesson or its previous copy; never file paths.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "lessonId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of a lesson instance."
+        },
+        "copy": {
+          "description": "Absent: `current`. Ask for `previous` when the current copy is unreadable or the board refused to restore it; later saves then keep the refused file aside.",
+          "type": "string",
+          "enum": [
+            "current",
+            "previous"
+          ]
+        }
+      },
+      "required": [
+        "lessonId"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "loaded"
+            },
+            "json": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 134217728
+            },
+            "hasPrevious": {
+              "type": "boolean",
+              "description": "Whether an older copy can be asked for; `false` in the answer about `previous`."
+            }
+          },
+          "required": [
+            "state",
+            "json",
+            "hasPrevious"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "none"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown_lesson"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "damaged"
+            },
+            "hasPrevious": {
+              "type": "boolean",
+              "description": "Whether an older copy can be asked for; `false` in the answer about `previous`."
+            }
+          },
+          "required": [
+            "state",
+            "hasPrevious"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "too_large"
+            },
+            "hasPrevious": {
+              "type": "boolean",
+              "description": "Whether an older copy can be asked for; `false` in the answer about `previous`."
+            }
+          },
+          "required": [
+            "state",
+            "hasPrevious"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "read_failed"
+            },
+            "hasPrevious": {
+              "type": "boolean",
+              "description": "Whether an older copy can be asked for; `false` in the answer about `previous`."
+            }
+          },
+          "required": [
+            "state",
+            "hasPrevious"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "lesson:board-flush": {
+    "kind": "push",
+    "description": "The window is closing: save the board if it has unsaved changes, then always answer with lesson:board-flushed.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Id of this request, made by main."
+        }
+      },
+      "required": [
+        "requestId"
+      ],
+      "additionalProperties": false
+    },
+    "response": null
+  },
+  "lesson:board-flushed": {
+    "kind": "invoke",
+    "description": "The answer to lesson:board-flush, sent after the save has settled.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Id of this request, made by main."
+        },
+        "unsaved": {
+          "type": "boolean",
+          "description": "Whether changes of the board are still not on disk, e.g. the save was refused."
+        }
+      },
+      "required": [
+        "requestId",
+        "unsaved"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "accepted": {
+          "type": "boolean",
+          "description": "`false`: main no longer waits for this request."
+        }
+      },
+      "required": [
+        "accepted"
+      ],
+      "additionalProperties": false
+    }
+  },
   "lesson:state": {
     "kind": "push",
     "description": "Full lesson screen snapshot: plan stages, step of the current stage, the task \"Check\" is about and its hint step. No reference answers, hint texts or rubrics.",
@@ -9302,6 +9571,32 @@
       },
       "required": [
         "tools"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "window:text-scale": {
+    "kind": "invoke",
+    "description": "How much the text size of the system enlarges the page; the page cannot tell it from the screen scale.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "systemTextScale": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 4,
+          "description": "How much the text size of the system enlarges the whole page: 1 when it does not or when it is unknown. Measured once per window. Not the `textScale` setting of the app."
+        }
+      },
+      "required": [
+        "systemTextScale"
       ],
       "additionalProperties": false
     }

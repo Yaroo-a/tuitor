@@ -1,14 +1,19 @@
 // The screens the shell leads to, with only what the app knows: the courses and whether a lesson
 // runs. The rest belongs to UI-04 (home), UI-16 (course) and UI-05 (settings).
-import type { CourseConfig } from '@tutor/contracts';
-import type { ReactNode, Ref } from 'react';
+import * as ToggleGroup from '@radix-ui/react-toggle-group';
+import type { Backdrop, CourseConfig } from '@tutor/contracts';
+import { useState, type ReactNode, type Ref } from 'react';
 import { Button } from '../components/button';
+import { Icon } from '../icons/icon';
 import type { Messages } from '../i18n/messages';
 import { useLanguage } from '../i18n/use-language';
 import type { LessonState } from '../lesson/lesson-store';
 import { cn } from '../lib';
-import { EmptyMeadow, Plant, PlantStrip } from '../pixel/art';
-import { plantForCourse } from '../pixel/plants';
+import { Plant, PlantCard, ScenePreview } from '../pixel/art';
+import { placeOf } from '../pixel/palettes';
+import type { PlantName } from '../pixel/plants';
+import { EVENING_FROM } from '../theme/sky';
+import { useTheme } from '../theme/use-theme';
 
 export interface ScreenHeadingProps {
   headingRef: Ref<HTMLHeadingElement>;
@@ -41,151 +46,283 @@ export interface LessonActions {
 const lessonLabel = (t: Messages, lesson: LessonState) =>
   lesson.phase === 'idle' ? t.lesson.new : t.lesson.running;
 
-/** The main block of a page: the lesson that runs, or a new one. */
-function LessonBlock({
+/** Goes on with the lesson that runs, or starts a new one. */
+function LessonButtons({
   lesson,
-  note,
-  title,
   courseId,
   onStart,
   onOpenBoard,
-}: LessonActions & { note?: string | undefined; title: string; courseId: string | null }) {
+}: LessonActions & { courseId: string | null }) {
   const { t } = useLanguage();
-  const running = lesson.phase !== 'idle';
+  if (lesson.phase !== 'idle') {
+    return (
+      <Button variant="primary" size="lg" onClick={onOpenBoard}>
+        {t.lesson.continue}
+      </Button>
+    );
+  }
   return (
-    <section
-      aria-label={t.lesson.title}
-      className="flex flex-wrap items-center gap-x-section gap-y-pad-x-lg rounded-card bg-hero p-hero text-hero-fg"
-    >
-      <div className="min-w-crumbs flex-1">
-        {note !== undefined && <p className="text-hero-muted">{note}</p>}
-        <p className="font-title text-title break-words">{title}</p>
-      </div>
-      <div className="flex gap-gap">
-        {running ? (
-          <Button variant="hero" size="lg" onClick={onOpenBoard}>
-            {t.lesson.continue}
-          </Button>
-        ) : (
-          <>
-            <Button
-              variant="hero"
-              size="lg"
-              disabled={courseId === null}
-              onClick={() => {
-                if (courseId !== null) onStart(courseId);
-              }}
-            >
-              {t.lesson.start}
-            </Button>
-            <Button variant="heroSubtle" size="lg" onClick={onOpenBoard}>
-              {t.lesson.openBoard}
-            </Button>
-          </>
-        )}
-      </div>
-    </section>
+    <>
+      <Button
+        variant="primary"
+        size="lg"
+        disabled={courseId === null}
+        onClick={() => {
+          if (courseId !== null) onStart(courseId);
+        }}
+      >
+        {t.lesson.start}
+      </Button>
+      <Button variant="glass" size="lg" onClick={onOpenBoard}>
+        {t.lesson.openBoard}
+      </Button>
+    </>
   );
 }
 
-/** Courses in a row; the ground goes on to the end of the last row. */
-const COLUMNS = 3;
+/** From this number on the courses are rows with a search field. */
+export const ROWS_FROM = 9;
+/** Fewer than this stay the size of a card instead of filling the row. */
+const FEW = 4;
 
-function CourseBeds({
+const matches = (title: string, query: string) =>
+  title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+
+function CourseTiles({
   courses,
+  plants,
   onCourse,
 }: {
-  courses: LessonState['courses'];
+  courses: readonly CourseConfig[];
+  plants: ReadonlyMap<string, PlantName>;
   onCourse: (courseId: string) => void;
 }) {
   const { t } = useLanguage();
-  const empty = (COLUMNS - (courses.length % COLUMNS)) % COLUMNS;
+  const rows = courses.length >= ROWS_FROM;
   return (
-    <ul aria-label={t.courses.list} className="mt-pad-x grid grid-cols-3 gap-y-pad-x">
-      {courses.map((course, index) => (
-        <li key={course.id} className="min-w-0">
+    <ul
+      aria-label={t.courses.list}
+      data-size={rows ? 'rows' : courses.length < FEW ? 'few' : 'cards'}
+      className="tt-tiles"
+    >
+      {courses.map((course) => (
+        <li key={course.id} className="flex min-w-0">
           <button
             type="button"
             title={course.title}
             onClick={() => onCourse(course.id)}
-            className="block w-full cursor-pointer rounded-b-tt-lg pb-pad-x-lg text-left transition-colors focus-ring hover:bg-sunken"
+            className={cn(
+              'tt-tile flex w-full min-w-0 cursor-pointer overflow-hidden rounded-card bg-surface text-left text-fg shadow-sheet focus-ring',
+              rows ? 'h-row items-center' : 'flex-col',
+            )}
           >
-            <PlantStrip plant={plantForCourse(course.id)} seed={index + 5} />
-            <span className="mt-gap line-clamp-2 px-pad-x font-title text-brand break-words">
+            <PlantCard
+              name={plants.get(course.id)!}
+              className={rows ? 'size-row' : 'h-tile-art w-full'}
+            />
+            <span
+              className={cn(
+                'line-clamp-2 min-w-0 font-title break-words',
+                rows ? 'mx-pad-x-lg text-body' : 'mx-pad-x-lg my-pad-x text-brand',
+              )}
+            >
               {course.title}
             </span>
           </button>
-        </li>
-      ))}
-      {Array.from({ length: empty }, (_, index) => (
-        <li key={index} role="presentation" aria-hidden="true">
-          <PlantStrip seed={courses.length + index + 5} />
         </li>
       ))}
     </ul>
   );
 }
 
+export interface HomeScreenProps extends ScreenHeadingProps, LessonActions {
+  plants: ReadonlyMap<string, PlantName>;
+  /** Height of the part that stands on the landscape. */
+  heroHeight: number;
+  onCourse: (courseId: string) => void;
+}
+
 export function HomeScreen({
   headingRef,
+  plants,
+  heroHeight,
   onCourse,
   ...actions
-}: ScreenHeadingProps & LessonActions & { onCourse: (courseId: string) => void }) {
+}: HomeScreenProps) {
   const { t } = useLanguage();
-  const { courses, selectedCourseId, coursesLoaded } = actions.lesson;
+  const [query, setQuery] = useState('');
+  const { courses, selectedCourseId } = actions.lesson;
   const selected = courses.find((course) => course.id === selectedCourseId);
-  const none = coursesLoaded && courses.length === 0;
+  const searched = courses.length >= ROWS_FROM && query.trim() !== '';
+  const found = searched ? courses.filter(({ title }) => matches(title, query)) : courses;
   return (
-    <div className="flex min-h-full flex-col">
-      <LessonBlock
-        {...actions}
-        note={selected && lessonLabel(t, actions.lesson)}
-        title={selected?.title ?? t.courses.needed}
-        courseId={selectedCourseId}
-      />
-      <Heading headingRef={headingRef} className="mt-section self-start text-heading">
-        {t.courses.title}
-      </Heading>
-      {none ? (
-        <>
-          <p className="mt-gap text-chat text-fg-muted">{t.courses.none}</p>
-          <EmptyMeadow className="-mx-page mt-auto -mb-page" />
-        </>
-      ) : (
-        <CourseBeds courses={courses} onCourse={onCourse} />
-      )}
+    <div className="flex h-full flex-col">
+      <section
+        aria-label={t.lesson.title}
+        style={{ minHeight: heroHeight }}
+        className="tt-on-scene flex flex-none flex-col items-start px-page pt-hero-top"
+      >
+        {selected && (
+          <>
+            <p className="font-control text-scene-muted">{lessonLabel(t, actions.lesson)}</p>
+            <p
+              title={selected.title}
+              className="mt-pad-xs line-clamp-2 max-w-hero font-title text-hero text-balance break-words"
+            >
+              {selected.title}
+            </p>
+          </>
+        )}
+        <div className="mt-pad-x-lg flex flex-wrap gap-gap">
+          <LessonButtons {...actions} courseId={selectedCourseId} />
+        </div>
+      </section>
+      <div className="tt-on-scene mt-section flex flex-none flex-wrap items-center gap-gap px-page pb-pad">
+        <Heading headingRef={headingRef} className="mr-auto text-heading">
+          {t.courses.title}
+        </Heading>
+        {courses.length >= ROWS_FROM && (
+          <label className="flex h-control-sm w-search items-center gap-gap rounded-tt bg-glass px-pad-x text-scene-muted has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring">
+            <Icon name="search" size="sm" />
+            <input
+              type="search"
+              value={query}
+              aria-label={t.courses.find}
+              placeholder={t.courses.find}
+              onChange={(event) => setQuery(event.target.value)}
+              className="min-w-0 flex-1 bg-transparent text-fg outline-none placeholder:text-scene-muted"
+            />
+          </label>
+        )}
+      </div>
+      <div className="tt-fade-ends min-h-tiles flex-1 overflow-y-auto px-page pt-pad pb-page">
+        {found.length > 0 ? (
+          <CourseTiles courses={found} plants={plants} onCourse={onCourse} />
+        ) : (
+          searched && (
+            <p role="status" className="text-chat">
+              {t.courses.notFound}
+            </p>
+          )
+        )}
+      </div>
     </div>
   );
+}
+
+/** No courses yet: one wide scene with the pet (it is drawn by the shell). */
+export function FirstScreen({
+  headingRef,
+  onOpenBoard,
+}: ScreenHeadingProps & Pick<LessonActions, 'onOpenBoard'>) {
+  const { t } = useLanguage();
+  return (
+    <div className="tt-on-scene flex flex-col items-center gap-pad-x px-page pt-page text-center">
+      <Heading headingRef={headingRef} className="text-hero text-balance">
+        {t.courses.first}
+      </Heading>
+      <p className="max-w-dialog text-chat text-scene-muted text-balance">{t.lesson.noCourses}</p>
+      <Button variant="glass" size="lg" onClick={onOpenBoard}>
+        {t.lesson.openBoard}
+      </Button>
+    </div>
+  );
+}
+
+export interface CourseScreenProps extends ScreenHeadingProps, LessonActions {
+  course: CourseConfig;
+  plant: PlantName;
+  heroHeight: number;
 }
 
 export function CourseScreen({
   headingRef,
   course,
+  plant,
+  heroHeight,
   ...actions
-}: ScreenHeadingProps & LessonActions & { course: CourseConfig }) {
+}: CourseScreenProps) {
   const { t } = useLanguage();
-  const { phase, selectedCourseId, courses } = actions.lesson;
+  const { phase, selectedCourseId } = actions.lesson;
   const other = phase !== 'idle' && selectedCourseId !== course.id;
-  const running = courses.find((c) => c.id === selectedCourseId);
   return (
-    <>
-      <div className="mb-pad-x-lg flex items-center gap-pad-x-lg">
-        <Plant name={plantForCourse(course.id)} />
-        <Heading headingRef={headingRef} className="min-w-0 text-title">
+    <div
+      style={{ minHeight: heroHeight }}
+      className="tt-on-scene flex flex-wrap items-end gap-x-pad-x-lg gap-y-pad px-page"
+    >
+      <Plant name={plant} scale={3} className="-mb-pad" />
+      <div className="min-w-crumbs flex-1 pb-pad-x">
+        <Heading headingRef={headingRef} className="line-clamp-3 text-hero text-balance">
           {course.title}
         </Heading>
+        <p className="font-control text-scene-muted">
+          {other ? t.lesson.otherRunning : lessonLabel(t, actions.lesson)}
+        </p>
       </div>
-      <LessonBlock
-        {...actions}
-        note={other ? t.lesson.otherRunning : undefined}
-        title={(other ? running?.title : undefined) ?? lessonLabel(t, actions.lesson)}
-        courseId={course.id}
-      />
-    </>
+      <div className="flex flex-wrap gap-gap pb-pad-x-lg">
+        <LessonButtons {...actions} courseId={course.id} />
+      </div>
+    </div>
   );
 }
 
+/** Autumn and snow open with levels: UI-23. */
+const BACKDROP_CHOICES = [
+  'pet',
+  'meadow',
+  'forest',
+  'mountains',
+  'coast',
+] as const satisfies readonly Backdrop[];
+
+/** The first piece of «Вигляд» of UI-05: what stands behind the window. */
 export function SettingsScreen() {
   const { t } = useLanguage();
-  return <p className="text-fg-muted">{t.shell.noSettings}</p>;
+  const { backdrop, setBackdrop, eveningSky, setEveningSky } = useTheme();
+  return (
+    <div className="mx-auto flex max-w-pane flex-col gap-pad-x-lg rounded-card bg-surface p-chat text-fg shadow-sheet">
+      <section className="flex flex-col gap-pad-x">
+        <h2 className="font-title text-heading">{t.look.backdrop}</h2>
+        <ToggleGroup.Root
+          type="single"
+          value={backdrop}
+          // Radix reports '' when the chosen one is clicked again.
+          onValueChange={(value) => {
+            const next = BACKDROP_CHOICES.find((choice) => choice === value);
+            if (next) setBackdrop(next);
+          }}
+          aria-label={t.look.backdrop}
+          className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-pad-x"
+        >
+          {BACKDROP_CHOICES.map((choice) => (
+            <ToggleGroup.Item
+              key={choice}
+              value={choice}
+              className="cursor-pointer overflow-hidden rounded-tt-lg bg-bg text-left font-control outline-offset-2 focus-ring data-[state=on]:outline-3 data-[state=on]:outline-accent"
+            >
+              <ScenePreview place={placeOf(choice)} className="h-preview" />
+              <span className="flex items-center gap-pad-xs px-pad-x py-pad text-small">
+                <span className="min-w-0 flex-1">{t.look.backdrops[choice]}</span>
+                {backdrop === choice && <Icon name="check" size="sm" />}
+              </span>
+            </ToggleGroup.Item>
+          ))}
+        </ToggleGroup.Root>
+      </section>
+      <label className="flex cursor-pointer items-start gap-pad-x">
+        <input
+          type="checkbox"
+          checked={eveningSky}
+          onChange={(event) => setEveningSky(event.target.checked)}
+          className="mt-pad-xs size-icon-sm flex-none cursor-pointer accent-accent focus-ring"
+        />
+        <span>
+          <span className="block font-control">{t.look.eveningSky}</span>
+          <span className="block text-small text-fg-muted">
+            {t.look.eveningSkyNote(EVENING_FROM)}
+          </span>
+        </span>
+      </label>
+    </div>
+  );
 }

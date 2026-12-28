@@ -17,8 +17,9 @@ export function LessonToolbar({ store }: LessonToolbarProps) {
 
   return (
     <div className="flex min-w-0 items-center gap-gap" data-testid="lesson-toolbar">
-      {courses.length > 1 && (
-        <div className="flex min-w-0 items-center">
+      {phase === 'idle' && courses.length > 1 && (
+        // A narrow header has no room for it; the course is chosen on the home screen too.
+        <div className="flex min-w-0 items-center max-wide:hidden">
           <label htmlFor={selectId} className="sr-only">
             {t.lesson.course}
           </label>
@@ -26,11 +27,10 @@ export function LessonToolbar({ store }: LessonToolbarProps) {
             id={selectId}
             value={selectedCourseId ?? ''}
             title={courses.find((course) => course.id === selectedCourseId)?.title}
-            disabled={phase !== 'idle'}
             onChange={(event) => store.selectCourse(event.target.value)}
             className={
-              'h-control w-full max-w-select min-w-0 truncate rounded-tt bg-surface px-pad-x text-body text-fg ' +
-              'shadow-field focus-ring disabled:bg-sunken disabled:text-fg-muted disabled:shadow-none'
+              'h-control w-full max-w-select min-w-0 truncate rounded-tt bg-glass px-pad-x text-body text-fg ' +
+              'focus-ring'
             }
           >
             {courses.map((course) => (
@@ -41,16 +41,26 @@ export function LessonToolbar({ store }: LessonToolbarProps) {
           </select>
         </div>
       )}
-      <Button
-        variant="primary"
-        disabled={phase !== 'idle' || selectedCourseId === null}
-        onClick={() => void store.start()}
-      >
-        {t.lesson.start}
-      </Button>
-      <Button disabled={phase !== 'active'} onClick={() => void store.stop()}>
-        {t.lesson.stop}
-      </Button>
+      {/* One button: what is done and undone in the same place, and the focus stays on it. */}
+      {phase === 'idle' || phase === 'starting' ? (
+        <Button
+          key="lesson"
+          variant="primary"
+          disabled={phase !== 'idle' || selectedCourseId === null}
+          onClick={() => void store.start()}
+        >
+          {t.lesson.start}
+        </Button>
+      ) : (
+        <Button
+          key="lesson"
+          variant="glass"
+          disabled={phase !== 'active'}
+          onClick={() => void store.stop()}
+        >
+          {t.lesson.stop}
+        </Button>
+      )}
     </div>
   );
 }

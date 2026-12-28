@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { fakeSession, type FakeAgentSession } from '@tutor/testkit';
 import { StrictMode } from 'react';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentTurnPayload, IpcRequest, PromptResult } from '@tutor/contracts';
 import type { TutorApi } from '../theme/bridge';
 import { ChatPanel } from './chat-panel';
@@ -98,6 +98,33 @@ const input = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'П
 const ask = (text: string) => userEvent.type(input(), `${text}{Enter}`);
 
 describe('ChatPanel', () => {
+  it('the last message stays in view when the log gets lower, unless the student reads above', () => {
+    const resized = new Map<Element, () => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(readonly run: () => void) {}
+        observe(element: Element) {
+          resized.set(element, this.run);
+        }
+        disconnect() {}
+      },
+    );
+    render(<ChatPanel api={bridge().api} />);
+    const log = screen.getByRole('log');
+    Object.defineProperties(log, {
+      scrollHeight: { value: 900 },
+      clientHeight: { value: 300 },
+    });
+    resized.get(log)!();
+    expect(log.scrollTop).toBe(900);
+    log.scrollTop = 100;
+    fireEvent.scroll(log);
+    resized.get(log)!();
+    expect(log.scrollTop).toBe(100);
+    vi.unstubAllGlobals();
+  });
+
   it('builds the streamed answer from chunks', async () => {
     const session = fakeSession({
       turns: [

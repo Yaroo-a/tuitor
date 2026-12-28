@@ -1,25 +1,54 @@
 import { petManifest, type PetStage, type PetState } from '@tutor/pet';
-import { useMemo, type CSSProperties, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type Ref,
+} from 'react';
 import { useLanguage } from '../i18n/use-language';
 import { cn } from '../lib';
-import { meadow, soilStrip, type Landscape } from './landscape';
-import { useArtPixel, useCompact } from './pixel-scale';
-import { PLANT_COLORS, PLANT_SIZE, plantRuns, type PlantName } from './plants';
+import { useTheme } from '../theme/use-theme';
+import type { Mood, Place } from './palettes';
+import { artPixel, artSize, useArtPixel, useOnPixelGrid, usePixelRatio } from './pixel-scale';
+import { drawCard, drawPlant, PLANT_SIZE, type PlantName } from './plants';
+import type { Picture } from './raster';
+import { drawClouds, drawScene, type SceneOptions } from './scene';
 
-const pixelVar = (px: number) => ({ '--px': `${px}px` }) as CSSProperties;
+interface PixelArtProps {
+  picture: Picture;
+  /** CSS size of one art pixel. */
+  px: number;
+  className?: string | undefined;
+  style?: CSSProperties | undefined;
+  ref?: Ref<HTMLCanvasElement>;
+}
 
-function LandscapeArt({ art, px }: { art: Landscape; px: number }) {
+/** Puts a picture on the screen. Drawn again only when the picture is another one. */
+function PixelArt({ picture, px, className, style, ref }: PixelArtProps) {
+  const own = useRef<HTMLCanvasElement | null>(null);
+  useOnPixelGrid(own);
+  useLayoutEffect(() => {
+    // jsdom has no canvas.
+    if (typeof ImageData === 'undefined' || picture.width === 0 || picture.height === 0) return;
+    const { data, width, height } = picture;
+    own.current?.getContext('2d')?.putImageData(new ImageData(data, width, height), 0, 0);
+  }, [picture]);
   return (
-    <svg
+    <canvas
+      ref={(canvas) => {
+        own.current = canvas;
+        if (typeof ref === 'function') ref(canvas);
+        else if (ref) ref.current = canvas;
+      }}
       aria-hidden="true"
-      className="tt-landscape"
-      viewBox={`0 0 ${art.width} ${art.height}`}
-      style={{ width: art.width * px, height: art.height * px }}
-    >
-      {art.layers.map(({ kind, d }) => (
-        <path key={kind} className={`tt-art-${kind}`} d={d} />
-      ))}
-    </svg>
+      width={picture.width}
+      height={picture.height}
+      className={cn('tt-art', className)}
+      style={{ ...style, width: artSize(picture.width, px), height: artSize(picture.height, px) }}
+    />
   );
 }
 
@@ -28,140 +57,184 @@ export interface PetStillProps {
   state?: PetState;
   /** CSS size of one art pixel. */
   px: number;
+  className?: string | undefined;
+  style?: CSSProperties | undefined;
 }
 
 /** One standing frame of the pet, without motion (the living pet is PET-02). */
-export function PetStill({ stage, state = 'idle', px }: PetStillProps) {
+export function PetStill({ stage, state = 'idle', px, className, style }: PetStillProps) {
   const { t } = useLanguage();
+  const box = useRef<HTMLDivElement>(null);
+  useOnPixelGrid(box);
   const { url, frameWidth, frameHeight, durationsMs } = petManifest.stages[stage][state];
   return (
     <div
+      ref={box}
       role="img"
-      aria-label={t.pet.calf}
-      className="tt-pet"
+      aria-label={t.pet[stage]}
+      data-testid="pet"
+      className={cn('tt-pet', className)}
       style={{
-        right: `calc(50% - ${(frameWidth * px) / 2}px)`,
-        width: frameWidth * px,
-        height: frameHeight * px,
+        ...style,
+        width: artSize(frameWidth, px),
+        height: artSize(frameHeight, px),
         backgroundImage: `url("${url}")`,
-        backgroundSize: `${frameWidth * durationsMs.length * px}px ${frameHeight * px}px`,
+        backgroundSize: `${artSize(frameWidth * durationsMs.length, px)}px ${artSize(frameHeight, px)}px`,
       }}
     />
   );
 }
 
-/** Wider than any column of the app; the scene cuts the rest off. */
-const SCENE_WIDTH = 480;
-/** The calf's frame just fits; a compact scene is half the size and shows more sky. */
-const SCENE_ROWS = { normal: 98, compact: 112, strip: 112 };
+/** Time a cloud needs for one art pixel. */
+export const CLOUD_STEP_MS = 1500;
 
-export interface MeadowProps {
-  /** Growth stage of the pet that stands here. */
-  pet: PetStage;
-  /** `strip` is the folded column. */
-  size?: 'scene' | 'strip';
+/** Whole art pixels the clouds have moved. They stand while `moving` is off or nobody looks. */
+function useDrift(layer: { current: HTMLCanvasElement | null }, moving: boolean, scene: Scene) {
+  const { width, px } = scene;
+  const offset = useRef(0);
+  useLayoutEffect(() => {
+    const place = () => {
+      const canvas = layer.current;
+      if (canvas) canvas.style.translate = `${((offset.current % width) - width) * px}px`;
+    };
+    place();
+    if (!moving) return;
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      offset.current += 1;
+      place();
+    }, CLOUD_STEP_MS);
+    return () => clearInterval(timer);
+  }, [layer, moving, width, px]);
+}
+
+export interface Scene extends Omit<SceneOptions, 'place' | 'mood'> {
+  /** CSS size of one art pixel. */
+  px: number;
+}
+
+export interface LandscapeProps {
+  scene: Scene;
+  place: Place;
+  mood: Mood;
+  /** Whether the clouds move. */
+  moving: boolean;
+}
+
+export interface ScenePreviewProps {
+  place: Place;
   className?: string;
-  /** Controls over the sky. */
-  children?: ReactNode;
 }
 
-/** The pet's place: the meadow of the right column. */
-export function Meadow({ pet, size = 'scene', className, children }: MeadowProps) {
-  const px = useArtPixel(size);
-  const compact = useCompact();
-  const art = useMemo(
-    () => meadow({ width: SCENE_WIDTH, height: 92, seed: size === 'strip' ? 4 : 1 }),
-    [size],
+/** A small picture of a place, for the choice of the backdrop. */
+export function ScenePreview({ place, className }: ScenePreviewProps) {
+  const px = useArtPixel(1);
+  const { mood } = useTheme();
+  const picture = useMemo(
+    () =>
+      drawScene({
+        ...{ place, mood, width: Math.ceil(PREVIEW_WIDTH / px), horizon: Math.round(48 / px) },
+        ...{ fade: Math.round(30 / px), seed: 4, light: [0.3, 0.3] },
+      }),
+    [place, mood, px],
   );
-  const rows = SCENE_ROWS[size === 'strip' ? 'strip' : compact ? 'compact' : 'normal'];
   return (
-    <div
-      data-testid="pet-slot"
-      className={cn('tt-scene', className)}
-      style={{ ...pixelVar(px), height: rows * px }}
-    >
-      <LandscapeArt art={art} px={px} />
-      <PetStill stage={pet} px={px} />
-      {children}
-    </div>
+    <span className={cn('block overflow-hidden', className)}>
+      <PixelArt picture={picture} px={px} />
+    </span>
   );
 }
+const PREVIEW_WIDTH = 320;
 
-/** Covers a 4K window at the smallest art pixel used for it. */
-const WIDE_WIDTH = 2000;
-const WIDE_ROWS = 100;
-
-/** The meadow of a page with nothing planted yet. The pet stays at its own place. */
-export function EmptyMeadow({ className }: { className?: string }) {
-  const px = useArtPixel('scene');
-  const art = useMemo(
-    () => meadow({ width: WIDE_WIDTH, height: WIDE_ROWS, seed: 11, relief: 1.2 }),
-    [],
-  );
+/** The landscape under the whole window. */
+export function Landscape({ scene, place, mood, moving }: LandscapeProps) {
+  const clouds = useRef<HTMLCanvasElement>(null);
+  // The parts of the scene, not the object: a new object with the same numbers draws nothing.
+  const { width, horizon, fade, seed, px } = scene;
+  const [lightX, lightY] = scene.light;
+  const [clearFrom, clearTo] = scene.clear ?? [0, 0];
+  const [land, sky] = useMemo(() => {
+    const options: SceneOptions = {
+      ...{ width, horizon, fade, seed, place, mood },
+      light: [lightX, lightY],
+      clear: [clearFrom, clearTo],
+    };
+    return [drawScene(options), drawClouds(options)];
+  }, [width, horizon, fade, seed, place, mood, lightX, lightY, clearFrom, clearTo]);
+  useDrift(clouds, moving, scene);
   return (
-    <div
-      aria-hidden="true"
-      className={cn('relative flex-none overflow-hidden', className)}
-      style={{ ...pixelVar(px), height: WIDE_ROWS * px }}
-    >
-      <LandscapeArt art={art} px={px} />
+    <div className="tt-landscape" data-testid="landscape" data-place={place} data-mood={mood}>
+      <PixelArt picture={land} px={px} />
+      <PixelArt ref={clouds} picture={sky} px={px} />
     </div>
   );
 }
 
 export interface PlantProps {
   name: PlantName;
+  /** Wanted CSS size of one art pixel. */
+  scale: number;
   className?: string;
 }
 
 /** A course's plant by itself, e.g. next to the course title. */
-export function Plant({ name, className }: PlantProps) {
-  const side = PLANT_SIZE * useArtPixel('plant');
-  const runs = useMemo(() => plantRuns(name), [name]);
+export function Plant({ name, scale, className }: PlantProps) {
+  const px = useArtPixel(scale);
+  const dark = useTheme().resolved === 'dark';
+  const picture = useMemo(() => drawPlant(name, dark), [name, dark]);
   return (
-    <svg
-      aria-hidden="true"
-      data-plant={name}
-      className={cn('tt-plant', className)}
-      viewBox={`0 0 ${PLANT_SIZE} ${PLANT_SIZE}`}
-      style={{ width: side, height: side }}
-    >
-      {runs.map(({ x, y, width, color }) => (
-        <rect key={`${x},${y}`} x={x} y={y} width={width} height={1} fill={PLANT_COLORS[color]} />
-      ))}
-    </svg>
+    <span data-plant={name} className={cn('block flex-none', className)}>
+      <PixelArt picture={picture} px={px} />
+    </span>
   );
 }
 
-/** Wide enough for one course in the widest window. */
-const SOIL_WIDTH = 960;
-/** Soil rows under the plant's map: its trunk stands in the grass. */
-const PLANT_BASE = 6;
-
-export interface PlantStripProps {
-  /** Absent: an empty bed. */
-  plant?: PlantName;
-  /** Neighbours with different seeds have different grass. */
-  seed: number;
+export interface PlantCardProps {
+  name: PlantName;
+  className?: string;
 }
 
-/** A strip of ground with the plant of a course on it. */
-export function PlantStrip({ plant, seed }: PlantStripProps) {
-  const soilPx = useArtPixel('soil');
-  const plantPx = useArtPixel('plant');
-  const art = useMemo(() => soilStrip(SOIL_WIDTH, seed), [seed]);
+/** Cards higher than this have larger plants. */
+const HIGH_CARD = 100;
+
+/** The plant of a course in its own patch of the garden; fills the box its class gives. */
+export function PlantCard({ name, className }: PlantCardProps) {
+  const ratio = usePixelRatio();
+  const dark = useTheme().resolved === 'dark';
+  const box = useRef<HTMLSpanElement>(null);
+  const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    const measure = () => {
+      const { clientWidth, clientHeight } = element;
+      setSize((old) =>
+        old.width === clientWidth && old.height === clientHeight
+          ? old
+          : { width: clientWidth, height: clientHeight },
+      );
+    };
+    measure();
+    if (typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const px = artPixel(height > HIGH_CARD ? 3 : 2, ratio);
+  const columns = Math.ceil(width / px);
+  const rows = Math.ceil(height / px);
+  const picture = useMemo(
+    () => (columns < PLANT_SIZE ? null : drawCard(name, columns, rows, dark)),
+    [name, columns, rows, dark],
+  );
   return (
-    <div
+    <span
+      ref={box}
       aria-hidden="true"
-      className="tt-bed"
-      style={{ height: PLANT_SIZE * plantPx + PLANT_BASE * soilPx }}
+      data-plant={name}
+      className={cn('relative block flex-none overflow-hidden', className)}
     >
-      {plant !== undefined && (
-        <div className="absolute left-pad-x" style={{ bottom: PLANT_BASE * soilPx }}>
-          <Plant name={plant} />
-        </div>
-      )}
-      <LandscapeArt art={art} px={soilPx} />
-    </div>
+      {picture && <PixelArt picture={picture} px={px} className="absolute bottom-0 left-0" />}
+    </span>
   );
 }

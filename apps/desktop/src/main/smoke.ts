@@ -3,6 +3,7 @@
 // Active only when `TUTOR_SMOKE=1` and the app is not packaged. The window stays hidden
 // (`show: false`, never shown): nothing appears on the desktop. One run, no retries:
 // prints one `TUTOR_SMOKE_RESULT <json>` line and exits 0 (all checks pass) or 1.
+import { readFileSync } from 'node:fs';
 import { BrowserWindow, app, type WebContents } from 'electron';
 import { RedactedAppConfig } from '@tutor/contracts';
 import type { ServiceHostStatus } from './service-host.js';
@@ -63,12 +64,115 @@ function remoteLoadIsBlocked(): Promise<string | true> {
   }).finally(() => probe.destroy());
 }
 
+export type SmokeBoard = {
+  readonly logFile: string;
+  /** Replaces the scale of the hidden window, which has none of its own. */
+  readonly setTextScale: (scale: number) => void;
+};
+
+/** SHELL-22, in the real page: the text scale reaches the ink and tool changes reach the log. */
+async function boardChecks(wc: WebContents, board: SmokeBoard): Promise<Check[]> {
+  const js = <T>(code: string) => wc.executeJavaScript(code, true) as Promise<T>;
+  // The width the board gives the middle one of its three buttons, once the page has the scale.
+  const widthAt = async (scale: number): Promise<number> => {
+    board.setTextScale(scale);
+    const loaded = new Promise<void>((resolve) => wc.once('did-finish-load', () => resolve()));
+    wc.reload();
+    await loaded;
+    let last = NaN;
+    for (let same = 0, tries = 0; same < 5 && tries < 100; tries++) {
+      await wait(100);
+      const width = await js<number>(`globalThis.__tutorStrokeWidths?.('bold') ?? NaN`);
+      same = width === last ? same + 1 : 0;
+      last = width;
+    }
+    return last;
+  };
+  const logged = (): string[] =>
+    readFileSync(board.logFile, 'utf8')
+      .split('\n')
+      .filter((line) => line.includes('[board]'));
+
+  return [
+    await check('ink looks the same at text scale 1 and 1.36', async () => {
+      const enlarged = await widthAt(1.36);
+      const normal = await widthAt(1);
+      return (
+        (normal > enlarged && Math.abs(enlarged * 1.36 - normal) < 0.002) ||
+        `width ${normal} at 1, ${enlarged} at 1.36`
+      );
+    }),
+    await check('tool changes not from the toolbar are in main.log, nothing else is', async () => {
+      const before = logged().length;
+      for (const key of ['5', '7']) {
+        await js(`document.body.dispatchEvent(new KeyboardEvent('keydown',
+          { key: '${key}', code: 'Digit${key}', bubbles: true, cancelable: true })); true`);
+        await wait(200);
+      }
+      await js(`console.warn('[board] smoke noise'); console.warn('smoke noise');
+        console.warn('[board] tool arrow -> freedraw (unknown)\\nsmoke noise'); true`);
+      await wait(200);
+      const lines = logged().slice(before);
+      const text = readFileSync(board.logFile, 'utf8');
+      return (
+        (lines.some((line) => line.endsWith('tool arrow -> freedraw (key "7")')) &&
+          !text.includes('smoke noise')) ||
+        `lines: ${lines.join(' | ') || 'none'}`
+      );
+    }),
+    await check('a held key is in main.log once, but not while typing on the board', async () => {
+      const hold = (key: string) =>
+        js(`for (const repeat of [false, true, true, true]) {
+          (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown',
+            { key: '${key}', code: 'Digit${key}', repeat, bubbles: true, cancelable: true }));
+        }
+        (document.activeElement ?? document.body).dispatchEvent(
+          new KeyboardEvent('keyup', { key: '${key}', bubbles: true })); true`);
+      const heldLines = () => logged().filter((line) => line.includes('is held down')).length;
+
+      await js(`document.activeElement?.blur(); true`);
+      const before = heldLines();
+      await hold('7');
+      await wait(200);
+      const onBoard = heldLines() - before;
+
+      // The text tool and a click on the board open the editor of a caption.
+      await js(`document.body.dispatchEvent(new KeyboardEvent('keydown',
+        { key: '8', code: 'Digit8', bubbles: true, cancelable: true })); true`);
+      await wait(200);
+      const [x = 0, y = 0] = await js<number[]>(`(() => {
+        const r = document.querySelector('.excalidraw canvas.interactive').getBoundingClientRect();
+        return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
+      })()`);
+      const click = { x, y, button: 'left', clickCount: 1 } as const;
+      wc.sendInputEvent({ type: 'mouseMove', x, y });
+      wc.sendInputEvent({ type: 'mouseDown', ...click });
+      wc.sendInputEvent({ type: 'mouseUp', ...click });
+      let editing = false;
+      for (let tries = 0; !editing && tries < 30; tries++) {
+        await wait(100);
+        editing = await js<boolean>(
+          `document.activeElement?.matches('.excalidraw textarea') ?? false`,
+        );
+      }
+      if (!editing) return 'the caption editor did not open';
+      await hold('5');
+      await wait(200);
+      const typing = heldLines() - before - onBoard;
+      return (
+        (onBoard === 1 && typing === 0) || `lines: ${onBoard} on the board, ${typing} while typing`
+      );
+    }),
+  ];
+}
+
 export async function runSmoke(
   win: BrowserWindow,
   watched: { errors: string[] },
   readyToShowMs: number,
   startedAt: number,
-  serviceStatus?: () => ServiceHostStatus,
+  serviceStatus: () => ServiceHostStatus,
+  board: SmokeBoard,
 ): Promise<never> {
   const wc = win.webContents;
   const js = <T>(code: string) => wc.executeJavaScript(code, true) as Promise<T>;
@@ -185,14 +289,14 @@ export async function runSmoke(
     }),
   );
   checks.push(await check('remote load cancelled by webRequest', remoteLoadIsBlocked));
-  if (serviceStatus) {
-    // SHELL-03: SQLite (Node-API addon) loads under Electron and migrates in userData; the board
-    // channel for the MCP process listens; no agent session was started on its own.
-    const status = serviceStatus();
-    checks.push({ name: 'storage open in userData', ok: status.storage === 'open' });
-    checks.push({ name: 'board channel listening', ok: status.boardChannel });
-    checks.push({ name: 'no agent session at start', ok: status.sessionId === null });
-  }
+  // SHELL-03: SQLite (Node-API addon) loads under Electron and migrates in userData; the board
+  // channel for the MCP process listens; no agent session was started on its own.
+  const status = serviceStatus();
+  checks.push({ name: 'storage open in userData', ok: status.storage === 'open' });
+  checks.push({ name: 'board channel listening', ok: status.boardChannel });
+  checks.push({ name: 'no agent session at start', ok: status.sessionId === null });
+
+  checks.push(...(await boardChecks(wc, board)));
 
   await wait(holdMs);
   checks.push({

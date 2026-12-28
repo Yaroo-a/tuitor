@@ -2480,7 +2480,36 @@ async function runSelfTest(win) {
         [16, 16, 'повтор'],
       ])})`,
     );
+    // The fan of the review of #64: a label between two lines, and capitals.
+    const diagramFan = JSON.stringify(await B("addTutorFrame('Бюджет держави')"));
+    const fanId = await B(
+      `addDiagramTo(${diagramFan}, ${JSON.stringify([
+        'Держава',
+        'Податки',
+        'Видатки',
+        'Трансферти',
+      ])}, ${JSON.stringify([
+        [0, 1, 'збирає'],
+        [0, 2, 'фінансує'],
+        [0, 3, 'виплачує'],
+      ])})`,
+    );
+    const capitalsId = await B(
+      `addDiagramTo(${diagramFan}, ${JSON.stringify([
+        'ДОВГОСТРОКОВА РІВНОВАГА',
+        'ЗАОЩАДЖЕННЯ ДОМОГОСПОДАРСТВ',
+        'Ринок праці',
+      ])}, ${JSON.stringify([
+        [0, 1, 'ДОВГОСТРОКОВА'],
+        [0, 2, 'монополістична'],
+        [1, 2, 'ЗАОЩАДЖЕННЯ'],
+        [2, 0, 'ФІНАНСУЄ'],
+        [1, 1, 'ВІДСОТКИ'],
+      ])})`,
+    );
     M.diagram = {
+      fan: await B(`diagramFit(${JSON.stringify(fanId)})`),
+      capitals: await B(`diagramFit(${JSON.stringify(capitalsId)})`),
       small: await B(`diagramFit(${JSON.stringify(smallId)})`),
       big: await B(`diagramFit(${JSON.stringify(bigId)})`),
       mermaid: await B(`mermaidError(${diagramSmall})`),
@@ -2489,7 +2518,9 @@ async function runSelfTest(win) {
       'diagram: 5 and 20 blocks are drawn, locked, and every real label fits its block',
       M.diagram.small.blocks === 5 &&
         M.diagram.big.blocks === 20 &&
-        [M.diagram.small, M.diagram.big].every((d) => d.locked && d.overflow.length === 0),
+        [M.diagram.fan, M.diagram.capitals, M.diagram.small, M.diagram.big].every(
+          (d) => d.locked && d.overflow.length === 0,
+        ),
       M.diagram,
     );
     check(
@@ -2499,6 +2530,7 @@ async function runSelfTest(win) {
     );
     for (const [name, frameId] of [
       ['blocks', diagramSmall],
+      ['fan', diagramFan],
       ['20-blocks', diagramBig],
     ]) {
       save(
@@ -2509,7 +2541,7 @@ async function runSelfTest(win) {
           'base64',
         ),
       );
-      if (name !== 'blocks') continue;
+      if (name === '20-blocks') continue;
       for (const theme of ['light', 'dark']) {
         nativeTheme.themeSource = theme;
         await B('setZoom(1)');

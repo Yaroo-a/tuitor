@@ -12,7 +12,7 @@ import {
 export type DiagramTutorPart = 'block' | 'arrow' | 'label';
 
 /** Light palette; Excalidraw's dark theme inverts it on the screen. */
-export const DIAGRAM_BLOCK_FILL = '#eef3ea';
+const DIAGRAM_BLOCK_FILL = '#eef3ea';
 
 export interface BuildDiagramOptions {
   /** Contract element id (e.g. `t2`). */

@@ -28,6 +28,7 @@ import {
   type MeasureFn,
   type Rect,
 } from '../layout';
+import { defaultMermaidPictures, type MermaidPicture, type MermaidPictures } from '../mermaid';
 import { mathjaxSvg, svgDataUrl, type MathSvg } from './math';
 import { TEXT_FONT_SIZE, wrapText } from './text';
 
@@ -40,7 +41,16 @@ export const ANSWER_TITLE = 'Твоя відповідь';
 export const LATEX_ERROR_PREFIX = '⚠ ';
 
 export type TutorPart =
-  'frame' | 'answer' | 'formula' | 'text' | 'axes' | 'curve' | 'label' | 'block' | 'arrow';
+  | 'frame'
+  | 'answer'
+  | 'formula'
+  | 'text'
+  | 'axes'
+  | 'curve'
+  | 'label'
+  | 'block'
+  | 'arrow'
+  | 'mermaid';
 
 export interface TutorCustomData {
   author: 'tutor';
@@ -62,6 +72,8 @@ export interface BuildTutorSceneOptions {
   readonly catalog?: CurveCatalog | undefined;
   /** Current animated shift parameter per curve element id. */
   readonly shifts?: ReadonlyMap<string, number> | undefined;
+  /** Mermaid pictures, prepared beforehand. */
+  readonly mermaid?: Pick<MermaidPictures, 'get'> | undefined;
 }
 
 export interface TutorSceneSpec {
@@ -122,6 +134,7 @@ type Measured =
   | { kind: 'formula'; w: number; h: number; svg: MathSvg; fileId: FileId }
   | { kind: 'text'; w: number; h: number; text: string }
   | { kind: 'curve'; def: CurveDef; shift: number }
+  | { kind: 'mermaid'; picture: MermaidPicture }
   | { kind: 'diagram'; layout: DiagramLayout };
 
 /**
@@ -159,8 +172,12 @@ export function buildTutorScene(
       return { w: DEFAULT_CURVE_SIZE.w, h: DEFAULT_CURVE_SIZE.h };
     }
     if ('diagram' in p) {
-      // Mermaid does not get this far (`assertSupported`).
-      if (p.diagram !== 'blocks') return { w: 0, h: 0 };
+      if (p.diagram === 'mermaid') {
+        const picture = (options?.mermaid ?? defaultMermaidPictures).get(p.src);
+        if (!picture) throw new BoardApiError('render_failed', 'a Mermaid picture is not ready');
+        measured.set(el.id, { kind: 'mermaid', picture });
+        return { w: picture.width, h: picture.height };
+      }
       const layout = layoutDiagram(p.blocks, p.arrows ?? [], maxContentWidth);
       measured.set(el.id, { kind: 'diagram', layout });
       return { w: layout.w, h: layout.h };
@@ -208,6 +225,33 @@ export function buildTutorScene(
   const files = new Map<FileId, BinaryFileData>();
   const common = { locked: true, roughness: 0, strokeColor: INK, opacity: 100 } as const;
 
+  const emitSvg = (
+    itemId: string,
+    r: Rect,
+    fileId: FileId,
+    svg: string,
+    part: 'formula' | 'mermaid',
+  ) => {
+    files.set(fileId, {
+      id: fileId,
+      mimeType: 'image/svg+xml',
+      dataURL: svgDataUrl(svg) as DataURL,
+      created: 0,
+    });
+    skeletons.push({
+      ...common,
+      type: 'image',
+      id: itemId,
+      x: r.x,
+      y: r.y,
+      width: r.w,
+      height: r.h,
+      fileId,
+      status: 'saved',
+      customData: tutorData(itemId, part),
+    });
+  };
+
   const emitItem = (itemId: string): string[] => {
     const m = measured.get(itemId);
     const r = lay.items[itemId];
@@ -224,25 +268,10 @@ export function buildTutorScene(
     if (m.kind === 'diagram') {
       return buildDiagramSkeletons(skeletons, { id: itemId, layout: m.layout, rect: r, ink: INK });
     }
-    if (m.kind === 'formula') {
-      files.set(m.fileId, {
-        id: m.fileId,
-        mimeType: 'image/svg+xml',
-        dataURL: svgDataUrl(m.svg.svg) as DataURL,
-        created: 0,
-      });
-      skeletons.push({
-        ...common,
-        type: 'image',
-        id: itemId,
-        x: r.x,
-        y: r.y,
-        width: r.w,
-        height: r.h,
-        fileId: m.fileId,
-        status: 'saved',
-        customData: tutorData(itemId, 'formula'),
-      });
+    if (m.kind === 'mermaid') {
+      emitSvg(itemId, r, m.picture.id as FileId, m.picture.svg, 'mermaid');
+    } else if (m.kind === 'formula') {
+      emitSvg(itemId, r, m.fileId, m.svg.svg, 'formula');
     } else {
       skeletons.push({
         ...common,

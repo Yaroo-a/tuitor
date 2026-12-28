@@ -38,6 +38,8 @@ import { createBoardApi } from '../api';
 import { BoardController, type ExcalidrawHost } from '../controller';
 import type { AnimationScheduler } from '../curves';
 import { semanticKey } from '../tutor/guard';
+import { MermaidPictures } from '../mermaid';
+import { mermaidError } from '../mermaid/source';
 import { isBoardSaveError, parseSavedBoard, type SavedBoard } from './index';
 
 const extent = (values: number[]) => Math.max(...values) - Math.min(...values);
@@ -191,12 +193,13 @@ function createClock() {
   };
 }
 
-function mount() {
+function mount(mermaid?: MermaidPictures) {
   const fake = createHost();
   const clock = createClock();
   const controller = new BoardController(fake.host, {
     scheduler: clock.scheduler,
     animationDurationMs: 100,
+    mermaid,
   });
   controller.sync();
   return { ...fake, clock, controller, api: createBoardApi(controller) };
@@ -647,6 +650,41 @@ describe('unusable saves', () => {
     await b.api.add({ element: { frame: 'Далі' } });
     await b.controller.restore(save);
     expect(JSON.parse(toDisk(b))).toEqual(JSON.parse(save));
+  });
+
+  it('Mermaid pictures are drawn again before the board is replaced', async () => {
+    const drawing = () => Promise.resolve({ svg: '<svg/>', width: 100, height: 50 });
+    const element = { diagram: 'mermaid' as const, src: 'pie\n"а": 1' };
+    const a = mount(new MermaidPictures(drawing));
+    const f = await a.api.add({ element: { frame: 'Схема' } });
+    const { id } = await a.api.add({ frameId: f.id, element });
+    const save = toDisk(a);
+    // Only the text is saved.
+    expect(save).not.toContain('<svg');
+
+    let release = () => {};
+    const b = mount(
+      new MermaidPictures(async () => {
+        await new Promise<void>((resolve) => (release = resolve));
+        return drawing();
+      }),
+    );
+    await b.api.add({ element: { frame: 'Попередній урок' } });
+    const restored = b.controller.restore(save);
+    await expect(b.api.add({ element: { frame: 'Зарано' } })).rejects.toMatchObject({
+      code: 'not_ready',
+    });
+    expect(() => b.controller.serialize()).toThrow();
+    release();
+    await restored;
+    expect(JSON.parse(toDisk(b))).toEqual(JSON.parse(save));
+    expect(b.controller.tutorElements().some((e) => e.id === id)).toBe(true);
+
+    const c = mount(new MermaidPictures(() => Promise.reject(mermaidError('syntax', 'no.'))));
+    await c.api.add({ element: { frame: 'Попередній урок' } });
+    const before = toDisk(c);
+    expect(await rejection(c.controller.restore(save))).toBe('unsupported_content');
+    expect(toDisk(c)).toBe(before);
   });
 
   it('one unreadable student element is left out instead of spoiling the whole save', async () => {

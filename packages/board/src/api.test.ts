@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { FrameSnapshot, type AnswerValue } from '@tutor/contracts';
 import { createBoardApi, type BoardEngine, type BoardSyncResult } from './api';
 import { BoardApiError, type BoardApiErrorCode } from './errors';
+import { MermaidPictures } from './mermaid';
+import { mermaidError } from './mermaid/source';
 import { TutorDocument } from './tutor/document';
 import { LATEX_ERROR_PREFIX, buildTutorScene, type TutorSceneSpec } from './tutor/scene';
 
@@ -108,7 +110,6 @@ describe('BoardApi facade', () => {
     ['series', { series: 'inflation', country: 'UA', years: [2015, 2025] }],
     ['slide', { slide: 'lecture5.pdf', page: 3 }],
     ['image', { image: 'supply and demand', license: 'free' }],
-    ['diagram', { diagram: 'mermaid', src: 'graph TD; A-->B' }],
   ])('rejects the valid but unsupported primitive %s with a typed error', async (kind, element) => {
     const { e, api } = engine();
     const f = await api.add({ element: { frame: 'F' } });
@@ -120,7 +121,7 @@ describe('BoardApi facade', () => {
     expect(e.doc.list()).toHaveLength(1);
   });
 
-  it('adds and updates a diagram of blocks; Mermaid cannot replace it', async () => {
+  it('adds and updates a diagram of blocks; a Mermaid picture that is not ready cannot replace it', async () => {
     const { e, lastScene, api } = engine();
     const f = await api.add({ element: { frame: 'F' } });
     const element = {
@@ -141,9 +142,59 @@ describe('BoardApi facade', () => {
     expect(texts()).toEqual(['Попит', 'Ціна']);
     expect(
       await code(api.update({ id, element: { diagram: 'mermaid', src: 'graph TD; A-->B' } })),
-    ).toBe('unsupported_primitive');
+    ).toBe('render_failed');
     expect(texts()).toEqual(['Попит', 'Ціна']);
     expect(e.doc.get(id)?.primitive).toMatchObject({ diagram: 'blocks', arrows: [] });
+  });
+
+  describe('Mermaid (BOARD-11)', () => {
+    const mermaid = (src: string) => ({ diagram: 'mermaid' as const, src });
+    function setup() {
+      const release: (() => void)[] = [];
+      const pictures = new MermaidPictures(async (src) => {
+        await new Promise<void>((resolve) => release.push(resolve));
+        if (src.includes('bad')) throw mermaidError('syntax', 'the text does not parse.');
+        return { svg: '<svg/>', width: 100, height: 50 };
+      });
+      const doc = new TutorDocument();
+      const sync = vi.fn(() => buildTutorScene(doc.list(), { mermaid: pictures }));
+      const { api } = engine({
+        doc,
+        sync,
+        prepare: (p) => pictures.prepare('src' in p ? p.src : ''),
+      });
+      const texts = () => doc.list().map((e) => Object.values(e.primitive).at(-1) as string);
+      return { api, doc, sync, release, texts };
+    }
+
+    it('is added once its picture is ready; later commands keep their order', async () => {
+      const { api, sync, release, texts } = setup();
+      const f = await api.add({ element: { frame: 'F' } });
+      const picture = api.add({ frameId: f.id, element: mermaid('pie') });
+      const text = api.add({ frameId: f.id, element: { text: 'після' } });
+      await vi.waitFor(() => expect(release).toHaveLength(1));
+      expect(texts()).toEqual(['F']);
+      release[0]!();
+      expect([(await picture).id, (await text).id]).toEqual(['t2', 't3']);
+      expect(texts()).toEqual(['F', 'pie', 'після']);
+      expect(sync.mock.results.at(-1)?.value).toMatchObject({
+        files: [{ mimeType: 'image/svg+xml' }],
+      });
+    });
+
+    it('a bad text is a typed error, the board and the next command are not harmed', async () => {
+      const { api, sync, release, texts } = setup();
+      const f = await api.add({ element: { frame: 'F' } });
+      const bad = api.add({ frameId: f.id, element: mermaid('bad') });
+      const failed = code(bad);
+      const text = api.add({ frameId: f.id, element: { text: 'після' } });
+      await vi.waitFor(() => expect(release).toHaveLength(1));
+      release[0]!();
+      expect(await failed).toBe('invalid_input');
+      expect((await text).id).toBe('t2');
+      expect(texts()).toEqual(['F', 'після']);
+      expect(sync).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('rejects an arrow to a block that does not exist', async () => {

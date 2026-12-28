@@ -24,6 +24,7 @@ import {
   AnswerValue,
   BoardElementId,
   type BoardElement,
+  type BoardPrimitive,
   type Confidence,
   type CurveShift,
   type ShiftDirection,
@@ -97,6 +98,7 @@ import {
 import { SAVED_BOARD_FORMAT, SAVED_BOARD_VERSION } from './persistence/format';
 import { TutorDocument, assertSupported } from './tutor/document';
 import { guardTutor, isTutor } from './tutor/guard';
+import { defaultMermaidPictures, mermaidSource, type MermaidPictures } from './mermaid';
 import { ORIGIN, buildTutorScene, type TutorSceneSpec } from './tutor/scene';
 import {
   computeAnswerFingerprint,
@@ -209,6 +211,8 @@ export interface GuardStats {
 export interface BoardControllerOptions {
   /** Curve catalogue used to validate and render `curve` primitives. */
   readonly catalog?: CurveCatalog | undefined;
+  /** Mermaid pictures (a fake in unit tests: Mermaid needs a real page). */
+  readonly mermaid?: MermaidPictures | undefined;
   /** Custom animation scheduler (fake rAF/clock in tests). */
   readonly scheduler?: AnimationScheduler | undefined;
   /** Default shift animation duration in ms. */
@@ -325,9 +329,17 @@ const tutorElementsOf = (spec: TutorSceneSpec) => {
   }));
 };
 
+interface PendingRestore {
+  prepared: PreparedRestore | null;
+  applied: boolean;
+  readonly resolve: () => void;
+  readonly reject: (error: unknown) => void;
+}
+
 export class BoardController {
   readonly doc = new TutorDocument();
   readonly catalog: CurveCatalog;
+  private readonly mermaid: MermaidPictures;
   readonly guardStats: GuardStats = { restores: 0, adopted: 0 };
   private readonly animator: CurveAnimator;
   private readonly animationDurationMs: number;
@@ -415,15 +427,11 @@ export class BoardController {
   /** Answers and verdicts as last seen by `trackAnswers`. */
   private seenAnswers = '[[],null,[]]';
   /**
-   * A restore waiting for Excalidraw: for its asynchronous start, which would wipe the scene, or
+   * A restore waiting for its Mermaid pictures (`prepared` is null, the old board is still
+   * there) or for Excalidraw: for its asynchronous start, which would wipe the scene, or
    * (once `applied`) for the restored view, which React puts into `appState` a moment later.
    */
-  private pendingRestore: {
-    readonly prepared: PreparedRestore;
-    applied: boolean;
-    readonly resolve: () => void;
-    readonly reject: (error: unknown) => void;
-  } | null = null;
+  private pendingRestore: PendingRestore | null = null;
   /** `appState` values handed to Excalidraw and not seen there yet (compared by identity). */
   private arriving: Pick<AppState, 'zoom' | 'selectedElementIds' | 'selectedGroupIds'> | null =
     null;
@@ -438,6 +446,7 @@ export class BoardController {
     options?: BoardControllerOptions,
   ) {
     this.catalog = options?.catalog ?? defaultCurveCatalog;
+    this.mermaid = options?.mermaid ?? defaultMermaidPictures;
     this.animationDurationMs = options?.animationDurationMs ?? DEFAULT_CURVE_ANIMATION_MS;
     this.getContainerSize = options?.getContainerSize;
     this.getInsets = options?.getInsets;
@@ -446,6 +455,12 @@ export class BoardController {
       { onFrame: (curveId, shift) => this.setCurveShift(curveId, shift) },
       options?.scheduler,
     );
+  }
+
+  /** Draw the Mermaid picture of an element, so that `sync` finds it. */
+  async prepare(element: BoardPrimitive): Promise<void> {
+    const src = mermaidSource(element);
+    if (src !== null) await this.mermaid.prepare(src);
   }
 
   /**
@@ -502,6 +517,7 @@ export class BoardController {
     // and frozen layout width intact.
     const spec = buildTutorScene(docList, {
       catalog: this.catalog,
+      mermaid: this.mermaid,
       shifts: nextShifts,
       ...(layoutWidth !== null ? { viewportWidth: layoutWidth } : {}),
     });
@@ -1940,10 +1956,52 @@ export class BoardController {
       const board = parseSavedBoard(input);
       // Excalidraw mutates its elements in place: never hand it the caller's own objects.
       const own = typeof input === 'string' ? board : structuredClone(board);
-      const prepared = this.prepareRestore(own);
-      this.pendingRestore = { prepared, applied: false, resolve, reject };
-      this.advanceRestore();
+      const sources = own.tutor.elements.flatMap(({ primitive }) => {
+        const src = mermaidSource(primitive);
+        return src === null || this.mermaid.get(src) ? [] : [src];
+      });
+      if (sources.length === 0) {
+        const prepared = this.prepareRestore(own);
+        this.pendingRestore = { prepared, applied: false, resolve, reject };
+        this.advanceRestore();
+        return;
+      }
+      const pending: PendingRestore = {
+        prepared: null,
+        applied: false,
+        resolve,
+        reject,
+      };
+      this.pendingRestore = pending;
+      void this.drawForRestore(sources, own, pending);
     });
+  }
+
+  private async drawForRestore(
+    sources: readonly string[],
+    board: SavedBoard,
+    pending: PendingRestore,
+  ): Promise<void> {
+    try {
+      for (const src of sources) await this.mermaid.prepare(src);
+      // Rejected meanwhile: the board was removed.
+      if (this.pendingRestore !== pending) return;
+      pending.prepared = this.prepareRestore(board);
+    } catch (error) {
+      if (this.pendingRestore !== pending) return;
+      this.pendingRestore = null;
+      pending.reject(
+        isBoardApiError(error)
+          ? new BoardSaveError('unsupported_content', error.message, error.details)
+          : error,
+      );
+      return;
+    }
+    if (this.isHostLoading()) return;
+    // A remounted board that was about to get its scene back gets the restored one instead.
+    this.blankScene = null;
+    this.kept = null;
+    this.advanceRestore();
   }
 
   /**
@@ -1954,7 +2012,7 @@ export class BoardController {
   flushPendingRestore(): boolean {
     if (this.detached || this.isHostLoading()) return this.detached || this.blankScene !== null;
     this.blankScene = null;
-    if (this.pendingRestore) {
+    if (this.pendingRestore?.prepared) {
       this.kept = null;
       return this.advanceRestore();
     }
@@ -1972,7 +2030,7 @@ export class BoardController {
   /** Take the pending restore as far as Excalidraw allows. Returns whether it wrote the scene. */
   private advanceRestore(): boolean {
     const pending = this.pendingRestore;
-    if (!pending || this.isHostLoading()) return false;
+    if (!pending?.prepared || this.isHostLoading()) return false;
     const write = !pending.applied;
     if (write) {
       try {
@@ -2058,6 +2116,7 @@ export class BoardController {
       }
       const spec = buildTutorScene(board.tutor.elements, {
         catalog: this.catalog,
+        mermaid: this.mermaid,
         shifts,
         ...(board.tutor.layoutWidth !== null ? { viewportWidth: board.tutor.layoutWidth } : {}),
       });

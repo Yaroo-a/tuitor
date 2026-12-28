@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **84 / 176**
+Готово: **85 / 176**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -116,7 +116,7 @@
 | UI-15 | App shell and navigation | ui-pet | M2 | M | UI-14 | done | tuitor#33 |
 | UI-20 | Design foundation | ui-pet | M2 | M | UI-15 | done | tuitor#39 |
 | UI-21 | Interface in Ukrainian and English | ui-pet | M2 | M | UI-20, CONTRACT-15 | done | tuitor#56 |
-| UI-22 | Landscape and course cards | ui-pet | M2 | M | UI-20, CONTRACT-17 | review | tuitor#65, повторне ревʼю |
+| UI-22 | Landscape and course cards | ui-pet | M2 | M | UI-20, CONTRACT-17 | done | tuitor#65 |
 | UI-23 | Experience bar and rules | ui-pet | M2 | S | UI-22, LEARN-08 | todo |  |
 | UI-16 | Course page | ui-pet | M2 | S | UI-04, SHELL-16 | todo |  |
 | UI-17 | New course wizard | ui-pet | M2 | M | UI-04, SHELL-10, CONTRACT-14, INGEST-03, INGEST-04, INGEST-06 | todo |  |

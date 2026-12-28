@@ -105,6 +105,30 @@ describe.skipIf(process.platform === 'win32')('ExternalTools', () => {
     expect((await status).tools['yt-dlp']).toEqual(missing('not_responding'));
   });
 
+  it('does not start a program when the app quit during the search', async () => {
+    const path = program('yt-dlp', 'echo 2026.12.08');
+    let found = (): void => {};
+    const searching = new Promise<void>((resolve) => (found = resolve));
+    const isExecutable = async (candidate: string): Promise<boolean> => {
+      await searching;
+      return candidate === path;
+    };
+    const checker = tools({}, { fs: { isFile: isExecutable, isExecutable } });
+    const status = checker.status();
+    checker.stop();
+    found();
+    expect((await status).tools['yt-dlp']).toEqual(missing('not_responding'));
+    expect(started()).toBe('');
+  });
+
+  it('reads only the start of an endless answer', async () => {
+    program(
+      'yt-dlp',
+      "/usr/bin/head -c 1000000 /dev/zero | /usr/bin/tr '\\0' ' '\necho 2026.12.08",
+    );
+    expect((await tools().status()).tools['yt-dlp']).toEqual(missing('broken'));
+  });
+
   it.each(['exit 1', 'echo "Traceback: no module"', '', 'echo 2026.12.08; exit 3'])(
     'reports yt-dlp that answers %j as broken',
     async (body) => {

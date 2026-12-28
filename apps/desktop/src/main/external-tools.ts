@@ -91,6 +91,7 @@ export class ExternalTools {
   private readonly searchEnv: Env;
   private readonly timeoutMs: number;
   private readonly running = new Set<() => void>();
+  private stopped = false;
   private pending: { config: ToolsConfig; result: Promise<ToolsStatusResponse> } | null = null;
 
   constructor(private readonly options: ExternalToolsOptions) {
@@ -121,8 +122,9 @@ export class ExternalTools {
     return 'path' in found ? found.path : null;
   }
 
-  /** Ends a running check, so that no program outlives the app. */
+  /** The app quits: ends a running program, and a check that still searches starts none. */
   stop(): void {
+    this.stopped = true;
     for (const kill of [...this.running]) kill();
   }
 
@@ -226,6 +228,7 @@ export class ExternalTools {
 
   /** The output of a program that ended well; `timeout` also when `stop` ended it. */
   private run(path: string, args: readonly string[]): Promise<RunOutcome> {
+    if (this.stopped) return Promise.resolve('timeout');
     return new Promise((resolve) => {
       const child = spawn(path, args, {
         cwd: tmpdir(),

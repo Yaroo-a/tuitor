@@ -506,6 +506,7 @@ e2e за критерієм M1 + чекліст ручного прогону з
 **SHELL-16 · Delete a course** — architect · M2 · S · CONTRACT-17
 (п.40) Видалення курсу разом із даними; файли лишаються або переходять у кошик за вибором людини.
 - [ ] вихід за межі теки курсу неможливий (посилання, `..`); активний урок і синк курсу не ламаються
+- [ ] (CI #66) тест «refuses with course error codes» у `course-service.test.ts` не впирається в 5 с на повільному Windows: розділити або прискорити, а не лише збільшити тайм-аут
 
 **SHELL-17 · Moodle sign-in** — architect · M2 · M · INGEST-02, CONTRACT-14
 (п.41) Вхід у звичайному браузері через `admin/tool/mobile/launch.php`, приймання `moodlemobile://token=…`, перевірка підпису з `passport`, токен у сховищі системи (`safeStorage`).

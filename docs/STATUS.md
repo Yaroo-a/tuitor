@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **85 / 187**
+Готово: **85 / 190**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -69,6 +69,7 @@
 | CONTRACT-16 | Tool identity of agy 1.6 | architect | M1 | S | CONTRACT-15 | done | tuitor#53 |
 | SHELL-14 | Window size with enlarged text | architect | M1 | S | SHELL-13 | done | tuitor#54 |
 | SHELL-15 | Tutor language in lessons | architect | M2 | S | LESSON-11, SHELL-14 | todo |  |
+| SHELL-25 | No system menu bar | architect | M2 | S | SHELL-04 | todo |  |
 | CONTRACT-17 | Contracts for the approved design | architect | M2 | M | CONTRACT-15, SHELL-13 | done | tuitor#57 |
 | CONTRACT-18 | Experience contracts | architect | M2 | S | CONTRACT-17 | todo |  |
 | CONTRACT-19 | Pet character, approach and voice | architect | M2 | S | CONTRACT-17 | todo |  |
@@ -122,12 +123,14 @@
 | UI-17 | New course wizard | ui-pet | M2 | M | UI-04, SHELL-10, CONTRACT-14, INGEST-03, INGEST-04, INGEST-06 | todo |  |
 | UI-18 | Sources tab and new materials | ui-pet | M2 | M | UI-16, SHELL-10, INGEST-05, INGEST-06 | todo |  |
 | UI-19 | Tutor chat on home and course pages | ui-pet | M2 | S | UI-04, SHELL-11 | todo |  |
-| QA-03 | M2 e2e + fixtures | qa | M2 | M | AGENT-06, AGENT-08, LESSON-04, INGEST-05, UI-03, UI-05, UI-06, UI-17, UI-18, UI-19, BOARD-16, LESSON-10, LESSON-11, QA-07, UI-36, UI-37, AGENT-11 | todo |  |
+| QA-03 | M2 e2e + fixtures | qa | M2 | M | AGENT-06, AGENT-08, LESSON-04, INGEST-05, UI-03, UI-05, UI-06, UI-17, UI-18, UI-19, BOARD-16, LESSON-10, LESSON-11, QA-07, UI-36, UI-37, AGENT-11, UI-39, BOARD-29, SHELL-25, BOARD-18, BOARD-19, SHELL-15 | todo |  |
 | UI-24 | Design: answers without a pen | ui-pet | M2 | M | UI-22 | todo |  |
 | UI-34 | Hotkeys from the config | ui-pet | M2 | S | SHELL-04, UI-22 | todo |  |
+| UI-39 | Quiet tool activity in chat | ui-pet | M2 | S | UI-22 | todo |  |
 | BOARD-26 | Undo from outside | board-engine | M2 | S | SHELL-04, BOARD-20 | todo |  |
 | SHELL-22 | Board diagnostics and text scale | architect | M1 | S | BOARD-20, SHELL-14 | done | tuitor#63, tuitor#66 |
 | BOARD-27 | Remaining tool resets | board-engine | M2 | S | BOARD-20 | todo |  |
+| BOARD-29 | Verdict does not cover the next step | board-engine | M2 | S | BOARD-11 | todo |  |
 | CONTRACT-22 | Input mode and new hotkeys | architect | M2 | S | SHELL-04 | todo |  |
 | CONTRACT-23 | Answer forms | architect | M2 | M | CONTRACT-17 | todo |  |
 | LESSON-13 | Typed formulas | learning-engine | M2 | S | CONTRACT-23 | todo |  |

@@ -72,6 +72,7 @@ import { LessonViewState } from './lesson-view.js';
 import { CourseId } from './mcp.js';
 import { AgentSessionEvent, PromptResult, StopReason } from './provider.js';
 import { ToolsStatusRequest, ToolsStatusResponse } from './tools.js';
+import { WindowTextScaleRequest, WindowTextScaleResponse } from './window.js';
 
 // ---------------------------------------------------------------------------
 // Limits and shared atoms
@@ -567,6 +568,13 @@ export const ipcChannels = {
       'Check yt-dlp, LibreOffice and the agent CLIs on this computer. Local only: no network, no model, agent CLIs are not started; no file system paths.',
     request: ToolsStatusRequest,
     response: ToolsStatusResponse,
+  },
+  'window:text-scale': {
+    kind: 'invoke',
+    description:
+      'How much the text size of the system enlarges the page; the page cannot tell it from the screen scale.',
+    request: WindowTextScaleRequest,
+    response: WindowTextScaleResponse,
   },
 } as const satisfies Record<string, IpcChannelDefinition>;
 

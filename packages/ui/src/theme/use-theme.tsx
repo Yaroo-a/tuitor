@@ -7,7 +7,15 @@ import {
   type ThemeMode,
   type ThemeSchedule,
 } from '@tutor/contracts';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { ReactNode } from 'react';
 import type { Mood } from '../pixel/palettes';
 import { getTutorApi, type TutorApi } from './bridge';
@@ -44,6 +52,10 @@ export interface ThemeState {
   setEveningSky: (on: boolean) => void;
   backdrop: Backdrop;
   setBackdrop: (backdrop: Backdrop) => void;
+  /** The last choice was not saved: it is seen only until the app is closed. */
+  saveFailed: boolean;
+  retrySave: () => void;
+  dismissSaveFailed: () => void;
   /** Less motion was asked for, here or in the system. */
   reducedMotion: boolean;
 }
@@ -121,12 +133,28 @@ export function ThemeProvider({ children, api, initialMode = 'system' }: ThemePr
     applyTheme(document.documentElement, resolved);
   }, [resolved]);
 
+  const [saveFailed, setSaveFailed] = useState(false);
+  /** Chosen but not saved yet, and the number of the last request. */
+  const unsaved = useRef<{ patch: Partial<Look> & AppConfigPatch; id: number }>({
+    patch: {},
+    id: 0,
+  });
   const save = useCallback(
     (patch: Partial<Look> & AppConfigPatch) => {
       setLook((old) => ({ ...old, ...patch }));
+      const id = unsaved.current.id + 1;
+      unsaved.current = { patch: { ...unsaved.current.patch, ...patch }, id };
       bridge
-        ?.invoke('config:update', { patch })
-        .catch((error: unknown) => console.error('config:update failed', error));
+        ?.invoke('config:update', { patch: unsaved.current.patch })
+        .then(() => {
+          if (id !== unsaved.current.id) return;
+          unsaved.current = { patch: {}, id };
+          setSaveFailed(false);
+        })
+        .catch((error: unknown) => {
+          console.error('config:update failed', error);
+          if (id === unsaved.current.id) setSaveFailed(true);
+        });
     },
     [bridge],
   );
@@ -143,9 +171,23 @@ export function ThemeProvider({ children, api, initialMode = 'system' }: ThemePr
       setEveningSky: (on) => save({ eveningSky: on }),
       backdrop,
       setBackdrop: (next) => save({ backdrop: next }),
+      saveFailed,
+      retrySave: () => save({}),
+      dismissSaveFailed: () => setSaveFailed(false),
       reducedMotion: motion === 'reduced' || (motion === 'system' && systemReduced),
     }),
-    [theme, themeClock, resolved, eveningSky, minute, backdrop, motion, systemReduced, save],
+    [
+      theme,
+      themeClock,
+      resolved,
+      eveningSky,
+      minute,
+      backdrop,
+      motion,
+      systemReduced,
+      save,
+      saveFailed,
+    ],
   );
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

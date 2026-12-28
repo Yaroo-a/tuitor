@@ -56,7 +56,10 @@ export function BackLink({ label, onSelect }: { label: string; onSelect: () => v
 export function Path({ children }: { children: ReactNode }) {
   const { t } = useLanguage();
   return (
-    <nav aria-label={t.shell.path} className="flex min-w-0 flex-1 items-center gap-pad">
+    <nav
+      aria-label={t.shell.path}
+      className="flex min-w-0 flex-1 items-center gap-pad overflow-hidden"
+    >
       {children}
     </nav>
   );

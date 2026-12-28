@@ -15,6 +15,7 @@ import {
 import type { ReactNode } from 'react';
 import type { ChatSlot } from '../chat/chat-panel';
 import { Button } from '../components/button';
+import { Card } from '../components/card';
 import { Icon } from '../icons/icon';
 import { useLanguage } from '../i18n/use-language';
 import { cn } from '../lib';
@@ -26,7 +27,7 @@ import { plantsForCourses } from '../pixel/plants';
 import { useTheme } from '../theme/use-theme';
 import type { ConnectionStore } from './connection-store';
 import { BackLink, Header, Path } from './header';
-import { NARROW_WIDTH, PET_SINK, shellLayout, useWindowSize } from './layout';
+import { NARROW_WIDTH, PET_SINK, seedlingPlace, shellLayout, useWindowSize } from './layout';
 import { APP_TITLE, type Screen } from './screen';
 import { CourseScreen, FirstScreen, HomeScreen, SettingsScreen } from './screens';
 import { CHROME_ATTRIBUTE, useBoardKeys } from './use-board-keys';
@@ -49,11 +50,8 @@ export interface AppShellProps {
 
 /** Growth is not counted yet: PET-02 and the mastery model (M3) replace this. */
 const PET_STAGE = 'calf';
-/** `--tt-strip-w`: the folded column. */
+/** Width of the folded column. */
 const STRIP_WIDTH = 112;
-/** A frame of the first pet, in art pixels. */
-const SEEDLING_WIDTH = 81;
-const SEEDLING_HEIGHT = 82;
 
 export function AppShell({
   lessonStore,
@@ -80,9 +78,9 @@ export function AppShell({
   const refocus = useRef(false);
   const rememberFocus = useCallback(() => {
     const focused = document.activeElement;
-    // The composer of a narrow window stays where it is.
+    // In a narrow window the layer hides itself or what is under it; the composer stays.
     refocus.current = narrow
-      ? Boolean(focused?.closest('[data-conversation]'))
+      ? Boolean(focused?.closest('[data-conversation], main'))
       : (column.current?.contains(focused) ?? false);
   }, [narrow]);
   const { open, setOpen } = useChatOpen(narrow, screen.name !== 'settings', rememberFocus);
@@ -91,6 +89,20 @@ export function AppShell({
     refocus.current = false;
     toggleButton.current?.focus();
   }, [open]);
+  // Another layout can hide or remove what had the focus. The resize is heard before React.
+  const focusedBefore = useRef<Element | null>(null);
+  useEffect(() => {
+    const remember = () => {
+      focusedBefore.current = document.activeElement;
+    };
+    window.addEventListener('resize', remember, true);
+    return () => window.removeEventListener('resize', remember, true);
+  }, []);
+  useLayoutEffect(() => {
+    const element = focusedBefore.current;
+    if (!element || element === document.body) return;
+    if (!element.isConnected || element.closest('[inert]')) toggleButton.current?.focus();
+  }, [narrow]);
   const chatId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const lessonLayer = useRef<HTMLDivElement>(null);
@@ -99,7 +111,9 @@ export function AppShell({
   const inSettings = screen.name === 'settings';
   const first = screen.name === 'home' && lesson.coursesLoaded && lesson.courses.length === 0;
 
-  useBoardKeys(onLesson);
+  /** The conversation of a narrow window stands over the board and the screens. */
+  const covered = narrow && open;
+  useBoardKeys(onLesson && !covered);
 
   useEffect(() => onScreenChange?.(screen.name), [screen.name, onScreenChange]);
 
@@ -111,10 +125,15 @@ export function AppShell({
     else heading.current?.focus();
   }, [screen]);
 
-  const goHome = useCallback(() => setScreen({ name: 'home' }), []);
-  const goSettings = useCallback(() => setScreen({ name: 'settings' }), []);
-  const goCourse = (courseId: string) => setScreen({ name: 'course', courseId });
-  const openBoard = () => setScreen({ name: 'lesson' });
+  const go = (next: Screen) => {
+    // The layer would hide what was asked for.
+    if (covered) setOpen(false);
+    setScreen(next);
+  };
+  const goHome = () => go({ name: 'home' });
+  const goSettings = () => go({ name: 'settings' });
+  const goCourse = (courseId: string) => go({ name: 'course', courseId });
+  const openBoard = () => go({ name: 'lesson' });
   const startLesson = (courseId: string) => {
     lessonStore.selectCourse(courseId);
     openBoard();
@@ -137,6 +156,7 @@ export function AppShell({
   });
   const { head, petPixel, horizon, scene } = layout;
   const heroHeight = horizon - head;
+  const seedling = seedlingPlace({ width, height, ratio }, layout);
 
   const otherCourse = screen.name === 'course' && screen.courseId !== lesson.selectedCourseId;
   const chatInactive =
@@ -160,6 +180,15 @@ export function AppShell({
         mood={mood}
         moving={!onLesson && !reducedMotion}
       />
+      {/* Under the text and the button of the first run, so it never takes their clicks. */}
+      {first && (
+        <PetStill
+          stage="seedling"
+          px={seedling.px}
+          className="absolute"
+          style={{ left: seedling.left, top: seedling.top }}
+        />
+      )}
       <div
         className={cn('relative flex h-full flex-col', inSettings && 'invisible')}
         data-testid="workspace"
@@ -215,8 +244,25 @@ export function AppShell({
             )}
           </Path>
         </Header>
-        <div className={cn('relative flex min-h-0 flex-1', narrow && 'flex-col')}>
-          <main className="relative min-h-0 min-w-0 flex-1">
+        <div
+          data-testid="stage"
+          className={cn(
+            'relative min-h-0 flex-1',
+            // The board and the conversation share the first row, the composer is under them.
+            narrow ? 'grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto]' : 'flex',
+          )}
+          // What the layer covers is inert, so a press beside the layer lands here and closes it.
+          onPointerDown={(event) => {
+            if (covered && event.target === event.currentTarget) setOpen(false);
+          }}
+        >
+          <main
+            inert={covered}
+            className={cn(
+              'relative min-h-0 min-w-0',
+              narrow ? 'col-start-1 row-start-1' : 'flex-1',
+            )}
+          >
             <div
               ref={lessonLayer}
               tabIndex={-1}
@@ -270,7 +316,10 @@ export function AppShell({
             {...{ [CHROME_ATTRIBUTE]: '' }}
             aria-label={t.shell.column}
             hidden={first}
-            className={cn('relative min-h-0 shrink-0 flex-col', !first && 'flex')}
+            className={cn(
+              'relative min-h-0 shrink-0 flex-col',
+              !first && (narrow ? 'contents' : 'flex'),
+            )}
             style={narrow ? undefined : { width: folded ? STRIP_WIDTH : layout.side }}
           >
             {layout.pet === 'scene' && (
@@ -311,24 +360,14 @@ export function AppShell({
               data-testid="chat-area"
               data-open={open}
               inert={folded}
-              className={cn('min-h-0 min-w-0 overflow-hidden', chatBox(narrow, folded))}
+              className={chatBox(narrow, folded)}
             >
               {chat(slot)}
             </section>
           </aside>
         </div>
       </div>
-      {first && (
-        <PetStill
-          stage="seedling"
-          px={scene.px}
-          className="absolute"
-          style={{
-            left: Math.round((scene.width - SEEDLING_WIDTH) / 2) * scene.px,
-            top: horizon + 14 * scene.px - SEEDLING_HEIGHT * scene.px,
-          }}
-        />
-      )}
+      <SaveLookNotice />
       {inSettings && (
         <div className="absolute inset-0 flex flex-col" data-testid="settings-screen">
           <Header height={head} connection={connection} onSettings={goSettings}>
@@ -350,8 +389,30 @@ export function AppShell({
   );
 }
 
+/** The look is chosen in the header and in the settings, so its refusal is shown over both. */
+function SaveLookNotice() {
+  const { t } = useLanguage();
+  const { saveFailed, retrySave, dismissSaveFailed } = useTheme();
+  if (!saveFailed) return null;
+  return (
+    <Card
+      role="alert"
+      tone="warn"
+      className="absolute inset-x-0 top-over-header z-20 mx-auto w-fit max-w-dialog flex-row items-center text-small shadow-float"
+    >
+      <span className="min-w-0 flex-1">{t.errors.look}</span>
+      <Button size="sm" onClick={retrySave}>
+        {t.chat.retry}
+      </Button>
+      <Button size="sm" variant="ghost" onClick={dismissSaveFailed}>
+        {t.look.dismiss}
+      </Button>
+    </Card>
+  );
+}
+
 /** The folded chat keeps its place in the tree, without a size. */
 function chatBox(narrow: boolean, folded: boolean): string {
-  if (folded) return 'h-0 w-0';
-  return narrow ? 'overflow-visible' : 'flex-1';
+  if (narrow) return 'contents';
+  return cn('min-h-0 min-w-0 overflow-hidden', folded ? 'h-0 w-0' : 'flex-1');
 }

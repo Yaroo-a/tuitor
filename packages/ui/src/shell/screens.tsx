@@ -12,6 +12,7 @@ import { cn } from '../lib';
 import { Plant, PlantCard, ScenePreview } from '../pixel/art';
 import { placeOf } from '../pixel/palettes';
 import type { PlantName } from '../pixel/plants';
+import { EVENING_FROM } from '../theme/sky';
 import { useTheme } from '../theme/use-theme';
 
 export interface ScreenHeadingProps {
@@ -155,7 +156,7 @@ export function HomeScreen({
   const searched = courses.length >= ROWS_FROM && query.trim() !== '';
   const found = searched ? courses.filter(({ title }) => matches(title, query)) : courses;
   return (
-    <div className="flex h-full flex-col overflow-y-auto">
+    <div className="flex h-full flex-col">
       <section
         aria-label={t.lesson.title}
         style={{ minHeight: heroHeight }}
@@ -317,7 +318,9 @@ export function SettingsScreen() {
         />
         <span>
           <span className="block font-control">{t.look.eveningSky}</span>
-          <span className="block text-small text-fg-muted">{t.look.eveningSkyNote}</span>
+          <span className="block text-small text-fg-muted">
+            {t.look.eveningSkyNote(EVENING_FROM)}
+          </span>
         </span>
       </label>
     </div>

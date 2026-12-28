@@ -11,6 +11,7 @@
 import { useSyncExternalStore } from 'react';
 import { artPixel } from '../pixel/pixel-scale';
 import type { Scene } from '../pixel/art';
+import { lightRadius } from '../pixel/scene';
 import type { Screen } from './screen';
 
 /** Narrower than this there is no column beside the board. */
@@ -67,6 +68,11 @@ export interface LayoutInput {
 /** The condition of the compact block of tokens.css. */
 export const isCompact = (width: number, height: number) => width < 1280 || height < 780;
 
+/** The strip of the header with buttons, from the right edge of the window. */
+const buttonsWidth = (kind: SceneKind) => (kind === 'home' || kind === 'course' ? 160 : 112);
+/** Below the horizon: there is no place for the sun. */
+const SET = 3;
+
 const clamp = (low: number, value: number, high: number) => Math.max(low, Math.min(high, value));
 
 /** 27.5% of a wide window; a narrower one keeps lines of a readable length. */
@@ -114,11 +120,21 @@ export function shellLayout({ width, height, ratio, kind, folded }: LayoutInput)
   const lights: Record<SceneKind, readonly [number, number]> = {
     home: narrow ? [0.82, 0.3] : [0.64, 0.3],
     course: narrow ? [0.82, 0.3] : [0.56, 0.3],
-    first: [0.8, 0.2],
+    first: narrow ? [1, 0.5] : [0.8, 0.2],
     settings: [0.72, 0.4],
-    // Beside the pet, or half hidden behind the board.
-    lesson: narrow || folded !== null ? [0.7, head / 2 / horizon] : [(width - 64) / width, 0.46],
+    // Beside the pet, or behind it. A narrow window shows only the header, full of buttons.
+    lesson: narrow
+      ? [0.5, SET]
+      : folded === null
+        ? [(width - 64) / width, 0.46]
+        : [(width - 18) / width, 0],
   };
+  const radius = lightRadius(rows) * px;
+  /** Not under the buttons of the header: a symbol on the moon cannot be seen. */
+  const clearOfButtons = ([x, y]: readonly [number, number]): readonly [number, number] =>
+    kind === 'lesson' || x * width + radius > width - buttonsWidth(kind)
+      ? [x, Math.max(y, (head + radius + 2 * px) / horizon)]
+      : [x, y];
   const clears: Record<SceneKind, readonly [number, number]> = {
     home: [0, (0.52 * main) / width],
     course: [0, (0.72 * main) / width],
@@ -145,10 +161,30 @@ export function shellLayout({ width, height, ratio, kind, folded }: LayoutInput)
       horizon: rows,
       fade: Math.round(fades[kind] / px),
       seed: SEEDS[kind],
-      light: lights[kind],
+      light: clearOfButtons(lights[kind]),
       clear: clears[kind],
       px,
     },
+  };
+}
+
+/** A frame of the first pet, in art pixels, and how deep it stands in the grass. */
+const SEEDLING = { width: 81, height: 82, sink: 14 };
+/** Lower than this the text of the first run needs the middle of the window for itself. */
+const LOW_HEIGHT = 440;
+
+/** Where the pet waits for the first course: in the middle, in a low window small at the right. */
+export function seedlingPlace(
+  { width, height, ratio }: Pick<LayoutInput, 'width' | 'height' | 'ratio'>,
+  { horizon, scene }: Pick<ShellLayout, 'horizon' | 'scene'>,
+): { px: number; left: number; top: number } {
+  const low = height < LOW_HEIGHT;
+  const px = low ? artPixel(1, ratio) : scene.px;
+  const room = width - SEEDLING.width * px;
+  return {
+    px,
+    left: Math.round((low ? room - 8 : room / 2) / px) * px,
+    top: horizon + (SEEDLING.sink - SEEDLING.height) * px,
   };
 }
 

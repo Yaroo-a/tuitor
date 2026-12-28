@@ -13,6 +13,7 @@ import { ChatStore } from '../chat/chat-store';
 import { LessonToolbar } from '../lesson/LessonToolbar';
 import { LessonStore } from '../lesson/lesson-store';
 import type { TutorApi } from '../theme/bridge';
+import { CLOUD_STEP_MS } from '../pixel/art';
 import { ThemeProvider } from '../theme/use-theme';
 import { AppShell, type AppShellProps } from './app-shell';
 import { ConnectionStore } from './connection-store';
@@ -20,6 +21,7 @@ import { isChatHotkey } from './use-chat-open';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -28,7 +30,11 @@ const COURSES = [
   { id: 'c2', title: 'Другий курс', manualDeadlines: [] },
 ];
 
-function createApi(courses: RedactedAppConfig['courses'] = COURSES, startError?: string) {
+function createApi(
+  courses: RedactedAppConfig['courses'] = COURSES,
+  startError?: string,
+  config: Partial<RedactedAppConfig> = {},
+) {
   const calls: { channel: string; request: unknown }[] = [];
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
   const api = {
@@ -45,6 +51,7 @@ function createApi(courses: RedactedAppConfig['courses'] = COURSES, startError?:
           courses,
           providers: {},
           dataSources: { hasFredApiKey: false },
+          ...config,
         });
       }
       if (channel === 'lesson:start') {
@@ -83,9 +90,10 @@ async function setup(
     courses?: RedactedAppConfig['courses'];
     props?: Partial<AppShellProps>;
     startError?: string;
+    config?: Partial<RedactedAppConfig>;
   } = {},
 ) {
-  const fake = createApi(options.courses, options.startError);
+  const fake = createApi(options.courses, options.startError, options.config);
   const chatStore = new ChatStore(fake.api);
   const connectionStore = new ConnectionStore(fake.api);
   const lessonStore = new LessonStore(fake.api, {
@@ -114,7 +122,7 @@ async function setup(
   );
   await waitFor(() => expect(lessonStore.getState().coursesLoaded).toBe(true));
   await act(async () => {});
-  return { ...fake, lessonStore, boardKey, user: userEvent.setup() };
+  return { ...fake, lessonStore, chatStore, boardKey, user: userEvent.setup() };
 }
 
 const button = (name: string) => screen.getByRole('button', { name });
@@ -198,7 +206,9 @@ describe('AppShell', () => {
     await goHome(user);
     expect(screen.getByRole('heading', { name: 'Привіт! Почнімо з першого курсу' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Почати урок' })).toBeNull();
-    expect(screen.getAllByRole('img', { name: 'Слоненя' })).toHaveLength(1);
+    expect(screen.getAllByRole('img').map((i) => i.getAttribute('aria-label'))).toEqual([
+      'Паросток',
+    ]);
     await user.click(button('Відкрити дошку'));
     expect(boardArea().hasAttribute('inert')).toBe(false);
     expect(calls.some((c) => c.channel === 'lesson:start')).toBe(false);
@@ -357,6 +367,87 @@ describe('AppShell', () => {
     expect(screen.getByRole('log').textContent).toContain('Чому так?');
     expect(button('Сховати чат').getAttribute('aria-expanded')).toBe('true');
     expect(calls.filter((c) => c.channel === 'agent:prompt')).toHaveLength(1);
+  });
+
+  it('in a narrow window the closed conversation does not hide why the field is off', async () => {
+    resize(640, 560);
+    await setup();
+    const input = screen.getByRole('textbox', { name: 'Повідомлення' });
+    const reason = document.getElementById(input.getAttribute('aria-describedby')!)!;
+    expect(reason.textContent).toBe('Писати тютору можна лише під час уроку.');
+    expect(reason.closest('[inert], [role="log"]')).toBeNull();
+  });
+
+  it('what the layer covers is out of reach; Escape and a press beside it close it', async () => {
+    resize(640, 560);
+    const { user, boardKey, chatStore } = await setup();
+    const board = button('Штрихів: 0');
+    board.focus();
+    await user.keyboard('{Control>}\\{/Control}');
+    expect(board.closest('[inert]')).toBeTruthy();
+    expect(document.activeElement).toBe(button('Сховати чат'));
+    boardKey.mockClear();
+    fireEvent.keyDown(document.body, { key: 'Delete' });
+    expect(boardKey).not.toHaveBeenCalled();
+    // Escape of a menu is its own.
+    await user.click(button('Тема'));
+    await user.keyboard('{Escape}');
+    expect(button('Сховати чат')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(board.closest('[inert]')).toBeNull();
+
+    // An error of the lesson is news as well.
+    act(() => chatStore.addNotice((t) => t.lesson.configFailed));
+    const toggle = button('Показати чат');
+    expect(toggle.getAttribute('aria-describedby')).toBeTruthy();
+    await user.click(toggle);
+    fireEvent.pointerDown(screen.getByTestId('stage'));
+    expect(button('Показати чат').getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('the focus is not lost when the window crosses the narrow width', async () => {
+    await setup();
+    button('Сховати чат').focus();
+    resize(640, 560);
+    expect(document.activeElement).toBe(button('Показати чат'));
+    resize(1280, 800);
+    expect(document.activeElement).toBe(button('Сховати чат'));
+    screen.getByRole('log').focus();
+    resize(640, 560);
+    expect(document.activeElement).toBe(button('Показати чат'));
+    // What stays on the screen keeps it.
+    button('Тема').focus();
+    resize(1280, 800);
+    expect(document.activeElement).toBe(button('Тема'));
+  });
+
+  it.each([
+    ['full', true],
+    ['reduced', false],
+  ] as const)('with %s motion the clouds move: %s', async (motion, moves) => {
+    const timers = vi.spyOn(globalThis, 'setInterval');
+    const { user } = await setup({ config: { motion } });
+    await goHome(user);
+    expect(timers.mock.calls.some(([, ms]) => ms === CLOUD_STEP_MS)).toBe(moves);
+    timers.mockRestore();
+  });
+
+  it('a look that could not be saved is told to the student', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { user, api } = await setup();
+    const invoke = api.invoke.bind(api);
+    let refuse = true;
+    api.invoke = ((channel: IpcInvokeChannelName, request: never) =>
+      channel === 'config:update' && refuse
+        ? Promise.reject(new Error('disk'))
+        : invoke(channel, request)) as TutorApi['invoke'];
+    await user.click(button('Тема'));
+    await user.click(screen.getByRole('menuitemradio', { name: 'Темна' }));
+    const told = () => screen.queryByText(/Не вдалося зберегти вигляд/);
+    await waitFor(() => expect(told()?.closest('[role="alert"]')).toBeTruthy());
+    refuse = false;
+    await user.click(button('Повторити'));
+    await waitFor(() => expect(told()).toBeNull());
   });
 
   it('nine courses and more are rows with a search', async () => {

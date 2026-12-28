@@ -35,7 +35,8 @@ function dither(stops: readonly Rgb[], t: number, x: number, y: number): Rgb {
 const between = (stops: readonly Rgb[]): Rgb[] =>
   stops.flatMap((stop, i) => (i > 0 ? [mixRgb(stops[i - 1]!, stop, 0.5), stop] : [stop]));
 
-const lightRadius = (horizon: number) => Math.max(8, Math.min(17, Math.round(horizon / 9)));
+/** Of the sun and the moon, in art pixels. */
+export const lightRadius = (horizon: number) => Math.max(8, Math.min(17, Math.round(horizon / 9)));
 
 function drawSky(art: Raster, palette: ScenePalette, horizon: number) {
   const sky = between(between(palette.sky));

@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { petManifest } from '@tutor/pet';
 import { act, cleanup, render, screen } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '../theme/use-theme';
 import { CLOUD_STEP_MS, Landscape, PetStill, Plant, PlantCard } from './art';
 import { PLACES, type Mood } from './palettes';
 import { artPixel, useArtPixel } from './pixel-scale';
 import { drawCard, drawPlant, PLANT_NAMES, plantForCourse, plantsForCourses } from './plants';
+import { Raster } from './raster';
 import { drawClouds, drawScene, type SceneOptions } from './scene';
 
 afterEach(() => {
@@ -152,6 +154,65 @@ describe('landscape', () => {
       expect(at()).toBeCloseTo((2 - width) * 1.6);
       expect(vi.getTimerCount()).toBe(0);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('when the landscape is drawn', () => {
+  const scene = {
+    ...{ width: 320, horizon: 90, fade: 60, seed: 7, px: 2 },
+    light: [0.7, 0.3] as const,
+    clear: [0, 0.5] as const,
+  };
+  /** Every picture that is made asks for its own memory. */
+  const drawn = (run: () => void) => {
+    const pictures = vi.spyOn(Raster.prototype, 'column');
+    run();
+    const { length } = pictures.mock.calls;
+    pictures.mockRestore();
+    return length;
+  };
+
+  it('again only when something it depends on has changed', () => {
+    const { rerender } = render(
+      <Landscape scene={scene} place="meadow" mood="day" moving={false} />,
+    );
+    const again = (next: Partial<ComponentProps<typeof Landscape>>) =>
+      drawn(() => {
+        rerender(
+          <Landscape
+            {...{ scene: { ...scene, light: [0.7, 0.3], clear: [0, 0.5] } }}
+            {...{ place: 'meadow', mood: 'day', moving: false, ...next }}
+          />,
+        );
+      });
+    expect(again({})).toBe(0);
+    expect(again({ moving: true })).toBe(0);
+    expect(again({ mood: 'evening' })).toBeGreaterThan(0);
+    expect(again({ mood: 'evening', place: 'coast' })).toBeGreaterThan(0);
+  });
+
+  it('the clouds wait while the window is hidden', () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    try {
+      const { container } = render(
+        <Landscape scene={scene} place="meadow" mood="day" moving={true} />,
+      );
+      const clouds = container.querySelectorAll('canvas')[1]!;
+      const start = clouds.style.translate;
+      act(() => {
+        vi.advanceTimersByTime(CLOUD_STEP_MS * 3);
+      });
+      expect(clouds.style.translate).toBe(start);
+      hidden.mockReturnValue(false);
+      act(() => {
+        vi.advanceTimersByTime(CLOUD_STEP_MS);
+      });
+      expect(clouds.style.translate).not.toBe(start);
+    } finally {
+      hidden.mockRestore();
       vi.useRealTimers();
     }
   });

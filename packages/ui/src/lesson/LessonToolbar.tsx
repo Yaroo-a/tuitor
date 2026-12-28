@@ -18,7 +18,8 @@ export function LessonToolbar({ store }: LessonToolbarProps) {
   return (
     <div className="flex min-w-0 items-center gap-gap" data-testid="lesson-toolbar">
       {phase === 'idle' && courses.length > 1 && (
-        <div className="flex min-w-0 items-center">
+        // A narrow header has no room for it; the course is chosen on the home screen too.
+        <div className="flex min-w-0 items-center max-wide:hidden">
           <label htmlFor={selectId} className="sr-only">
             {t.lesson.course}
           </label>

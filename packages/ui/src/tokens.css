@@ -32,12 +32,13 @@
   --tt-cell-gap: 0.1875rem;
 
   /* layout */
-  --tt-strip-w: 112px;
   /* the conversation over the board of a narrow window */
   --tt-over-h: 60vh;
+  /* a notice under the header */
+  --tt-notice-top: 3.75rem;
   /* one line of the composer, the longest it grows to, the space around it */
   --tt-composer-line: 1.375rem;
-  --tt-composer-max-h: 8.25rem;
+  --tt-composer-max-h: min(8.25rem, 30vh);
   --tt-composer-gap: 0.4375rem;
   --tt-crumbs-min-w: 16rem;
   --tt-select-max-w: 9rem;

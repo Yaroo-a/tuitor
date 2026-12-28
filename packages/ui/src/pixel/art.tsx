@@ -71,7 +71,7 @@ export function PetStill({ stage, state = 'idle', px, className, style }: PetSti
     <div
       ref={box}
       role="img"
-      aria-label={t.pet.calf}
+      aria-label={t.pet[stage]}
       data-testid="pet"
       className={cn('tt-pet', className)}
       style={{

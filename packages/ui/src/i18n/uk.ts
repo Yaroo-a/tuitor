@@ -37,10 +37,14 @@ export const uk = {
       coast: 'Узбережжя',
     },
     eveningSky: 'Вечірнє небо',
-    eveningSkyNote: 'У світлій темі після 17:00 небо теплішає.',
+    eveningSkyNote: (from: string) => `У світлій темі після ${from} небо теплішає.`,
+    dismiss: 'Зрозуміло',
   },
   pet: {
+    seedling: 'Паросток',
     calf: 'Слоненя',
+    teen: 'Молодий слон',
+    guardian: 'Дорослий слон',
   },
   shell: {
     path: 'Шлях',
@@ -126,6 +130,7 @@ export const uk = {
       'Урок зупинено. Почни новий урок і натисни «Повторити», щоб надіслати повідомлення.',
   },
   errors: {
+    look: 'Не вдалося зберегти вигляд. Він діятиме, доки не закриєш застосунок.',
     /** For a code this version does not know, or no code at all. */
     unknown: 'Не вдалося виконати дію. Спробуй ще раз.',
     codes: {

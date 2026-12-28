@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 import { DEFAULT_APP_CONFIG, type RedactedAppConfig } from '@tutor/contracts';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ThemeToggle } from '../components/theme-toggle';
 import type { TutorApi } from './bridge';
 import { applyTheme, resolveTheme } from './theme';
-import { ThemeProvider } from './use-theme';
+import { ThemeProvider, useTheme } from './use-theme';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   delete document.documentElement.dataset.theme;
   vi.unstubAllGlobals();
 });
@@ -128,5 +129,72 @@ describe('ThemeProvider + ThemeToggle', () => {
     expect(document.documentElement.dataset.theme).toBe('dark');
     await userEvent.click(screen.getByRole('radio', { name: 'Світла' }));
     expect(document.documentElement.dataset.theme).toBe('light');
+  });
+});
+
+describe('the look and the clock', () => {
+  function Look() {
+    const { mood, setBackdrop, setEveningSky, saveFailed, retrySave } = useTheme();
+    return (
+      <>
+        <output>{mood}</output>
+        <button onClick={() => setBackdrop('coast')}>coast</button>
+        <button onClick={() => setEveningSky(false)}>sky</button>
+        {saveFailed && <button onClick={retrySave}>retry</button>}
+      </>
+    );
+  }
+  const show = (api: TutorApi) =>
+    render(
+      <ThemeProvider api={api}>
+        <Look />
+      </ThemeProvider>,
+    );
+
+  it('changes at the hours of the schedule while the app is open', async () => {
+    stubMatchMedia(false);
+    vi.useFakeTimers({ now: new Date(2026, 11, 26, 16, 58) });
+    try {
+      const config = {
+        ...DEFAULT_APP_CONFIG,
+        theme: 'dark',
+        themeClock: true,
+        themeSchedule: { darkFrom: '20:00', lightFrom: '07:00' },
+      };
+      show({ invoke: () => Promise.resolve(config), on: vi.fn() } as unknown as TutorApi);
+      const theme = () => document.documentElement.dataset.theme;
+      const pass = (minutes: number) => act(() => vi.advanceTimersByTimeAsync(minutes * 60_000));
+      await pass(0);
+      // The clock wins over the saved dark theme.
+      expect([theme(), screen.getByRole('status').textContent]).toEqual(['light', 'day']);
+      await pass(3);
+      expect([theme(), screen.getByRole('status').textContent]).toEqual(['light', 'evening']);
+      await pass(3 * 60);
+      expect([theme(), screen.getByRole('status').textContent]).toEqual(['dark', 'night']);
+      await pass(11 * 60);
+      expect([theme(), screen.getByRole('status').textContent]).toEqual(['light', 'day']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a refused save is told, and saving again sends everything that is not saved', async () => {
+    stubMatchMedia(false);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let refuse = true;
+    const invoke = vi.fn((channel: string) =>
+      channel === 'config:update' && refuse
+        ? Promise.reject(new Error('disk'))
+        : Promise.resolve(DEFAULT_APP_CONFIG),
+    );
+    show({ invoke, on: vi.fn() } as unknown as TutorApi);
+    await userEvent.click(screen.getByRole('button', { name: 'coast' }));
+    await userEvent.click(screen.getByRole('button', { name: 'sky' }));
+    refuse = false;
+    await userEvent.click(await screen.findByRole('button', { name: 'retry' }));
+    expect(invoke).toHaveBeenLastCalledWith('config:update', {
+      patch: { backdrop: 'coast', eveningSky: false },
+    });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'retry' })).toBeNull());
   });
 });

@@ -77,6 +77,11 @@ function Item({ item }: { item: ChatItem }) {
   }
 }
 
+function fitText(element: HTMLTextAreaElement) {
+  element.style.height = 'auto';
+  element.style.height = `${element.scrollHeight}px`;
+}
+
 export function ChatPanel({
   sessionId,
   api = getTutorApi(),
@@ -106,22 +111,44 @@ export function ChatPanel({
     const el = log.current;
     if (el && following.current) el.scrollTop = el.scrollHeight;
   }, [state.items]);
+  // The composer grows, a line appears under the log, the window changes: the last message stays.
+  useEffect(() => {
+    const el = log.current;
+    if (!el || typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(() => {
+      if (following.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const hidden = over?.open === false;
-  // What the tutor said while the conversation was closed is marked on its button.
-  const answers = state.items.filter((item) => item.kind === 'assistant').length;
-  const [seen, setSeen] = useState(answers);
-  if (!hidden && seen !== answers) setSeen(answers);
-  const unread = hidden && answers > seen;
+  // What came while the conversation was closed is marked on its button: answers, errors and
+  // messages of the lesson.
+  const news = state.items.filter(({ kind }) => kind === 'assistant' || kind === 'notice').length;
+  const [seen, setSeen] = useState(news);
+  // A new session starts with an empty log.
+  if (seen !== news && (!hidden || seen > news)) setSeen(news);
+  const unread = hidden && news > seen;
 
   // One line that grows with the text; the longest is `max-h-composer`, then it scrolls.
   const field = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
-    const element = field.current;
-    if (!element) return;
-    element.style.height = 'auto';
-    element.style.height = `${element.scrollHeight}px`;
+    if (field.current) fitText(field.current);
   }, [draft]);
+  // Another width breaks the lines in other places.
+  useEffect(() => {
+    const element = field.current;
+    if (!element || typeof ResizeObserver !== 'function') return;
+    let width = element.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth === width) return;
+      width = element.clientWidth;
+      fitText(element);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
@@ -142,14 +169,16 @@ export function ChatPanel({
   const sendLabel = state.busy ? t.chat.enqueue : t.chat.send;
 
   return (
-    <div className="flex h-full min-h-0 flex-col text-chat">
+    // Over the board the two parts stand in the grid of the shell: the conversation in the row of
+    // the board, never higher than it, and the rest under both.
+    <div className={cn('text-chat', over ? 'contents' : 'flex h-full min-h-0 flex-col')}>
       <div
         data-conversation=""
         inert={hidden}
         className={cn(
           'flex flex-col',
           over
-            ? 'absolute inset-x-0 bottom-full z-10 h-over max-h-over rounded-t-card bg-bg shadow-float'
+            ? 'z-10 col-start-1 row-start-1 h-over max-h-full min-h-0 self-end rounded-t-card bg-bg shadow-float'
             : 'min-h-0 flex-1',
           hidden && 'invisible',
         )}
@@ -170,108 +199,128 @@ export function ChatPanel({
           {state.items.map((item) => (
             <Item key={item.id} item={item} />
           ))}
-          {/* Why nothing can be written: the last line of the conversation. */}
-          {inactive && (
-            <p id={reasonId} className={TUTOR_BUBBLE}>
-              {inactiveReason}
-            </p>
-          )}
         </div>
       </div>
 
-      {state.queue.length > 0 && (
-        <ul aria-label={t.chat.queue} className="flex flex-col px-chat text-small">
-          {state.queue.map((message) => (
-            <li key={message.id} className="flex items-center gap-gap text-fg-muted">
-              <span className="min-w-0 flex-1 truncate">
-                {t.chat.queued} {message.text}
-              </span>
-              <Button variant="ghost" size="sm" onClick={() => store.removeQueued(message.id)}>
-                {t.chat.remove}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {state.sendError !== null && (
-        <Card role="alert" tone="warn" className="mx-chat mb-gap flex-row items-center text-small">
-          <span className="min-w-0 flex-1 break-words">
-            {t.chat.notSent} {state.sendError(t)}
-          </span>
-          <Button size="sm" disabled={inactive || state.sessionEnded} onClick={() => store.retry()}>
-            {t.chat.retry}
-          </Button>
-        </Card>
-      )}
-
-      <form className="flex flex-col gap-gap px-pad-x-lg pt-pad pb-pad-x-lg" onSubmit={submit}>
-        {state.busy && (
-          <Button variant="glass" className="self-start" onClick={() => store.cancel()}>
-            <Icon name="square" size="sm" />
-            {t.chat.stop}
-          </Button>
-        )}
-        <div className="flex items-end gap-gap">
-          {beside}
-          {over && (
-            <Button
-              ref={over.toggleRef}
-              variant="glass"
-              size="icon"
-              aria-label={hidden ? t.shell.showChat : t.shell.hideChat}
-              aria-expanded={over.open}
-              aria-describedby={unread ? unreadId : undefined}
-              title={`${hidden ? t.shell.showChat : t.shell.hideChat} (Ctrl+\\)`}
-              onClick={() => over.setOpen(hidden)}
-              className="relative mb-pad-xs"
-            >
-              <Icon name={hidden ? 'message-square' : 'chevron-down'} size="lg" />
-              {unread && (
-                <span
-                  id={unreadId}
-                  className="absolute top-0 right-0 size-dot rounded-full bg-warn"
-                >
-                  <span className="sr-only">{t.chat.unread}</span>
+      <div className={cn('flex flex-none flex-col', over && 'col-start-1 row-start-2 min-w-0')}>
+        {state.queue.length > 0 && (
+          <ul
+            aria-label={t.chat.queue}
+            className="flex max-h-composer flex-col overflow-y-auto px-chat text-small"
+          >
+            {state.queue.map((message) => (
+              <li key={message.id} className="flex items-center gap-gap text-fg-muted">
+                <span className="min-w-0 flex-1 truncate">
+                  {t.chat.queued} {message.text}
                 </span>
-              )}
+                <Button variant="ghost" size="sm" onClick={() => store.removeQueued(message.id)}>
+                  {t.chat.remove}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {state.sendError !== null && (
+          <Card
+            role="alert"
+            tone="warn"
+            className="mx-chat mb-gap flex-row items-center text-small"
+          >
+            <span className="min-w-0 flex-1 break-words">
+              {t.chat.notSent} {state.sendError(t)}
+            </span>
+            <Button
+              size="sm"
+              disabled={inactive || state.sessionEnded}
+              onClick={() => store.retry()}
+            >
+              {t.chat.retry}
+            </Button>
+          </Card>
+        )}
+
+        {/* Beside the field, not in the log: a long or a closed conversation must not hide it. */}
+        {inactive && (
+          <p
+            id={reasonId}
+            className={
+              over
+                ? 'px-pad-x-lg pt-pad text-small text-scene-muted'
+                : cn(TUTOR_BUBBLE, 'mx-chat mt-pad')
+            }
+          >
+            {inactiveReason}
+          </p>
+        )}
+        <form className="flex flex-col gap-gap px-pad-x-lg pt-pad pb-pad-x-lg" onSubmit={submit}>
+          {state.busy && (
+            <Button variant="glass" className="self-start" onClick={() => store.cancel()}>
+              <Icon name="square" size="sm" />
+              {t.chat.stop}
             </Button>
           )}
-          {/* During a lesson never disabled: a question can be written during an answer,
-              animation or check. Without one there is nowhere to send it. */}
-          <div
-            className={cn(
-              'flex min-w-0 flex-1 items-end gap-gap rounded-dialog p-pad-xs shadow-field',
-              'has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-ring',
-              inactive ? 'bg-glass' : 'bg-surface',
+          <div className="flex items-end gap-gap">
+            {beside}
+            {over && (
+              <Button
+                ref={over.toggleRef}
+                variant="glass"
+                size="icon"
+                aria-label={hidden ? t.shell.showChat : t.shell.hideChat}
+                aria-expanded={over.open}
+                aria-describedby={unread ? unreadId : undefined}
+                title={`${hidden ? t.shell.showChat : t.shell.hideChat} (Ctrl+\\)`}
+                onClick={() => over.setOpen(hidden)}
+                className="relative mb-pad-xs"
+              >
+                <Icon name={hidden ? 'message-square' : 'chevron-down'} size="lg" />
+                {unread && (
+                  <span
+                    id={unreadId}
+                    className="absolute top-0 right-0 size-dot rounded-full bg-warn"
+                  >
+                    <span className="sr-only">{t.chat.unread}</span>
+                  </span>
+                )}
+              </Button>
             )}
-          >
-            <textarea
-              ref={field}
-              aria-label={t.chat.input}
-              placeholder={t.chat.placeholder}
-              rows={1}
-              maxLength={MAX_RENDERER_PROMPT_TEXT_CHARS}
-              value={draft}
-              disabled={inactive}
-              aria-describedby={inactive ? reasonId : undefined}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={onKeyDown}
-              className="my-composer-gap max-h-composer min-w-0 flex-1 resize-none bg-transparent px-pad-x text-chat leading-composer text-fg outline-none placeholder:text-fg-muted disabled:text-fg-muted"
-            />
-            <Button
-              type="submit"
-              variant="primary"
-              size="icon"
-              aria-label={sendLabel}
-              title={`${sendLabel} (Enter)`}
-              disabled={inactive || !draft.trim()}
-              className="rounded-card"
+            {/* During a lesson never disabled: a question can be written during an answer,
+              animation or check. Without one there is nowhere to send it. */}
+            <div
+              className={cn(
+                'flex min-w-0 flex-1 items-end gap-gap rounded-dialog p-pad-xs shadow-field',
+                'has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-ring',
+                inactive ? 'bg-glass' : 'bg-surface',
+              )}
             >
-              <Icon name="arrow-up" />
-            </Button>
+              <textarea
+                ref={field}
+                aria-label={t.chat.input}
+                placeholder={t.chat.placeholder}
+                rows={1}
+                maxLength={MAX_RENDERER_PROMPT_TEXT_CHARS}
+                value={draft}
+                disabled={inactive}
+                aria-describedby={inactive ? reasonId : undefined}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={onKeyDown}
+                className="my-composer-gap max-h-composer min-w-0 flex-1 resize-none bg-transparent px-pad-x text-chat leading-composer text-fg outline-none placeholder:text-fg-muted disabled:text-fg-muted"
+              />
+              <Button
+                type="submit"
+                variant="primary"
+                size="icon"
+                aria-label={sendLabel}
+                title={`${sendLabel} (Enter)`}
+                disabled={inactive || !draft.trim()}
+                className="rounded-card"
+              >
+                <Icon name="arrow-up" />
+              </Button>
+            </div>
           </div>
-        </div>
-      </form>
+        </form>
+      </div>
     </div>
   );
 }

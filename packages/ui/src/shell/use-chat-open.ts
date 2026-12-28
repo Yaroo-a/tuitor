@@ -28,6 +28,17 @@ export function useChatOpen(
     [beforeChange, part],
   );
 
+  // Escape closes the layer, unless a menu or an input method has used the key.
+  useEffect(() => {
+    if (!hotkeyEnabled || !narrow || !open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) setOpen(false);
+    };
+    // On `body`: outside of the lesson the keys go no further (use-board-keys.ts).
+    document.body.addEventListener('keydown', onKey);
+    return () => document.body.removeEventListener('keydown', onKey);
+  }, [hotkeyEnabled, narrow, open, setOpen]);
+
   useEffect(() => {
     if (!hotkeyEnabled) return;
     // Capture phase: the board (Excalidraw) must not swallow the shortcut.

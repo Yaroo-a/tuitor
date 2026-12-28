@@ -27,10 +27,14 @@ export const en: Messages = {
       coast: 'Coast',
     },
     eveningSky: 'Evening sky',
-    eveningSkyNote: 'After 17:00 the sky of the light theme gets warmer.',
+    eveningSkyNote: (from: string) => `After ${from} the sky of the light theme gets warmer.`,
+    dismiss: 'OK',
   },
   pet: {
+    seedling: 'Seedling',
     calf: 'Baby elephant',
+    teen: 'Young elephant',
+    guardian: 'Grown elephant',
   },
   shell: {
     path: 'Breadcrumb',
@@ -115,6 +119,7 @@ export const en: Messages = {
       'The lesson has stopped. Start a new one and press “Try again” to send the message.',
   },
   errors: {
+    look: 'The look could not be saved. It lasts until you close the app.',
     unknown: 'That didn’t work. Try again.',
     codes: {
       untrusted_sender: 'The app refused the request. Restart the app.',

@@ -18,6 +18,8 @@
 
 /* Tailwind utilities are mapped to tokens here; components use only these names. */
 @theme inline {
+  /* `NARROW_WIDTH` of layout.ts */
+  --breakpoint-wide: 700px;
   --color-bg: var(--tt-bg);
   --color-surface: var(--tt-surface);
   --color-sunken: var(--tt-sunken);
@@ -83,9 +85,9 @@
   --spacing-dialog: var(--tt-dialog-w);
   --spacing-bubble: var(--tt-bubble-max-w);
   --spacing-bubble-tutor: var(--tt-bubble-tutor-max-w);
-  --spacing-strip: var(--tt-strip-w);
   --spacing-composer: var(--tt-composer-max-h);
   --spacing-composer-gap: var(--tt-composer-gap);
+  --spacing-over-header: var(--tt-notice-top);
   --spacing-over: var(--tt-over-h);
   --spacing-pane: var(--tt-settings-w);
   --spacing-hero-top: var(--tt-hero-top);

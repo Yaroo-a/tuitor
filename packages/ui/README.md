@@ -7,8 +7,8 @@ not components.
 Four rules hold it together:
 
 - The board is the lightest sheet; everything else is a tone quieter. Blocks are told apart by
-  tone, not by borders; only what floats (menus, dialogs) has a shadow.
-- Pixels are for what is alive: the pet, the meadow, the course plants, the progress cells.
+  tone, not by borders; menus, dialogs and the sheets on the landscape (cards, bubbles) have a shadow.
+- Pixels are for what is alive: the pet, the landscape, the course plants, the progress cells.
   Controls, icons and text are smooth.
 - Green is the tutor's, blue (`student`) marks only what the student did.
 - "Not yet" is clay (`no`), never red. Red (`danger`) is for what cannot be undone and for field
@@ -19,7 +19,8 @@ Four rules hold it together:
 | What                                                                                             | Where                               |
 | ------------------------------------------------------------------------------------------------ | ----------------------------------- |
 | Radii, spacing, control heights, column widths, type, motion, the compact window (<1280 or <780) | `src/tokens.css`                    |
-| Colours per theme (light default, `dark`), including the meadow                                  | `src/themes.css`                    |
+| Colours per theme (light default, `dark`)                                                        | `src/themes.css`                    |
+| Colours of the landscape per place and mood                                                      | `src/pixel/palettes.ts`             |
 | Mapping tokens to Tailwind utility names (`bg-surface`, `p-pad`, `h-control`, `text-body`, ...)  | `@theme inline` in `src/styles.css` |
 | Colours handed to Excalidraw and the answer frames through their CSS variables                   | `src/board-theme.css`               |
 
@@ -32,24 +33,32 @@ Rules for components (`src/components`):
   `src/lib.ts`. A new text colour goes to the pairs of `themes.test.ts` (contrast ≥ 4.5:1).
 - Focus is `focus-ring`; disabled is `sunken` + `fg-muted`, not transparency.
 
-| Component        | For                                                                                   |
-| ---------------- | ------------------------------------------------------------------------------------- |
-| `Button`         | `primary` (one per screen or card), `subtle`, `ghost`, `danger`, `hero`, `heroSubtle` |
-| `Field`          | A labelled text field with a hint or an error                                         |
-| `Card`           | A question or a result: `plain`, `ok`, `no`, `warn`                                   |
-| `List`/`ListRow` | Lessons, materials, sources                                                           |
-| `Tabs`           | Sections of one screen                                                                |
-| `Menu`           | Dropdown menu, also with a radio choice                                               |
-| `Dialog`         | Modal window on the native `<dialog>`                                                 |
-| `Cells`          | Progress: steps, experience, a limit, mastery                                         |
-| `Meadow`         | The pet's place, with a still pet (motion is PET-02)                                  |
-| `PlantStrip`     | A course: its plant on a strip of ground; `plantForCourse(id)` picks the plant        |
+| Component        | For                                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------------- |
+| `Button`         | `primary` (one per screen or card), `subtle`, `ghost`, `danger`, `glass` (on the landscape) |
+| `Field`          | A labelled text field with a hint or an error                                               |
+| `Card`           | A question or a result: `plain`, `ok`, `no`, `warn`                                         |
+| `List`/`ListRow` | Lessons, materials, sources                                                                 |
+| `Tabs`           | Sections of one screen                                                                      |
+| `Menu`           | Dropdown menu, also with a radio choice                                                     |
+| `Dialog`         | Modal window on the native `<dialog>`                                                       |
+| `Cells`          | Progress: steps, experience, a limit, mastery                                               |
+| `Landscape`      | The scene under the whole window; the clouds are a layer of their own                       |
+| `PetStill`       | A still pet (motion is PET-02)                                                              |
+| `PlantCard`      | A course: its plant on a patch of the garden; `plantsForCourses(ids)` picks the plants      |
 
 ### Pixel art (`src/pixel`)
 
 One art pixel is always a whole number of physical pixels: `useArtPixel` gives its CSS size for the
 current `devicePixelRatio` and follows its changes (2 at 100%, 1.6 at 125%). Do not scale art in
-any other way, and do not move it with transforms.
+any other way, and move it only by whole art pixels.
+
+- `raster.ts`, `scene.ts` and `plants.ts` draw plain RGBA pictures from a seed; `art.tsx` puts them
+  on a canvas, again only when the size, the theme, the place or the hour changes.
+- `palettes.ts` has the colours of each place (meadow, forest, mountains, coast) by day, in the
+  evening and at night. `palettes.test.ts` checks the text over every one of them (≥ 4.5:1).
+- Text on the landscape: `tt-on-scene`, `text-scene-muted`, `bg-glass`. Columns under text are
+  `clear`: no trees, stars, clouds or flowers.
 
 ### Font and icons
 
@@ -57,7 +66,7 @@ any other way, and do not move it with transforms.
   the system never replaces it. See `src/assets/fonts/README.md`.
 - `src/icons/lucide.ts` holds unmodified outlines of Lucide (ISC, partly Feather, MIT), only the
   ones in use; see `src/icons/LICENSE-LUCIDE`.
-- The plants and the meadow are our own drawings.
+- The plants and the landscape are our own drawings.
 
 ### Adding a theme
 
@@ -88,12 +97,15 @@ Theme switching needs no restart: `ThemeProvider` (`src/theme/use-theme.tsx`) re
 
 The human approves the design; the shell reproduces it and shows only what the app knows.
 
-- `app-shell.tsx`: header with the path, the «тема» and «Я» menus and the hidden M3 slots
-  (experience scale, course trail); the right column with the pet's meadow and the chat; the
-  screens home, course, lesson and settings.
+- `app-shell.tsx`: one landscape under the whole window; on it the header with the way back and the
+  menus, the screens home, course, lesson and settings, the pet and the chat. The slots `progress`
+  (UI-23) and `trail` (M3) are hidden while there is nothing to show.
 - The lesson screen (the board) is always mounted and laid out. Other screens cover it, so a
   transition keeps the lesson, the chat and unsaved input, and calls no model.
-- Below 1100 px of width the right column folds to a strip (also Ctrl/Cmd+`\`).
+- `layout.ts` computes every size from the window and `devicePixelRatio`, purely. The order in the
+  right column: the composer always has its place, the pet takes up to a third, the rest (at least 120) is the conversation; when it is tight the pet gets smaller, then stands beside the composer.
+- Below 700 px of width the conversation opens over the board, which is not mounted again.
+  Ctrl/Cmd+`\` folds the chat in both layouts.
 - `use-board-keys.ts`: the board listens for keys on `document`, so on other screens they are
   stopped at `<body>`.
 
@@ -111,7 +123,8 @@ also changes the language in the middle of a lesson.
 
 ## Chat (`src/chat`)
 
-`ChatPanel` fills the slot it is given. The tutor speaks without a bubble, the student in blue.
+`ChatPanel` fills the slot it is given. The tutor speaks on the left, the student in blue on the
+right. `ChatSlot` tells it where it stands: in the column or over the board.
 Behaviour to review in UI-03:
 
 - A message written while a turn is running is queued (FIFO) and sent when the turn ends; queued

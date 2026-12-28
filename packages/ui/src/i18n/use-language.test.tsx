@@ -350,7 +350,7 @@ describe('changing the language during a lesson', () => {
             connectionStore={connectionStore}
             lessonControls={<LessonToolbar store={lessonStore} />}
             board={<Board />}
-            chat={(reason) => <ChatPanel api={api} store={chatStore} inactiveReason={reason} />}
+            chat={(slot) => <ChatPanel api={api} store={chatStore} {...slot} />}
           />
         </LanguageProvider>
       </ThemeProvider>,

@@ -258,6 +258,15 @@ const TASKS = [
   ['freehand', { check: 'freehand' }],
 ];
 
+/** From the lesson: by way of its course when there is one. */
+async function goHome(page) {
+  const home = page.locator('[data-testid=home-screen]');
+  for (let step = 0; step < 2 && (await home.count()) === 0; step++) {
+    await page.locator('nav button').first().click();
+  }
+  await home.waitFor();
+}
+
 /** Everything outside a lesson. */
 async function screens(page, language) {
   const w = WORDS[language];
@@ -265,7 +274,7 @@ async function screens(page, language) {
   await button(page, w.theme).click();
   await look(page, language, 'theme-menu');
   await page.keyboard.press('Escape');
-  await button(page, 'Tutor AI').click();
+  await goHome(page);
   await look(page, language, 'home');
   await page.locator('[data-testid=home-screen] li button').first().click();
   await look(page, language, 'course');
@@ -416,7 +425,7 @@ for (const [language, other] of [
   await running.close();
 
   const empty = await open(language, []);
-  await button(empty, 'Tutor AI').click();
+  await goHome(empty);
   await look(empty, language, 'no-courses');
   await empty.close();
 }

@@ -20,7 +20,7 @@ function measureHeader(title) {
   const header = document.querySelector('header');
   const nav = header.querySelector('nav');
   const shown = (el) => el.getBoundingClientRect().width > 0;
-  const parts = [...header.querySelectorAll('nav li, select, label, button:not(nav button)')]
+  const parts = [...header.querySelectorAll('nav > *, select, label, button:not(nav button)')]
     .filter(shown)
     .map((el) => ({ el, name: el.textContent.slice(0, 20), box: el.getBoundingClientRect() }));
   for (const [i, a] of parts.entries()) {
@@ -33,22 +33,15 @@ function measureHeader(title) {
       if (x > 1 && y > 1) problems.push(`«${a.name}» overlaps «${b.name}»`);
     }
   }
-  const home = nav.querySelector('button');
-  const box = home.getBoundingClientRect();
+  const back = nav.querySelector('button');
+  const box = back.getBoundingClientRect();
   const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-  if (!home.contains(hit)) problems.push('a click on «Tutor AI» does not reach it');
-  const crumbs = [...nav.querySelectorAll('button, [aria-current]')];
-  const course = crumbs[1];
+  if (!back.contains(hit)) problems.push('a click on the way back does not reach it');
+  if (box.width < 80) problems.push(`the way back is ${box.width}px wide`);
   const current = nav.querySelector('[aria-current]');
-  if (course.getBoundingClientRect().width < 80) {
-    problems.push(`course crumb is ${course.getBoundingClientRect().width}px wide`);
-  }
-  if (current.scrollWidth > current.clientWidth + 1 || !current.clientWidth) {
-    const li = current.closest('li').getBoundingClientRect().width;
-    if (li < current.scrollWidth) problems.push(`«Урок» is cut to ${li}px`);
-  }
-  if (course.textContent !== title) problems.push('the full title is not in the crumb text');
-  if (course.title !== title) problems.push('the course crumb has no tooltip with the title');
+  if (current.scrollWidth > current.clientWidth + 1) problems.push('«Урок» is cut');
+  if (back.textContent !== title) problems.push('the full title is not in the way back');
+  if (back.title !== title) problems.push('the way back has no tooltip with the title');
   if (header.querySelector('select').title !== title) problems.push('the select has no tooltip');
   return problems;
 }
@@ -86,45 +79,60 @@ async function measureFont() {
 }
 
 /**
- * Runs in the page: every piece of pixel art in view, with the size of its pixel. `only` leaves
- * one of them visible: they overlap, and each has its own grid.
+ * Runs in the page: every piece of pixel art in view, with its pixels. `only` leaves one of them
+ * on the page: text and cards stand on the landscape, and each piece has its own grid.
  */
 async function findArt(only) {
   const inView = (box) => box.width > 0 && box.right <= innerWidth + 1 && box.bottom <= innerHeight;
   const art = [];
-  for (const el of document.querySelectorAll('.tt-pet, .tt-plant, .tt-bed .tt-landscape')) {
+  document.body.style.visibility = only === undefined ? '' : 'hidden';
+  for (const el of document.querySelectorAll('.tt-pet, .tt-art')) {
+    el.style.visibility = '';
     if (el.closest('[inert]')) continue;
     const box = el.getBoundingClientRect();
-    const pet = el.classList.contains('tt-pet');
-    if ((pet || el.classList.contains('tt-plant')) && !inView(box)) continue;
-    if (only !== undefined) el.style.visibility = art.length === only ? '' : 'hidden';
-    // The last art pixel of a strip can be cut by its column.
-    const right = Math.min(innerWidth, el.parentElement.getBoundingClientRect().right);
-    const item = { right, x: box.x, y: box.y, width: box.width, height: box.height };
-    if (pet) {
-      const image = new Image();
+    const kind = el.classList.contains('tt-pet')
+      ? 'pet'
+      : el.closest('.tt-landscape')
+        ? 'ground'
+        : 'plant';
+    // The clouds are the second picture of the landscape, on the same grid.
+    if (kind === 'ground' ? el.previousElementSibling : !inView(box)) continue;
+    if (art.length === only) {
+      el.style.visibility = 'visible';
+      for (let up = el.parentElement; up; up = up.parentElement) {
+        up.style.borderRadius = '0';
+        up.style.maskImage = 'none';
+      }
+    }
+    // A picture is cut by its card or by the window.
+    const parent = el.parentElement.getBoundingClientRect();
+    const [top, right, bottom, left] =
+      kind === 'plant'
+        ? [parent.top, parent.right, parent.bottom, parent.left]
+        : [0, innerWidth, innerHeight, 0];
+    let image = el;
+    let [columns, rows] = [el.width, el.height];
+    if (kind === 'pet') {
+      image = new Image();
       image.src = getComputedStyle(el).backgroundImage.slice(5, -2);
       await image.decode();
-      const rows = image.naturalHeight;
-      const columns = Math.round((box.width / box.height) * rows);
-      const canvas = document.createElement('canvas');
-      canvas.width = columns;
-      canvas.height = rows;
-      const context = canvas.getContext('2d');
-      context.drawImage(image, 0, 0);
-      const data = context.getImageData(0, 0, columns, rows).data;
-      art.push({ ...item, kind: 'pet', columns, rows, data: [...data] });
-    } else {
-      const { width: columns, height: rows } = el.viewBox.baseVal;
-      const kind = el.classList.contains('tt-plant') ? 'plant' : 'ground';
-      art.push({ ...item, kind, columns, rows });
+      rows = image.naturalHeight;
+      columns = Math.round((box.width / box.height) * rows);
     }
+    const canvas = document.createElement('canvas');
+    canvas.width = columns;
+    canvas.height = rows;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const data = [...context.getImageData(0, 0, columns, rows).data];
+    const place = { x: box.x, y: box.y, width: box.width };
+    art.push({ kind, ...place, top, right, bottom, left, columns, rows, data });
   }
   return art;
 }
 
 /** What is wrong with a piece of pixel art in a capture (BGRA, physical pixels). */
-function checkArt(art, bitmap, { width, height }, scale) {
+function checkArt(art, bitmap, { width }, scale) {
   const size = (art.width * scale) / art.columns;
   const k = Math.round(size);
   if (Math.abs(size - k) > 0.02) return `${art.kind}: an art pixel is ${size} physical ones`;
@@ -140,20 +148,19 @@ function checkArt(art, bitmap, { width, height }, scale) {
         for (let column = 0; column < art.columns; column++) {
           const x = left + column * k;
           const y = top + row * k;
-          if (x < 0 || y < 0 || x + k > art.right * scale - 1 || y + k > height) continue;
+          // The edge of a card falls between physical pixels and is smoothed.
+          if (x < Math.max(0, art.left * scale + 1) || y < Math.max(0, art.top * scale)) continue;
+          if (x + k > art.right * scale - 1 || y + k > art.bottom * scale) continue;
           const pixel = (row * art.columns + column) * 4;
-          // Behind a transparent pixel of the pet is the meadow, which has its own grid.
-          if (art.data && art.data[pixel + 3] < 255) continue;
+          if (art.data[pixel + 3] < 255) continue;
           const first = at(x, y);
           let uniform = true;
           for (let i = 0; i < k * k; i++) {
             if (at(x + (i % k), y + Math.floor(i / k)) !== first) uniform = false;
           }
-          if (art.data) {
-            const [r, g, b] = art.data.slice(pixel, pixel + 3);
-            const near = [b, g, r].every((c, i) => Math.abs(((first >>> (8 * i)) & 255) - c) <= 2);
-            if (!near) uniform = false;
-          }
+          const [r, g, b] = art.data.slice(pixel, pixel + 3);
+          const near = [b, g, r].every((c, i) => Math.abs(((first >>> (8 * i)) & 255) - c) <= 2);
+          if (!near) uniform = false;
           if (!uniform) wrong++;
         }
       }
@@ -217,7 +224,11 @@ async function main() {
   problems.push(...(await run(`(${measureFont})()`)));
 
   const checked = { pet: 0, plant: 0, ground: 0 };
-  await run(`[...document.querySelectorAll('nav button')][0].click()`);
+  // The course of the lesson, then the home screen.
+  for (let step = 0; step < 2; step++) {
+    await run(`document.querySelector('nav button').click()`);
+    await sleep(300);
+  }
   for (const [width, height] of [
     [WIDTH, HEIGHT],
     [1366, 790],
@@ -241,8 +252,7 @@ async function main() {
       const problem = checkArt(art, bitmap, pixels, scale);
       if (problem) problems.push(`[${width}x${height} at ${scale}] ${problem}`);
     }
-    await run(`document.querySelectorAll('.tt-pet, .tt-plant, .tt-landscape')
-      .forEach((el) => (el.style.visibility = ''))`);
+    await run(`(${findArt})()`);
   }
   for (const [kind, count] of Object.entries(checked)) {
     if (count === 0) problems.push(`no ${kind} was checked`);

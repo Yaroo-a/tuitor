@@ -5,12 +5,12 @@ import { cn } from '../lib';
 import { useTheme } from '../theme/use-theme';
 
 export function ThemeToggle({ className }: { className?: string }) {
-  const { mode, setMode } = useTheme();
+  const { mode, byClock, setMode } = useTheme();
   const { t } = useLanguage();
   return (
     <ToggleGroup.Root
       type="single"
-      value={mode}
+      value={byClock ? '' : mode}
       // Radix reports '' when the active item is clicked again: a theme must stay selected.
       onValueChange={(value) => {
         if (value) setMode(value as ThemeMode);

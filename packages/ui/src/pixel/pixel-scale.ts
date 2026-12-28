@@ -1,26 +1,20 @@
 // Pixel art stays crisp only when one art pixel covers a whole number of physical pixels. The
 // wanted size is given in CSS pixels, so on a fractional display scale it is rounded down:
 // 2 CSS px are 2 physical ones at 100%, still 2 at 125% (1.6 CSS px) and 3 at 150%.
-import { useSyncExternalStore } from 'react';
-
-/** The same condition as the compact block of tokens.css. */
-export const COMPACT_QUERY = '(width < 1280px) or (height < 780px)';
-
-/** Wanted size of one art pixel in CSS px: in a normal and in a compact window. */
-const SIZES = {
-  scene: { normal: 2, compact: 1 },
-  /** The folded column: the same pet, half the size. */
-  strip: { normal: 1, compact: 1 },
-  soil: { normal: 2, compact: 2 },
-  plant: { normal: 3, compact: 2 },
-} as const;
-export type ArtSize = keyof typeof SIZES;
+import { useLayoutEffect, useSyncExternalStore, type RefObject } from 'react';
 
 /** CSS size of one art pixel, a whole number of physical ones (at least one). */
 export function artPixel(wanted: number, devicePixelRatio: number): number {
   const ratio = devicePixelRatio > 0 ? devicePixelRatio : 1;
   return Math.max(1, Math.floor(wanted * ratio + 1e-3)) / ratio;
 }
+
+/**
+ * CSS size of `count` art pixels. Layout counts in 1/64 of a pixel and rounds down, which could
+ * leave a picture one physical pixel short: then its last art pixels are uneven.
+ */
+export const artSize = (count: number, px: number): number =>
+  Math.ceil(count * px * 64 - 1e-3) / 64;
 
 const currentRatio = () => (typeof devicePixelRatio === 'number' ? devicePixelRatio : 1);
 
@@ -41,22 +35,32 @@ function subscribeRatio(onChange: () => void): () => void {
   return () => query?.removeEventListener('change', changed);
 }
 
-function subscribeCompact(onChange: () => void): () => void {
-  if (typeof matchMedia !== 'function') return () => undefined;
-  const query = matchMedia(COMPACT_QUERY);
-  query.addEventListener('change', onChange);
-  return () => query.removeEventListener('change', onChange);
+/** Physical pixels in one CSS pixel: the scale of the display times the text size of the system. */
+export function usePixelRatio(): number {
+  return useSyncExternalStore(subscribeRatio, currentRatio);
 }
 
-const isCompact = () => typeof matchMedia === 'function' && matchMedia(COMPACT_QUERY).matches;
-
-export function useCompact(): boolean {
-  return useSyncExternalStore(subscribeCompact, isCompact);
+/** CSS size of one art pixel on the current display. */
+export function useArtPixel(wanted: number): number {
+  return artPixel(wanted, usePixelRatio());
 }
 
-/** CSS size of one art pixel for this kind of art, in the current window and display. */
-export function useArtPixel(size: ArtSize): number {
-  const ratio = useSyncExternalStore(subscribeRatio, currentRatio);
-  const compact = useCompact();
-  return artPixel(SIZES[size][compact ? 'compact' : 'normal'], ratio);
+/**
+ * Puts a picture on the grid of physical pixels. A box between two of them is rounded by each of
+ * its sides on its own, which can make one art pixel wider than another. Margins, because a
+ * transform would be drawn between the pixels again.
+ */
+export function useOnPixelGrid(ref: RefObject<HTMLElement | null>): void {
+  const ratio = usePixelRatio();
+  // After every render: what stands above the picture may have changed.
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const { style } = element;
+    style.margin = '';
+    const { left, top } = element.getBoundingClientRect();
+    const offset = (at: number) => (Math.round(at * ratio) - at * ratio) / ratio;
+    const [x, y] = [offset(left), offset(top)];
+    if (x !== 0 || y !== 0) style.margin = `${y}px ${-x}px ${-y}px ${x}px`;
+  });
 }

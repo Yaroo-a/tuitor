@@ -1,5 +1,5 @@
 import { LANGUAGES, type Language, type ProviderId, type ThemeMode } from '@tutor/contracts';
-import { Fragment, useRef } from 'react';
+import { useRef } from 'react';
 import type { ReactNode } from 'react';
 import { Button } from '../components/button';
 import { Menu, MenuItem, MenuSegments } from '../components/menu';
@@ -37,73 +37,57 @@ const AGENT_LABELS: Record<AgentStatus, Text | null> = {
   start_failed: (t) => t.me.startFailed,
 };
 
-export interface Crumb {
-  label: string;
-  /** Absent for the current screen. */
-  onSelect?: (() => void) | undefined;
-  /** A short fixed word that is never cut; titles from the config are. */
-  keep?: boolean;
+/** A step back, by the name of the place it leads to. */
+export function BackLink({ label, onSelect }: { label: string; onSelect: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      title={label}
+      className="-ml-pad flex h-control min-w-0 cursor-pointer items-center gap-gap rounded-tt pr-pad-x pl-pad font-control transition-colors focus-ring hover:bg-glass"
+    >
+      <Icon name="arrow-left" />
+      <span className="truncate">{label}</span>
+    </button>
+  );
 }
 
-export function Breadcrumb({ crumbs }: { crumbs: readonly Crumb[] }) {
+/** Where the student is: the step back and the name of this place. */
+export function Path({ children }: { children: ReactNode }) {
   const { t } = useLanguage();
   return (
-    <nav aria-label={t.shell.path} className="min-w-crumbs flex-1">
-      <ol className="flex min-w-0 items-center gap-gap text-body text-fg-muted">
-        {crumbs.map((crumb, index) => (
-          <Fragment key={crumb.label + String(index)}>
-            {index > 0 && (
-              <li aria-hidden="true">
-                <Icon name="chevron-right" size="sm" />
-              </li>
-            )}
-            <li
-              className={cn(
-                'truncate',
-                index === 0 || crumb.keep ? 'shrink-0' : 'min-w-0',
-                index === 0 && 'font-brand text-brand text-fg',
-              )}
-            >
-              {crumb.onSelect ? (
-                <button
-                  type="button"
-                  onClick={crumb.onSelect}
-                  title={crumb.label}
-                  className="max-w-full cursor-pointer truncate rounded-tt-sm focus-ring hover:text-fg hover:underline"
-                >
-                  {crumb.label}
-                </button>
-              ) : (
-                <span
-                  aria-current="page"
-                  title={crumb.label}
-                  className={cn(index > 0 && 'font-title text-fg')}
-                >
-                  {crumb.label}
-                </span>
-              )}
-            </li>
-          </Fragment>
-        ))}
-      </ol>
+    <nav
+      aria-label={t.shell.path}
+      className="flex min-w-0 flex-1 items-center gap-pad overflow-hidden"
+    >
+      {children}
     </nav>
   );
 }
 
 export function ThemeMenu() {
-  const { mode, resolved, setMode } = useTheme();
+  const { mode, byClock, resolved, setMode, setByClock } = useTheme();
   const { t } = useLanguage();
   return (
     <Menu
       label={t.theme.label}
       title={t.theme.label}
+      triggerClassName="text-scene hover:bg-glass hover:text-scene"
       trigger={<Icon name={resolved === 'dark' ? 'moon' : 'sun'} size="lg" />}
     >
       {THEME_ORDER.map((m) => (
-        <MenuItem key={m} icon={THEME_ICONS[m]} checked={mode === m} onSelect={() => setMode(m)}>
+        <MenuItem
+          key={m}
+          icon={THEME_ICONS[m]}
+          checked={!byClock && mode === m}
+          onSelect={() => setMode(m)}
+        >
           {t.theme.modes[m]}
         </MenuItem>
       ))}
+      <MenuItem icon="clock" checked={byClock} onSelect={setByClock}>
+        {t.theme.byClock}
+      </MenuItem>
     </Menu>
   );
 }
@@ -150,7 +134,7 @@ export function MeMenu({
       <Menu
         label={t.me.label}
         description={attention ? t.me.attention : undefined}
-        triggerClassName="relative rounded-full bg-leaf font-title text-leaf-fg hover:bg-leaf hover:text-leaf-fg"
+        triggerClassName="relative rounded-full bg-glass font-title text-fg hover:bg-surface hover:text-fg"
         trigger={
           <>
             {t.me.label}
@@ -200,10 +184,10 @@ export function MeMenu({
 }
 
 export interface HeaderProps {
-  /** What stands before the title: the breadcrumb, or «← Головна» with a heading. */
+  height: number;
+  /** What stands on the left: the name of the app or the way back. */
   children: ReactNode;
-  /** Experience scale and course trail: absent until there is M3 data (QUESTIONS п.28). */
-  progress?: ReactNode;
+  /** Course trail: absent until there is M3 data (QUESTIONS п.28). */
   trail?: ReactNode;
   /** Temporary lesson controls (UI-14), on the lesson screen only. */
   controls?: ReactNode;
@@ -211,21 +195,15 @@ export interface HeaderProps {
   onSettings: () => void;
 }
 
-export function Header({
-  children,
-  progress,
-  trail,
-  controls,
-  connection,
-  onSettings,
-}: HeaderProps) {
+/** Stands on the sky, without a surface of its own. */
+export function Header({ height, children, trail, controls, connection, onSettings }: HeaderProps) {
   return (
     <header
       {...{ [CHROME_ATTRIBUTE]: '' }}
-      className="flex h-header shrink-0 items-center gap-gap pr-pad-x-lg pl-page"
+      style={{ height }}
+      className="tt-on-scene relative z-10 flex shrink-0 items-center gap-pad-xs pr-pad-x-lg pl-page"
     >
       {children}
-      {progress !== undefined && <div data-testid="progress-slot">{progress}</div>}
       {trail !== undefined && <div data-testid="trail-slot">{trail}</div>}
       {controls}
       <ThemeMenu />

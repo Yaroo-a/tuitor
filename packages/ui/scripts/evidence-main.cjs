@@ -74,7 +74,8 @@ async function main() {
         await size(width, height);
         const tag = `${name}-${width}x${height}`;
         await shot(`${tag}-1-lesson`);
-        await click('Tutor AI');
+        await click('Перший курс');
+        await click('Мої курси');
         await shot(`${tag}-2-home`);
         await click('Перший курс');
         await shot(`${tag}-3-course`);
@@ -102,13 +103,15 @@ async function main() {
     await click('Сховати чат');
     await shot('dark-1100x700-7-chat-collapsed');
     await click('Показати чат');
-    // Narrower than the supported width: the column folds by itself.
-    await size(1000, 700);
-    await shot('dark-1000x700-8-narrow');
+    // A narrow window: the conversation opens over the board.
+    await size(640, 560);
+    await shot('dark-640x560-8-narrow');
+    await click('Показати чат');
+    await shot('dark-640x560-8-narrow-chat');
     await win.loadFile(html, { hash: 'no-courses' });
     win.webContents.reload();
     await sleep(2500);
-    await click('Tutor AI');
+    await click('Мої курси');
     for (const [name, width, height] of [
       ['light', 1600, 900],
       ['dark', 1100, 700],

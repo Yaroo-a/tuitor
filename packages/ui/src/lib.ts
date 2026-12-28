@@ -5,9 +5,10 @@ import { extendTailwindMerge } from 'tailwind-merge';
 const twMerge = extendTailwindMerge({
   extend: {
     theme: {
-      text: ['title', 'heading', 'brand', 'chat', 'body', 'small'],
-      shadow: ['float', 'outline', 'field', 'invalid', 'hero'],
-      radius: ['tt-sm', 'tt', 'tt-lg', 'card', 'dialog'],
+      spacing: ['control', 'control-sm', 'control-lg'],
+      text: ['hero', 'title', 'heading', 'brand', 'chat', 'body', 'small'],
+      shadow: ['float', 'outline', 'field', 'invalid', 'sheet'],
+      radius: ['tt-sm', 'tt', 'tt-lg', 'tail', 'card', 'dialog'],
     },
   },
 });

@@ -13,13 +13,15 @@ import { ChatStore } from '../chat/chat-store';
 import { LessonToolbar } from '../lesson/LessonToolbar';
 import { LessonStore } from '../lesson/lesson-store';
 import type { TutorApi } from '../theme/bridge';
+import { CLOUD_STEP_MS } from '../pixel/art';
 import { ThemeProvider } from '../theme/use-theme';
 import { AppShell, type AppShellProps } from './app-shell';
 import { ConnectionStore } from './connection-store';
-import { NARROW_QUERY, isChatHotkey } from './use-chat-open';
+import { isChatHotkey } from './use-chat-open';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -28,7 +30,11 @@ const COURSES = [
   { id: 'c2', title: 'Другий курс', manualDeadlines: [] },
 ];
 
-function createApi(courses: RedactedAppConfig['courses'] = COURSES, startError?: string) {
+function createApi(
+  courses: RedactedAppConfig['courses'] = COURSES,
+  startError?: string,
+  config: Partial<RedactedAppConfig> = {},
+) {
   const calls: { channel: string; request: unknown }[] = [];
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
   const api = {
@@ -45,6 +51,7 @@ function createApi(courses: RedactedAppConfig['courses'] = COURSES, startError?:
           courses,
           providers: {},
           dataSources: { hasFredApiKey: false },
+          ...config,
         });
       }
       if (channel === 'lesson:start') {
@@ -83,9 +90,10 @@ async function setup(
     courses?: RedactedAppConfig['courses'];
     props?: Partial<AppShellProps>;
     startError?: string;
+    config?: Partial<RedactedAppConfig>;
   } = {},
 ) {
-  const fake = createApi(options.courses, options.startError);
+  const fake = createApi(options.courses, options.startError, options.config);
   const chatStore = new ChatStore(fake.api);
   const connectionStore = new ConnectionStore(fake.api);
   const lessonStore = new LessonStore(fake.api, {
@@ -107,20 +115,36 @@ async function setup(
         connectionStore={connectionStore}
         lessonControls={<LessonToolbar store={lessonStore} />}
         board={<FakeBoard onKey={boardKey} />}
-        chat={(reason) => <ChatPanel api={fake.api} store={chatStore} inactiveReason={reason} />}
+        chat={(slot) => <ChatPanel api={fake.api} store={chatStore} {...slot} />}
         {...options.props}
       />
     </ThemeProvider>,
   );
   await waitFor(() => expect(lessonStore.getState().coursesLoaded).toBe(true));
   await act(async () => {});
-  return { ...fake, lessonStore, boardKey, user: userEvent.setup() };
+  return { ...fake, lessonStore, chatStore, boardKey, user: userEvent.setup() };
 }
 
 const button = (name: string) => screen.getByRole('button', { name });
 const chatArea = () => screen.getByTestId('chat-area');
 const boardArea = () => screen.getByTestId('board-area');
 const crumbs = () => within(screen.getByRole('navigation', { name: 'Шлях' }));
+
+/** From the lesson by way of its course, as the student goes. */
+async function goHome(user: ReturnType<typeof userEvent.setup>) {
+  if (screen.queryByTestId('course-screen') === null) {
+    await user.click(crumbs().getByRole('button'));
+  }
+  if (screen.queryByTestId('home-screen') === null) await user.click(button('Мої курси'));
+}
+
+function resize(width: number, height: number) {
+  vi.stubGlobal('innerWidth', width);
+  vi.stubGlobal('innerHeight', height);
+  act(() => {
+    window.dispatchEvent(new Event('resize'));
+  });
+}
 
 async function openSettings(user: ReturnType<typeof userEvent.setup>) {
   await user.click(button('Я'));
@@ -137,19 +161,18 @@ describe('AppShell', () => {
     await user.type(screen.getByRole('textbox', { name: 'Повідомлення' }), 'чернетка');
     const requests = calls.length;
 
-    await user.click(crumbs().getByRole('button', { name: 'Tutor AI' }));
+    await goHome(user);
     expect(screen.getByRole('heading', { name: 'Мої курси' })).toBe(document.activeElement);
     expect(boardArea().hasAttribute('inert')).toBe(true);
     expect(screen.queryByRole('button', { name: 'Стоп' })).toBeNull();
 
     await user.click(button('Другий курс'));
     expect(screen.getByRole('heading', { name: 'Другий курс' })).toBe(document.activeElement);
-    expect(crumbs().getByText('Другий курс').getAttribute('aria-current')).toBe('page');
     expect(screen.getByText('Зараз триває урок іншого курсу.')).toBeTruthy();
 
     await openSettings(user);
     expect(screen.getByRole('heading', { name: 'Налаштування' })).toBe(document.activeElement);
-    expect(screen.getByTestId('app-shell').firstElementChild!.hasAttribute('inert')).toBe(true);
+    expect(screen.getByTestId('workspace').hasAttribute('inert')).toBe(true);
     await user.click(button('Головна'));
     await user.click(button('Продовжити'));
 
@@ -168,7 +191,7 @@ describe('AppShell', () => {
 
   it('starting from a course page starts that course and shows the board', async () => {
     const { user, calls } = await setup();
-    await user.click(crumbs().getByRole('button', { name: 'Tutor AI' }));
+    await goHome(user);
     await user.click(button('Другий курс'));
     await user.click(button('Почати урок'));
     expect(calls.filter((c) => c.channel === 'lesson:start').map((c) => c.request)).toEqual([
@@ -180,9 +203,12 @@ describe('AppShell', () => {
 
   it('the board can be reopened without starting a lesson; no courses, no start', async () => {
     const { user, calls } = await setup({ courses: [] });
-    await user.click(crumbs().getByRole('button', { name: 'Tutor AI' }));
-    expect(screen.getByText('Курсів ще немає.')).toBeTruthy();
-    expect(button('Почати урок').hasAttribute('disabled')).toBe(true);
+    await goHome(user);
+    expect(screen.getByRole('heading', { name: 'Привіт! Почнімо з першого курсу' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Почати урок' })).toBeNull();
+    expect(screen.getAllByRole('img').map((i) => i.getAttribute('aria-label'))).toEqual([
+      'Паросток',
+    ]);
     await user.click(button('Відкрити дошку'));
     expect(boardArea().hasAttribute('inert')).toBe(false);
     expect(calls.some((c) => c.channel === 'lesson:start')).toBe(false);
@@ -199,7 +225,7 @@ describe('AppShell', () => {
     fireEvent.keyDown(button('Тема'), { key: ' ' });
     expect(boardKey).toHaveBeenCalledTimes(1);
 
-    await user.click(crumbs().getByRole('button', { name: 'Tutor AI' }));
+    await goHome(user);
     boardKey.mockClear();
     fireEvent.keyDown(document.body, { key: 'Delete' });
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'Повідомлення' }), { key: 'r' });
@@ -252,15 +278,21 @@ describe('AppShell', () => {
     const trigger = button('Тема');
     await user.click(trigger);
     const items = screen.getAllByRole('menuitemradio');
-    expect(items.map((i) => i.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false']);
+    expect(items.map((i) => i.getAttribute('aria-checked'))).toEqual([
+      'true',
+      'false',
+      'false',
+      'false',
+    ]);
     expect(document.activeElement).toBe(items[0]);
-    await user.keyboard('{End}{Enter}');
+    expect(items.at(-1)!.textContent).toBe('За часом');
+    await user.keyboard('{End}{ArrowUp}{Enter}');
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(trigger);
     expect(document.documentElement.dataset['theme']).toBe('dark');
     expect(calls.at(-1)).toEqual({
       channel: 'config:update',
-      request: { patch: { theme: 'dark' } },
+      request: { patch: { theme: 'dark', themeClock: false } },
     });
   });
 
@@ -292,20 +324,158 @@ describe('AppShell', () => {
     );
   });
 
-  it('a window narrower than 1100 folds the chat; a wide one brings it back', async () => {
-    let change: ((event: { matches: boolean }) => void) | undefined;
-    vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: false,
-      addEventListener: (_: string, listener: (event: { matches: boolean }) => void) => {
-        if (query === NARROW_QUERY) change = listener;
-      },
-      removeEventListener: () => {},
-    }));
+  it('a narrow window opens the conversation over the board; nothing is mounted again', async () => {
+    boardMounts.mockClear();
+    const { user, push } = await setup();
+    const conversation = () => screen.getByRole('log', { hidden: true }).parentElement!;
+    const input = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Повідомлення' });
+    await user.click(button('Почати урок'));
+    await user.click(button('Штрихів: 0'));
+    await user.type(input(), 'чернетка');
+    resize(640, 560);
+    // The composer, the pet and the board stay; the conversation waits behind its button.
+    expect(conversation().hasAttribute('inert')).toBe(true);
+    expect(input().value).toBe('чернетка');
+    expect(screen.getByRole('img', { name: 'Слоненя' })).toBeTruthy();
+    expect(boardArea().hasAttribute('inert')).toBe(false);
+
+    push('agent:event', { sessionId: 's1', event: { type: 'text_delta', text: 'Вітаю' } });
+    const toggle = button('Показати чат');
+    expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toBe(
+      'Є нові повідомлення',
+    );
+    await user.click(toggle);
+    expect(conversation().hasAttribute('inert')).toBe(false);
+    expect(button('Сховати чат').getAttribute('aria-describedby')).toBeNull();
+    screen.getByRole('log').focus();
+    await user.keyboard('{Control>}\\{/Control}');
+    expect(conversation().hasAttribute('inert')).toBe(true);
+    expect(document.activeElement).toBe(button('Показати чат'));
+
+    resize(1280, 800);
+    expect(conversation().hasAttribute('inert')).toBe(false);
+    expect(button('Штрихів: 1')).toBeTruthy();
+    expect(input().value).toBe('чернетка');
+    expect(boardMounts).toHaveBeenCalledTimes(1);
+  });
+
+  it('in a narrow window a sent message opens the conversation', async () => {
+    resize(640, 560);
+    const { user, calls } = await setup();
+    await user.click(button('Почати урок'));
+    await user.type(screen.getByRole('textbox', { name: 'Повідомлення' }), 'Чому так?{Enter}');
+    expect(screen.getByRole('log').textContent).toContain('Чому так?');
+    expect(button('Сховати чат').getAttribute('aria-expanded')).toBe('true');
+    expect(calls.filter((c) => c.channel === 'agent:prompt')).toHaveLength(1);
+  });
+
+  it('in a narrow window the closed conversation does not hide why the field is off', async () => {
+    resize(640, 560);
     await setup();
-    act(() => change!({ matches: true }));
-    expect(chatArea().dataset['open']).toBe('false');
-    act(() => change!({ matches: false }));
-    expect(chatArea().dataset['open']).toBe('true');
+    const input = screen.getByRole('textbox', { name: 'Повідомлення' });
+    const reason = document.getElementById(input.getAttribute('aria-describedby')!)!;
+    expect(reason.textContent).toBe('Писати тютору можна лише під час уроку.');
+    expect(reason.closest('[inert], [role="log"]')).toBeNull();
+  });
+
+  it('what the layer covers is out of reach; Escape and a press beside it close it', async () => {
+    resize(640, 560);
+    const { user, boardKey, chatStore } = await setup();
+    const board = button('Штрихів: 0');
+    board.focus();
+    await user.keyboard('{Control>}\\{/Control}');
+    expect(board.closest('[inert]')).toBeTruthy();
+    expect(document.activeElement).toBe(button('Сховати чат'));
+    boardKey.mockClear();
+    fireEvent.keyDown(document.body, { key: 'Delete' });
+    expect(boardKey).not.toHaveBeenCalled();
+    // Escape of a menu is its own.
+    await user.click(button('Тема'));
+    await user.keyboard('{Escape}');
+    expect(button('Сховати чат')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(board.closest('[inert]')).toBeNull();
+
+    // An error of the lesson is news as well.
+    act(() => chatStore.addNotice((t) => t.lesson.configFailed));
+    const toggle = button('Показати чат');
+    expect(toggle.getAttribute('aria-describedby')).toBeTruthy();
+    await user.click(toggle);
+    fireEvent.pointerDown(screen.getByTestId('stage'));
+    expect(button('Показати чат').getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('the focus is not lost when the window crosses the narrow width', async () => {
+    await setup();
+    button('Сховати чат').focus();
+    resize(640, 560);
+    expect(document.activeElement).toBe(button('Показати чат'));
+    resize(1280, 800);
+    expect(document.activeElement).toBe(button('Сховати чат'));
+    screen.getByRole('log').focus();
+    resize(640, 560);
+    expect(document.activeElement).toBe(button('Показати чат'));
+    // What stays on the screen keeps it.
+    button('Тема').focus();
+    resize(1280, 800);
+    expect(document.activeElement).toBe(button('Тема'));
+  });
+
+  it.each([
+    ['full', true],
+    ['reduced', false],
+  ] as const)('with %s motion the clouds move: %s', async (motion, moves) => {
+    const timers = vi.spyOn(globalThis, 'setInterval');
+    const { user } = await setup({ config: { motion } });
+    await goHome(user);
+    expect(timers.mock.calls.some(([, ms]) => ms === CLOUD_STEP_MS)).toBe(moves);
+    timers.mockRestore();
+  });
+
+  it('a look that could not be saved is told to the student', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { user, api } = await setup();
+    const invoke = api.invoke.bind(api);
+    let refuse = true;
+    api.invoke = ((channel: IpcInvokeChannelName, request: never) =>
+      channel === 'config:update' && refuse
+        ? Promise.reject(new Error('disk'))
+        : invoke(channel, request)) as TutorApi['invoke'];
+    await user.click(button('Тема'));
+    await user.click(screen.getByRole('menuitemradio', { name: 'Темна' }));
+    const told = () => screen.queryByText(/Не вдалося зберегти вигляд/);
+    await waitFor(() => expect(told()?.closest('[role="alert"]')).toBeTruthy());
+    refuse = false;
+    await user.click(button('Повторити'));
+    await waitFor(() => expect(told()).toBeNull());
+  });
+
+  it('nine courses and more are rows with a search', async () => {
+    const courses = Array.from({ length: 9 }, (_, i) => ({
+      ...{ id: `c${i}`, title: `Курс ${i}`, manualDeadlines: [] },
+    }));
+    const { user } = await setup({ courses });
+    await goHome(user);
+    const list = () => screen.queryByRole('list', { name: 'Курси' });
+    expect(list()!.dataset['size']).toBe('rows');
+    const search = screen.getByRole('searchbox', { name: 'Знайти курс' });
+    await user.type(search, 'курс 7');
+    expect(within(list()!).getAllByRole('button')).toHaveLength(1);
+    await user.type(search, '00');
+    expect(list()).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('Немає курсу з такою назвою.');
+  });
+
+  it('the backdrop and the evening sky are chosen in the settings', async () => {
+    const { user, calls } = await setup();
+    const landscape = () => screen.getByTestId('landscape').dataset['place'];
+    expect(landscape()).toBe('meadow');
+    await openSettings(user);
+    await user.click(screen.getByRole('radio', { name: 'Узбережжя' }));
+    expect(landscape()).toBe('coast');
+    expect(calls.at(-1)!.request).toEqual({ patch: { backdrop: 'coast' } });
+    await user.click(screen.getByRole('checkbox', { name: /Вечірнє небо/ }));
+    expect(calls.at(-1)!.request).toEqual({ patch: { eveningSky: false } });
   });
 
   it('folding and unfolding from the keyboard moves the focus to the paired button', async () => {
@@ -331,7 +501,7 @@ describe('AppShell', () => {
     await user.click(button('Почати урок'));
     expect(input().disabled).toBe(false);
     await user.type(input(), 'чернетка');
-    await user.click(crumbs().getByRole('button', { name: 'Tutor AI' }));
+    await goHome(user);
     await user.click(button('Другий курс'));
     expect(input().disabled).toBe(true);
     expect(screen.getByText(/Триває урок іншого курсу/)).toBeTruthy();
@@ -342,7 +512,7 @@ describe('AppShell', () => {
 
   it('«Відкрити дошку» of a course page selects that course while no lesson runs', async () => {
     const { user, lessonStore } = await setup();
-    await user.click(crumbs().getByRole('button', { name: 'Tutor AI' }));
+    await goHome(user);
     await user.click(button('Другий курс'));
     await user.click(button('Відкрити дошку'));
     expect(lessonStore.getState().selectedCourseId).toBe('c2');
@@ -367,7 +537,7 @@ describe('AppShell', () => {
     expect(crumb.getAttribute('title')).toBe(title);
     expect(screen.getByRole('combobox', { name: 'Курс' }).getAttribute('title')).toBe(title);
     await user.click(crumb);
-    expect(crumbs().getByText(title).getAttribute('title')).toBe(title);
+    expect(screen.getByRole('heading', { name: title })).toBeTruthy();
   });
 
   it('isChatHotkey', () => {

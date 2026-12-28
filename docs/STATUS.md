@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **85 / 176**
+Готово: **85 / 187**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -111,7 +111,7 @@
 | LESSON-04 | Lesson summary & save | learning-engine | M2 | S | LESSON-02, SHELL-18 | todo |  |
 | UI-03 | Lesson screen | ui-pet | M2 | M | UI-15, UI-20, LESSON-02, LESSON-03, AGENT-08, CONTRACT-10, BOARD-15, SHELL-12, UI-21, UI-22 | todo |  |
 | UI-04 | Home screen | ui-pet | M2 | M | UI-15, UI-20, INGEST-03, SHELL-10, UI-21, UI-22 | todo |  |
-| UI-05 | Settings + Moodle relogin + sync | ui-pet | M2 | M | UI-15, UI-20, SHELL-04, SHELL-17, UI-21 | todo |  |
+| UI-05 | Settings + Moodle relogin + sync | ui-pet | M2 | M | UI-15, UI-20, SHELL-04, SHELL-17, UI-21, CONTRACT-19, LESSON-12 | todo |  |
 | UI-06 | Materials & lesson history | ui-pet | M2 | M | UI-16, STORE-02, LESSON-04 | todo |  |
 | UI-15 | App shell and navigation | ui-pet | M2 | M | UI-14 | done | tuitor#33 |
 | UI-20 | Design foundation | ui-pet | M2 | M | UI-15 | done | tuitor#39 |
@@ -122,7 +122,7 @@
 | UI-17 | New course wizard | ui-pet | M2 | M | UI-04, SHELL-10, CONTRACT-14, INGEST-03, INGEST-04, INGEST-06 | todo |  |
 | UI-18 | Sources tab and new materials | ui-pet | M2 | M | UI-16, SHELL-10, INGEST-05, INGEST-06 | todo |  |
 | UI-19 | Tutor chat on home and course pages | ui-pet | M2 | S | UI-04, SHELL-11 | todo |  |
-| QA-03 | M2 e2e + fixtures | qa | M2 | M | AGENT-06, AGENT-08, LESSON-04, INGEST-05, UI-03, UI-05, UI-06, UI-17, UI-18, UI-19, BOARD-16, LESSON-10, LESSON-11, QA-07 | todo |  |
+| QA-03 | M2 e2e + fixtures | qa | M2 | M | AGENT-06, AGENT-08, LESSON-04, INGEST-05, UI-03, UI-05, UI-06, UI-17, UI-18, UI-19, BOARD-16, LESSON-10, LESSON-11, QA-07, UI-36, UI-37, AGENT-11 | todo |  |
 | UI-24 | Design: answers without a pen | ui-pet | M2 | M | UI-22 | todo |  |
 | UI-34 | Hotkeys from the config | ui-pet | M2 | S | SHELL-04, UI-22 | todo |  |
 | BOARD-26 | Undo from outside | board-engine | M2 | S | SHELL-04, BOARD-20 | todo |  |
@@ -134,7 +134,16 @@
 | LESSON-14 | Dialogue form | learning-engine | M2 | S | LESSON-10 | todo |  |
 | AGENT-10 | Answer forms in MCP tools | agent-bridge | M2 | S | CONTRACT-23 | todo |  |
 | SHELL-19 | Check typed answers | architect | M2 | M | CONTRACT-23, LESSON-13, AGENT-10 | todo |  |
-| SHELL-20 | «Не згоден» | architect | M2 | S | SHELL-19 | todo |  |
+| SHELL-20 | «Не згоден» with any verdict | architect | M2 | S | SHELL-19 | todo |  |
+| CONTRACT-25 | Student control of the lesson | architect | M2 | S | CONTRACT-13, CONTRACT-21 | todo |  |
+| LESSON-15 | Student-led lesson flow | learning-engine | M2 | M | LESSON-02, LESSON-03, CONTRACT-25 | todo |  |
+| SHELL-23 | Lesson control in main | architect | M2 | M | LESSON-15 | todo |  |
+| SHELL-24 | Resume an interrupted lesson | architect | M2 | M | CONTRACT-25, SHELL-18, LESSON-04 | todo |  |
+| BOARD-28 | Corrected step | board-engine | M2 | S | CONTRACT-25 | todo |  |
+| AGENT-11 | Correct a step tool | agent-bridge | M2 | S | BOARD-28, AGENT-06 | todo |  |
+| UI-35 | Design: lesson start and control | ui-pet | M2 | S | UI-22 | todo |  |
+| UI-36 | Lesson topic at start | ui-pet | M2 | S | UI-35 | todo |  |
+| UI-37 | Lesson control | ui-pet | M2 | M | UI-35, UI-03, SHELL-20, SHELL-23, SHELL-24 | todo |  |
 | UI-25 | Answer sheet | ui-pet | M2 | M | UI-24, CONTRACT-23 | todo |  |
 | UI-26 | Formula lines | ui-pet | M2 | M | UI-25, LESSON-13 | todo |  |
 | UI-27 | Centre follows the task | ui-pet | M2 | M | UI-25, UI-03 | todo |  |
@@ -164,9 +173,11 @@
 | UI-07 | Course map | ui-pet | M3 | M | LEARN-06, UI-01 | todo |  |
 | UI-08 | Course plan view & edit | ui-pet | M3 | M | PLAN-01, PLAN-03, UI-01 | todo |  |
 | UI-09 | Daily review screen | ui-pet | M3 | S | REVIEW-02, REVIEW-03, UI-04 | todo |  |
-| QA-04 | M3 e2e + learning simulation | qa | M3 | M | PLAN-03, LESSON-06, REVIEW-03, UI-08, UI-09 | todo |  |
+| QA-04 | M3 e2e + learning simulation | qa | M3 | M | PLAN-03, LESSON-06, REVIEW-03, UI-08, UI-09, LESSON-16, UI-38 | todo |  |
 | UI-31 | Design: graph builder, source, pen test | ui-pet | M3 | M | UI-24 | todo |  |
 | CONTRACT-24 | Graph, source, diagram and pen settings | architect | M3 | M | CONTRACT-23 | todo |  |
+| LESSON-16 | Matrices and code answers | learning-engine | M3 | M | CONTRACT-24, LESSON-13 | todo |  |
+| UI-38 | Code sheet | ui-pet | M3 | S | CONTRACT-24, UI-27 | todo |  |
 | BOARD-22 | Graph builder | board-engine | M3 | M | UI-31, CONTRACT-24 | todo |  |
 | BOARD-23 | Graph builder: keyboard and own curve | board-engine | M3 | S | BOARD-22 | todo |  |
 | CHECK-02 | Check a built graph | learning-engine | M3 | M | CONTRACT-24 | todo |  |

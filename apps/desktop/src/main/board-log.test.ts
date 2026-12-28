@@ -19,6 +19,8 @@ describe('createBoardLog', () => {
     'tool freedraw -> eraser (pen-button)',
     'tool eraser -> freedraw (unknown)',
     'tool arrow -> selection (canvas)',
+    'key "7" is held down: its repeats do not change the tool (freedraw)',
+    'key "з" is held down: its repeats do not change the tool (arrow)',
   ])('copies %s', (line) => {
     const { log, lines } = setup();
     log(`[board] ${line}`, true);
@@ -28,7 +30,12 @@ describe('createBoardLog', () => {
   it.each([
     'student text',
     '[board] onCheck rejected Error: x',
-    '[board] key "7" is held down: its repeats do not change the tool (freedraw)',
+    '[board] key "7" is held down',
+    '[board] key "my answer" is held down: its repeats do not change the tool (freedraw)',
+    '[board] key " " is held down: its repeats do not change the tool (freedraw)',
+    '[board] key "7" is held down: its repeats do not change the tool (my answer)',
+    '[board] key "7" is held down: its repeats do not change the tool (freedraw) my answer',
+    '[board] key "7" is held down: its repeats do not change the tool (freedraw)\nforged',
     ' [board] tool arrow -> freedraw (unknown)',
     '[board] tool arrow -> freedraw (unknown) my answer is 42',
     '[board] tool arrow -> freedraw (unknown)\n',
@@ -47,17 +54,21 @@ describe('createBoardLog', () => {
   it('leaves out a page that is not the app', () => {
     const { log, lines } = setup();
     log('[board] tool arrow -> freedraw (unknown)', false);
+    log('[board] key "7" is held down: its repeats do not change the tool (freedraw)', false);
     expect(lines).toEqual([]);
   });
 
   it('limits the lines per minute and says once that it did', () => {
     const { log, lines, pass } = setup();
     const flood = () => {
-      for (let i = 0; i < 1_000; i++) log('[board] tool arrow -> freedraw (unknown)', true);
+      for (let i = 0; i < 500; i++) {
+        log('[board] tool arrow -> freedraw (unknown)', true);
+        log('[board] key "7" is held down: its repeats do not change the tool (freedraw)', true);
+      }
     };
     flood();
     expect(lines).toHaveLength(MAX_BOARD_LINES + 1);
-    expect(lines.at(-1)).toContain('too many tool changes');
+    expect(lines.at(-1)).toContain('too many lines');
     pass(BOARD_LINES_WINDOW_MS);
     flood();
     expect(lines).toHaveLength(2 * (MAX_BOARD_LINES + 1));

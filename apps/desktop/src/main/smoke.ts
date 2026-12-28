@@ -120,6 +120,49 @@ async function boardChecks(wc: WebContents, board: SmokeBoard): Promise<Check[]>
         `lines: ${lines.join(' | ') || 'none'}`
       );
     }),
+    await check('a held key is in main.log once, but not while typing on the board', async () => {
+      const hold = (key: string) =>
+        js(`for (const repeat of [false, true, true, true]) {
+          (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown',
+            { key: '${key}', code: 'Digit${key}', repeat, bubbles: true, cancelable: true }));
+        }
+        (document.activeElement ?? document.body).dispatchEvent(
+          new KeyboardEvent('keyup', { key: '${key}', bubbles: true })); true`);
+      const heldLines = () => logged().filter((line) => line.includes('is held down')).length;
+
+      await js(`document.activeElement?.blur(); true`);
+      const before = heldLines();
+      await hold('7');
+      await wait(200);
+      const onBoard = heldLines() - before;
+
+      // The text tool and a click on the board open the editor of a caption.
+      await js(`document.body.dispatchEvent(new KeyboardEvent('keydown',
+        { key: '8', code: 'Digit8', bubbles: true, cancelable: true })); true`);
+      await wait(200);
+      const [x = 0, y = 0] = await js<number[]>(`(() => {
+        const r = document.querySelector('.excalidraw canvas.interactive').getBoundingClientRect();
+        return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
+      })()`);
+      const click = { x, y, button: 'left', clickCount: 1 } as const;
+      wc.sendInputEvent({ type: 'mouseMove', x, y });
+      wc.sendInputEvent({ type: 'mouseDown', ...click });
+      wc.sendInputEvent({ type: 'mouseUp', ...click });
+      let editing = false;
+      for (let tries = 0; !editing && tries < 30; tries++) {
+        await wait(100);
+        editing = await js<boolean>(
+          `document.activeElement?.matches('.excalidraw textarea') ?? false`,
+        );
+      }
+      if (!editing) return 'the caption editor did not open';
+      await hold('5');
+      await wait(200);
+      const typing = heldLines() - before - onBoard;
+      return (
+        (onBoard === 1 && typing === 0) || `lines: ${onBoard} on the board, ${typing} while typing`
+      );
+    }),
   ];
 }
 

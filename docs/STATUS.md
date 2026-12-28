@@ -84,7 +84,7 @@
 | BOARD-08 | Real data series primitive | board-engine | M2 | M | BOARD-03, DATA-03, CONTRACT-14 | todo |  |
 | BOARD-09 | Slide with annotations | board-engine | M2 | M | BOARD-03, INGEST-01 | todo |  |
 | BOARD-10 | Image + Annotation primitives | board-engine | M2 | M | BOARD-03, DATA-01 | todo |  |
-| BOARD-11 | Diagram (blocks/arrows + Mermaid) | board-engine | M2 | M | BOARD-03 | review | tuitor#64: блоки; Mermaid чекає рішення людини |
+| BOARD-11 | Diagram (blocks/arrows + Mermaid) | board-engine | M2 | M | BOARD-03 | review | tuitor#64: блоки; Mermaid окремим PR |
 | BOARD-12 | Board persistence | board-engine | M2 | S | BOARD-01 | done | tuitor#55 |
 | BOARD-19 | Answer frame title in both languages | board-engine | M2 | S | UI-21 | todo |  |
 | BOARD-18 | Student pen colour | board-engine | M2 | S | CONTRACT-17 | todo |  |

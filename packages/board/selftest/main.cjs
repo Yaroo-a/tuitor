@@ -2692,6 +2692,238 @@ async function runSelfTest(win) {
       M.bigLesson,
     );
 
+    // 11r. The tool the student picked stays (BOARD-20).
+    const line = (a, b, n = 12) =>
+      Array.from({ length: n + 1 }, (_, i) => ({
+        x: Math.round(a.x + ((b.x - a.x) * i) / n),
+        y: Math.round(a.y + ((b.y - a.y) * i) / n),
+      }));
+    const drags = {
+      mouse: (pts) => mouseDrag(wc, pts),
+      pen: (pts) => penStroke(wc, pts, () => 0.5),
+    };
+    const pickers = {
+      toolbar: async (tool) => click(wc, await B(`toolButton('${tool}')`)),
+      keys: async (tool) => {
+        const digit = { selection: '1', arrow: '5', freedraw: '7', eraser: '0' }[tool];
+        await key(wc, digit, `Digit${digit}`, digit.charCodeAt(0));
+      },
+    };
+    /** Two arrows, move the first one twice, erase the second one, write again. */
+    const toolRound = async (drag, pick) => {
+      const tools = [];
+      const step = async (want, run) => {
+        await run?.();
+        await wait(120);
+        tools.push(`${want}:${await B('tool()')}`);
+      };
+      const known = new Set((await B('arrows()')).map((a) => a.id));
+      const mine = async () => (await B('arrows()')).filter((a) => !known.has(a.id));
+      const area = await bareCanvas(320, 150);
+      const at = (x, y) => ({ x: area.x + x, y: area.y + y });
+      await step('arrow', () => pick('arrow'));
+      await step('arrow', () => drag(line(at(10, 20), at(110, 60))));
+      await step('arrow', () => drag(line(at(200, 20), at(300, 60))));
+      const drawn = await mine();
+      await step('selection', () => pick('selection'));
+      for (let i = 0; i < 2 && drawn.length === 2; i++) {
+        const { middle } = (await mine()).find((a) => a.id === drawn[0].id);
+        await step('selection', () => drag(line(middle, { x: middle.x + 10, y: middle.y + 30 })));
+      }
+      const moved = (await mine()).find((a) => a.id === drawn[0]?.id);
+      await step('eraser', () => pick('eraser'));
+      if (drawn[1]) {
+        const { middle } = drawn[1];
+        await step('eraser', () =>
+          drag(line({ x: middle.x, y: middle.y - 25 }, { x: middle.x, y: middle.y + 25 })),
+        );
+      }
+      const left = (await mine()).map((a) => a.id);
+      await step('freedraw', () => pick('freedraw'));
+      const strokes = (await B('strokes()')).length;
+      await step('freedraw', () => drag(line(at(20, 135), at(200, 140))));
+      return {
+        kept: tools.every((t) => t.split(':')[0] === t.split(':')[1]),
+        tools,
+        arrows: drawn.length,
+        movedStraight:
+          moved?.points === 2 &&
+          Math.abs(moved.y - drawn[0].y) > 40 &&
+          JSON.stringify(moved.size) === JSON.stringify(drawn[0].size),
+        erasedOnlyThatOne: left.length === 1 && left[0] === drawn[0]?.id,
+        wrote: (await B('strokes()')).length === strokes + 1,
+      };
+    };
+    const roundOk = (r) =>
+      r.kept && r.arrows === 2 && r.movedStraight && r.erasedOnlyThatOne && r.wrote;
+    M.tools = {};
+    // Away from the tutor's frames: a frame cuts off an arrow that starts inside it.
+    await B('emptyView()');
+    await frames(wc, 4);
+    M.tools.mouse = await toolRound(drags.mouse, pickers.toolbar);
+    M.tools.pen = await toolRound(drags.pen, pickers.toolbar);
+    M.tools.keys = await toolRound(drags.mouse, pickers.keys);
+    // The tutor goes on writing meanwhile: text, a moving curve, a check. (A new frame scrolls the
+    // view under the scripted pointer, so there is only one, at the start.)
+    let turn = true;
+    const turnFrame = JSON.stringify(await B("addTutorFrame('Хід тютора')"));
+    await wait(800);
+    const tutorTurn = (async () => {
+      await B(`addCurveTo(${turnFrame}, 'demand', { from: 0, to: 20 })`);
+      for (let i = 0; turn; i++) {
+        await wait(200);
+        await B(`addTextToFrame(${turnFrame}, 'Q = a - bP')`);
+        await B(`setPending(${i % 2 === 0})`);
+      }
+      await B('setPending(false)');
+    })();
+    try {
+      M.tools.duringTurn = await toolRound(drags.mouse, pickers.toolbar);
+    } finally {
+      turn = false;
+      await tutorTurn;
+    }
+    // After «Перевір»: an answer is written, submitted and gets a verdict.
+    const checked = await B(`addAnswerDemoFrame('freehand')`);
+    const checkedId = JSON.stringify(checked.answerId);
+    await B(`focus(${checkedId})`);
+    await frames(wc, 5);
+    await click(
+      wc,
+      await B(
+        `center('[data-answer-frame-id="${checked.answerId}"] .tutor-answer-confidence input[value="confident"]')`,
+      ),
+    );
+    await pickers.toolbar('freedraw');
+    const checkedRect = await B(`rect(${checkedId})`);
+    await drawNewStroke(() => penStroke(wc, horizontalLine(checkedRect, 14, 0.25), () => 0.6));
+    await frames(wc, 3);
+    M.toolsSubmitted = await B(`submitCheck(${checkedId})`);
+    await B(
+      `showVerdict(${JSON.stringify({
+        taskId: 'mt-freehand',
+        frameId: checked.answerId,
+        status: 'partial',
+        summary: 'Майже.',
+        comments: [],
+        checkedBy: 'model',
+      })})`,
+    );
+    await wait(800);
+    M.toolsVerdict = await B(`verdictUi(${checkedId})`);
+    M.tools.afterCheck = await toolRound(drags.mouse, pickers.toolbar);
+    check(
+      'tools: the round after «Перевір» ran with a submitted answer and a verdict shown',
+      M.toolsSubmitted === true && M.toolsVerdict?.status === 'partial',
+      { submitted: M.toolsSubmitted, verdict: M.toolsVerdict },
+    );
+    await js(wc, "window.dispatchEvent(new Event('blur')); document.activeElement?.blur()");
+    await js(wc, "window.dispatchEvent(new Event('focus'))");
+    M.tools.afterFocus = await toolRound(drags.pen, pickers.toolbar);
+    for (const [name, r] of Object.entries(M.tools))
+      check(
+        `tools (${name}): two arrows, moved without bending, eraser, pen — none resets`,
+        roundOk(r),
+        r,
+      );
+
+    // A key that got stuck, e.g. on a tablet whose preset changed while it was held.
+    const seven = { key: '7', code: 'Digit7', windowsVirtualKeyCode: 55 };
+    const sendKey = (type, extra = {}) =>
+      wc.debugger.sendCommand('Input.dispatchKeyEvent', { type, ...seven, ...extra });
+    await sendKey('rawKeyDown');
+    const stuck = [];
+    for (const tool of ['arrow', 'eraser', 'selection']) {
+      await pickers.toolbar(tool);
+      for (let i = 0; i < 5; i++) await sendKey('rawKeyDown', { autoRepeat: true });
+      await frames(wc, 3);
+      stuck.push(`${tool}:${await B('tool()')}`);
+    }
+    await sendKey('keyUp');
+    M.stuckKey = stuck;
+    check(
+      'tools: a repeating "7" does not throw the student back to the pen',
+      stuck.every((t) => t.split(':')[0] === t.split(':')[1]),
+      stuck,
+    );
+    M.eraserButton = {};
+    for (const tool of ['arrow', 'freedraw', 'eraser']) {
+      await pickers.toolbar(tool);
+      const a = await bareCanvas(100, 40);
+      M.eraserButton[tool] = await B(
+        `eraserButton(${JSON.stringify(a)}, ${JSON.stringify({ x: a.x + 90, y: a.y + 30 })})`,
+      );
+    }
+    check(
+      'tools: the eraser button of the pen gives the previous tool back',
+      Object.entries(M.eraserButton).every(([t, r]) => r.during === 'eraser' && r.after === t),
+      M.eraserButton,
+    );
+
+    // Stroke widths: Excalidraw's own buttons, with the widths of the board.
+    const pickWidth = async (name) => {
+      const p = await B(`center('label:has([data-testid="strokeWidth-${name}"])')`);
+      if (!p) throw new Error(`no width button ${name}`);
+      await click(wc, p);
+      return B('strokeWidth()');
+    };
+    const checkedWidth = async () =>
+      (await B('widthButtons()')).filter((w) => w.checked).map((w) => w.name);
+    const oldInk = await B('widthSheet([[4, 2, 1]])');
+    const oldWidths = () => B(`inkWidths(${JSON.stringify(oldInk)})`);
+    const oldBefore = await oldWidths();
+    await pickers.toolbar('freedraw');
+    await frames(wc, 4);
+    const widths = { initial: [await B('strokeWidth()'), await checkedWidth()] };
+    for (const name of ['thin', 'extraBold']) widths[name] = await pickWidth(name);
+    await pickers.toolbar('arrow');
+    await frames(wc, 4);
+    widths.arrow = [await B('strokeWidth()'), await checkedWidth()];
+    widths.arrowThin = await pickWidth('thin');
+    await pickers.toolbar('freedraw');
+    await frames(wc, 4);
+    widths.penAgain = [await B('strokeWidth()'), await checkedWidth()];
+    M.widths = widths;
+    check(
+      'widths: pen 0.25 | 0.5 | 1, shapes twice that, the chosen level survives a change of tool',
+      JSON.stringify(widths) ===
+        JSON.stringify({
+          initial: [0.5, ['bold']],
+          thin: 0.25,
+          extraBold: 1,
+          arrow: [2, ['extraBold']],
+          arrowThin: 0.5,
+          penAgain: [0.25, ['thin']],
+        }),
+      widths,
+    );
+    const oldAfter = await oldWidths();
+    check(
+      'widths: strokes drawn before keep the width they were drawn with',
+      JSON.stringify(oldAfter) === JSON.stringify(oldBefore) &&
+        JSON.stringify([...new Set(oldAfter)]) === '[4,2,1]',
+      oldAfter,
+    );
+    check('no tool hint over the board', !(await B('hintVisible()')), {});
+    await pickWidth('bold');
+    const sheet = await B('widthSheet([[4, 2, 1], [1, 0.5, 0.25]])');
+    save(
+      outDir,
+      'board20-widths-snapshot.png',
+      Buffer.from(
+        (await js(wc, `window.boardTest.snapshot(${JSON.stringify(sheet)})`)).snapshot.image.data,
+        'base64',
+      ),
+    );
+    for (const theme of ['light', 'dark']) {
+      nativeTheme.themeSource = theme;
+      await B('setZoom(1)');
+      await B(`focus(${JSON.stringify(sheet)})`);
+      await wait(500);
+      save(outDir, `board20-widths-${theme}.png`, (await wc.capturePage()).toPNG());
+    }
+    nativeTheme.themeSource = 'system';
+
     // 12. Offline: zero network, Xiaolai neither shipped nor requested.
     const shipped = existsSync(join(distDir, 'fonts')) ? readdirSync(join(distDir, 'fonts')) : [];
     M.fonts = { shipped, requested: [...new Set(localFonts)] };

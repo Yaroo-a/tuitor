@@ -56,6 +56,7 @@ export {
   type BoardProps,
   type BoardTheme,
 } from './Board';
+export { STROKE_WIDTHS, strokeWidthOf, type StrokeKind, type StrokeLevel } from './stroke-width';
 export {
   createBoardApi,
   type BoardEngine,

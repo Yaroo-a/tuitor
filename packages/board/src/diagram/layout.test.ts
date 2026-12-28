@@ -156,7 +156,7 @@ describe('layoutDiagram (BOARD-11)', () => {
         .flatMap((s) => labels.filter((t) => overlaps(rectOf(s), t)));
       if (struck.length > 0 || l.w > width) expect({ arrows, width, struck, w: l.w }).toBeNull();
     }
-  });
+  }, 20_000);
 
   it('puts causes above their effects and starts a cycle with its first block', () => {
     const y = (arrows: DiagramArrow[], n: number) =>

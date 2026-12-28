@@ -134,6 +134,8 @@ export type MainWindowOptions = {
    * offscreen paints reliably (ADR 0001 uses the same for its autotest).
    */
   readonly hidden: boolean;
+  /** Told once how much the text size of the system enlarges the page; 1 when it is unknown. */
+  readonly onTextScale: (scale: unknown) => void;
 };
 
 /**
@@ -141,9 +143,13 @@ export type MainWindowOptions = {
  * a device pixel ratio equal to the text scale (the screen scale is added when the compositor
  * places the window), measured with Electron 45 (ADR 0022).
  */
-async function fitToTextScale(win: BrowserWindow): Promise<void> {
-  const textScale: unknown = await win.webContents.executeJavaScript('window.devicePixelRatio');
-  if (win.isDestroyed() || win.isVisible() || typeof textScale !== 'number') return;
+async function measureTextScale(win: BrowserWindow): Promise<number | null> {
+  const ratio: unknown = await win.webContents.executeJavaScript('window.devicePixelRatio');
+  return win.isDestroyed() || win.isVisible() || typeof ratio !== 'number' ? null : ratio;
+}
+
+function fitToTextScale(win: BrowserWindow, textScale: number | null): void {
+  if (win.isDestroyed() || win.isVisible() || textScale === null) return;
   const size = openingSizeForTextScale(screen.getPrimaryDisplay().workAreaSize, textScale);
   win.setSize(size.width, size.height);
 }
@@ -178,14 +184,27 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     // `ready-to-show` avoids a white flash. It may not come for a hidden window on Wayland
     // (see `hidden`), so the window is shown anyway shortly after the page has loaded.
     const show = (): void => {
+      options.onTextScale(null); // too late to measure; ignored if it was measured
       if (!win.isDestroyed() && !win.isVisible()) win.show();
+    };
+    let measured: Promise<number | null> | null = null;
+    const measure = (): Promise<number | null> => {
+      measured ??= measureTextScale(win).catch(() => null);
+      void measured.then(options.onTextScale);
+      return measured;
     };
     // The timer below still shows the window if the page never answers.
     win.once('ready-to-show', () => {
-      if (wayland) void fitToTextScale(win).then(show, show);
-      else show();
+      if (!wayland) show();
+      else
+        void measure()
+          .then((scale) => fitToTextScale(win, scale))
+          .then(show, show);
     });
-    win.webContents.once('did-finish-load', () => setTimeout(show, SHOW_FALLBACK_MS));
+    win.webContents.once('did-finish-load', () => {
+      if (wayland) void measure();
+      setTimeout(show, SHOW_FALLBACK_MS);
+    });
   }
 
   if (options.devUrl) void win.loadURL(options.devUrl);

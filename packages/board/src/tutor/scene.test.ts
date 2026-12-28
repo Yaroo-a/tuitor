@@ -147,3 +147,44 @@ describe('buildTutorScene', () => {
     expect(scene.frames[a]!.y).toBeGreaterThan(scene.frames[f]!.y + scene.frames[f]!.h);
   });
 });
+
+describe('diagram of blocks (BOARD-11)', () => {
+  const doc = new TutorDocument();
+  const step = doc.add({ element: { frame: 'Крок' } }).id;
+  const id = doc.add({
+    frameId: step,
+    element: {
+      diagram: 'blocks',
+      blocks: [
+        { id: 'a', label: 'Попит' },
+        { id: 'b', label: 'Ціна' },
+      ],
+      arrows: [{ from: 'a', to: 'b', label: 'підіймає' }],
+    },
+  }).id;
+
+  it.each([1280, 340])('is locked, belongs to the frame and fits into it (viewport %i)', (w) => {
+    const s = buildTutorScene(doc.list(), { viewportWidth: w });
+    const parts = s.skeletons.filter((k) => k.type !== 'frame');
+    expect(parts.map((k) => k.type)).toEqual([
+      'arrow',
+      'rectangle',
+      'text',
+      'rectangle',
+      'text',
+      'text',
+    ]);
+    for (const k of parts) {
+      expect(k).toMatchObject({ locked: true, customData: { author: 'tutor', boardId: id } });
+      // The student layer cannot take ids of this form (persistence/format.ts).
+      expect(k.id).toMatch(/^t\d+::/);
+    }
+    const frame = s.skeletons.find((k) => k.type === 'frame') as unknown as { children: string[] };
+    expect(frame.children).toEqual(parts.map((k) => k.id));
+    expect(contains(s.frames[step]!, s.items[id]!)).toBe(true);
+    for (const k of parts.filter((p) => p.type === 'rectangle')) {
+      const r = k as { x: number; y: number; width: number; height: number };
+      expect(contains(s.items[id]!, { x: r.x, y: r.y, w: r.width, h: r.height })).toBe(true);
+    }
+  });
+});

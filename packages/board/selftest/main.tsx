@@ -11,6 +11,7 @@ import type {
   ExcalidrawElement,
   ExcalidrawFreeDrawElement,
   ExcalidrawLinearElement,
+  ExcalidrawTextElement,
 } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFiles } from '@excalidraw/excalidraw/types';
 import type { AnswerFramePrimitive, Verdict } from '@tutor/contracts';
@@ -1140,6 +1141,51 @@ const rt = {
   ) => H().submitCheck(frameId, { confidence }),
   answerStatus: (frameId?: string) => H().answerStatus(frameId),
   addTutorFrame: async (title: string) => (await H().api.add({ element: { frame: title } })).id,
+  addDiagramTo: async (frameId: string, blocks: string[], arrows: [number, number, string?][]) =>
+    (
+      await H().api.add({
+        frameId,
+        element: {
+          diagram: 'blocks',
+          blocks: blocks.map((label, i) => ({ id: `b${i}`, label })),
+          arrows: arrows.map(([from, to, label]) => ({
+            from: `b${from}`,
+            to: `b${to}`,
+            ...(label ? { label } : {}),
+          })),
+        },
+      })
+    ).id,
+  /** The real text sizes against the boxes the layout reserved with its estimate. */
+  diagramFit: (id: string) => {
+    const parts = H()
+      .excalidraw.getSceneElements()
+      .filter((e) => e.id.startsWith(`${id}::`));
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    const texts = parts.filter((e): e is typeof e & ExcalidrawTextElement => e.type === 'text');
+    return {
+      parts: parts.length,
+      locked: parts.every((e) => e.locked),
+      blocks: parts.filter((e) => e.type === 'rectangle').length,
+      overflow: texts
+        .map((t) => {
+          ctx.font = `${t.fontSize}px Excalifont`;
+          const real = Math.max(...t.text.split('\n').map((l) => ctx.measureText(l).width));
+          return { id: t.id, real: Math.round(real), box: Math.round(t.width) };
+        })
+        .filter((t) => t.real > t.box),
+    };
+  },
+  mermaidError: async (frameId: string) => {
+    const before = H().controller.tutorElements().length;
+    const code = await H()
+      .api.add({ frameId, element: { diagram: 'mermaid', src: 'graph TD; A-->B' } })
+      .then(
+        () => null,
+        (e: { code?: string }) => e.code ?? 'untyped',
+      );
+    return { code, unchanged: H().controller.tutorElements().length === before };
+  },
   addCurveTo: async (frameId: string, curve: string, shift?: { from: number; to: number }) =>
     (await H().api.add({ frameId, element: { curve, ...(shift ? { shift } : {}) } })).id,
   currentStrokeColor: () => H().excalidraw.getAppState().currentItemStrokeColor,

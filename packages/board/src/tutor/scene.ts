@@ -20,6 +20,7 @@ import {
   type CurveCatalog,
   type CurveDef,
 } from '../curves';
+import { buildDiagramSkeletons, layoutDiagram, type DiagramLayout } from '../diagram';
 import { BoardApiError } from '../errors';
 import {
   DEFAULT_LAYOUT_OPTIONS,
@@ -38,7 +39,8 @@ export const ANSWER_TITLE = 'Твоя відповідь';
 /** Prefix shown on plain text fallbacks when a `latex: true` formula fails to render. */
 export const LATEX_ERROR_PREFIX = '⚠ ';
 
-export type TutorPart = 'frame' | 'answer' | 'formula' | 'text' | 'axes' | 'curve' | 'label';
+export type TutorPart =
+  'frame' | 'answer' | 'formula' | 'text' | 'axes' | 'curve' | 'label' | 'block' | 'arrow';
 
 export interface TutorCustomData {
   author: 'tutor';
@@ -119,7 +121,8 @@ function renderFormula(tex: string): FormulaResult {
 type Measured =
   | { kind: 'formula'; w: number; h: number; svg: MathSvg; fileId: FileId }
   | { kind: 'text'; w: number; h: number; text: string }
-  | { kind: 'curve'; def: CurveDef; shift: number };
+  | { kind: 'curve'; def: CurveDef; shift: number }
+  | { kind: 'diagram'; layout: DiagramLayout };
 
 /**
  * Build the whole tutor layer using the pure `src/layout` engine with a `measure` callback
@@ -154,6 +157,13 @@ export function buildTutorScene(
         shift: shifts?.get(el.id) ?? p.shift?.from ?? 0,
       });
       return { w: DEFAULT_CURVE_SIZE.w, h: DEFAULT_CURVE_SIZE.h };
+    }
+    if ('diagram' in p) {
+      // Mermaid does not get this far (`assertSupported`).
+      if (p.diagram !== 'blocks') return { w: 0, h: 0 };
+      const layout = layoutDiagram(p.blocks, p.arrows ?? [], maxContentWidth);
+      measured.set(el.id, { kind: 'diagram', layout });
+      return { w: layout.w, h: layout.h };
     }
     if (!('text' in p)) return { w: 0, h: 0 };
     if (p.latex) {
@@ -210,6 +220,9 @@ export function buildTutorScene(
         shift: m.shift,
         ink: INK,
       });
+    }
+    if (m.kind === 'diagram') {
+      return buildDiagramSkeletons(skeletons, { id: itemId, layout: m.layout, rect: r, ink: INK });
     }
     if (m.kind === 'formula') {
       files.set(m.fileId, {

@@ -311,6 +311,33 @@ async function rejection(p: Promise<unknown>): Promise<string> {
 }
 
 describe('board save and restore', () => {
+  it('restores a diagram of blocks identically, also in a window of another width', async () => {
+    const before = mount();
+    const f = (await before.api.add({ element: { frame: 'Схема' } })).id;
+    await before.api.add({
+      frameId: f,
+      element: {
+        diagram: 'blocks',
+        blocks: [
+          { id: 'income', label: 'Дохід' },
+          { id: 'demand', label: 'Попит' },
+          { id: 'price', label: 'Ціна' },
+        ],
+        arrows: [
+          { from: 'income', to: 'demand', label: 'збільшує' },
+          { from: 'demand', to: 'price' },
+          { from: 'price', to: 'income' },
+        ],
+      },
+    });
+    before.draw(stroke('ink'));
+    const after = mount();
+    after.setAppState({ width: 700 });
+    await after.controller.restore(toDisk(before));
+    expect(picture(after)).toEqual(picture(before));
+    expect(picture(after).length).toBeGreaterThan(10);
+  });
+
   it('restores both layers identically: order, pressure, groups, frames, files, view', async () => {
     const before = await lesson();
     const after = await reopened(toDisk(before));

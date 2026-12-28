@@ -2451,6 +2451,107 @@ async function runSelfTest(win) {
     await B('setBoardHeight(null)');
     await frames(wc, 6);
 
+    // 11s. Diagram of blocks (BOARD-11). It stays on the board, so the save below covers it too.
+    const diagramSmall = JSON.stringify(await B("addTutorFrame('Чому зростає ціна')"));
+    const smallId = await B(
+      `addDiagramTo(${diagramSmall}, ${JSON.stringify([
+        'Зростання доходів',
+        'Попит',
+        'Пропозиція',
+        'Рівноважна ціна',
+        'Обсяг виробництва',
+      ])}, ${JSON.stringify([
+        [0, 1, 'збільшує'],
+        [1, 3, 'підіймає'],
+        [2, 3, 'стримує'],
+        [3, 4],
+        [4, 2, 'з часом'],
+      ])})`,
+    );
+    const diagramBig = JSON.stringify(await B("addTutorFrame('Двадцять блоків')"));
+    const bigId = await B(
+      `addDiagramTo(${diagramBig}, ${JSON.stringify(
+        Array.from({ length: 20 }, (_, i) => `Блок ${i + 1}`),
+      )}, ${JSON.stringify([
+        ...Array.from({ length: 14 }, (_, i) => [Math.floor(i / 2), i + 1]),
+        [9, 1, 'цикл'],
+        [2, 13],
+        [15, 16],
+        [16, 16, 'повтор'],
+      ])})`,
+    );
+    // The fan of the review of #64: a label between two lines, and capitals.
+    const diagramFan = JSON.stringify(await B("addTutorFrame('Бюджет держави')"));
+    const fanId = await B(
+      `addDiagramTo(${diagramFan}, ${JSON.stringify([
+        'Держава',
+        'Податки',
+        'Видатки',
+        'Трансферти',
+      ])}, ${JSON.stringify([
+        [0, 1, 'збирає'],
+        [0, 2, 'фінансує'],
+        [0, 3, 'виплачує'],
+      ])})`,
+    );
+    const capitalsId = await B(
+      `addDiagramTo(${diagramFan}, ${JSON.stringify([
+        'ДОВГОСТРОКОВА РІВНОВАГА',
+        'ЗАОЩАДЖЕННЯ ДОМОГОСПОДАРСТВ',
+        'Ринок праці',
+      ])}, ${JSON.stringify([
+        [0, 1, 'ДОВГОСТРОКОВА'],
+        [0, 2, 'монополістична'],
+        [1, 2, 'ЗАОЩАДЖЕННЯ'],
+        [2, 0, 'ФІНАНСУЄ'],
+        [1, 1, 'ВІДСОТКИ'],
+      ])})`,
+    );
+    M.diagram = {
+      fan: await B(`diagramFit(${JSON.stringify(fanId)})`),
+      capitals: await B(`diagramFit(${JSON.stringify(capitalsId)})`),
+      small: await B(`diagramFit(${JSON.stringify(smallId)})`),
+      big: await B(`diagramFit(${JSON.stringify(bigId)})`),
+      mermaid: await B(`mermaidError(${diagramSmall})`),
+    };
+    check(
+      'diagram: 5 and 20 blocks are drawn, locked, and every real label fits its block',
+      M.diagram.small.blocks === 5 &&
+        M.diagram.big.blocks === 20 &&
+        [M.diagram.fan, M.diagram.capitals, M.diagram.small, M.diagram.big].every(
+          (d) => d.locked && d.overflow.length === 0,
+        ),
+      M.diagram,
+    );
+    check(
+      'diagram: Mermaid is a typed error and leaves the board as it was',
+      M.diagram.mermaid.code === 'unsupported_primitive' && M.diagram.mermaid.unchanged,
+      M.diagram.mermaid,
+    );
+    for (const [name, frameId] of [
+      ['blocks', diagramSmall],
+      ['fan', diagramFan],
+      ['20-blocks', diagramBig],
+    ]) {
+      save(
+        outDir,
+        `board11-${name}-snapshot.png`,
+        Buffer.from(
+          (await js(wc, `window.boardTest.snapshot(${frameId})`)).snapshot.image.data,
+          'base64',
+        ),
+      );
+      if (name === '20-blocks') continue;
+      for (const theme of ['light', 'dark']) {
+        nativeTheme.themeSource = theme;
+        await B('setZoom(1)');
+        await B(`focus(${frameId})`);
+        await wait(500);
+        save(outDir, `board11-${name}-${theme}.png`, (await wc.capturePage()).toPNG());
+      }
+      nativeTheme.themeSource = 'system';
+    }
+
     // 11q. Saving (BOARD-12): save → restart (a real page load) → the same board.
     await B(`addCurveTo(${JSON.stringify(lesson.frameId)}, 'demand', { from: 0, to: 20 })`);
     await B('addStudentVariety()');

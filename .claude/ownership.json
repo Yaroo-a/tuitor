@@ -10,6 +10,12 @@
     ],
     "SHELL-22": [
       "packages/ui/src/app/app.tsx"
+    ],
+    "SHELL-18": [
+      "packages/ui/src/app/app",
+      "packages/ui/src/board-save/",
+      "packages/ui/src/board-bridge/",
+      "packages/ui/src/lesson/lesson-store"
     ]
   },
   "roles": {

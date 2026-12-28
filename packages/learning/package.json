@@ -12,6 +12,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@tutor/contracts": "workspace:*"
+    "@tutor/contracts": "workspace:*",
+    "ts-fsrs": "6.0.1"
   }
 }

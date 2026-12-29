@@ -78,6 +78,8 @@ export const uk = {
   lesson: {
     next: 'Далі',
     now: 'Зараз:',
+    minutesLeft: (minutes: number) => `ще ≈ ${minutes} хв`,
+    minutesLeftHint: 'Орієнтовно до кінця уроку',
     paused: 'урок на паузі',
     phases: {
       tutor_works: 'тютор пояснює',
@@ -91,9 +93,9 @@ export const uk = {
     nextError: {
       no_lesson: 'Урок уже завершено.',
       tutor_busy: 'Тютор ще пояснює. Зачекай і спробуй знову.',
-      lesson_paused: 'Урок на паузі. Спершу продовж урок.',
+      lesson_paused: 'Урок на паузі. Спершу продовж його.',
       step_mismatch: 'Крок уже змінився. Переглянь дошку.',
-      task_open: 'Спершу розвʼяжи задачу або вийди з неї.',
+      task_open: 'Спершу розвʼяжи задачу на дошці.',
       failed: 'Не вдалося перейти далі. Спробуй ще раз.',
     },
     title: 'Урок',

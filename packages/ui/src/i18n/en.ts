@@ -68,6 +68,8 @@ export const en: Messages = {
   lesson: {
     next: 'Next',
     now: 'Now:',
+    minutesLeft: (minutes) => `≈ ${minutes} min left`,
+    minutesLeftHint: 'Roughly, to the end of the lesson',
     paused: 'the lesson is paused',
     phases: {
       tutor_works: 'the tutor is explaining',
@@ -83,7 +85,7 @@ export const en: Messages = {
       tutor_busy: 'The tutor is still explaining. Wait a moment and try again.',
       lesson_paused: 'The lesson is paused. Resume it first.',
       step_mismatch: 'The step has changed. Check the board.',
-      task_open: 'Solve or leave the current task first.',
+      task_open: 'Solve the task on the board first.',
       failed: 'Couldn’t go to the next step. Try again.',
     },
     title: 'Lesson',

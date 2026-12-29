@@ -38,7 +38,14 @@ import {
   type PastBoardsView,
 } from './past-boards';
 import { BackLink, Header, Path } from './header';
-import { NARROW_WIDTH, PET_SINK, seedlingPlace, shellLayout, useWindowSize } from './layout';
+import {
+  NO_PLANT_HEIGHT,
+  NARROW_WIDTH,
+  PET_SINK,
+  seedlingPlace,
+  shellLayout,
+  useWindowSize,
+} from './layout';
 import { APP_TITLE, type Screen } from './screen';
 import { CourseScreen, FirstScreen, HomeScreen, SettingsScreen } from './screens';
 import { hotkeyLabel, useHotkeys } from './hotkeys';
@@ -124,6 +131,9 @@ export function AppShell({
   }, [narrow, focusedBefore]);
   const chatId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
+  const topicField = useRef<HTMLInputElement>(null);
+  /** A failed start brought the student back: on to the field, not to the top of the screen. */
+  const startFailed = useRef(false);
   const lessonLayer = useRef<HTMLDivElement>(null);
   const shown = useRef(screen);
   const inSettings = screen.name === 'settings';
@@ -146,8 +156,12 @@ export function AppShell({
   useEffect(() => {
     if (shown.current === screen) return;
     shown.current = screen;
+    const toField = startFailed.current;
+    startFailed.current = false;
     if (screen.name === 'lesson') lessonLayer.current?.focus();
-    else heading.current?.focus();
+    else if (toField && topicField.current) topicField.current.focus();
+    // The start of a lesson stands above the heading of the home screen.
+    else heading.current?.focus({ preventScroll: true });
   }, [screen]);
 
   /** Where to go when the past board has closed. */
@@ -173,9 +187,24 @@ export function AppShell({
   const startLesson = (courseId: string) => {
     lessonStore.selectCourse(courseId);
     openBoard();
-    void lessonStore.start();
+    void lessonStore.start().then(() => {
+      if (lessonStore.getState().startFailedFor !== courseId) return;
+      // Back to the field with the topic, unless the student has already gone elsewhere.
+      setScreen((now) => {
+        if (now.name !== 'lesson') return now;
+        startFailed.current = true;
+        return screen;
+      });
+    });
   };
-  const actions = { lesson, onStart: startLesson, onOpenBoard: openFreeBoard };
+  const onTopic = (courseId: string, topic: string) => lessonStore.setTopic(courseId, topic);
+  const actions = {
+    lesson,
+    topicRef: topicField,
+    onTopic,
+    onStart: startLesson,
+    onOpenBoard: openFreeBoard,
+  };
   const plants = useMemo(
     () => plantsForCourses(lesson.courses.map((course) => course.id)),
     [lesson.courses],
@@ -402,7 +431,7 @@ export function AppShell({
                   <CourseScreen
                     headingRef={heading}
                     course={course}
-                    plant={plants.get(course.id)!}
+                    plant={height < NO_PLANT_HEIGHT ? null : plants.get(course.id)!}
                     heroHeight={heroHeight}
                     past={
                       past?.list?.courseId === course.id && (

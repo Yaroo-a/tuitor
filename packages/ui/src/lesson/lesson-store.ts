@@ -29,6 +29,10 @@ export interface LessonState {
   lessonId: string | null;
   sessionId: string | null;
   checkPending: boolean;
+  /** What the student wrote about the next lesson, by course; kept until a lesson starts with it. */
+  topics: Readonly<Record<string, string>>;
+  /** The course whose last start failed; forgotten with the next word or start. */
+  startFailedFor: string | null;
 }
 
 export interface LessonStoreOptions {
@@ -58,6 +62,8 @@ export class LessonStore {
     lessonId: null,
     sessionId: null,
     checkPending: false,
+    topics: {},
+    startFailedFor: null,
   };
   readonly #listeners = new Set<() => void>();
   readonly #api: TutorApi | undefined;
@@ -133,6 +139,11 @@ export class LessonStore {
     this.#set({ selectedCourseId: courseId });
   }
 
+  setTopic(courseId: string, topic: string): void {
+    this.#set({ topics: { ...this.#state.topics, [courseId]: topic }, startFailedFor: null });
+  }
+
+  /** The topic of the course goes as `title`; without one the field is left out. */
   start(courseId?: string): Promise<void> {
     if (this.#state.phase !== 'idle' || !this.#api) return Promise.resolve();
     const targetCourseId = courseId ?? this.#state.selectedCourseId;
@@ -143,31 +154,36 @@ export class LessonStore {
 
     const mountToken = this.#mountToken;
     const lessonToken = ++this.#lessonToken;
-    this.#set({ phase: 'starting', checkPending: false });
+    this.#set({ phase: 'starting', checkPending: false, startFailedFor: null });
+    const title = (this.#state.topics[targetCourseId] ?? '').trim();
 
-    return this.#api.invoke('lesson:start', { courseId: targetCourseId }).then(
-      (response) => {
-        if (this.#isStale(mountToken, lessonToken)) return;
-        this.#set({
-          phase: 'active',
-          lessonId: response.lessonId,
-          sessionId: response.sessionId,
-          checkPending: false,
-        });
-        this.#options.onSession?.(response.sessionId);
-      },
-      (error: unknown) => {
-        if (this.#isStale(mountToken, lessonToken)) return;
-        this.#set({
-          phase: 'idle',
-          lessonId: null,
-          sessionId: null,
-          checkPending: false,
-        });
-        this.#options.onStartFailed?.(ipcErrorCodeOf(error));
-        this.#options.onNotice?.(formatLessonStartError(error));
-      },
-    );
+    return this.#api
+      .invoke('lesson:start', { courseId: targetCourseId, ...(title && { title }) })
+      .then(
+        (response) => {
+          if (this.#isStale(mountToken, lessonToken)) return;
+          this.#set({
+            phase: 'active',
+            lessonId: response.lessonId,
+            sessionId: response.sessionId,
+            checkPending: false,
+            topics: { ...this.#state.topics, [targetCourseId]: '' },
+          });
+          this.#options.onSession?.(response.sessionId);
+        },
+        (error: unknown) => {
+          if (this.#isStale(mountToken, lessonToken)) return;
+          this.#set({
+            phase: 'idle',
+            lessonId: null,
+            sessionId: null,
+            checkPending: false,
+            startFailedFor: targetCourseId,
+          });
+          this.#options.onStartFailed?.(ipcErrorCodeOf(error));
+          this.#options.onNotice?.(formatLessonStartError(error));
+        },
+      );
   }
 
   stop(): Promise<void> {

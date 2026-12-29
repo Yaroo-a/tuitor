@@ -106,6 +106,9 @@ The human approves the design; the shell reproduces it and shows only what the a
   right column: the composer always has its place, the pet takes up to a third, the rest (at least 120) is the conversation; when it is tight the pet gets smaller, then stands beside the composer.
 - Below 700 px of width the conversation opens over the board, which is not mounted again.
   `hotkeys.toggleChat` of the config folds the chat in both layouts.
+- The topic of a lesson is optional and kept in `LessonStore` by course: it goes as `title` in
+  `lesson:start` and is forgotten only when the lesson has started. After a failed start the shell
+  returns to the field.
 - `past-boards.tsx`: past boards of a course and the troubles of saving. A view only: everything
   comes through the prop `past` (`PastBoardsView`); without it nothing is shown. The shell goes to
   the board when `past.open` appears and to its course when it is `null` again.

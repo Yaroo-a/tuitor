@@ -70,6 +70,21 @@ export type SmokeBoard = {
   readonly setTextScale: (scale: number) => void;
 };
 
+/** The app starts on the home screen; the board takes keys and the pointer only when it is open. */
+async function openBoard(wc: WebContents): Promise<void> {
+  const js = <T>(code: string) => wc.executeJavaScript(code, true) as Promise<T>;
+  for (let tries = 0; tries < 30; tries++) {
+    if (
+      await js<boolean>(`document.querySelector('[data-testid="board-area"]')?.inert === false`)
+    ) {
+      return;
+    }
+    await js(`document.querySelector('[data-testid="open-board"]')?.click(); true`);
+    await wait(100);
+  }
+  throw new Error('the board did not open');
+}
+
 /** SHELL-22, in the real page: the text scale reaches the ink and tool changes reach the log. */
 async function boardChecks(wc: WebContents, board: SmokeBoard): Promise<Check[]> {
   const js = <T>(code: string) => wc.executeJavaScript(code, true) as Promise<T>;
@@ -103,6 +118,7 @@ async function boardChecks(wc: WebContents, board: SmokeBoard): Promise<Check[]>
       );
     }),
     await check('tool changes not from the toolbar are in main.log, nothing else is', async () => {
+      await openBoard(wc);
       const before = logged().length;
       for (const key of ['5', '7']) {
         await js(`document.body.dispatchEvent(new KeyboardEvent('keydown',
@@ -214,6 +230,7 @@ async function menuChecks(wc: WebContents): Promise<Check[]> {
       return seen.join(',') === 'ab,ab,ab,abab,abab,,abab' || `values: ${seen.join(',')}`;
     }),
     await check('Ctrl+Z takes back a stroke on the board without a menu', async () => {
+      await openBoard(wc);
       const can = (name: 'undo' | 'redo') =>
         js<boolean>(
           `document.querySelector('.excalidraw [data-testid="button-${name}"]')?.disabled === false`,

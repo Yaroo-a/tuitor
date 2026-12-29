@@ -54,6 +54,29 @@ describe('htmlLinks', () => {
     ]);
   });
 
+  it('goes through a large text in many steps', () => {
+    const size = 1_000_000;
+    for (const [part, step] of [
+      ['word ', 40_000],
+      ['&amp;', 40_000],
+      ['x', 40_000],
+      ['<', 40_000],
+    ] as const) {
+      for (const html of [
+        part.repeat(size / part.length),
+        `<a href="https://a.test/">${part.repeat(size / part.length)}`,
+      ]) {
+        const steps = [...htmlLinks(html)];
+        expect(steps.length, part).toBeGreaterThan(size / step);
+      }
+    }
+    expect([...htmlLinks(`<a ${'x '.repeat(size / 2)}>`)].length).toBeGreaterThan(500);
+  });
+
+  it('cuts a long title', () => {
+    expect(read(`<a href="https://a.test/">${'ї'.repeat(900)}</a>`)[0]![1]).toBe('ї'.repeat(200));
+  });
+
   it('takes a time in step with the length on hostile texts', () => {
     const count = 100_000;
     for (const part of [
@@ -87,7 +110,25 @@ describe('addresses', () => {
     ['https://a.test/a#access_token=S&x=1', 'https://a.test/a'],
     ['https://a.test/a#/page?token=S', 'https://a.test/a'],
     ['https://a.test/a;jsessionid=S?x=1', 'https://a.test/a?x=1'],
-    ['https://a.test/?tokens=5&author=b&design=c', 'https://a.test/?tokens=5&author=b&design=c'],
+    [
+      'https://a.test/?author=b&design=c&keyword=d&assessment=e',
+      'https://a.test/?author=b&design=c&keyword=d&assessment=e',
+    ],
+    ['https://a.test/?sid=1024&pass=2&session=3', 'https://a.test/?sid=1024&pass=2&session=3'],
+    ['https://a.test/?sid=a1b2c3d4&pass=1234&x=1', 'https://a.test/?x=1'],
+    [
+      'https://a.test/?x=1&url=https%3A%2F%2Fb.test%2Fj%3Fa%3D1%26pwd%3DS',
+      'https://a.test/?x=1&url=https%3A%2F%2Fb.test%2Fj%3Fa%3D1',
+    ],
+    ['https://a.test/go/https%3A%2F%2Fb.test%2F%3Ftoken%3DS', 'https://a.test/'],
+    [
+      '//www.youtube.com/embed/videoseries?list=PLa_b-1',
+      'https://www.youtube.com/playlist?list=PLa_b-1',
+    ],
+    [
+      'https://www.youtube.com/embed/live_stream?channel=UC1',
+      'https://www.youtube.com/embed/live_stream?channel=UC1',
+    ],
     ['//www.youtube.com/embed/abcdefghijk?rel=0', 'https://www.youtube.com/watch?v=abcdefghijk'],
   ])('%s becomes %s', (raw, clean) => {
     expect(cleanUrl(raw)).toBe(clean);
@@ -122,6 +163,10 @@ describe('addresses', () => {
       expect(same(video, other), other).toBe(true);
     }
     expect(same(video, 'https://www.youtube.com/watch?v=abcdefghijK')).toBe(false);
+    const list = (id: string) => cleanUrl(`https://www.youtube.com/embed/videoseries?list=${id}`)!;
+    expect(same(list('PLaaa'), list('PLbbb'))).toBe(false);
+    const live = (id: string) => `https://www.youtube.com/embed/live_stream?channel=${id}`;
+    expect(same(live('UC1'), live('UC2'))).toBe(false);
     expect(same('https://a.test/x/', 'http://www.a.test/x#part')).toBe(true);
     expect(same('https://a.test/x?a=1', 'https://a.test/x?a=2')).toBe(false);
     expect(same('https://a.test/#/x', 'https://a.test/#/y')).toBe(false);
@@ -131,6 +176,8 @@ describe('addresses', () => {
     const inside = (address: string) => isInside(address, 'https://uni.test/learn/');
     expect(inside('http://www.uni.test/Learn/mod/quiz/view.php')).toBe(true);
     expect(inside('https://uni.test/learn')).toBe(true);
+    expect(inside('https://uni.test./%6Cearn/user')).toBe(true);
+    expect(inside('https://uni.test/%ff')).toBe(false);
     expect(inside('https://uni.test/learning')).toBe(false);
     expect(inside('https://uni.test/news')).toBe(false);
     expect(inside('https://uni.test.evil.test/learn')).toBe(false);

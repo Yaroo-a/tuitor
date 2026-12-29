@@ -122,7 +122,7 @@ export const en: Messages = {
     save: {
       write_failed: 'The last changes on the board are not saved. The disk may be full.',
       too_large: 'The board is too large, new changes are not saved. Remove a few images from it.',
-      refused: 'Changes on this board are not saved.',
+      refused: 'Changes on this board are not saved. Close it and open it again.',
     },
     unsaved: {
       title: 'Changes are not saved',

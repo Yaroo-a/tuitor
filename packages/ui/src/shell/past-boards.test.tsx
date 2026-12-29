@@ -41,15 +41,29 @@ afterEach(() => {
 });
 
 const boardMounted = vi.fn();
+const boardKey = vi.fn<(key: string) => void>();
 function FakeBoard() {
   useEffect(() => {
     boardMounted();
+    // As Excalidraw does: it listens on `document` and takes Space from the focused button.
+    const onKey = (event: KeyboardEvent) => {
+      boardKey(event.key);
+      if (event.key === ' ') event.preventDefault();
+    };
+    const onPaste = () => boardKey('paste');
+    for (const type of ['keydown', 'keyup'] as const) document.addEventListener(type, onKey);
+    document.addEventListener('paste', onPaste);
+    return () => {
+      for (const type of ['keydown', 'keyup'] as const) document.removeEventListener(type, onKey);
+      document.removeEventListener('paste', onPaste);
+    };
   }, []);
   return <button>Дошка</button>;
 }
 
 async function setup(initial: Partial<PastBoardsView> | null, language: 'uk' | 'en' = 'uk') {
   boardMounted.mockClear();
+  boardKey.mockClear();
   const listeners = new Map<string, (payload: unknown) => void>();
   const api = {
     on: (channel: string, listener: (payload: unknown) => void) => {
@@ -73,6 +87,8 @@ async function setup(initial: Partial<PastBoardsView> | null, language: 'uk' | '
       ),
   } as unknown as TutorApi;
   const calls = {
+    onShowCourse: vi.fn(),
+    onFreeBoard: vi.fn(),
     onOpen: vi.fn(),
     onMore: vi.fn(),
     onRetryList: vi.fn(),
@@ -258,12 +274,148 @@ describe('an open past board', () => {
     expect(screen.getByText('А попит?')).toBeTruthy();
   });
 
+  it('a conversation left open by a wide window does not cover it in a narrow one', async () => {
+    const { user, set } = await setup({});
+    const resize = (width: number) =>
+      act(() => {
+        vi.stubGlobal('innerWidth', width);
+        window.dispatchEvent(new Event('resize'));
+      });
+    resize(620);
+    await user.click(button('Показати чат'));
+    resize(1100);
+    set({ open });
+    resize(620);
+    expect(screen.getByTestId('board-area').closest('[inert]')).toBeNull();
+  });
+
   it('in a narrow window nothing opens over it', async () => {
     vi.stubGlobal('innerWidth', 620);
     const { user } = await setup({ open });
     expect(screen.queryByRole('button', { name: 'Показати чат' })).toBeNull();
     await user.keyboard('{Control>}\\{/Control}');
     expect(screen.getByTestId('board-area').closest('[inert]')).toBeNull();
+  });
+});
+
+describe('every way out of a past board closes it first', () => {
+  const open = { lesson: lesson('l1'), problem: null };
+  const toSettings = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(button('Я'));
+    await user.click(screen.getByRole('menuitem', { name: 'Налаштування' }));
+  };
+
+  it('settings only cover it; home waits until it is closed', async () => {
+    const { user, set, onClose } = await setup({ open });
+    await toSettings(user);
+    expect(onClose).not.toHaveBeenCalled();
+    // News about the same board do not take the student out of the settings.
+    set({ open: { ...open, lesson: { ...open.lesson } }, trouble: 'write_failed' });
+    expect(screen.getByTestId('settings-screen')).toBeTruthy();
+
+    await user.click(button('Головна'));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId('home-screen')).toBeNull();
+    set({ open: null });
+    expect(screen.getByTestId('home-screen')).toBeTruthy();
+  });
+
+  it('after that the same row opens again and a lesson has its controls', async () => {
+    const { user, set, onOpen } = await setup({ open, list: ready(open.lesson) });
+    await toSettings(user);
+    await user.click(button('Головна'));
+    set({ open: null });
+    await user.click(screen.getByRole('button', { name: 'Мікроекономіка' }));
+    await user.click(within(list()!).getByRole('button'));
+    expect(onOpen).toHaveBeenCalledOnce();
+    set({ open });
+    expect(path().getByText('Минула дошка')).toBeTruthy();
+    await toCourse(user);
+    set({ open: null });
+    await user.click(button('Почати урок'));
+    expect(screen.getByTestId('lesson-toolbar')).toBeTruthy();
+    expect(button('Стоп')).toBeTruthy();
+    expect(screen.queryByText('Минула дошка')).toBeNull();
+  });
+
+  it('staying forgets where the student was going', async () => {
+    const { user, set, onStay } = await setup({ open });
+    await toSettings(user);
+    await user.click(button('Головна'));
+    set({ unsaved: true });
+    await user.click(screen.getByRole('button', { name: 'Лишитися' }));
+    expect(onStay).toHaveBeenCalledOnce();
+    set({ unsaved: false });
+    set({ open: null });
+    expect(screen.getByTestId('settings-screen')).toBeTruthy();
+  });
+});
+
+describe('what the owner of the board is told', () => {
+  it('which course page is shown, every time', async () => {
+    const { user, set, onShowCourse } = await setup({});
+    expect(onShowCourse).not.toHaveBeenCalled();
+    await toCourse(user);
+    expect(onShowCourse.mock.calls).toEqual([['c1']]);
+    set({ list: ready() });
+    expect(onShowCourse).toHaveBeenCalledOnce();
+    await user.click(button('Мої курси'));
+    await user.click(button('Фінанси'));
+    expect(onShowCourse.mock.calls).toEqual([['c1'], ['c2']]);
+  });
+
+  it('when the free board is wanted, but not in a lesson', async () => {
+    const { user, lessonStore, onFreeBoard } = await setup({});
+    await toCourse(user);
+    await user.click(button('Відкрити дошку'));
+    expect(onFreeBoard).toHaveBeenCalledTimes(1);
+    await toCourse(user);
+    await user.click(button('Мої курси'));
+    await user.click(button('Відкрити дошку'));
+    expect(onFreeBoard).toHaveBeenCalledTimes(2);
+    await act(() => lessonStore.start());
+    await toCourse(user);
+    await user.click(button('Продовжити'));
+    expect(onFreeBoard).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the keyboard', () => {
+  const past = lesson('l1');
+  it.each(['opening', 'damaged'] as const)(
+    'nothing reaches the board under «%s»: no drawing is lost',
+    async (kind) => {
+      const { user, set } = await setup({
+        open: { lesson: past, problem: { kind, hasPrevious: false } },
+      });
+      await user.keyboard('{Control>}a{/Control}{Delete}');
+      await user.paste('text');
+      expect(boardKey).not.toHaveBeenCalled();
+      set({ open: { lesson: past, problem: null } });
+      await user.keyboard('{Delete}');
+      expect(boardKey).toHaveBeenCalledWith('Delete');
+    },
+  );
+
+  it('nor under the question about unsaved changes', async () => {
+    const { user } = await setup({ open: { lesson: past, problem: null }, unsaved: true });
+    await user.keyboard('{Delete}');
+    await user.paste('text');
+    expect(boardKey).not.toHaveBeenCalled();
+  });
+
+  it('Space presses the buttons of the explanation and «Повторити» under the board', async () => {
+    const { user, set, onRetryOpen, onRetrySave } = await setup({
+      open: { lesson: past, problem: { kind: 'read_failed', hasPrevious: false } },
+    });
+    button('Спробувати ще раз').focus();
+    await user.keyboard(' ');
+    expect(onRetryOpen).toHaveBeenCalledOnce();
+    set({ open: { lesson: past, problem: null }, trouble: 'write_failed' });
+    expect(document.activeElement).toBe(screen.getByTestId('board-area'));
+    button('Повторити').focus();
+    await user.keyboard(' ');
+    expect(onRetrySave).toHaveBeenCalledOnce();
   });
 });
 

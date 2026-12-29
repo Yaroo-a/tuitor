@@ -136,7 +136,8 @@ export function AppShell({
 
   /** The conversation of a narrow window stands over the board and the screens. */
   const covered = narrow && open;
-  useBoardKeys(onLesson && !covered);
+  // A board under an explanation or a question must not change unseen.
+  useBoardKeys(onLesson && !covered && problem === null && !past?.unsaved);
 
   useEffect(() => onScreenChange?.(screen.name), [screen.name, onScreenChange]);
 
@@ -148,26 +149,39 @@ export function AppShell({
     else heading.current?.focus();
   }, [screen]);
 
+  /** Where to go when the past board has closed. */
+  const afterClose = useRef<Screen | null>(null);
   const go = (next: Screen) => {
     // The layer would hide what was asked for.
     if (covered) setOpen(false);
-    setScreen(next);
+    // The only way out of a past board: its owner saves it first. Settings only cover it.
+    if (past && opened && (next.name === 'home' || next.name === 'course')) {
+      afterClose.current = next;
+      past.onClose();
+    } else setScreen(next);
   };
   const goHome = () => go({ name: 'home' });
   const goSettings = () => go({ name: 'settings' });
   const goCourse = (courseId: string) => go({ name: 'course', courseId });
   const openBoard = () => go({ name: 'lesson' });
+  const openFreeBoard = () => {
+    // While a lesson runs it is the board of the lesson.
+    if (lesson.phase === 'idle') past?.onFreeBoard();
+    openBoard();
+  };
   const startLesson = (courseId: string) => {
     lessonStore.selectCourse(courseId);
     openBoard();
     void lessonStore.start();
   };
-  const actions = { lesson, onStart: startLesson, onOpenBoard: openBoard };
+  const actions = { lesson, onStart: startLesson, onOpenBoard: openFreeBoard };
   const plants = useMemo(
     () => plantsForCourses(lesson.courses.map((course) => course.id)),
     [lesson.courses],
   );
 
+  const courseOf = ({ courseId }: LessonSummary): Screen =>
+    lesson.courses.some((c) => c.id === courseId) ? { name: 'course', courseId } : { name: 'home' };
   // The owner of the board opens and closes it (closing saves first); the screen follows.
   const openedLesson = opened?.lesson ?? null;
   const openedBefore = useRef<LessonSummary | null>(null);
@@ -176,12 +190,24 @@ export function AppShell({
     openedBefore.current = openedLesson;
     if (openedLesson !== null) {
       if (before?.lessonId !== openedLesson.lessonId) openBoard();
-    } else if (before !== null && onLesson && lesson.phase === 'idle') {
-      if (lesson.courses.some((c) => c.id === before.courseId)) goCourse(before.courseId);
-      else goHome();
+    } else if (before !== null) {
+      const next = afterClose.current ?? (onLesson && lesson.phase === 'idle' && courseOf(before));
+      if (next) go(next);
     }
+    afterClose.current = null;
     // Only a board that opens or closes moves the student.
   }, [openedLesson]);
+  // Every visit asks again: a lesson may have added a board.
+  const showCourse = useRef(past?.onShowCourse);
+  showCourse.current = past?.onShowCourse;
+  const hasPast = past !== undefined;
+  useEffect(() => {
+    if (hasPast && screen.name === 'course') showCourse.current?.(screen.courseId);
+  }, [screen, hasPast]);
+  // The conversation could be left open by a wider window.
+  useEffect(() => {
+    if (narrow && onPast && open) setOpen(false);
+  }, [narrow, onPast, open, setOpen]);
   // The buttons of the problem go away with it.
   const hadProblem = useRef(false);
   useEffect(() => {
@@ -283,15 +309,9 @@ export function AppShell({
             {onLesson && (
               <>
                 {course ? (
-                  <BackLink
-                    label={course.title}
-                    onSelect={() => (onPast ? past?.onClose() : goCourse(course.id))}
-                  />
+                  <BackLink label={course.title} onSelect={() => goCourse(course.id)} />
                 ) : (
-                  <BackLink
-                    label={t.courses.title}
-                    onSelect={() => (onPast ? past?.onClose() : goHome())}
-                  />
+                  <BackLink label={t.courses.title} onSelect={goHome} />
                 )}
                 {openedName ? (
                   <>
@@ -356,7 +376,7 @@ export function AppShell({
               {past && problem && (
                 <BoardProblem
                   {...problem}
-                  onBack={past.onClose}
+                  onBack={() => go(courseOf(opened!.lesson))}
                   onRetry={past.onRetryOpen}
                   onPrevious={past.onOpenPrevious}
                 />
@@ -389,11 +409,11 @@ export function AppShell({
                     onOpenBoard={() => {
                       // Ignored while a lesson runs: its course stays selected.
                       lessonStore.selectCourse(course.id);
-                      openBoard();
+                      openFreeBoard();
                     }}
                   />
                 ) : first ? (
-                  <FirstScreen headingRef={heading} onOpenBoard={openBoard} />
+                  <FirstScreen headingRef={heading} onOpenBoard={openFreeBoard} />
                 ) : (
                   <HomeScreen
                     headingRef={heading}
@@ -462,7 +482,16 @@ export function AppShell({
           </aside>
         </div>
       </div>
-      {past && <UnsavedDialog open={past.unsaved} onStay={past.onStay} onLeave={past.onLeave} />}
+      {past && (
+        <UnsavedDialog
+          open={past.unsaved}
+          onStay={() => {
+            afterClose.current = null;
+            past.onStay();
+          }}
+          onLeave={past.onLeave}
+        />
+      )}
       <SaveLookNotice />
       {inSettings && (
         <div className="absolute inset-0 flex flex-col" data-testid="settings-screen">

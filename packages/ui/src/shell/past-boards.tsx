@@ -7,6 +7,7 @@ import { List, ListRow } from '../components/list';
 import { formatDate } from '../i18n/format';
 import { useLanguage } from '../i18n/use-language';
 import { Icon } from '../icons/icon';
+import { CHROME_ATTRIBUTE } from './use-board-keys';
 
 /** `courseId` keeps the boards of one course off the page of another. */
 export type PastBoardsList = { courseId: CourseId } & (
@@ -34,13 +35,18 @@ export interface PastBoardsView {
   trouble: SaveTrouble;
   /** The board was asked to close, but its last changes are not saved. */
   unsaved: boolean;
+  /** The page of a course is shown, also after a lesson or a past board: fill `list` for it. */
+  onShowCourse: (courseId: CourseId) => void;
+  /** «Відкрити дошку» without a lesson: the board of no lesson is wanted, as it was left. */
+  onFreeBoard: () => void;
+  /** Sets `open` at once, with the problem `opening`. A double click calls it twice. */
   onOpen: (lesson: LessonSummary) => void;
   /** Older rows of the list. */
   onMore: () => void;
   onRetryList: () => void;
   onRetryOpen: () => void;
   onOpenPrevious: () => void;
-  /** Saves, then sets `open` to `null`, or `unsaved` when the save failed. */
+  /** May be called again while it closes. Saves, then sets `open` to `null`, or `unsaved` when the save failed. */
   onClose: () => void;
   onRetrySave: () => void;
   /** Answers to the question about unsaved changes. */
@@ -176,6 +182,7 @@ export function BoardProblem({
     <div className="absolute inset-0 flex overflow-y-auto bg-board p-pad-x-lg">
       <div
         role="alert"
+        {...{ [CHROME_ATTRIBUTE]: '' }}
         className="m-auto flex max-w-dialog flex-col items-center gap-pad-x text-center"
       >
         <h2 className="font-title text-heading text-balance text-fg">{text.title}</h2>
@@ -208,7 +215,7 @@ export function SaveTroubleLine({
 }) {
   const { t } = useLanguage();
   return (
-    <div role="alert" className="flex-none">
+    <div role="alert" {...{ [CHROME_ATTRIBUTE]: '' }} className="flex-none">
       {trouble !== null && (
         <div className="flex items-center gap-pad-x bg-warn-soft px-pad-x-lg py-pad text-small text-fg">
           <Icon name="triangle-alert" className="text-warn" />

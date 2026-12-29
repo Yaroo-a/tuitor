@@ -87,6 +87,7 @@
   --spacing-bubble-tutor: var(--tt-bubble-tutor-max-w);
   --spacing-composer: var(--tt-composer-max-h);
   --spacing-composer-gap: var(--tt-composer-gap);
+  --spacing-queue: var(--tt-queue-max-h);
   --spacing-over-header: var(--tt-notice-top);
   --spacing-over: var(--tt-over-h);
   --spacing-pane: var(--tt-settings-w);

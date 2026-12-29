@@ -26,6 +26,8 @@ export interface ChatSlot {
         open: boolean;
         setOpen: (open: boolean) => void;
         toggleRef: Ref<HTMLButtonElement>;
+        /** Hotkey of that button, for its tooltip. */
+        hotkey: string;
       }
     | undefined;
 }
@@ -198,7 +200,11 @@ export function ChatPanel({
         {state.queue.length > 0 && (
           <ul
             aria-label={t.chat.queue}
-            className="flex max-h-composer flex-col overflow-y-auto px-chat text-small"
+            // Over the board every line of it is taken from the board.
+            className={cn(
+              'flex flex-col overflow-y-auto px-chat text-small',
+              over ? 'max-h-queue' : 'max-h-composer',
+            )}
           >
             {state.queue.map((message) => (
               <li key={message.id} className="flex items-center gap-gap text-fg-muted">
@@ -275,7 +281,7 @@ export function ChatPanel({
                 aria-label={hidden ? t.shell.showChat : t.shell.hideChat}
                 aria-expanded={over.open}
                 aria-describedby={unread ? unreadId : undefined}
-                title={`${hidden ? t.shell.showChat : t.shell.hideChat} (Ctrl+\\)`}
+                title={`${hidden ? t.shell.showChat : t.shell.hideChat} (${over.hotkey})`}
                 onClick={() => over.setOpen(hidden)}
                 className="relative mb-pad-xs"
               >

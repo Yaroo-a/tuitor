@@ -143,7 +143,7 @@ function LessonButtons({
     );
   }
   const openBoard = (
-    <Button variant="glass" size="lg" onClick={onOpenBoard}>
+    <Button variant="glass" size="lg" data-testid="open-board" onClick={onOpenBoard}>
       {t.lesson.openBoard}
     </Button>
   );
@@ -431,7 +431,7 @@ export function FirstScreen({
       ) : (
         <p className="max-w-dialog text-chat text-scene-muted text-balance">{t.lesson.noCourses}</p>
       )}
-      <Button variant="glass" size="lg" onClick={onOpenBoard}>
+      <Button variant="glass" size="lg" data-testid="open-board" onClick={onOpenBoard}>
         {t.lesson.openBoard}
       </Button>
     </div>

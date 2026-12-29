@@ -18,7 +18,6 @@ import { CLOUD_STEP_MS } from '../pixel/art';
 import { ThemeProvider } from '../theme/use-theme';
 import { AppShell, type AppShellProps } from './app-shell';
 import { ConnectionStore } from './connection-store';
-import { isChatHotkey } from './use-chat-open';
 
 afterEach(() => {
   cleanup();
@@ -646,13 +645,5 @@ describe('AppShell', () => {
     expect(screen.getByRole('combobox', { name: 'Курс' }).getAttribute('title')).toBe(title);
     await user.click(crumb);
     expect(screen.getByRole('heading', { name: title })).toBeTruthy();
-  });
-
-  it('isChatHotkey', () => {
-    const base = { key: '\\', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false };
-    expect(isChatHotkey({ ...base, ctrlKey: true })).toBe(true);
-    expect(isChatHotkey({ ...base, metaKey: true })).toBe(true);
-    expect(isChatHotkey(base)).toBe(false);
-    expect(isChatHotkey({ ...base, ctrlKey: true, altKey: true })).toBe(false);
   });
 });

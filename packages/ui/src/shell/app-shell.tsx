@@ -20,6 +20,7 @@ import { Card } from '../components/card';
 import { Icon } from '../icons/icon';
 import { useLanguage } from '../i18n/use-language';
 import { cn } from '../lib';
+import { LessonStepBar } from '../lesson/LessonStepBar';
 import type { LessonStore } from '../lesson/lesson-store';
 import { Landscape, PetStill } from '../pixel/art';
 import { placeOf } from '../pixel/palettes';
@@ -274,7 +275,18 @@ export function AppShell({
           ? t.shell.chatOtherCourse
           : undefined;
   const toggleLabel = open ? t.shell.hideChat : t.shell.showChat;
+  const stepBar = onLesson && !onPast && lesson.phase === 'active' && lesson.view && (
+    <LessonStepBar
+      view={lesson.view}
+      status={lesson.nextStatus}
+      store={lessonStore}
+      folded={folded}
+      narrow={narrow}
+      low={height < 440}
+    />
+  );
   const slot: ChatSlot = {
+    above: !folded && stepBar,
     inactiveReason: chatInactive,
     away: onPast,
     beside: layout.pet === 'strip' && !folded && <PetStill stage={PET_STAGE} px={petPixel} />,
@@ -509,6 +521,7 @@ export function AppShell({
                 {t.shell.chat}
               </Button>
             )}
+            {folded && stepBar}
             <section
               id={chatId}
               aria-label={t.shell.chat}

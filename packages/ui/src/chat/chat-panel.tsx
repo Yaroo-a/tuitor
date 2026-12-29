@@ -14,6 +14,8 @@ import { Markdown } from './markdown';
 
 /** Where the chat stands. */
 export interface ChatSlot {
+  /** The current step and its actions remain above the field when the log is closed. */
+  above?: ReactNode;
   /** Another board is on the screen: the conversation is not about it and is not shown. */
   away?: boolean;
   /** Why nothing can be written now; the draft is kept. */
@@ -80,6 +82,7 @@ export function ChatPanel({
   api = getTutorApi(),
   store: externalStore,
   inactiveReason,
+  above,
   beside,
   over,
   away = false,
@@ -197,6 +200,7 @@ export function ChatPanel({
       </div>
 
       <div className={cn('flex flex-none flex-col', over && 'col-start-1 row-start-2 min-w-0')}>
+        {above}
         {state.queue.length > 0 && (
           <ul
             aria-label={t.chat.queue}

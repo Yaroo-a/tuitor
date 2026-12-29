@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -49,9 +50,15 @@ import {
 
 /**
  * `left`: bytes the disk still takes; the write after that fails as a full disk does. `rename`: the
- * error code of every rename. `renamed`: called after one that went well.
+ * error code of every rename. `renamed`: called after one that went well. `listing`: before a folder
+ * is read.
  */
-const disk = vi.hoisted(() => ({ left: Infinity, rename: '', renamed: () => {} }));
+const disk = vi.hoisted(() => ({
+  left: Infinity,
+  rename: '',
+  renamed: () => {},
+  listing: (_folder: string) => {},
+}));
 vi.mock('node:fs', async (original) => {
   const fs = await original<typeof Fs>();
   return {
@@ -68,6 +75,10 @@ vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof FsPromises>();
   return {
     ...fs,
+    readdir: (...args: Parameters<typeof fs.readdir>) => {
+      disk.listing(String(args[0]));
+      return fs.readdir(...args);
+    },
     open: async (...args: Parameters<typeof fs.open>) => {
       const handle = await fs.open(...args);
       const write = handle.writeFile.bind(handle);
@@ -183,7 +194,7 @@ const courses = [
 ];
 
 beforeEach(async () => {
-  Object.assign(disk, { left: Infinity, rename: '', renamed: () => {} });
+  Object.assign(disk, { left: Infinity, rename: '', renamed: () => {}, listing: () => {} });
   token = TOKEN;
   Object.assign(remote, { modules: [], files: [], site: SITE, summary: '', contents: undefined });
   tmp = mkdtempSync(join(tmpdir(), 'tutor-moodle-sync-'));
@@ -683,6 +694,97 @@ describe('a new database over the same library', () => {
     const [added] = (await run()).added;
     expect(added!.path).toMatch(/^slides\/a~[\da-f]{8}\.pdf$/);
     expect(local('slides/a.pdf')).toBe('v1 with my notes');
+  });
+
+  /** A junction needs no rights on Windows; elsewhere it is a plain link. */
+  const linkFolder = (to: string, at: string) =>
+    symlinkSync(to, join(root, 'trade/slides', at), 'junction');
+
+  it('does not walk in circles through links that lead back', async () => {
+    remote.modules = [{ id: 1, name: 'M', type: 'folder' }];
+    remote.files = [{ module: 1, name: 'a.pdf', body: 'v1' }];
+    linkFolder(join(root, 'trade/slides'), 'l0');
+    linkFolder(join(root, 'trade/slides'), 'l1');
+    const listed: string[] = [];
+    disk.listing = (folder) => void listed.push(folder);
+    expect((await run()).added.map((i) => i.path)).toEqual(['slides/M/a.pdf']);
+    expect(listed.filter((folder) => /l[01]/.test(folder))).toEqual([]);
+  });
+
+  it('does not take a file from behind a link to a folder', async () => {
+    const outside = join(tmp, 'outside');
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'o.pdf'), 'v1');
+    linkFolder(outside, 'x');
+    remote.modules = [{ id: 1, name: 'M', type: 'folder' }];
+    remote.files = [{ module: 1, name: 'a.pdf', body: 'v1' }];
+    expect(await run()).toMatchObject({ added: [{ path: 'slides/M/a.pdf' }], skipped: [] });
+    expect(local('slides/M/a.pdf')).toBe('v1');
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'passes over what it may not read, in the folders and in place of a file',
+    async () => {
+      remote.modules = [{ id: 1, name: 'M', type: 'folder' }];
+      remote.files = [
+        { module: 1, name: 'a.pdf', body: 'v1' },
+        { module: 1, name: 'b.pdf', body: 'v2' },
+      ];
+      const slides = join(root, 'trade/slides');
+      mkdirSync(join(slides, 'closed'), { recursive: true });
+      mkdirSync(join(slides, 'M'));
+      for (const name of ['same size.pdf', 'M/b.pdf']) writeFileSync(join(slides, name), 'zz');
+      const closed = ['closed', 'same size.pdf', 'M/b.pdf'].map((name) => join(slides, name));
+      for (const path of closed) chmodSync(path, 0);
+      try {
+        const { added, skipped } = await run();
+        expect(skipped).toEqual([]);
+        expect(added.map((i) => i.path)).toEqual([
+          'slides/M/a.pdf',
+          expect.stringMatching(/^slides\/M\/b~\w+\.pdf$/),
+        ]);
+        // The new version of a file that has become unreadable comes next to it.
+        chmodSync(join(slides, 'M/a.pdf'), 0);
+        closed.push(join(slides, 'M/a.pdf'));
+        remote.files[0]!.body = 'v3, longer';
+        const next = await run();
+        expect(next.skipped).toEqual([]);
+        expect(next.updated).toHaveLength(1);
+      } finally {
+        for (const path of closed) chmodSync(path, 0o700);
+      }
+      expect(local('slides/M/b.pdf')).toBe('zz');
+      expect(local('slides/M/a.pdf')).toBe('v1');
+    },
+  );
+
+  it('an abort ends the walk at the next folder', async () => {
+    for (const name of ['one', 'two', 'three']) {
+      mkdirSync(join(root, 'trade/slides', name), { recursive: true });
+    }
+    remote.modules = [{ id: 1, name: 'M', type: 'folder' }];
+    remote.files = [{ module: 1, name: 'a.pdf', body: 'v1' }];
+    const controller = new AbortController();
+    let listed = 0;
+    disk.listing = (folder) => {
+      if (!/one|two|three/.test(folder)) return;
+      listed += 1;
+      controller.abort();
+    };
+    await expect(run({ signal: controller.signal })).rejects.toThrow();
+    expect(listed).toBe(1);
+  });
+
+  it('files found on the disk do not count as downloaded', async () => {
+    remote.modules = [{ id: 1, name: 'M', type: 'folder' }];
+    remote.files = [{ module: 1, name: 'a.pdf', body: 'v1' }];
+    await run();
+    lose();
+    remote.files.push(
+      { module: 1, name: 'b.pdf', body: 'v2' },
+      { module: 1, name: 'c.pdf', body: '', respond: (r) => json(r, failure('sitemaintenance')) },
+    );
+    expect(await failureOf()).toMatchObject({ detail: 'maintenance', downloadedCount: 1 });
   });
 });
 

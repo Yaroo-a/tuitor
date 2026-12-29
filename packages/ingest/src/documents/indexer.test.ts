@@ -134,6 +134,22 @@ describe('CourseIndexer', () => {
     expect(await indexer().index('slides/a.pdf')).toEqual({ status: 'indexed' });
   });
 
+  it('does not count a reader that cannot be opened as a try of the document', async () => {
+    put('slides/a.pdf', makePdf([['quota']]));
+    const index = async (options: { pdfjsRoot?: string; limits?: { timeoutMs: number } }) => {
+      const outcome = await indexer(options).index('slides/a.pdf');
+      return outcome.status === 'failed' ? outcome.code : outcome.status;
+    };
+    const away = { pdfjsRoot: join(tmp, 'nowhere') };
+    const slow = { limits: { timeoutMs: 1 } };
+    const outcomes: string[] = [];
+    for (const options of [away, away, away, slow, away, slow, away, slow, {}]) {
+      outcomes.push(await index(options));
+    }
+    expect(outcomes.slice(0, 4)).toEqual(['unavailable', 'unavailable', 'unavailable', 'timeout']);
+    expect(outcomes.slice(-2)).toEqual(['timeout', 'unchanged']);
+  });
+
   it('removes the text of a file that is no longer on the disk', async () => {
     put('slides/a.pdf', makePdf([['quota']]));
     await indexer().indexAll();

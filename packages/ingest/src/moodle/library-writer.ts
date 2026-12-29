@@ -6,7 +6,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, lstatSync, mkdirSync, renameSync, statSync, type Stats } from 'node:fs';
 import { lstat, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { placeMaterial, toMaterialPath, type LibraryFile } from '@tutor/contracts';
 import {
@@ -32,6 +32,8 @@ export interface Saved {
   readonly path: string;
   /** `duplicate`: the library already had this content from elsewhere. */
   readonly outcome: 'added' | 'updated' | 'unchanged' | 'duplicate';
+  /** `false`: the content was on the disk already. */
+  readonly written: boolean;
 }
 
 export interface WriterOptions {
@@ -230,9 +232,9 @@ export class LibraryWriter {
     if (leftBehind !== undefined) this.#known.delete(leftBehind);
     if (old && changed !== undefined) this.#protect(old.rel_path, changed);
 
-    if (sameContent && path !== before) return { path, outcome: 'duplicate' };
-    if (before === undefined) return { path, outcome: 'added' };
-    return { path, outcome: sameContent && !write ? 'unchanged' : 'updated' };
+    if (sameContent && path !== before) return { path, outcome: 'duplicate', written: write };
+    if (before === undefined) return { path, outcome: 'added', written: write };
+    return { path, outcome: sameContent && !write ? 'unchanged' : 'updated', written: write };
   }
 
   /** For looking only. Writing goes through `resolveInCourse`. */
@@ -259,17 +261,27 @@ export class LibraryWriter {
 
   /**
    * What the file holds now, when the student changed it; `undefined` when it is as it came or is
-   * gone. A link the student put in its place is not followed: it keeps the content on record.
+   * gone. A link the student put in its place is not followed, and a file may be unreadable: both
+   * keep the content on record.
    */
   async #changedBy(file: NonNullable<KnownFile>): Promise<string | undefined> {
     const path = this.#at(file.rel_path);
     const state = onDisk(path);
     if (state === 'other') return file.sha256;
     if (state !== 'file') return undefined;
-    const now = await hashFile(path, this.#options.signal);
+    const now = await this.#hash(file.rel_path);
+    if (now === undefined) return file.sha256;
     // A copy with notes stays one, even after Moodle had the very same content for a while.
     const isCopy = this.#files.isChangedCopy(this.#options.courseId, file.rel_path);
     return now === file.sha256 && !isCopy ? undefined : now;
+  }
+
+  /** `undefined` when the file cannot be read. */
+  async #hash(path: string): Promise<string | undefined> {
+    const { signal } = this.#options;
+    const hash = await hashFile(this.#at(path), signal).catch(() => undefined);
+    throwIfAborted(signal);
+    return hash;
   }
 
   /** A file with this content that the database does not know, as after the database was lost. */
@@ -278,16 +290,20 @@ export class LibraryWriter {
     throwIfAborted(signal);
     if (!this.#strangers) {
       const strangers = new Map<number, string[]>();
-      for (const section of SECTIONS) {
-        const entries = await readdir(this.#at(section), { recursive: true, withFileTypes: true });
+      const folders = [...SECTIONS];
+      for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
+        // One folder at a time: what cannot be read is passed over, and an abort comes through.
+        const entries = await readdir(this.#at(folder), { withFileTypes: true }).catch(() => []);
+        throwIfAborted(signal);
         for (const entry of entries) {
           throwIfAborted(signal);
+          const path = `${folder}/${entry.name}`;
+          // A link (a junction on Windows too) is neither: it may lead out or back to itself.
+          if (entry.isDirectory()) folders.push(path);
           if (!entry.isFile()) continue;
-          const file = join(entry.parentPath, entry.name);
-          const path = file.slice(this.#courseDir.length + 1).replaceAll(sep, '/');
           // Another spelling of the name could not be recorded.
           if (this.#known.has(path) || toMaterialPath(path) !== path) continue;
-          const bytes = (await lstat(file).catch(() => undefined))?.size;
+          const bytes = (await lstat(this.#at(path)).catch(() => undefined))?.size;
           if (bytes === undefined) continue;
           const sameSize = strangers.get(bytes);
           if (sameSize) sameSize.push(path);
@@ -298,7 +314,7 @@ export class LibraryWriter {
     }
     for (const path of this.#strangers.get(size) ?? []) {
       if (this.#known.has(path) || onDisk(this.#at(path)) !== 'file') continue;
-      if ((await hashFile(this.#at(path), signal)) === sha256) return path;
+      if ((await this.#hash(path)) === sha256) return path;
     }
     return undefined;
   }
@@ -319,12 +335,12 @@ export class LibraryWriter {
     const path = this.#at(file.path);
     const state = onDisk(path);
     if (state !== 'file') return state !== 'other';
-    return (await hashFile(path, this.#options.signal)) === file.sha256;
+    return (await this.#hash(file.path)) === file.sha256;
   }
 
   /** Where the content goes, and whether it has to be written there. */
   async #place(item: SyncItem, { path: staged, sha256 }: Staged): Promise<Place> {
-    const { courseId, sourceId, signal } = this.#options;
+    const { courseId, sourceId } = this.#options;
     const isMine = this.#isMine(item.key);
     const files = [...this.#known.values()];
     for (const [index, file] of files.entries()) {
@@ -334,7 +350,7 @@ export class LibraryWriter {
       if (own === same || (await this.#untouched(file))) continue;
       const now = own && onDisk(this.#at(file.path)) === 'file';
       // A crash came after the new version was in place and before it was recorded.
-      if (now && (await hashFile(this.#at(file.path), signal)) === sha256) continue;
+      if (now && (await this.#hash(file.path)) === sha256) continue;
       // The student wrote into this copy: it stays as it is.
       files[index] = occupied(file.path);
     }
@@ -355,7 +371,7 @@ export class LibraryWriter {
         continue;
       }
       if (known) return { path, write: known.sha256 !== sha256 || state === 'missing', known };
-      if (state === 'file' && (await hashFile(this.#at(path), signal)) === sha256) {
+      if (state === 'file' && (await this.#hash(path)) === sha256) {
         // With the note, it came with a sync that a crash cut off.
         const mine = note === placingNote(sha256);
         return { path, write: mine, known, found: !mine };

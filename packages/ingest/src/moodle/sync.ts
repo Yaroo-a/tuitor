@@ -263,12 +263,12 @@ class CourseSync {
         item.type === 'moodle_file'
           ? await this.#download(item)
           : await this.#writer.stageText(`[InternetShortcut]\r\nURL=${item.url}\r\n`);
-      const { path, outcome } = await this.#writer.save(item, staged);
+      const { path, outcome, written } = await this.#writer.save(item, staged);
       if (outcome === 'duplicate') {
         this.#duplicates.push({ path, name: nameOf(item) });
       } else if (outcome !== 'unchanged') {
         this.#changes[outcome].push({ path, kind: item.kind });
-        if (item.type === 'moodle_file') this.#downloaded += 1;
+        if (written && item.type === 'moodle_file') this.#downloaded += 1;
       }
       if ((await this.#indexer.index(path)).status === 'failed') this.#unreadable(path);
     } catch (error) {

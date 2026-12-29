@@ -65,7 +65,7 @@ export class CourseIndexer {
     if (this.#index.isCurrent(courseId, relPath, file.sha256)) return { status: 'unchanged' };
     if (this.#failed.get(relPath) === file.sha256) return { status: 'unchanged' };
 
-    const failures = this.#index.failures(courseId, relPath, file.sha256) + 1;
+    const failures = this.#index.failures(courseId, relPath, file.sha256);
     // From here on search does not show the text of an older version.
     this.#index.begin(courseId, relPath);
     let document: ProcessedDocument | undefined;
@@ -92,8 +92,10 @@ export class CourseIndexer {
       await this.drop(relPath);
       if (!isThere()) return { status: 'unchanged' };
       this.#failed.set(relPath, file.sha256);
-      const again = RETRY.has(code) || (RETRY_A_FEW_TIMES.has(code) && failures < MAX_TRIES);
-      const retry = again && failures;
+      // Only what may be the fault of the file counts.
+      const tries = failures + (RETRY_A_FEW_TIMES.has(code) ? 1 : 0);
+      const again = RETRY.has(code) || (RETRY_A_FEW_TIMES.has(code) && tries < MAX_TRIES);
+      const retry = again && tries;
       this.#index.fail(courseId, relPath, { sha256: file.sha256, code, retry });
       return { status: 'failed', code };
     }

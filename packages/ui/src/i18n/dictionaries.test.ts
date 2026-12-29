@@ -7,7 +7,7 @@ import { hardcodedCaptions } from './captions.test-support';
 import { en } from './en';
 import { uk } from './uk';
 
-/** `chat.toolStatus.failed` → its text; a counted caption is asked for a number. */
+/** `chat.activity.board` → its text; a counted caption is asked for a number. */
 function captions(node: object, prefix = ''): Map<string, string> {
   return new Map(
     Object.entries(node).flatMap(([key, value]: [string, unknown]) => {

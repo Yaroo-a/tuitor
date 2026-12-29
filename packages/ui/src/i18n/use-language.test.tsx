@@ -367,7 +367,15 @@ describe('changing the language during a lesson', () => {
     await userEvent.type(screen.getByRole('textbox', { name: uk.chat.input }), 'чернетка');
     await act(async () => {
       await lessonStore.check({} as never);
-      push('agent:event', { sessionId: 's1', event: { type: 'tool_call', callId: 'a' } });
+      push('agent:turn', { sessionId: 's1', turnId: 't1', kind: 'stage', state: 'started' });
+      push('agent:event', {
+        sessionId: 's1',
+        event: {
+          type: 'tool_call',
+          callId: 'a',
+          identity: { serverName: 'tutor', toolName: 'board_add_text' },
+        },
+      });
     });
     expect(screen.getByText(uk.errors.codes.no_verdict)).toBeTruthy();
     const before = calls.length;
@@ -375,7 +383,8 @@ describe('changing the language during a lesson', () => {
     await userEvent.click(screen.getByRole('button', { name: uk.me.label }));
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'English' }));
     expect(screen.getByText(en.errors.codes.no_verdict)).toBeTruthy();
-    expect(screen.getByRole('log', { name: en.chat.log }).textContent).toContain('tool · waiting');
+    expect(screen.getByRole('log', { name: en.chat.log })).toBeTruthy();
+    expect(screen.getByText(en.chat.activity.board)).toBeTruthy();
     expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: en.chat.input }).value).toBe(
       'чернетка',
     );

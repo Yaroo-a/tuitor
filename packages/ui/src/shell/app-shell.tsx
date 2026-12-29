@@ -2,6 +2,7 @@
 // pet and the chat on the right. The lesson screen (the board) is always mounted and laid out:
 // other screens stand in front of it, so the lesson, the chat and unsaved input survive every
 // transition, and no transition calls the model.
+import type { LessonSummary } from '@tutor/contracts';
 import {
   useCallback,
   useEffect,
@@ -26,6 +27,15 @@ import { usePixelRatio } from '../pixel/pixel-scale';
 import { plantsForCourses } from '../pixel/plants';
 import { useTheme } from '../theme/use-theme';
 import type { ConnectionStore } from './connection-store';
+import {
+  BoardProblem,
+  PastBoardMark,
+  PastBoards,
+  SaveTroubleLine,
+  UnsavedDialog,
+  usePastBoardName,
+  type PastBoardsView,
+} from './past-boards';
 import { BackLink, Header, Path } from './header';
 import { NARROW_WIDTH, PET_SINK, seedlingPlace, shellLayout, useWindowSize } from './layout';
 import { APP_TITLE, type Screen } from './screen';
@@ -46,6 +56,8 @@ export interface AppShellProps {
   trail?: ReactNode;
   /** Told which screen is shown, e.g. to switch lesson hotkeys off elsewhere. */
   onScreenChange?: (screen: Screen['name']) => void;
+  /** Without it there is no list and no word about saving. */
+  past?: PastBoardsView | undefined;
 }
 
 /** Growth is not counted yet: PET-02 and the mastery model (M3) replace this. */
@@ -62,7 +74,9 @@ export function AppShell({
   progress,
   trail,
   onScreenChange,
+  past,
 }: AppShellProps) {
+  const pastName = usePastBoardName();
   const { t } = useLanguage();
   const { backdrop, mood, reducedMotion } = useTheme();
   const lesson = useSyncExternalStore(lessonStore.subscribe, lessonStore.getState);
@@ -72,6 +86,11 @@ export function AppShell({
   const { width, height } = useWindowSize();
   const ratio = usePixelRatio();
   const narrow = width < NARROW_WIDTH;
+  const onLesson = screen.name === 'lesson';
+  const opened = past?.open ?? null;
+  /** A past board is on the screen: no tutor, no conversation. */
+  const onPast = onLesson && opened !== null;
+  const problem = onPast ? opened.problem : null;
   // Folding hides the control that had the focus: it moves to the one that unfolds.
   const column = useRef<HTMLElement>(null);
   const toggleButton = useRef<HTMLButtonElement>(null);
@@ -83,7 +102,12 @@ export function AppShell({
       ? Boolean(focused?.closest('[data-conversation], main'))
       : (column.current?.contains(focused) ?? false);
   }, [narrow]);
-  const { open, setOpen } = useChatOpen(narrow, screen.name !== 'settings', rememberFocus);
+  const { open, setOpen } = useChatOpen(
+    narrow,
+    // In a narrow window there is nothing to open over a past board.
+    screen.name !== 'settings' && !(narrow && onPast),
+    rememberFocus,
+  );
   useLayoutEffect(() => {
     if (!refocus.current) return;
     refocus.current = false;
@@ -107,13 +131,13 @@ export function AppShell({
   const heading = useRef<HTMLHeadingElement>(null);
   const lessonLayer = useRef<HTMLDivElement>(null);
   const shown = useRef(screen);
-  const onLesson = screen.name === 'lesson';
   const inSettings = screen.name === 'settings';
   const first = screen.name === 'home' && lesson.coursesLoaded && lesson.courses.length === 0;
 
   /** The conversation of a narrow window stands over the board and the screens. */
   const covered = narrow && open;
-  useBoardKeys(onLesson && !covered);
+  // A board under an explanation or a question must not change unseen.
+  useBoardKeys(onLesson && !covered && problem === null && !past?.unsaved);
 
   useEffect(() => onScreenChange?.(screen.name), [screen.name, onScreenChange]);
 
@@ -125,28 +149,80 @@ export function AppShell({
     else heading.current?.focus();
   }, [screen]);
 
+  /** Where to go when the past board has closed. */
+  const afterClose = useRef<Screen | null>(null);
   const go = (next: Screen) => {
     // The layer would hide what was asked for.
     if (covered) setOpen(false);
-    setScreen(next);
+    // The only way out of a past board: its owner saves it first. Settings only cover it.
+    if (past && opened && (next.name === 'home' || next.name === 'course')) {
+      afterClose.current = next;
+      past.onClose();
+    } else setScreen(next);
   };
   const goHome = () => go({ name: 'home' });
   const goSettings = () => go({ name: 'settings' });
   const goCourse = (courseId: string) => go({ name: 'course', courseId });
   const openBoard = () => go({ name: 'lesson' });
+  const openFreeBoard = () => {
+    // While a lesson runs it is the board of the lesson.
+    if (lesson.phase === 'idle') past?.onFreeBoard();
+    openBoard();
+  };
   const startLesson = (courseId: string) => {
     lessonStore.selectCourse(courseId);
     openBoard();
     void lessonStore.start();
   };
-  const actions = { lesson, onStart: startLesson, onOpenBoard: openBoard };
+  const actions = { lesson, onStart: startLesson, onOpenBoard: openFreeBoard };
   const plants = useMemo(
     () => plantsForCourses(lesson.courses.map((course) => course.id)),
     [lesson.courses],
   );
 
-  const courseId = screen.name === 'course' ? screen.courseId : lesson.selectedCourseId;
+  const courseOf = ({ courseId }: LessonSummary): Screen =>
+    lesson.courses.some((c) => c.id === courseId) ? { name: 'course', courseId } : { name: 'home' };
+  // The owner of the board opens and closes it (closing saves first); the screen follows.
+  const openedLesson = opened?.lesson ?? null;
+  const openedBefore = useRef<LessonSummary | null>(null);
+  useEffect(() => {
+    const before = openedBefore.current;
+    openedBefore.current = openedLesson;
+    if (openedLesson !== null) {
+      if (before?.lessonId !== openedLesson.lessonId) openBoard();
+    } else if (before !== null) {
+      const next = afterClose.current ?? (onLesson && lesson.phase === 'idle' && courseOf(before));
+      if (next) go(next);
+    }
+    afterClose.current = null;
+    // Only a board that opens or closes moves the student.
+  }, [openedLesson]);
+  // Every visit asks again: a lesson may have added a board.
+  const showCourse = useRef(past?.onShowCourse);
+  showCourse.current = past?.onShowCourse;
+  const hasPast = past !== undefined;
+  useEffect(() => {
+    if (hasPast && screen.name === 'course') showCourse.current?.(screen.courseId);
+  }, [screen, hasPast]);
+  // The conversation could be left open by a wider window.
+  useEffect(() => {
+    if (narrow && onPast && open) setOpen(false);
+  }, [narrow, onPast, open, setOpen]);
+  // The buttons of the problem go away with it.
+  const hadProblem = useRef(false);
+  useEffect(() => {
+    if (hadProblem.current && !problem && onPast) lessonLayer.current?.focus();
+    hadProblem.current = Boolean(problem);
+  }, [problem, onPast]);
+
+  const courseId =
+    screen.name === 'course'
+      ? screen.courseId
+      : onPast
+        ? opened.lesson.courseId
+        : lesson.selectedCourseId;
   const course = lesson.courses.find((c) => c.id === courseId);
+  const openedName = onPast ? pastName(opened.lesson, course?.title) : null;
 
   const folded = !narrow && !open;
   const layout = shellLayout({
@@ -160,14 +236,17 @@ export function AppShell({
 
   const otherCourse = screen.name === 'course' && screen.courseId !== lesson.selectedCourseId;
   const chatInactive =
-    lesson.phase !== 'active'
-      ? t.shell.chatNeedsLesson
-      : otherCourse
-        ? t.shell.chatOtherCourse
-        : undefined;
+    onPast && !problem
+      ? t.past.chat
+      : lesson.phase !== 'active'
+        ? t.shell.chatNeedsLesson
+        : otherCourse
+          ? t.shell.chatOtherCourse
+          : undefined;
   const toggleLabel = open ? t.shell.hideChat : t.shell.showChat;
   const slot: ChatSlot = {
     inactiveReason: chatInactive,
+    away: onPast,
     beside: layout.pet === 'strip' && !folded && <PetStill stage={PET_STAGE} px={petPixel} />,
     over: narrow ? { open, setOpen, toggleRef: toggleButton } : undefined,
   };
@@ -199,7 +278,7 @@ export function AppShell({
           trail={trail}
           controls={
             <>
-              {onLesson && lessonControls}
+              {onLesson && !onPast && lessonControls}
               {!narrow && !first && (
                 <Button
                   ref={toggleButton}
@@ -234,12 +313,25 @@ export function AppShell({
                 ) : (
                   <BackLink label={t.courses.title} onSelect={goHome} />
                 )}
-                <span
-                  aria-current="page"
-                  className="shrink-0 border-l border-scene-muted pl-pad-x font-title"
-                >
-                  {t.lesson.title}
-                </span>
+                {openedName ? (
+                  <>
+                    <span
+                      aria-current="page"
+                      title={openedName.title}
+                      className="min-w-0 truncate border-l border-scene-muted pl-pad-x font-title"
+                    >
+                      {openedName.title}
+                    </span>
+                    <PastBoardMark day={openedName.day} />
+                  </>
+                ) : (
+                  <span
+                    aria-current="page"
+                    className="shrink-0 border-l border-scene-muted pl-pad-x font-title"
+                  >
+                    {t.lesson.title}
+                  </span>
+                )}
               </>
             )}
           </Path>
@@ -271,13 +363,24 @@ export function AppShell({
               data-testid="board-area"
               inert={!onLesson}
               className={cn(
-                'isolate h-full overflow-hidden bg-board focus-ring',
+                'isolate relative flex h-full flex-col overflow-hidden bg-board focus-ring',
                 !narrow && 'rounded-tr-card',
                 // Some controls of the editor set their own visibility.
                 !onLesson && 'invisible opacity-0',
               )}
             >
-              {board}
+              <div className="isolate min-h-0 flex-1" inert={problem !== null}>
+                {board}
+              </div>
+              {past && <SaveTroubleLine trouble={past.trouble} onRetry={past.onRetrySave} />}
+              {past && problem && (
+                <BoardProblem
+                  {...problem}
+                  onBack={() => go(courseOf(opened!.lesson))}
+                  onRetry={past.onRetryOpen}
+                  onPrevious={past.onOpenPrevious}
+                />
+              )}
             </div>
             {(screen.name === 'home' || screen.name === 'course') && (
               <div
@@ -290,15 +393,27 @@ export function AppShell({
                     course={course}
                     plant={plants.get(course.id)!}
                     heroHeight={heroHeight}
+                    past={
+                      past?.list?.courseId === course.id && (
+                        <PastBoards
+                          list={past.list}
+                          courseTitle={course.title}
+                          locked={lesson.phase !== 'idle'}
+                          onOpen={past.onOpen}
+                          onMore={past.onMore}
+                          onRetry={past.onRetryList}
+                        />
+                      )
+                    }
                     {...actions}
                     onOpenBoard={() => {
                       // Ignored while a lesson runs: its course stays selected.
                       lessonStore.selectCourse(course.id);
-                      openBoard();
+                      openFreeBoard();
                     }}
                   />
                 ) : first ? (
-                  <FirstScreen headingRef={heading} onOpenBoard={openBoard} />
+                  <FirstScreen headingRef={heading} onOpenBoard={openFreeBoard} />
                 ) : (
                   <HomeScreen
                     headingRef={heading}
@@ -367,6 +482,16 @@ export function AppShell({
           </aside>
         </div>
       </div>
+      {past && (
+        <UnsavedDialog
+          open={past.unsaved}
+          onStay={() => {
+            afterClose.current = null;
+            past.onStay();
+          }}
+          onLeave={past.onLeave}
+        />
+      )}
       <SaveLookNotice />
       {inSettings && (
         <div className="absolute inset-0 flex flex-col" data-testid="settings-screen">

@@ -81,7 +81,8 @@ describe('LanguageProvider', () => {
     render(<LanguageProvider api={api} initialLanguage="en" children={<Probe />} />);
     expect(shown()).toBe('en Start lesson');
     await waitFor(() => expect(shown()).toBe('uk Почати урок'));
-    expect(document.documentElement.lang).toBe('uk');
+    // The page is told by an effect, a moment after the text.
+    await waitFor(() => expect(document.documentElement.lang).toBe('uk'));
     expect(document.title).toBe('ШІ-тютор');
   });
 

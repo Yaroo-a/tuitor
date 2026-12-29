@@ -499,6 +499,17 @@ describe('ChatPanel', () => {
     expect(screen.getByRole('log').getAttribute('aria-busy')).toBe('false');
   });
 
+  it('does not report a missing task on a stage that expected none', () => {
+    const { api, pushTurn } = bridge();
+    render(<ChatPanel api={api} sessionId="s1" />);
+    const turn = { sessionId: 's1', turnId: 'summary', kind: 'stage' } as const;
+    pushTurn({ ...turn, state: 'started' });
+    expect(screen.getByRole('log').getAttribute('aria-busy')).toBe('true');
+    pushTurn({ ...turn, state: 'finished', stopReason: 'end_turn' });
+    expect(screen.getByRole('log').getAttribute('aria-busy')).toBe('false');
+    expect(screen.queryByText(uk.turn.noTask)).toBeNull();
+  });
+
   it('never merges assistant text across different turns', () => {
     const { api, push, pushTurn } = bridge();
     const store = new ChatStore(api);

@@ -109,7 +109,8 @@ const visible = (el: Element) => {
 const SAVE_KEY = 'board-selftest-save';
 const restoreMode = new URLSearchParams(location.search).has('restore');
 /** `?lang=en`: pictures for the review in English. */
-const english = new URLSearchParams(location.search).get('lang') === 'en';
+const startInEnglish = new URLSearchParams(location.search).get('lang') === 'en';
+let setEnglishFn: (v: boolean) => void = () => {};
 const ENGLISH = {
   langCode: 'en',
   labels: {
@@ -164,6 +165,7 @@ async function setup(h: BoardHandle) {
   handle = h;
 }
 
+let inkObjects: readonly unknown[] = [];
 const H = () => {
   if (!handle) throw new Error('board not ready');
   return handle;
@@ -671,6 +673,7 @@ const rt = {
           middle: at(0.5),
           to: at(1),
           strokeWidth: e.strokeWidth,
+          bound: [e.startBinding?.elementId ?? null, e.endBinding?.elementId ?? null],
         };
       });
   },
@@ -1193,16 +1196,68 @@ const rt = {
         .filter((t) => t.real > t.box),
     };
   },
-  mermaidError: async (frameId: string) => {
-    const before = H().controller.tutorElements().length;
-    const code = await H()
-      .api.add({ frameId, element: { diagram: 'mermaid', src: 'graph TD; A-->B' } })
-      .then(
-        () => null,
-        (e: { code?: string }) => e.code ?? 'untyped',
+  /** One Mermaid diagram through the facade, and what it leaves on the board and in the page. */
+  mermaid: async (frameId: string, src: string) => {
+    const layer = () =>
+      JSON.stringify(
+        H()
+          .controller.tutorElements()
+          .map((e) => [e.id, e.x, e.y]),
       );
-    return { code, unchanged: H().controller.tutorElements().length === before };
+    const page = () => ({
+      body: document.body.childElementCount,
+      head: document.head.querySelectorAll('style, script:not([src])').length,
+      leftovers: document.querySelectorAll('[id*="mermaid"], .mermaidTooltip, foreignObject')
+        .length,
+    });
+    const before = layer();
+    const pageBefore = page();
+    const t0 = performance.now();
+    let id: string | null = null;
+    let error: { code?: string; message?: string; details?: { reason?: string } } | null = null;
+    try {
+      id = (await H().api.add({ frameId, element: { diagram: 'mermaid', src } })).id;
+    } catch (e) {
+      error = e as Error;
+    }
+    const element = H()
+      .excalidraw.getSceneElements()
+      .find((e) => e.id === id);
+    const file =
+      element?.type === 'image' ? H().excalidraw.getFiles()[element.fileId ?? ''] : undefined;
+    const svg = file
+      ? new TextDecoder().decode(
+          Uint8Array.from(atob(file.dataURL.split(',')[1]!), (c) => c.charCodeAt(0)),
+        )
+      : '';
+    return {
+      id,
+      size: element ? [Math.round(element.width), Math.round(element.height)] : null,
+      locked: element?.locked ?? null,
+      code: error ? (error.code ?? 'untyped') : null,
+      reason: error?.details?.reason ?? null,
+      message: error?.message ?? null,
+      unchanged: layer() === before,
+      clean: JSON.stringify(page()) === JSON.stringify(pageBefore) && page().leftovers === 0,
+      unsafe: /<script|foreignObject|<image|<a[\s>]|\son\w+=|https?:\/\/(?!www\.w3\.org)/i.exec(
+        svg,
+      )?.[0],
+      svg: svg.replace(/base64,[^)"]*/g, 'base64,'),
+      ms: Math.round(performance.now() - t0),
+    };
   },
+  /** At half a pixel Excalidraw draws every cached element jagged; not what these shots are of. */
+  wholePixelScroll: () => {
+    const { scrollX, scrollY } = H().excalidraw.getAppState();
+    H().excalidraw.updateScene({
+      appState: { scrollX: Math.floor(scrollX), scrollY: Math.floor(scrollY) },
+    });
+  },
+  /** Lazy scripts loaded so far (Vite preloads each through a link). */
+  scripts: () =>
+    [...document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')].map((l) =>
+      l.href.replace(/^.*\//, ''),
+    ),
   addCurveTo: async (frameId: string, curve: string, shift?: { from: number; to: number }) =>
     (await H().api.add({ frameId, element: { curve, ...(shift ? { shift } : {}) } })).id,
   setPenColor: (v: PenColor) => setPenColorFn(v),
@@ -1722,6 +1777,46 @@ const rt = {
       comments,
     };
   },
+  setEnglish: (v: boolean) => setEnglishFn(v),
+  /** The student's elements with what a cut stroke loses (BOARD-31). */
+  studentInk: () =>
+    H()
+      .excalidraw.getSceneElements()
+      .filter((e) => !e.locked && e.type !== 'frame')
+      .map((e) => ({
+        id: e.id,
+        type: e.type,
+        x: Math.round(e.x),
+        y: Math.round(e.y),
+        width: Math.round(e.width),
+        text: e.type === 'text' ? e.text : '',
+        points: 'points' in e ? e.points.length : 0,
+      })),
+  tutorCount: () =>
+    H()
+      .excalidraw.getSceneElements()
+      .filter((e) => e.locked).length,
+  /** Whether Excalidraw still draws an element, and whether that one is the one in the scene. */
+  /** Remembers the very objects of the ink; the next call tells whether they are still there. */
+  rememberInk: () => {
+    inkObjects = H()
+      .excalidraw.getSceneElements()
+      .filter((e) => !e.locked && e.type !== 'frame');
+    return inkObjects.length;
+  },
+  sameInk: () => {
+    const now = new Set<unknown>(H().excalidraw.getSceneElements());
+    return inkObjects.length > 0 && inkObjects.every((e) => now.has(e));
+  },
+  drawing: () => {
+    const drawn = H().excalidraw.getAppState().newElement;
+    if (!drawn) return null;
+    return H()
+      .excalidraw.getSceneElements()
+      .includes(drawn as never)
+      ? 'in-scene'
+      : 'lost';
+  },
   /** The verdict card against every other frame, plus its button (BOARD-29). */
   verdictFold: (frameId: string) => {
     const panel = document.querySelector<HTMLElement>(`[data-verdict-panel-for="${frameId}"]`);
@@ -1817,6 +1912,8 @@ function SelfTestApp() {
   const [hostMode, setHostMode] = useState(false);
   setPendingFn = setPending;
   setHostModeFn = setHostMode;
+  const [english, setEnglish] = useState(startInEnglish);
+  setEnglishFn = setEnglish;
   const [penColor, setPenColor] = useState<PenColor>('blue');
   setPenColorFn = setPenColor;
   return (

@@ -24,6 +24,7 @@ import {
   AnswerValue,
   BoardElementId,
   type BoardElement,
+  type BoardPrimitive,
   type Confidence,
   type CurveShift,
   type ShiftDirection,
@@ -76,6 +77,7 @@ import {
   isUnderInset,
   resolveLayoutWidth,
   type Rect,
+  type Size,
   type ScrollTarget,
   type ScrollViewport,
   type ViewInsets,
@@ -97,6 +99,7 @@ import {
 import { MAX_SPACE_BELOW, SAVED_BOARD_FORMAT, SAVED_BOARD_VERSION } from './persistence/format';
 import { TutorDocument, assertSupported } from './tutor/document';
 import { guardTutor, isTutor } from './tutor/guard';
+import { defaultMermaidPictures, mermaidSource, type MermaidPictures } from './mermaid';
 import { ORIGIN, buildTutorScene, type TutorSceneSpec } from './tutor/scene';
 import {
   computeAnswerFingerprint,
@@ -211,6 +214,10 @@ export interface GuardStats {
 export interface BoardControllerOptions {
   /** Curve catalogue used to validate and render `curve` primitives. */
   readonly catalog?: CurveCatalog | undefined;
+  /** Mermaid pictures (a fake in unit tests: Mermaid needs a real page). */
+  readonly mermaid?: MermaidPictures | undefined;
+  /** Text in place of a saved diagram that does not draw any more, in the interface language. */
+  readonly pictureFailure?: (() => string) | undefined;
   /** Custom animation scheduler (fake rAF/clock in tests). */
   readonly scheduler?: AnimationScheduler | undefined;
   /** Default shift animation duration in ms. */
@@ -250,6 +257,16 @@ function savedSpaceBelow(board: SavedBoard): ReadonlyMap<string, number> {
       id,
       Object.hasOwn(saved, id) ? saved[id]! : 0,
     ]),
+  );
+}
+
+/** Every diagram of a save has a size here: without one of its own it could not get a note. */
+function savedPicturesOf(board: SavedBoard): ReadonlyMap<string, Size> {
+  const saved = new Map(Object.entries(board.tutor.pictures ?? {}));
+  return new Map(
+    board.tutor.elements
+      .filter((e) => mermaidSource(e.primitive) !== null)
+      .map(({ id }) => [id, saved.get(id) ?? { w: 480, h: 120 }]),
   );
 }
 
@@ -353,9 +370,20 @@ const tutorElementsOf = (spec: TutorSceneSpec) => {
   }));
 };
 
+interface PendingRestore {
+  prepared: PreparedRestore | null;
+  applied: boolean;
+  readonly resolve: () => void;
+  readonly reject: (error: unknown) => void;
+}
+
 export class BoardController {
   readonly doc = new TutorDocument();
   readonly catalog: CurveCatalog;
+  private readonly mermaid: MermaidPictures;
+  private readonly pictureFailure: (() => string) | undefined;
+  /** Sizes from the restored save, for diagrams that could not be drawn again. */
+  private savedPictures: ReadonlyMap<string, Size> = new Map();
   readonly guardStats: GuardStats = { restores: 0, adopted: 0 };
   private readonly animator: CurveAnimator;
   private readonly animationDurationMs: number;
@@ -452,15 +480,11 @@ export class BoardController {
   /** Answers and verdicts as last seen by `trackAnswers`. */
   private seenAnswers = '[[],null,[]]';
   /**
-   * A restore waiting for Excalidraw: for its asynchronous start, which would wipe the scene, or
+   * A restore waiting for its Mermaid pictures (`prepared` is null, the old board is still
+   * there) or for Excalidraw: for its asynchronous start, which would wipe the scene, or
    * (once `applied`) for the restored view, which React puts into `appState` a moment later.
    */
-  private pendingRestore: {
-    readonly prepared: PreparedRestore;
-    applied: boolean;
-    readonly resolve: () => void;
-    readonly reject: (error: unknown) => void;
-  } | null = null;
+  private pendingRestore: PendingRestore | null = null;
   /** `appState` values handed to Excalidraw and not seen there yet (compared by identity). */
   private arriving: Pick<AppState, 'zoom' | 'selectedElementIds' | 'selectedGroupIds'> | null =
     null;
@@ -475,6 +499,8 @@ export class BoardController {
     options?: BoardControllerOptions,
   ) {
     this.catalog = options?.catalog ?? defaultCurveCatalog;
+    this.mermaid = options?.mermaid ?? defaultMermaidPictures;
+    this.pictureFailure = options?.pictureFailure;
     this.animationDurationMs = options?.animationDurationMs ?? DEFAULT_CURVE_ANIMATION_MS;
     this.getContainerSize = options?.getContainerSize;
     this.getInsets = options?.getInsets;
@@ -484,6 +510,12 @@ export class BoardController {
       { onFrame: (curveId, shift) => this.setCurveShift(curveId, shift) },
       options?.scheduler,
     );
+  }
+
+  /** Draw the Mermaid picture of an element, so that `sync` finds it. */
+  async prepare(element: BoardPrimitive): Promise<void> {
+    const src = mermaidSource(element);
+    if (src !== null) await this.mermaid.prepare(src);
   }
 
   /**
@@ -541,6 +573,9 @@ export class BoardController {
     const spaceBelow = this.planSpaceBelow(docList);
     const spec = buildTutorScene(docList, {
       catalog: this.catalog,
+      mermaid: this.mermaid,
+      savedPictures: this.savedPictures,
+      pictureFailure: this.pictureFailure?.(),
       shifts: nextShifts,
       answerTitle: this.answerTitle,
       spaceBelow,
@@ -553,13 +588,15 @@ export class BoardController {
     for (const e of this.host.getSceneElementsIncludingDeleted()) {
       const t = fresh.get(e.id);
       if (t) {
-        merged.push({ ...t, version: e.version + 1 });
+        merged.push({ ...t, version: e.version + 1, index: null });
         fresh.delete(e.id);
       } else if (!isTutor(e)) merged.push(e);
     }
-    // New tutor elements go *below* student ink (start of the list) so ink stays on top.
-    // Indices are reassigned by Excalidraw (index: null) to keep the fractional order valid.
-    const elements = [...fresh.values(), ...merged].map((e) => ({ ...e, index: null }));
+    // New tutor elements go *below* student ink (start of the list) so ink stays on top. Excalidraw
+    // gives them an index that fits (index: null). The student's elements must stay the same
+    // objects: the one being drawn grows in place, and a copy would keep only the points it has
+    // now (BOARD-31).
+    const elements = [...[...fresh.values()].map((e) => ({ ...e, index: null })), ...merged];
     // Capture previous frame rects before overwriting `this.last` so reset captures old free-canvas
     // strokes even if the new question moved or resized the answer frame.
     const prevFrames = this.last?.frames;
@@ -1962,6 +1999,13 @@ export class BoardController {
       this.host.getFiles(),
       new Set(this.canonical.keys()),
     );
+    const pictures = this.doc.list().flatMap(({ id, primitive }): [string, Size][] => {
+      const src = mermaidSource(primitive);
+      if (src === null) return [];
+      const drawn = this.mermaid.get(src);
+      const size = drawn ? { w: drawn.width, h: drawn.height } : this.savedPictures.get(id);
+      return size ? [[id, size]] : [];
+    });
     const kept = [...this.spaceBelow].filter(([, space]) => space > 0);
     const rest: Omit<SavedBoard, 'student'> = {
       format: SAVED_BOARD_FORMAT,
@@ -1970,6 +2014,7 @@ export class BoardController {
         elements: [...this.doc.list()],
         seq: this.doc.lastSeq,
         layoutWidth: this.frozenLayoutWidth,
+        ...(pictures.length > 0 ? { pictures: Object.fromEntries(pictures) } : {}),
         ...(kept.length > 0 ? { spaceBelow: Object.fromEntries(kept) } : {}),
       },
       order,
@@ -2017,10 +2062,59 @@ export class BoardController {
       const board = parseSavedBoard(input);
       // Excalidraw mutates its elements in place: never hand it the caller's own objects.
       const own = typeof input === 'string' ? board : structuredClone(board);
-      const prepared = this.prepareRestore(own);
-      this.pendingRestore = { prepared, applied: false, resolve, reject };
-      this.advanceRestore();
+      const sources = own.tutor.elements.flatMap(({ primitive }) => {
+        const src = mermaidSource(primitive);
+        return src === null || this.mermaid.get(src) ? [] : [src];
+      });
+      if (sources.length === 0) {
+        const prepared = this.prepareRestore(own);
+        this.pendingRestore = { prepared, applied: false, resolve, reject };
+        this.advanceRestore();
+        return;
+      }
+      const pending: PendingRestore = {
+        prepared: null,
+        applied: false,
+        resolve,
+        reject,
+      };
+      this.pendingRestore = pending;
+      void this.drawForRestore(sources, own, pending);
     });
+  }
+
+  private async drawForRestore(
+    sources: readonly string[],
+    board: SavedBoard,
+    pending: PendingRestore,
+  ): Promise<void> {
+    try {
+      for (const src of sources) {
+        // One diagram that does not draw any more must not lock the student out of the lesson: its
+        // text stays in the document, a note takes its place, the next restore tries again.
+        await this.mermaid.prepare(src).catch((error: unknown) => {
+          const why = isBoardApiError(error) ? error.message : 'an unexpected error';
+          console.warn(`[board] a saved diagram is shown as a note: ${why}`);
+        });
+      }
+      // Rejected meanwhile: the board was removed.
+      if (this.pendingRestore !== pending) return;
+      pending.prepared = this.prepareRestore(board);
+    } catch (error) {
+      if (this.pendingRestore !== pending) return;
+      this.pendingRestore = null;
+      pending.reject(
+        isBoardApiError(error)
+          ? new BoardSaveError('unsupported_content', error.message, error.details)
+          : error,
+      );
+      return;
+    }
+    if (this.isHostLoading()) return;
+    // A remounted board that was about to get its scene back gets the restored one instead.
+    this.blankScene = null;
+    this.kept = null;
+    this.advanceRestore();
   }
 
   /**
@@ -2031,7 +2125,7 @@ export class BoardController {
   flushPendingRestore(): boolean {
     if (this.detached || this.isHostLoading()) return this.detached || this.blankScene !== null;
     this.blankScene = null;
-    if (this.pendingRestore) {
+    if (this.pendingRestore?.prepared) {
       this.kept = null;
       return this.advanceRestore();
     }
@@ -2049,7 +2143,7 @@ export class BoardController {
   /** Take the pending restore as far as Excalidraw allows. Returns whether it wrote the scene. */
   private advanceRestore(): boolean {
     const pending = this.pendingRestore;
-    if (!pending || this.isHostLoading()) return false;
+    if (!pending?.prepared || this.isHostLoading()) return false;
     const write = !pending.applied;
     if (write) {
       try {
@@ -2135,6 +2229,9 @@ export class BoardController {
       }
       const spec = buildTutorScene(board.tutor.elements, {
         catalog: this.catalog,
+        mermaid: this.mermaid,
+        savedPictures: savedPicturesOf(board),
+        pictureFailure: this.pictureFailure?.(),
         shifts,
         answerTitle: this.answerTitle,
         spaceBelow: savedSpaceBelow(board),
@@ -2185,6 +2282,7 @@ export class BoardController {
       if (shift) this.animator.register(id, shift.from, shift.to, this.animationDurationMs);
     }
     this.frozenLayoutWidth = board.tutor.elements.length > 0 ? board.tutor.layoutWidth : null;
+    this.savedPictures = savedPicturesOf(board);
     this.last = spec;
 
     this.pendingScroll = null;

@@ -8,13 +8,12 @@ import {
   type Verdict,
 } from '@tutor/contracts';
 import { StrictMode, useEffect } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TutorApi } from '../theme/bridge';
 import { LessonToolbar } from './LessonToolbar';
 import { uk } from '../i18n/uk';
-import { matchesHotkey, parseHotkey, useCheckHotkey } from './hotkey';
 import { LessonStore } from './lesson-store';
 
 afterEach(() => {
@@ -32,16 +31,13 @@ function createDeferred<T>() {
   return { promise, resolve, reject };
 }
 
-function makeConfig(
-  courses: RedactedAppConfig['courses'],
-  checkHotkey = DEFAULT_APP_CONFIG.hotkeys.check,
-): RedactedAppConfig {
+function makeConfig(courses: RedactedAppConfig['courses']): RedactedAppConfig {
   return {
     schemaVersion: 1,
     courses,
     provider: 'antigravity',
     providers: {},
-    hotkeys: { ...DEFAULT_APP_CONFIG.hotkeys, check: checkHotkey },
+    hotkeys: DEFAULT_APP_CONFIG.hotkeys,
     theme: 'system',
     board: DEFAULT_APP_CONFIG.board,
     dataSources: { hasFredApiKey: false },
@@ -345,134 +341,6 @@ describe('LessonStore and LessonToolbar', () => {
     await Promise.resolve();
     expect(store.getState().selectedCourseId).toBe('c1');
     view.unmount();
-  });
-});
-
-describe('check hotkey', () => {
-  it('parses Electron accelerators and matches Cmd/Ctrl while rejecting wrong modifiers', () => {
-    const base = { key: 'Enter', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false };
-    expect(matchesHotkey('CommandOrControl+Enter', { ...base, ctrlKey: true })).toBe(true);
-    expect(matchesHotkey('CommandOrControl+Enter', { ...base, metaKey: true })).toBe(true);
-    expect(matchesHotkey('CommandOrControl+Enter', base)).toBe(false);
-    expect(
-      matchesHotkey('CommandOrControl+Enter', { ...base, ctrlKey: true, shiftKey: true }),
-    ).toBe(false);
-    expect(matchesHotkey('CommandOrControl+Enter', { ...base, ctrlKey: true, altKey: true })).toBe(
-      false,
-    );
-    expect(matchesHotkey('CommandOrControl+Enter', { ...base, ctrlKey: true, repeat: true })).toBe(
-      false,
-    );
-    expect(
-      matchesHotkey('CommandOrControl+Enter', { ...base, ctrlKey: true, isComposing: true }),
-    ).toBe(false);
-
-    // Explicit Control vs Command
-    expect(matchesHotkey('Control+Enter', { ...base, ctrlKey: true })).toBe(true);
-    expect(matchesHotkey('Control+Enter', { ...base, metaKey: true })).toBe(false);
-    expect(matchesHotkey('Command+Enter', { ...base, metaKey: true })).toBe(true);
-    expect(matchesHotkey('Command+Enter', { ...base, ctrlKey: true })).toBe(false);
-
-    // Plus literal and malformed bindings
-    expect(parseHotkey('CommandOrControl++')).toEqual({
-      key: '+',
-      commandOrControl: true,
-      ctrl: false,
-      meta: false,
-      alt: false,
-      shift: false,
-    });
-    expect(parseHotkey('CommandOrControl+Shift+Return')?.key).toBe('enter');
-    expect(parseHotkey('')).toBeNull();
-    expect(parseHotkey('CommandOrControl+')).toBeNull();
-    expect(parseHotkey('Control+')).toBeNull();
-  });
-
-  it('calls submitCheck in capture phase when board has focus, and ignores textarea focus', () => {
-    const board = createFakeBoard();
-    function Harness() {
-      useCheckHotkey('CommandOrControl+Enter', () => board);
-      return (
-        <div>
-          <div data-testid="board-surface" tabIndex={0}>
-            <input aria-label="Число" />
-          </div>
-          <textarea aria-label="Повідомлення" />
-        </div>
-      );
-    }
-
-    render(<Harness />);
-    const boardSurface = screen.getByTestId('board-surface');
-    const numberInput = screen.getByLabelText('Число');
-    const chatTextarea = screen.getByLabelText('Повідомлення');
-
-    // Focus on board canvas
-    act(() => {
-      boardSurface.focus();
-      fireEvent.keyDown(boardSurface, { key: 'Enter', ctrlKey: true });
-    });
-    expect(board.submitCheck).toHaveBeenCalledTimes(1);
-
-    // Focus inside answer-frame input on board
-    act(() => {
-      numberInput.focus();
-      fireEvent.keyDown(numberInput, { key: 'Enter', metaKey: true });
-    });
-    expect(board.submitCheck).toHaveBeenCalledTimes(2);
-
-    // Repeat and IME composition ignored
-    fireEvent.keyDown(boardSurface, { key: 'Enter', ctrlKey: true, repeat: true });
-    fireEvent.keyDown(boardSurface, { key: 'Enter', ctrlKey: true, isComposing: true });
-    expect(board.submitCheck).toHaveBeenCalledTimes(2);
-
-    // Focus inside chat textarea keeps existing behaviour
-    act(() => {
-      chatTextarea.focus();
-      fireEvent.keyDown(chatTextarea, { key: 'Enter', ctrlKey: true });
-    });
-    expect(board.submitCheck).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe('check hotkey and the board', () => {
-  function setup(accelerator: string, submitted = true) {
-    const submitCheck = vi.fn(() => submitted);
-    const board = { submitCheck } as unknown as BoardHandle;
-    function Harness() {
-      useCheckHotkey(accelerator, () => board);
-      return <div data-testid="surface" tabIndex={0} />;
-    }
-    render(<Harness />);
-    // Excalidraw listens on `document`.
-    const excalidraw = vi.fn();
-    document.addEventListener('keydown', excalidraw);
-    const press = (init: KeyboardEventInit) =>
-      fireEvent.keyDown(screen.getByTestId('surface'), init);
-    const dispose = () => document.removeEventListener('keydown', excalidraw);
-    return { submitCheck, excalidraw, press, dispose };
-  }
-
-  it.each([true, false])('keeps the key from the board (submitted: %s)', (submitted) => {
-    const { submitCheck, excalidraw, press, dispose } = setup('CommandOrControl+Enter', submitted);
-    expect(press({ key: 'Enter', ctrlKey: true })).toBe(false);
-    press({ key: 'Enter', ctrlKey: true, repeat: true });
-    expect(submitCheck).toHaveBeenCalledTimes(1);
-    expect(excalidraw).not.toHaveBeenCalled();
-    press({ key: 'Enter' });
-    expect(excalidraw).toHaveBeenCalledTimes(1);
-    dispose();
-  });
-
-  it('matches a letter binding by the physical key in the Ukrainian layout', () => {
-    const { submitCheck, press, dispose } = setup('CommandOrControl+K');
-    press({ key: 'л', code: 'KeyK', ctrlKey: true });
-    expect(submitCheck).toHaveBeenCalledTimes(1);
-    press({ key: 'д', code: 'KeyL', ctrlKey: true });
-    // another Latin layout: the typed letter decides, not the physical key
-    press({ key: 't', code: 'KeyK', ctrlKey: true });
-    expect(submitCheck).toHaveBeenCalledTimes(1);
-    dispose();
   });
 });
 

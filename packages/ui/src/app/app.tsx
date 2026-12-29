@@ -1,16 +1,14 @@
 import { Board, type AnswerCheckPayload, type BoardHandle } from '@tutor/board';
 import type { Language } from '@tutor/contracts';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useBoardBridge } from '../board-bridge/use-board-bridge';
 import { LanguageProvider, useLanguage, useSettledLanguage } from '../i18n/use-language';
 import { ChatPanel } from '../chat/chat-panel';
 import { ChatStore } from '../chat/chat-store';
 import { LessonToolbar } from '../lesson/LessonToolbar';
-import { useCheckHotkey } from '../lesson/hotkey';
 import { LessonStore } from '../lesson/lesson-store';
 import { AppShell } from '../shell/app-shell';
 import { ConnectionStore } from '../shell/connection-store';
-import type { Screen } from '../shell/screen';
 import { getTutorApi, type TutorApi } from '../theme/bridge';
 import { ThemeProvider, useTheme } from '../theme/use-theme';
 
@@ -66,17 +64,6 @@ function Lesson({ api }: { api: TutorApi | undefined }) {
 
   useEffect(() => lessonStore.connect(), [lessonStore]);
   useEffect(() => connectionStore.connect(), [connectionStore]);
-  // The check hotkey works only where the answer frame is in front of the student.
-  const screen = useRef<Screen['name']>('lesson');
-  const onScreenChange = useCallback((name: Screen['name']) => {
-    screen.current = name;
-  }, []);
-  const getBoardHandle = useCallback(
-    () => (screen.current === 'lesson' ? lessonStore.getBoard() : null),
-    [lessonStore],
-  );
-  useCheckHotkey(lessonState.checkHotkey, getBoardHandle);
-
   const onBoardReady = useCallback(
     (handle: BoardHandle) => {
       lessonStore.setBoard(handle);
@@ -94,13 +81,14 @@ function Lesson({ api }: { api: TutorApi | undefined }) {
     <AppShell
       lessonStore={lessonStore}
       connectionStore={connectionStore}
-      onScreenChange={onScreenChange}
       lessonControls={<LessonToolbar store={lessonStore} />}
       chat={(slot) => <ChatPanel api={api} store={chatStore} {...slot} />}
       board={
         <Board
           onReady={onBoardReady}
           onCheck={onCheck}
+          // A solved task keeps its frame without «Check». Before main sends `lesson:state`, as ever.
+          checkControls={lessonState.view?.task === null ? 'host' : 'frame'}
           pending={lessonState.checkPending}
           theme={resolved}
           textScale={systemTextScale}

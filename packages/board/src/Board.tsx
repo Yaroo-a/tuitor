@@ -28,7 +28,9 @@ import { installArrowDrag } from './arrow-drag';
 import { createPointerTracker } from './pointer-tracker';
 import { ShapeBackground } from './shape-background';
 import { publishStrokeWidths, StrokeWidths } from './stroke-width';
+import { EraserReturn } from './eraser-return';
 import { installToolWatch, type ToolWatch } from './tool-keys';
+import { PICTURE_FAILURE, PICTURE_FAILURE_EN } from './tutor/scene';
 import { verdictFoldLabels, VerdictOverlay, type PartialVerdictLabels } from './verdict';
 import { installWheelForwarder } from './wheel-forward';
 
@@ -207,6 +209,8 @@ export function Board({
   const checkControlsRef = useRef<CheckControlsMode>(checkControls);
   checkControlsRef.current = checkControls;
 
+  const langCodeRef = useRef(langCode);
+  langCodeRef.current = langCode;
   const answerTitle = labels?.answerFrameAria;
   const answerTitleRef = useRef(answerTitle);
   answerTitleRef.current = answerTitle;
@@ -222,6 +226,7 @@ export function Board({
 
   publishColorNames(langCode);
   const [shapeBackground] = useState(() => new ShapeBackground());
+  const [eraserReturn] = useState(() => new EraserReturn());
   const [panel, setPanel] = useState<PanelKind>('pen');
   const [initialData] = useState(() => initialBoardData(penColor));
   const penColorRef = useRef(penColor);
@@ -311,6 +316,8 @@ export function Board({
           : undefined;
       };
       const c = new BoardController(excalidraw, {
+        pictureFailure: () =>
+          langCodeRef.current.toLowerCase().startsWith('uk') ? PICTURE_FAILURE : PICTURE_FAILURE_EN,
         answerTitle: answerTitleRef.current,
         getContainerSize: readContainerSize,
         getInsets: () => measureInsets(containerRef.current),
@@ -436,6 +443,13 @@ export function Board({
     if (excalidraw) {
       syncStrokeWidth(excalidraw);
       syncPenColor(excalidraw);
+      const activeTool = eraserReturn.update(excalidraw.getAppState().activeTool);
+      if (activeTool !== null) {
+        excalidraw.updateScene({
+          appState: { activeTool },
+          captureUpdate: CaptureUpdateAction.NEVER,
+        });
+      }
       const background = shapeBackground.update(excalidraw.getAppState());
       if (background !== null) {
         excalidraw.updateScene({

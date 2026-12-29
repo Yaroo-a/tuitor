@@ -14,6 +14,10 @@ import { Markdown } from './markdown';
 
 /** Where the chat stands. */
 export interface ChatSlot {
+  /** Above the field, also while the conversation is closed: what to do now in the lesson. */
+  above?: ReactNode;
+  /** `above` has a button now: it stands right at the field, in the place kept for a turn. */
+  aboveActs?: boolean;
   /** Another board is on the screen: the conversation is not about it and is not shown. */
   away?: boolean;
   /** Why nothing can be written now; the draft is kept. */
@@ -26,6 +30,8 @@ export interface ChatSlot {
         open: boolean;
         setOpen: (open: boolean) => void;
         toggleRef: Ref<HTMLButtonElement>;
+        /** Hotkey of that button, for its tooltip. */
+        hotkey: string;
       }
     | undefined;
 }
@@ -78,6 +84,8 @@ export function ChatPanel({
   api = getTutorApi(),
   store: externalStore,
   inactiveReason,
+  above,
+  aboveActs = false,
   beside,
   over,
   away = false,
@@ -195,10 +203,15 @@ export function ChatPanel({
       </div>
 
       <div className={cn('flex flex-none flex-col', over && 'col-start-1 row-start-2 min-w-0')}>
+        {above}
         {state.queue.length > 0 && (
           <ul
             aria-label={t.chat.queue}
-            className="flex max-h-composer flex-col overflow-y-auto px-chat text-small"
+            // Over the board every line of it is taken from the board.
+            className={cn(
+              'flex flex-col overflow-y-auto px-chat text-small',
+              over ? 'max-h-queue' : 'max-h-composer',
+            )}
           >
             {state.queue.map((message) => (
               <li key={message.id} className="flex items-center gap-gap text-fg-muted">
@@ -250,7 +263,7 @@ export function ChatPanel({
         </p>
         <form className="flex flex-col gap-gap px-pad-x-lg pt-pad pb-pad-x-lg" onSubmit={submit}>
           {/* Its place is kept for the whole lesson: the chat must not jump with every turn. */}
-          {(live || state.busy) && (
+          {((live && !aboveActs) || state.busy) && (
             <div className="flex min-h-control items-center gap-gap">
               {state.busy && (
                 <>
@@ -275,7 +288,7 @@ export function ChatPanel({
                 aria-label={hidden ? t.shell.showChat : t.shell.hideChat}
                 aria-expanded={over.open}
                 aria-describedby={unread ? unreadId : undefined}
-                title={`${hidden ? t.shell.showChat : t.shell.hideChat} (Ctrl+\\)`}
+                title={`${hidden ? t.shell.showChat : t.shell.hideChat} (${over.hotkey})`}
                 onClick={() => over.setOpen(hidden)}
                 className="relative mb-pad-xs"
               >

@@ -1984,6 +1984,74 @@ async function runSelfTest(win) {
       room,
     );
 
+    // 11n3. A tutor command in the middle of a stroke does not cut it (BOARD-31).
+    const uncut = {};
+    const midway = {
+      none: null,
+      frame: () => B(`addAnswerDemoFrame('freehand')`),
+      language: () => B('setEnglish(true)'),
+    };
+    for (const tool of ['freedraw', 'arrow', 'line', 'eraser']) {
+      for (const [name, change] of Object.entries(midway)) {
+        await B('setEnglish(false)');
+        await B('resetTutorDoc()');
+        await B('clearStudentLayer()');
+        await B('setScroll(0, 0)');
+        const demo = await B(`addAnswerDemoFrame('freehand')`);
+        await frames(wc, 5);
+        const area = await B(`freeArea(${JSON.stringify(demo.answerId)})`);
+        const at = { x: area.x, y: area.y - 20, w: Math.min(160, area.w), h: 24 };
+        await B("setTool('freedraw')");
+        if (tool === 'eraser') await penStroke(wc, wave(at, 12), () => 0.5);
+        await click(wc, await B(`center('[data-testid="toolbar-${tool}"]')`));
+        await frames(wc, 3);
+        let done = false;
+        let drawing = null;
+        let same = null;
+        await penStroke(wc, wave(at, 25), () => 0.5, {
+          between: async (i) => {
+            if (done || i < 9) return;
+            done = true;
+            await B('rememberInk()');
+            await change?.();
+            drawing = await B('drawing()');
+            same = await B('sameInk()');
+          },
+        });
+        const [ink, ...more] = await B('studentInk()');
+        (uncut[tool] ??= {})[name] = {
+          drawing,
+          same,
+          points: ink?.points ?? 0,
+          width: ink?.width ?? 0,
+          more: more.length,
+          tutor: await B('tutorCount()'),
+        };
+      }
+    }
+    await B('setEnglish(false)');
+    await B("setTool('freedraw')");
+    M.board31 = uncut;
+    check(
+      'BOARD-31: a tutor command or another language in the middle of a stroke does not cut it',
+      Object.entries(uncut).every(
+        ([tool, { none, frame, language }]) =>
+          // Excalidraw may skip the last moves of an arrow, with a command or without: the exact
+          // width is not compared, nor the number of points: a slow machine merges the moves of the pen.
+          // A cut one ends before the middle (69 of 128 px). The eraser has nothing to cut, but the
+          // ink under it must stay the same objects, too.
+          [none, frame, language].every((r) =>
+            tool === 'eraser'
+              ? r.same && r.width === 0 && r.drawing === null
+              : r.same && r.drawing === 'in-scene' && r.width > 90,
+          ) &&
+          [none, frame, language].every((r) => r.more === 0) &&
+          frame.tutor === 2 * none.tutor &&
+          language.tutor === none.tutor,
+      ),
+      uncut,
+    );
+
     // 11o. Answers without a pen (BOARD-16): text alone and arrow alone enable «Перевір» and
     //      appear as non-background pixels in the snapshot PNG.
     for (const markKind of ['text', 'arrow']) {
@@ -2654,7 +2722,6 @@ async function runSelfTest(win) {
       capitals: await B(`diagramFit(${JSON.stringify(capitalsId)})`),
       small: await B(`diagramFit(${JSON.stringify(smallId)})`),
       big: await B(`diagramFit(${JSON.stringify(bigId)})`),
-      mermaid: await B(`mermaidError(${diagramSmall})`),
     };
     check(
       'diagram: 5 and 20 blocks are drawn, locked, and every real label fits its block',
@@ -2664,11 +2731,6 @@ async function runSelfTest(win) {
           (d) => d.locked && d.overflow.length === 0,
         ),
       M.diagram,
-    );
-    check(
-      'diagram: Mermaid is a typed error and leaves the board as it was',
-      M.diagram.mermaid.code === 'unsupported_primitive' && M.diagram.mermaid.unchanged,
-      M.diagram.mermaid,
     );
     for (const [name, frameId] of [
       ['blocks', diagramSmall],
@@ -2693,6 +2755,147 @@ async function runSelfTest(win) {
       }
       nativeTheme.themeSource = 'system';
     }
+
+    // 11t. Mermaid (BOARD-11). The pictures stay on the board, so the save below covers them too.
+    const scriptsBefore = await B('scripts()');
+    const mermaidSources = {
+      flowchart:
+        'flowchart TD\n  A[Зростання доходів] -->|збільшує| B(Попит)\n  B --> C{Ціна вища?}\n  C -->|так| D[Пропозиція росте]\n  C -->|ні| B\n  subgraph Ринок\n    B\n    C\n  end\n  classDef hot fill:#ffd8a8\n  class D hot',
+      sequence:
+        'sequenceDiagram\n  participant П as Покупець\n  participant М as Магазин\n  П->>М: Скільки коштує?\n  М-->>П: 120 ₴\n  loop щотижня\n    П->>М: Купує хліб\n  end\n  Note over П,М: Рівновага',
+      gantt:
+        'gantt\n  title План курсу\n  dateFormat YYYY-MM-DD\n  axisFormat %d.%m\n  section Теорія\n  Попит і пропозиція :a, 2026-01-05, 7d\n  Еластичність :b, after a, 5d\n  section Практика\n  Задачі :after b, 4d',
+      er: 'erDiagram\n  CUSTOMER ||--o{ ORDER : "робить"\n  ORDER ||--|{ LINE : "містить"\n  CUSTOMER {\n    string name "імʼя"\n    int id PK\n  }',
+      state:
+        'stateDiagram-v2\n  [*] --> Спад\n  Спад --> Пожвавлення: стимули\n  Пожвавлення --> Пік\n  Пік --> Спад: перегрів\n  Пік --> [*]',
+      pie: 'pie showData\n  title Структура ВВП\n  "Споживання" : 68\n  "Інвестиції" : 14\n  "Держава" : 18',
+    };
+    const mermaidFrames = {};
+    M.mermaid = {};
+    for (const [type, src] of Object.entries(mermaidSources)) {
+      const frameId = await B(`addTutorFrame(${JSON.stringify(`Mermaid: ${type}`)})`);
+      mermaidFrames[type] = frameId;
+      const drawn = await B(`mermaid(${JSON.stringify(frameId)}, ${JSON.stringify(src)})`);
+      const shot = (await js(wc, `window.boardTest.snapshot(${JSON.stringify(frameId)})`)).snapshot
+        .image.data;
+      save(outDir, `board11-mermaid-${type}-snapshot.png`, Buffer.from(shot, 'base64'));
+      const seen = await B(`analyse(${JSON.stringify(shot)})`);
+      delete drawn.svg;
+      M.mermaid[type] = { ...drawn, ink: seen.whole };
+    }
+    check(
+      'mermaid: flowchart, sequence, gantt, er, state and pie are drawn, locked, in the snapshot',
+      Object.values(M.mermaid).every((d) => d.id && d.locked && d.ink > 0.005),
+      M.mermaid,
+    );
+    check(
+      'mermaid: the pictures have no scripts, links or HTML, the page is left clean',
+      Object.values(M.mermaid).every((d) => !d.unsafe && d.clean),
+      M.mermaid,
+    );
+    const scriptsAfter = await B('scripts()');
+    M.mermaidScripts = {
+      before: scriptsBefore.length,
+      added: scriptsAfter.filter((s) => !scriptsBefore.includes(s)),
+    };
+    check(
+      'mermaid: its code is loaded with the first diagram, not before',
+      M.mermaidScripts.added.some((s) => s.startsWith('render-')) &&
+        M.mermaidScripts.added.some((s) => /flowDiagram/.test(s)) &&
+        !scriptsBefore.some((s) => /^render-|Diagram-/.test(s)),
+      M.mermaidScripts,
+    );
+    const hostileFrame = await B("addTutorFrame('Mermaid: недовірений текст')");
+    const reject = async (src) => {
+      const r = await B(`mermaid(${JSON.stringify(hostileFrame)}, ${JSON.stringify(src)})`);
+      delete r.svg;
+      return r;
+    };
+    M.mermaidRejected = {};
+    for (const [name, reason, src] of [
+      ['not a diagram', 'type', 'Просто текст'],
+      ['syntax', 'syntax', 'flowchart TD\n  A[Попит --> B'],
+      ['syntax in sequence', 'syntax', 'sequenceDiagram\n  A->>'],
+      ['bad date', 'syntax', 'gantt\n  dateFormat YYYY-MM-DD\n  Крок :a, позавчора, 3d'],
+      ['no date', 'relative_date', 'gantt\n  dateFormat YYYY-MM-DD\n  Крок :3d'],
+      ['no such task', 'relative_date', 'gantt\n  dateFormat YYYY-MM-DD\n  Крок :a, after z, 3d'],
+      ['type', 'type', 'mindmap\n  root((Ринок))\n    Попит'],
+      ['script', 'external', 'flowchart TD\n  A["<script>alert(1)</script>"]'],
+      ['image', 'external', 'flowchart TD\n  A["<img src=x onerror=alert(1)>"]'],
+      ['link', 'external', 'flowchart TD\n  A\n  click A "https://example.com"'],
+      ['no year', 'relative_date', 'gantt\n  dateFormat MM-DD\n  Крок :a, 03-02, 3d'],
+      ['quoted key', 'external', 'flowchart TD\n  A@{ "img": "/pwn.png", "label": "x" }'],
+      [
+        'brace in text',
+        'external',
+        'flowchart TD\n  A@{ label: "}", img: "//evil.example/x.png" }',
+      ],
+      [
+        'actor link',
+        'external',
+        'sequenceDiagram\n  participant A\n  link A: Dash @ /d\n  A->>A: x',
+      ],
+      ['callback', 'external', 'flowchart TD\n  A\n  click A call alert()'],
+      ['formula', 'unsafe', 'flowchart TD\n  A["$$x^2$$"]'],
+      [
+        'wide',
+        'too_large',
+        `flowchart LR\n  ${Array.from({ length: 30 }, (_, i) => `A${i}[Довга назва блока]`).join(' --> ')}`,
+      ],
+      [
+        'edges',
+        'too_large',
+        `flowchart TD\n${Array.from({ length: 130 }, (_, i) => `  A${i % 9} --> B${i % 7}`).join('\n')}`,
+      ],
+    ]) {
+      M.mermaidRejected[name] = { expected: reason, ...(await reject(src)) };
+    }
+    check(
+      'mermaid: bad and hostile texts are typed errors; board and page stay as they were',
+      Object.values(M.mermaidRejected).every(
+        (r) => r.id === null && r.reason === r.expected && r.unchanged && r.clean && r.message,
+      ),
+      M.mermaidRejected,
+    );
+    // Settings inside the text: the picture is the same as without them.
+    const plainText = 'flowchart TD\n  A["Попит <b>росте</b>"] --> B[Ціна]';
+    const hostileSettings =
+      '%%{init: {"securityLevel": "loose", "htmlLabels": true, "flowchart": {"htmlLabels": true}, "theme": "dark", "themeCSS": "*{fill:red}"}}%%';
+    const pictures = [];
+    for (const src of [
+      plainText,
+      `${hostileSettings}\n${plainText}`,
+      `---\nconfig:\n  securityLevel: loose\n  htmlLabels: true\n  theme: dark\n---\n${plainText}`,
+    ]) {
+      const r = await B(`mermaid(${JSON.stringify(hostileFrame)}, ${JSON.stringify(src)})`);
+      pictures.push({ ...r, svg: r.svg.replace(/mermaid-\w+-\w+/g, 'ID') });
+    }
+    M.mermaidSettings = pictures.map(({ svg, ...r }) => ({ ...r, chars: svg.length }));
+    check(
+      'mermaid: init blocks and frontmatter change nothing',
+      pictures.every((p) => p.id && !p.unsafe && p.clean && p.svg === pictures[0].svg),
+      M.mermaidSettings,
+    );
+    for (const theme of ['light', 'dark']) {
+      nativeTheme.themeSource = theme;
+      await B('setZoom(1)');
+      for (const type of ['flowchart', 'gantt']) {
+        await B(`focus(${JSON.stringify(mermaidFrames[type])})`);
+        await B('wholePixelScroll()');
+        await wait(500);
+        save(outDir, `board11-mermaid-${type}-${theme}.png`, (await wc.capturePage()).toPNG());
+      }
+    }
+    nativeTheme.themeSource = 'system';
+    const mermaidShots = async () => {
+      const shots = {};
+      for (const [type, frameId] of Object.entries(mermaidFrames)) {
+        const s = await js(wc, `window.boardTest.snapshot(${JSON.stringify(frameId)})`);
+        shots[type] = s.snapshot.image.data;
+      }
+      return shots;
+    };
+    const mermaidBefore = await mermaidShots();
 
     // 11q. Saving (BOARD-12): save → restart (a real page load) → the same board.
     await B(`addCurveTo(${JSON.stringify(lesson.frameId)}, 'demand', { from: 0, to: 20 })`);
@@ -2751,6 +2954,15 @@ async function runSelfTest(win) {
     await frames(wc, 10);
     const afterRestart = await collect();
     await shootBoard('board12-after');
+    const mermaidAfter = await mermaidShots();
+    M.mermaidRestored = Object.fromEntries(
+      Object.keys(mermaidBefore).map((t) => [t, mermaidBefore[t] === mermaidAfter[t]]),
+    );
+    check(
+      'mermaid: every picture is byte-identical after a restart',
+      Object.values(M.mermaidRestored).every(Boolean),
+      M.mermaidRestored,
+    );
     const same = (key) => JSON.stringify(beforeRestart[key]) === JSON.stringify(afterRestart[key]);
     M.board12 = {
       info,
@@ -3032,6 +3244,71 @@ async function runSelfTest(win) {
       'tools: the eraser button of the pen gives the previous tool back',
       Object.entries(M.eraserButton).every(([t, r]) => r.during === 'eraser' && r.after === t),
       M.eraserButton,
+    );
+
+    // BOARD-27: `Escape` on the eraser, also when Excalidraw noted another tool earlier.
+    const pressEscape = async () => {
+      await key(wc, 'Escape', 'Escape', 27);
+      await frames(wc, 3);
+      return B('tool()');
+    };
+    await pickers.toolbar('freedraw');
+    await pickers.keys('eraser');
+    await frames(wc, 3);
+    await pickers.toolbar('arrow');
+    await frames(wc, 3);
+    await pickers.toolbar('eraser');
+    await frames(wc, 3);
+    M.eraserEscape = { arrow: await pressEscape() };
+    await pickers.toolbar('selection');
+    await frames(wc, 3);
+    await pickers.keys('eraser');
+    await frames(wc, 3);
+    M.eraserEscape.selection = await pressEscape();
+    check(
+      'tools: Escape on the eraser gives back the tool used last',
+      Object.entries(M.eraserEscape).every(([want, got]) => want === got),
+      M.eraserEscape,
+    );
+
+    // BOARD-27: a bound arrow, dragged by its middle, stays bound at both ends.
+    const boundArea = await bareCanvas(320, 150);
+    const inArea = (x, y) => ({ x: boundArea.x + x, y: boundArea.y + y });
+    const beforeBound = new Set((await B('arrows()')).map((a) => a.id));
+    await B("setTool('rectangle')");
+    await mouseDrag(wc, line(inArea(10, 20), inArea(70, 80)));
+    await B("setTool('rectangle')");
+    await mouseDrag(wc, line(inArea(240, 20), inArea(300, 80)));
+    await pickers.toolbar('arrow');
+    await mouseDrag(wc, line(inArea(74, 50), inArea(236, 50)));
+    const boundArrow = async () => (await B('arrows()')).find((a) => !beforeBound.has(a.id));
+    await pickers.toolbar('selection');
+    await frames(wc, 3);
+    // First while it is not selected, then, after an undo, while it is.
+    M.boundArrow = { first: await boundArrow() };
+    const dragMiddle = async (arrow) => {
+      if (!arrow) return null;
+      const { middle } = arrow;
+      await mouseDrag(wc, line(middle, { x: middle.x, y: middle.y + 40 }));
+      await frames(wc, 3);
+      return boundArrow();
+    };
+    M.boundArrow.dragged = await dragMiddle(M.boundArrow.first);
+    await key(wc, 'z', 'KeyZ', 90, 2);
+    await frames(wc, 3);
+    M.boundArrow.undone = await boundArrow();
+    if (M.boundArrow.undone) await click(wc, M.boundArrow.undone.middle);
+    await frames(wc, 3);
+    M.boundArrow.draggedSelected = await dragMiddle(await boundArrow());
+    const boundRuns = [M.boundArrow.dragged, M.boundArrow.undone, M.boundArrow.draggedSelected];
+    check(
+      'tools: an arrow between two shapes stays bound when dragged by its middle',
+      M.boundArrow.first?.bound.every(Boolean) === true &&
+        boundRuns.every(
+          (a) => JSON.stringify(a?.bound) === JSON.stringify(M.boundArrow.first.bound),
+        ) &&
+        boundRuns.map((a) => a.points).join() === '3,2,3',
+      M.boundArrow,
     );
 
     // Stroke widths: Excalidraw's own buttons, with the widths of the board.

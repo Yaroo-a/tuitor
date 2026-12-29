@@ -57,6 +57,12 @@ export class FakeSession implements AgentSession {
   }
 }
 
+/** The explanation of the overview; drawn apart from the elements a test counts. */
+const OVERVIEW_TEXT: BoardCommand = {
+  method: 'add',
+  input: { frameId: 'overview-frame', element: { text: 'Попит і пропозиція' } },
+};
+
 type Draw = { command: BoardCommand; timeoutMs: number | undefined };
 
 export function createLessons(dir: string, overrides: Partial<LessonHostDeps> = {}) {
@@ -95,20 +101,26 @@ export function createLessons(dir: string, overrides: Partial<LessonHostDeps> = 
     cancelWaitMs: 20,
   });
   let ids = 0;
+  const drawOnBoard: LessonHostDeps['drawOnBoard'] =
+    overrides.drawOnBoard ??
+    ((command, options) => {
+      drawn.push({ command, timeoutMs: options?.timeoutMs });
+      return Promise.resolve(added(`t${++ids}`));
+    });
   const lessons = new LessonHost({
     host,
     getConfig: () => config,
     getTutorLanguage: () => 'uk',
     templatesDir: DEFAULT_TEMPLATES_DIR,
     promptsDir: DEFAULT_PROMPTS_DIR,
-    drawOnBoard: (command, options) => {
-      drawn.push({ command, timeoutMs: options?.timeoutMs });
-      return Promise.resolve(added(`t${++ids}`));
-    },
     pushState: (state) => states.push(LessonViewState.parse(state)),
     emitEvent: (event) => events.push(AppEvent.parse(event)),
     logger,
     ...overrides,
+    drawOnBoard: (command, options) =>
+      command === OVERVIEW_TEXT
+        ? Promise.resolve(added('overview'))
+        : drawOnBoard(command, options),
   });
   return { host, lessons, logger, sessions, spawn, turns, drawn, events, states };
 }
@@ -146,13 +158,19 @@ export const failure = (promise: Promise<unknown>): Promise<Error> =>
   );
 export const blocks = (text: string): PromptContentBlock[] => [{ type: 'text', text }];
 
+/** The tutor explains the overview on the board and stops. */
+export async function endOverview(made: ReturnType<typeof createLessons>): Promise<void> {
+  const drawn = await made.lessons.handleBoardCommand(OVERVIEW_TEXT);
+  if (!drawn.ok) throw new Error('the overview was not drawn');
+  made.sessions.at(-1)!.end();
+}
+
 /** End the overview and ask for the first case step, as the student does. */
 export async function beginCase(
   made: ReturnType<typeof createLessons>,
   lesson: LessonStartResponse,
 ): Promise<void> {
-  const session = made.sessions.at(-1)!;
-  session.end();
+  await endOverview(made);
   await vi.waitFor(() => {
     if (made.states.at(-1)?.now !== 'read_step') throw new Error('Waiting for overview');
   });

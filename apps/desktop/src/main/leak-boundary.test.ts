@@ -970,6 +970,16 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
     })) as IpcResponse<'lesson:start'>;
     expectNoLeak('lesson:start response', started);
     expect(started.stageId).toBe('overview');
+
+    const logError = (line: string) => void process.stderr.write(`[tutor-mcp] ${line}\n`);
+    const mcp = await startMcpHost(mcpEnv, { logError });
+    hostHandles.push(mcp);
+    const dispatcher = createToolDispatcher({
+      bridge: mcp.bridge,
+      hostToolBridge: mcp.hostToolBridge,
+      logError,
+    });
+    await dispatcher.call('board_add_text', { frameId: 'elem-0', element: { text: 'Overview' } });
     endTurn();
     await vi.waitFor(() =>
       expect(pushed.at(-1)).toMatchObject({
@@ -985,14 +995,6 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
       }),
     ).toEqual({ moved: true });
 
-    const logError = (line: string) => void process.stderr.write(`[tutor-mcp] ${line}\n`);
-    const mcp = await startMcpHost(mcpEnv, { logError });
-    hostHandles.push(mcp);
-    const dispatcher = createToolDispatcher({
-      bridge: mcp.bridge,
-      hostToolBridge: mcp.hostToolBridge,
-      logError,
-    });
     return {
       pushed,
       host,

@@ -14,6 +14,7 @@ import {
   blocks,
   COURSE,
   createLessons,
+  endOverview,
   frame,
   OPTIONS,
   setTask,
@@ -35,6 +36,7 @@ async function started(overrides: Partial<LessonHostDeps> = {}) {
   await made.host.start();
   const lesson = await made.lessons.start({ courseId: COURSE.id });
   const { lessons, states } = made;
+  const explain = () => endOverview(made);
   const session = made.sessions[0]!;
   const state = () => states.at(-1)!;
   /** What the window sends: the step it shows. */
@@ -60,7 +62,7 @@ async function started(overrides: Partial<LessonHostDeps> = {}) {
       ...{ lessonId: lesson.lessonId, taskId, frameId, confidence: 'confident' },
       answer: { check: 'choice', optionId },
     });
-  return { ...made, lesson, session, state, next, now, giveTask, answer };
+  return { ...made, lesson, session, explain, state, next, now, giveTask, answer };
 }
 
 const inCase = async (overrides: Partial<LessonHostDeps> = {}) => {
@@ -76,7 +78,9 @@ const text = (line: string, frameId = 't1'): BoardCommand => ({
 
 describe('lesson:next', () => {
   it('goes from the first stage that is not skipped to the end, one turn per click', async () => {
-    const { lesson, session, state, next, now, giveTask, answer, events, turns } = await started();
+    const made = await started();
+    const { lessons, lesson, session, explain, state, next, now, giveTask, answer } = made;
+    const { events, turns } = made;
     // The prompt names only tools our MCP server has.
     expect(M1_TOOL_NAMES).not.toContain('board_add_series');
     expect(session.prompts[0]).toContain('board_add_curve');
@@ -88,7 +92,7 @@ describe('lesson:next', () => {
       { id: 'recap', status: 'skipped' },
       { id: 'overview', status: 'current' },
     ]);
-    session.end();
+    await explain();
     await now('read_step');
 
     for (let i = 1; i <= 5; i += 1) {
@@ -109,9 +113,16 @@ describe('lesson:next', () => {
       expect(session.prompts).toHaveLength(i + 1);
     }
     expect(next()).toEqual({ moved: true });
+    // A curve alone is an explanation too: here the tutor shows what the student has predicted.
+    const curve: BoardCommand = {
+      method: 'add',
+      input: { frameId: 't1', element: { curve: 'demand', shift: { from: 0, to: 20 } } },
+    };
+    await expect(lessons.handleBoardCommand(curve)).resolves.toMatchObject({ ok: true });
     session.end();
     await now('read_step');
     expect(next()).toEqual({ moved: true });
+    await lessons.handleBoardCommand(text('Підсумок'));
     session.end();
     await now('lesson_ending');
 
@@ -156,13 +167,26 @@ describe('lesson:next', () => {
   });
 
   it('is refused when the agent is gone', async () => {
-    const { session, state, next, now } = await started();
-    session.end();
+    const { session, explain, state, next, now } = await started();
+    await explain();
     await now('read_step');
     session.crash();
     expect(state().controls).toEqual(['next']);
     expect(next()).toEqual({ moved: false, reason: 'lesson_paused' });
     expect(session.prompts).toHaveLength(1);
+  });
+
+  it('gives the overview again when only a frame is on the board', async () => {
+    const { lessons, session, explain, state, next, now } = await started();
+    await lessons.handleBoardCommand(frame);
+    session.end();
+    await now(undefined);
+    expect(state().controls).toEqual(['next']);
+    expect(next()).toEqual({ moved: true });
+    expect(state().stages[1]).toMatchObject({ id: 'overview', status: 'current' });
+    await explain();
+    await now('read_step');
+    expect(session.prompts).toHaveLength(2);
   });
 
   it('gives the step again when its task did not appear', async () => {

@@ -37,7 +37,10 @@ import {
   type LessonStopResponse,
   type LessonTemplate,
   type LessonTemplateStage,
+  type McpToolName,
+  type PrimitiveKind,
   type ToolResultReport,
+  type ToolResultReportFor,
 } from '@tutor/contracts';
 import {
   buildCheckPrompt,
@@ -519,7 +522,7 @@ export class LessonHost {
     // From here on the element is on the board: nothing below may turn success into an error.
     if (report && result.ok && result.data.method === 'add' && stageTurn) {
       if (this.#stillStage(stageTurn)) {
-        this.#report(runner, { ...report, output: result.data.output });
+        this.#report(runner, { ...report, output: result.data.output } as ToolResultReport);
       } else {
         this.#deps.logger.warn(LOG, `${report.toolName}: drawn after its turn, not reported`);
       }
@@ -564,31 +567,28 @@ export class LessonHost {
   }
 }
 
-type DrawingReport =
-  | Omit<Extract<ToolResultReport, { toolName: 'board_add_text' }>, 'output'>
-  | Omit<Extract<ToolResultReport, { toolName: 'board_add_frame' }>, 'output'>
-  | Omit<Extract<ToolResultReport, { toolName: 'board_add_answer_frame' }>, 'output'>;
+type DrawingReport = {
+  [N in McpToolName]: Omit<ToolResultReportFor<N>, 'output'>;
+}[McpToolName];
 
-/** The tool call behind a board command, for the elements the runner follows. */
+const DRAWING_TOOLS = {
+  frame: 'board_add_frame',
+  text: 'board_add_text',
+  curve: 'board_add_curve',
+  series: 'board_add_series',
+  slide: 'board_add_slide',
+  image: 'board_add_image',
+  diagram: 'board_add_diagram',
+  annotation: 'board_annotate',
+  answer: 'board_add_answer_frame',
+} as const satisfies Record<PrimitiveKind, McpToolName>;
+
+/** The tool call behind a board command: the runner has to know what a step put on the board. */
 function reportFor(command: BoardCommand): DrawingReport | null {
   if (command.method !== 'add') return null;
-  const { input } = command;
-  switch (primitiveKind(input.element)) {
-    case 'text': {
-      const parsed = parseToolInput('board_add_text', input);
-      return parsed.ok ? { toolName: 'board_add_text', input: parsed.data } : null;
-    }
-    case 'frame': {
-      const parsed = parseToolInput('board_add_frame', input);
-      return parsed.ok ? { toolName: 'board_add_frame', input: parsed.data } : null;
-    }
-    case 'answer': {
-      const parsed = parseToolInput('board_add_answer_frame', input);
-      return parsed.ok ? { toolName: 'board_add_answer_frame', input: parsed.data } : null;
-    }
-    default:
-      return null;
-  }
+  const toolName = DRAWING_TOOLS[primitiveKind(command.input.element)];
+  const parsed = parseToolInput(toolName, command.input);
+  return parsed.ok ? ({ toolName, input: parsed.data } as DrawingReport) : null;
 }
 
 function refusalOf(

@@ -2722,7 +2722,6 @@ async function runSelfTest(win) {
       capitals: await B(`diagramFit(${JSON.stringify(capitalsId)})`),
       small: await B(`diagramFit(${JSON.stringify(smallId)})`),
       big: await B(`diagramFit(${JSON.stringify(bigId)})`),
-      mermaid: await B(`mermaidError(${diagramSmall})`),
     };
     check(
       'diagram: 5 and 20 blocks are drawn, locked, and every real label fits its block',
@@ -2732,11 +2731,6 @@ async function runSelfTest(win) {
           (d) => d.locked && d.overflow.length === 0,
         ),
       M.diagram,
-    );
-    check(
-      'diagram: Mermaid is a typed error and leaves the board as it was',
-      M.diagram.mermaid.code === 'unsupported_primitive' && M.diagram.mermaid.unchanged,
-      M.diagram.mermaid,
     );
     for (const [name, frameId] of [
       ['blocks', diagramSmall],
@@ -2761,6 +2755,147 @@ async function runSelfTest(win) {
       }
       nativeTheme.themeSource = 'system';
     }
+
+    // 11t. Mermaid (BOARD-11). The pictures stay on the board, so the save below covers them too.
+    const scriptsBefore = await B('scripts()');
+    const mermaidSources = {
+      flowchart:
+        'flowchart TD\n  A[Зростання доходів] -->|збільшує| B(Попит)\n  B --> C{Ціна вища?}\n  C -->|так| D[Пропозиція росте]\n  C -->|ні| B\n  subgraph Ринок\n    B\n    C\n  end\n  classDef hot fill:#ffd8a8\n  class D hot',
+      sequence:
+        'sequenceDiagram\n  participant П as Покупець\n  participant М as Магазин\n  П->>М: Скільки коштує?\n  М-->>П: 120 ₴\n  loop щотижня\n    П->>М: Купує хліб\n  end\n  Note over П,М: Рівновага',
+      gantt:
+        'gantt\n  title План курсу\n  dateFormat YYYY-MM-DD\n  axisFormat %d.%m\n  section Теорія\n  Попит і пропозиція :a, 2026-01-05, 7d\n  Еластичність :b, after a, 5d\n  section Практика\n  Задачі :after b, 4d',
+      er: 'erDiagram\n  CUSTOMER ||--o{ ORDER : "робить"\n  ORDER ||--|{ LINE : "містить"\n  CUSTOMER {\n    string name "імʼя"\n    int id PK\n  }',
+      state:
+        'stateDiagram-v2\n  [*] --> Спад\n  Спад --> Пожвавлення: стимули\n  Пожвавлення --> Пік\n  Пік --> Спад: перегрів\n  Пік --> [*]',
+      pie: 'pie showData\n  title Структура ВВП\n  "Споживання" : 68\n  "Інвестиції" : 14\n  "Держава" : 18',
+    };
+    const mermaidFrames = {};
+    M.mermaid = {};
+    for (const [type, src] of Object.entries(mermaidSources)) {
+      const frameId = await B(`addTutorFrame(${JSON.stringify(`Mermaid: ${type}`)})`);
+      mermaidFrames[type] = frameId;
+      const drawn = await B(`mermaid(${JSON.stringify(frameId)}, ${JSON.stringify(src)})`);
+      const shot = (await js(wc, `window.boardTest.snapshot(${JSON.stringify(frameId)})`)).snapshot
+        .image.data;
+      save(outDir, `board11-mermaid-${type}-snapshot.png`, Buffer.from(shot, 'base64'));
+      const seen = await B(`analyse(${JSON.stringify(shot)})`);
+      delete drawn.svg;
+      M.mermaid[type] = { ...drawn, ink: seen.whole };
+    }
+    check(
+      'mermaid: flowchart, sequence, gantt, er, state and pie are drawn, locked, in the snapshot',
+      Object.values(M.mermaid).every((d) => d.id && d.locked && d.ink > 0.005),
+      M.mermaid,
+    );
+    check(
+      'mermaid: the pictures have no scripts, links or HTML, the page is left clean',
+      Object.values(M.mermaid).every((d) => !d.unsafe && d.clean),
+      M.mermaid,
+    );
+    const scriptsAfter = await B('scripts()');
+    M.mermaidScripts = {
+      before: scriptsBefore.length,
+      added: scriptsAfter.filter((s) => !scriptsBefore.includes(s)),
+    };
+    check(
+      'mermaid: its code is loaded with the first diagram, not before',
+      M.mermaidScripts.added.some((s) => s.startsWith('render-')) &&
+        M.mermaidScripts.added.some((s) => /flowDiagram/.test(s)) &&
+        !scriptsBefore.some((s) => /^render-|Diagram-/.test(s)),
+      M.mermaidScripts,
+    );
+    const hostileFrame = await B("addTutorFrame('Mermaid: недовірений текст')");
+    const reject = async (src) => {
+      const r = await B(`mermaid(${JSON.stringify(hostileFrame)}, ${JSON.stringify(src)})`);
+      delete r.svg;
+      return r;
+    };
+    M.mermaidRejected = {};
+    for (const [name, reason, src] of [
+      ['not a diagram', 'type', 'Просто текст'],
+      ['syntax', 'syntax', 'flowchart TD\n  A[Попит --> B'],
+      ['syntax in sequence', 'syntax', 'sequenceDiagram\n  A->>'],
+      ['bad date', 'syntax', 'gantt\n  dateFormat YYYY-MM-DD\n  Крок :a, позавчора, 3d'],
+      ['no date', 'relative_date', 'gantt\n  dateFormat YYYY-MM-DD\n  Крок :3d'],
+      ['no such task', 'relative_date', 'gantt\n  dateFormat YYYY-MM-DD\n  Крок :a, after z, 3d'],
+      ['type', 'type', 'mindmap\n  root((Ринок))\n    Попит'],
+      ['script', 'external', 'flowchart TD\n  A["<script>alert(1)</script>"]'],
+      ['image', 'external', 'flowchart TD\n  A["<img src=x onerror=alert(1)>"]'],
+      ['link', 'external', 'flowchart TD\n  A\n  click A "https://example.com"'],
+      ['no year', 'relative_date', 'gantt\n  dateFormat MM-DD\n  Крок :a, 03-02, 3d'],
+      ['quoted key', 'external', 'flowchart TD\n  A@{ "img": "/pwn.png", "label": "x" }'],
+      [
+        'brace in text',
+        'external',
+        'flowchart TD\n  A@{ label: "}", img: "//evil.example/x.png" }',
+      ],
+      [
+        'actor link',
+        'external',
+        'sequenceDiagram\n  participant A\n  link A: Dash @ /d\n  A->>A: x',
+      ],
+      ['callback', 'external', 'flowchart TD\n  A\n  click A call alert()'],
+      ['formula', 'unsafe', 'flowchart TD\n  A["$$x^2$$"]'],
+      [
+        'wide',
+        'too_large',
+        `flowchart LR\n  ${Array.from({ length: 30 }, (_, i) => `A${i}[Довга назва блока]`).join(' --> ')}`,
+      ],
+      [
+        'edges',
+        'too_large',
+        `flowchart TD\n${Array.from({ length: 130 }, (_, i) => `  A${i % 9} --> B${i % 7}`).join('\n')}`,
+      ],
+    ]) {
+      M.mermaidRejected[name] = { expected: reason, ...(await reject(src)) };
+    }
+    check(
+      'mermaid: bad and hostile texts are typed errors; board and page stay as they were',
+      Object.values(M.mermaidRejected).every(
+        (r) => r.id === null && r.reason === r.expected && r.unchanged && r.clean && r.message,
+      ),
+      M.mermaidRejected,
+    );
+    // Settings inside the text: the picture is the same as without them.
+    const plainText = 'flowchart TD\n  A["Попит <b>росте</b>"] --> B[Ціна]';
+    const hostileSettings =
+      '%%{init: {"securityLevel": "loose", "htmlLabels": true, "flowchart": {"htmlLabels": true}, "theme": "dark", "themeCSS": "*{fill:red}"}}%%';
+    const pictures = [];
+    for (const src of [
+      plainText,
+      `${hostileSettings}\n${plainText}`,
+      `---\nconfig:\n  securityLevel: loose\n  htmlLabels: true\n  theme: dark\n---\n${plainText}`,
+    ]) {
+      const r = await B(`mermaid(${JSON.stringify(hostileFrame)}, ${JSON.stringify(src)})`);
+      pictures.push({ ...r, svg: r.svg.replace(/mermaid-\w+-\w+/g, 'ID') });
+    }
+    M.mermaidSettings = pictures.map(({ svg, ...r }) => ({ ...r, chars: svg.length }));
+    check(
+      'mermaid: init blocks and frontmatter change nothing',
+      pictures.every((p) => p.id && !p.unsafe && p.clean && p.svg === pictures[0].svg),
+      M.mermaidSettings,
+    );
+    for (const theme of ['light', 'dark']) {
+      nativeTheme.themeSource = theme;
+      await B('setZoom(1)');
+      for (const type of ['flowchart', 'gantt']) {
+        await B(`focus(${JSON.stringify(mermaidFrames[type])})`);
+        await B('wholePixelScroll()');
+        await wait(500);
+        save(outDir, `board11-mermaid-${type}-${theme}.png`, (await wc.capturePage()).toPNG());
+      }
+    }
+    nativeTheme.themeSource = 'system';
+    const mermaidShots = async () => {
+      const shots = {};
+      for (const [type, frameId] of Object.entries(mermaidFrames)) {
+        const s = await js(wc, `window.boardTest.snapshot(${JSON.stringify(frameId)})`);
+        shots[type] = s.snapshot.image.data;
+      }
+      return shots;
+    };
+    const mermaidBefore = await mermaidShots();
 
     // 11q. Saving (BOARD-12): save → restart (a real page load) → the same board.
     await B(`addCurveTo(${JSON.stringify(lesson.frameId)}, 'demand', { from: 0, to: 20 })`);
@@ -2819,6 +2954,15 @@ async function runSelfTest(win) {
     await frames(wc, 10);
     const afterRestart = await collect();
     await shootBoard('board12-after');
+    const mermaidAfter = await mermaidShots();
+    M.mermaidRestored = Object.fromEntries(
+      Object.keys(mermaidBefore).map((t) => [t, mermaidBefore[t] === mermaidAfter[t]]),
+    );
+    check(
+      'mermaid: every picture is byte-identical after a restart',
+      Object.values(M.mermaidRestored).every(Boolean),
+      M.mermaidRestored,
+    );
     const same = (key) => JSON.stringify(beforeRestart[key]) === JSON.stringify(afterRestart[key]);
     M.board12 = {
       info,

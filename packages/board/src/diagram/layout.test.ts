@@ -28,42 +28,58 @@ const collinear = ([a, b]: Segment, [c, d]: Segment): boolean => {
   return false;
 };
 
+/** Free space between a rect and a vertical stretch beside it; Infinity if they are not level. */
+const besideBy = (r: Rect, [a, b]: Segment): number =>
+  a.x === b.x && Math.min(a.y, b.y) < r.y + r.h && Math.max(a.y, b.y) > r.y
+    ? Math.max(r.x - a.x, a.x - r.x - r.w)
+    : Infinity;
+
+/** Everything is collected first: an `expect` per pair is too slow for the random graphs. */
 function expectReadable(l: DiagramLayout, arrows: readonly DiagramArrow[], maxWidth: number) {
-  expect(l.w).toBeLessThanOrEqual(maxWidth);
-  const inside = (r: Rect) => {
-    expect(r.x).toBeGreaterThanOrEqual(0);
-    expect(r.y).toBeGreaterThanOrEqual(0);
-    expect(r.x + r.w).toBeLessThanOrEqual(l.w + 0.02);
-    expect(r.y + r.h).toBeLessThanOrEqual(l.h + 0.02);
-  };
+  const faults: unknown[] = [];
+  const must = (ok: boolean, ...what: unknown[]) => void (ok || faults.push(what));
+  must(l.w <= maxWidth, 'too wide', l.w);
+  const inside = (r: Rect) =>
+    must(r.x >= 0 && r.y >= 0 && r.x + r.w <= l.w + 0.02 && r.y + r.h <= l.h + 0.02, 'outside', r);
   l.blocks.forEach((a, i) => {
     inside(a);
-    expect(l.blocks.slice(i + 1).filter((b) => overlaps(a, b))).toEqual([]);
+    for (const b of l.blocks.slice(i + 1)) must(!overlaps(a, b), 'blocks overlap', a, b);
   });
   const labels = l.arrows.flatMap((a) => (a.label ? [a.label] : []));
-  expect(labels).toHaveLength(arrows.filter((a) => a.label !== undefined).length);
+  must(labels.length === arrows.filter((a) => a.label !== undefined).length, 'a label is lost');
   labels.forEach((a, i) => {
     inside(a);
-    expect([...l.blocks, ...labels.slice(i + 1)].filter((b) => overlaps(a, b))).toEqual([]);
+    for (const b of [...l.blocks, ...labels.slice(i + 1)]) {
+      must(!overlaps(a, b), 'a label overlaps', a, b);
+    }
   });
   const lines = l.arrows.map((a) => segments(a.points));
-  // No line runs through a label, its own or another one.
-  expect(
-    lines.flat().flatMap((s) => labels.filter((t) => overlaps(rectOf(s), t)).map((t) => t.text)),
-  ).toEqual([]);
   lines.forEach((own, i) => {
     for (const s of own) {
-      inside(rectOf(s));
-      expect(s[0].x === s[1].x || s[0].y === s[1].y).toBe(true);
-      expect(l.blocks.filter((b) => overlaps(rectOf(s), b))).toEqual([]);
+      const r = rectOf(s);
+      inside(r);
+      must(s[0].x === s[1].x || s[0].y === s[1].y, 'a slanted line', s);
+      for (const b of l.blocks) must(!overlaps(r, b), 'a line crosses a block', s, b);
+      // Its own label or another one.
+      for (const t of labels) must(!overlaps(r, t), 'a line crosses a label', s, t);
+    }
+    const { label, points } = l.arrows[i]!;
+    if (label) {
+      // The labels of several loops of one block stand in a stack beside all of them.
+      const loop = arrows[i]!.from === arrows[i]!.to;
+      const gap = loop
+        ? label.x - Math.max(...points.map((p) => p.x))
+        : Math.min(...own.map((s) => besideBy(label, s)));
+      must(gap > 0 && gap <= (loop ? 11 : 9), 'a label is away from its arrow', label, gap);
     }
     const from = l.blocks[Number(arrows[i]!.from.slice(1))]!;
     const to = l.blocks[Number(arrows[i]!.to.slice(1))]!;
     const touches = (b: Rect, p: DiagramPoint) =>
       p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y - 1e-6 && p.y <= b.y + b.h + 1e-6;
-    expect(touches(from, l.arrows[i]!.points[0]!)).toBe(true);
-    expect(touches(to, l.arrows[i]!.points.at(-1)!)).toBe(true);
+    must(touches(from, points[0]!), 'an arrow does not start at its block', i);
+    must(touches(to, points.at(-1)!), 'an arrow does not reach its block', i);
   });
+  expect(faults).toEqual([]);
   return lines;
 }
 
@@ -102,6 +118,7 @@ const cases: [string, number, DiagramArrow[]][] = [
       link((i / 4) | 0, (((i / 4) | 0) + 1 + (i % 4)) % 5, 'вплив'),
     ),
   ],
+  ['ten loops', 2, Array.from({ length: 10 }, (_, i) => link(0, 0, `№${i + 1}`))],
   ['a fan', 12, Array.from({ length: 11 }, (_, i) => link(0, i + 1, `№${i + 1}`))],
 ];
 
@@ -136,7 +153,7 @@ describe('layoutDiagram (BOARD-11)', () => {
     // Slow on a busy machine: many checks per graph.
   }, 20_000);
 
-  it('no line crosses a label in 1000 small graphs with every arrow labelled', () => {
+  it('every label is clean and beside its arrow in 1000 small graphs with every arrow labelled', () => {
     const words = ['збирає', 'фінансує', 'виплачує', 'знижує попит', 'монополістична', 'ДОХІД'];
     let seed = 7;
     const rnd = (n: number) => {
@@ -149,12 +166,7 @@ describe('layoutDiagram (BOARD-11)', () => {
         link(rnd(n), rnd(n), words[rnd(words.length)]),
       );
       const width = [512, 1200, 300][round % 3]!;
-      const l = layoutDiagram(blocks(n), arrows, width);
-      const labels = l.arrows.map((a) => a.label!);
-      const struck = l.arrows
-        .flatMap((a) => segments(a.points))
-        .flatMap((s) => labels.filter((t) => overlaps(rectOf(s), t)));
-      if (struck.length > 0 || l.w > width) expect({ arrows, width, struck, w: l.w }).toBeNull();
+      expectReadable(layoutDiagram(blocks(n), arrows, width), arrows, width);
     }
   }, 20_000);
 

@@ -30,6 +30,7 @@ import { ShapeBackground } from './shape-background';
 import { publishStrokeWidths, StrokeWidths } from './stroke-width';
 import { EraserReturn } from './eraser-return';
 import { installToolWatch, type ToolWatch } from './tool-keys';
+import { PICTURE_FAILURE, PICTURE_FAILURE_EN } from './tutor/scene';
 import { verdictFoldLabels, VerdictOverlay, type PartialVerdictLabels } from './verdict';
 import { installWheelForwarder } from './wheel-forward';
 
@@ -208,6 +209,8 @@ export function Board({
   const checkControlsRef = useRef<CheckControlsMode>(checkControls);
   checkControlsRef.current = checkControls;
 
+  const langCodeRef = useRef(langCode);
+  langCodeRef.current = langCode;
   const answerTitle = labels?.answerFrameAria;
   const answerTitleRef = useRef(answerTitle);
   answerTitleRef.current = answerTitle;
@@ -313,6 +316,8 @@ export function Board({
           : undefined;
       };
       const c = new BoardController(excalidraw, {
+        pictureFailure: () =>
+          langCodeRef.current.toLowerCase().startsWith('uk') ? PICTURE_FAILURE : PICTURE_FAILURE_EN,
         answerTitle: answerTitleRef.current,
         getContainerSize: readContainerSize,
         getInsets: () => measureInsets(containerRef.current),

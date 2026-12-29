@@ -99,7 +99,8 @@ vi.mock('@excalidraw/excalidraw', () => ({
         version: 1,
         versionNonce: 1,
         updated: 1,
-        index: null,
+        // Like the real one, which numbers the elements of each call from the start.
+        index: `a${out.length}`,
         isDeleted: false,
         locked: Boolean(sk.locked),
         strokeColor: typeof sk.strokeColor === 'string' ? sk.strokeColor : '#1e1e1e',
@@ -4359,6 +4360,27 @@ describe('a stroke being drawn while the scene changes (BOARD-31)', () => {
     const ids = t.fake.elements().map((e) => e.id);
     for (const { id } of t.controller.scene().skeletons) expect(ids).toContain(id);
     expect(ids.slice(-2)).toEqual(['finished', 'drawn']);
+  });
+
+  // Excalidraw orders by `index` and redraws by `version`: a wrong index of the tutor can end up
+  // above the ink, and an old version leaves the old picture.
+  // The guard puts single elements back in their old place and keeps their index.
+  const syncs = changes.filter(([name]) => !name.includes('guard'));
+  it.each(syncs)('%s: the tutor gets new indices and higher versions', (_, change) => {
+    const t = setup('freedraw');
+    const isInk = (e: ExcalidrawElement) => e.id === 'finished' || e.id === 'drawn';
+    const indexed = t.fake
+      .elements()
+      .map((e, i) => (isInk(e) ? e : { ...e, index: `a${i}`, version: 7 }));
+    t.fake.host.updateScene({ elements: indexed as never });
+    change(t);
+    const tutor = t.fake.elements().filter((e) => !isInk(e));
+    expect(tutor.length).toBeGreaterThanOrEqual(indexed.length - 2);
+    expect(tutor.filter((e) => e.index !== null).map((e) => e.id)).toEqual([]);
+    const known = new Set(indexed.map((e) => e.id));
+    const kept = tutor.filter((e) => known.has(e.id));
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.filter((e) => e.version <= 7).map((e) => e.id)).toEqual([]);
   });
 });
 

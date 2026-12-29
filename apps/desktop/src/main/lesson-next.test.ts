@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { BoardCommand, BoardCommandResult } from '@tutor/contracts';
+import type { BoardCommand, BoardCommandResult, PrimitiveKind } from '@tutor/contracts';
 import { M1_TOOL_NAMES } from '@tutor/mcp-server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardCommandHandler } from './board-ipc-server.js';
@@ -253,6 +253,124 @@ describe('lesson:next', () => {
     expect(states).toHaveLength(before);
     await answer('task-1', frameId, 'a');
     expect(state().controls).toEqual(['next']);
+  });
+});
+
+describe('what is on the board after a turn', () => {
+  // A new kind of element does not compile until it is here.
+  const contents: Record<Exclude<PrimitiveKind, 'frame' | 'answer' | 'annotation'>, unknown> = {
+    text: { text: 'Y = C + I + G', latex: true },
+    curve: { curve: 'demand', shift: { from: 0, to: 20 } },
+    series: { series: 'inflation', country: 'UA', years: [2015, 2025] },
+    slide: { slide: 'lecture5.pdf', page: 12 },
+    image: { image: 'market', license: 'free' },
+    diagram: { diagram: 'mermaid', src: 'graph TD; A-->B' },
+  };
+
+  it.each(Object.entries(contents))('%s alone is an explanation', async (_kind, content) => {
+    const { lessons, session, now } = await started();
+    const command = { method: 'add', input: { frameId: 't1', element: content } } as BoardCommand;
+    await expect(lessons.handleBoardCommand(command)).resolves.toMatchObject({ ok: true });
+    session.end();
+    await now('read_step');
+  });
+
+  it.each([
+    ['nothing', null],
+    ['a frame', frame],
+    ['a refused curve', { frameId: 't1', element: contents.curve }],
+  ])('%s is not, and the log says why', async (name, drawn) => {
+    const refusal: BoardCommandResult = {
+      ok: false,
+      error: { code: 'timeout', message: 'no answer' },
+    };
+    const { lessons, session, logger } = await started(
+      name === 'a refused curve' ? { drawOnBoard: () => Promise.resolve(refusal) } : {},
+    );
+    if (drawn) {
+      const command = 'method' in drawn ? drawn : { method: 'add', input: drawn };
+      await lessons.handleBoardCommand(command as BoardCommand);
+    }
+    session.end();
+    await vi.waitFor(() =>
+      expect(logger.lines.join('\n')).toContain('stage ended as stalled (nothing_on_board)'),
+    );
+  });
+});
+
+describe('«Next» while a check of the task it leaves waits for the picture', () => {
+  it.each([
+    ['before the new task is there', 'no_task'],
+    ['when the new task is there', 'task_mismatch'],
+  ])('the old check is refused %s', async (_name, code) => {
+    let ids = 0;
+    let show!: (result: BoardCommandResult) => void;
+    const snapshot = (frameId: string): BoardCommandResult => ({
+      ok: true,
+      data: {
+        method: 'snapshotFrame',
+        output: {
+          ...{ frameId, answer: null },
+          image: { mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB' },
+        },
+      },
+    });
+    let hold = false;
+    const { lessons, lesson, session, events, state, next, now } = await inCase({
+      drawOnBoard: (command) => {
+        if (command.method !== 'snapshotFrame') return Promise.resolve(added(`t${++ids}`));
+        const { frameId } = command.input;
+        if (!hold) return Promise.resolve(snapshot(frameId));
+        return new Promise((resolve) => (show = () => resolve(snapshot(frameId))));
+      },
+    });
+    const giveDrawing = async (taskId: string) => {
+      const task = { id: taskId, conceptId: 'demand', prompt: 'Draw it.', check: 'freehand' };
+      await expect(
+        lessons.handleTool('lesson_set_micro_task', { task: { ...task, rubric: 'Direction.' } }),
+      ).resolves.toMatchObject({ ok: true });
+      const drawn = await lessons.handleBoardCommand({
+        method: 'add',
+        input: { frameId: 't1', element: { answer: taskId, check: 'freehand' } },
+      });
+      if (!drawn.ok || drawn.data.method !== 'add') throw new Error('no answer frame');
+      session.end();
+      await now('solve_task');
+      return drawn.data.output.id;
+    };
+    const frameId = await giveDrawing('task-1');
+    const check = () =>
+      lessons.check({
+        ...{ lessonId: lesson.lessonId, taskId: 'task-1', frameId },
+        ...{ confidence: 'unsure', answer: null },
+      });
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const checked = check();
+      await vi.waitFor(() => expect(session.prompts).toHaveLength(2 + attempt));
+      await lessons.handleTool('submit_verdict', {
+        ...{ taskId: 'task-1', frameId, status: 'wrong', summary: 'Not there yet.' },
+      });
+      session.end();
+      await expect(checked).resolves.toMatchObject({ verdict: { status: 'wrong' } });
+    }
+    await vi.waitFor(() => expect(state().controls).toEqual(['next']));
+
+    hold = true;
+    const old = check();
+    const outcome = old.then(
+      () => 'verdict',
+      (error: unknown) => (error as { code: string }).code,
+    );
+    await vi.waitFor(() => expect(show).toBeTypeOf('function'));
+    expect(next()).toEqual({ moved: true });
+    if (code === 'task_mismatch') await giveDrawing('task-2');
+    const before = state();
+    show(snapshot(frameId));
+    await expect(outcome).resolves.toBe(code);
+    // The new step does not notice: no turn, no attempt, no event about it.
+    expect(session.prompts).toHaveLength(6);
+    expect(events.filter((event) => event.type.startsWith('task_'))).toHaveLength(3);
+    expect(state()).toMatchObject({ step: { current: 2 }, now: before.now, task: before.task });
   });
 });
 

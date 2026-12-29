@@ -583,6 +583,11 @@ const DRAWING_TOOLS = {
   answer: 'board_add_answer_frame',
 } as const satisfies Record<PrimitiveKind, McpToolName>;
 
+/** Does not compile when a new `board_add_*` tool is missing above: its turn would end as stalled. */
+type DrawingTool = (typeof DRAWING_TOOLS)[PrimitiveKind];
+type ForgottenTool = Exclude<Extract<McpToolName, `board_add_${string}`>, DrawingTool>;
+true satisfies [ForgottenTool] extends [never] ? true : ForgottenTool;
+
 /** The tool call behind a board command: the runner has to know what a step put on the board. */
 function reportFor(command: BoardCommand): DrawingReport | null {
   if (command.method !== 'add') return null;

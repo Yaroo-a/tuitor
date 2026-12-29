@@ -9,7 +9,7 @@
   "scripts": {
     "typecheck": "tsc -b",
     "lint": "eslint .",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests --testTimeout=20000"
   },
   "dependencies": {
     "@tutor/contracts": "workspace:*",

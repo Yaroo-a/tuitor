@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createAgentProvider, createToolAllowlistHandler } from '@tutor/agent-bridge';
 import { M1_TOOL_NAMES } from '@tutor/mcp-server';
 import { app, BrowserWindow, dialog, ipcMain, Menu, session } from 'electron';
+import { AppLifecycle } from './app-lifecycle.js';
 import { BoardCommandBroker, DEFAULT_BOARD_COMMAND_TIMEOUT_MS } from './board-command-broker.js';
 import { createBoardLog } from './board-log.js';
 import { BoardIpcServer, createBrokerCommandHandler } from './board-ipc-server.js';
@@ -26,7 +27,7 @@ import { createLessonBoardHandlers } from './lessons/handlers.js';
 import { LastSave } from './lessons/last-save.js';
 import { LessonBoards } from './lessons/lesson-boards.js';
 import { createLessonRows } from './lessons/lesson-rows.js';
-import { errorSummary, FileLogger } from './logger.js';
+import { FileLogger } from './logger.js';
 import { chromiumSwitches } from './platform-switches.js';
 import { createDevCspNonceSource, devServerOrigin } from './security.js';
 import { createAgentEventPusher, createAgentTurnPusher, ServiceHost } from './service-host.js';
@@ -43,7 +44,6 @@ import {
 } from './window.js';
 
 /** Upper bound for graceful shutdown on quit; the process exits afterwards regardless. */
-const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 const smoke = isSmokeMode();
 // The smoke test never touches the person's real profile or config: the runner passes a
@@ -210,9 +210,17 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus();
   });
 
-  let quitState: 'running' | 'stopping' | 'done' = 'running';
-  let signalled = false;
-
+  const lifecycle = new AppLifecycle({
+    app,
+    host,
+    courses,
+    lessons,
+    boards: lessonBoards,
+    lastSave,
+    boardCommands,
+    externalTools,
+    logger,
+  });
   const open = (): void => {
     const startedAt = Date.now();
     textScale.startMeasuring();
@@ -228,29 +236,11 @@ if (!app.requestSingleInstanceLock()) {
     );
     const webContentsId = win.webContents.id;
     const detachBus = eventBus.attachPushTarget(win.webContents);
-    // The board lives in the page, so a lesson ends with it: no CLI keeps running without it.
-    const endLesson = (): void => {
-      void lessons.stop();
-      boardCommands.dispose();
-    };
-    // A committed page load: a reload (navigation elsewhere is blocked before the commit). The
-    // first load of the window finds no lesson.
-    win.webContents.on('did-navigate', () => {
-      lastSave.pageChanged();
-      endLesson();
-    });
-    win.webContents.on('render-process-gone', (_e, details) => {
-      logger.error('window', `renderer gone: ${details.reason}`);
-      lastSave.pageChanged();
-      endLesson();
-    });
-    lastSave.guardClose(win, () => quitState !== 'running');
+    lifecycle.watchWindow(win);
     win.on('closed', () => {
       detachBus();
-      lastSave.pageChanged();
       devCspNonces.delete(webContentsId);
       if (mainWindow === win) mainWindow = null;
-      endLesson();
     });
     if (smoke) {
       const watched = watchContents(win.webContents);
@@ -277,7 +267,7 @@ if (!app.requestSingleInstanceLock()) {
         boardCommands,
         ...serviceHostAgentDeps(host, lessons),
         ...lessonHostDeps(lessons),
-        lessonBoards: createLessonBoardHandlers(lessonBoards, boardFlush),
+        lessonBoards: createLessonBoardHandlers(lessonBoards, boardFlush, lastSave),
         courses: createCourseHandlers(courses, (courseId) => lessons.hasLesson(courseId)),
         tools: createToolsHandlers(externalTools),
         window: createWindowHandlers(textScale),
@@ -290,62 +280,15 @@ if (!app.requestSingleInstanceLock()) {
       (dropped) => courses.grantDropped(dropped),
       (event) => isTrustedIpcSender(event, paths, policy),
     );
-    await host.start();
-    lessonBoards.appStarted();
-    courses.start();
+    await lifecycle.start();
     open();
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) open();
     });
   });
 
-  // Graceful shutdown: hold the quit until the page has saved its board (bounded by the flush),
-  // the CLI tree is gone and the DB is closed (bounded by SHUTDOWN_TIMEOUT_MS), then quit for real.
-  app.on('before-quit', (event) => {
-    if (quitState === 'done') return;
-    event.preventDefault();
-    if (quitState === 'stopping') return;
-    quitState = 'stopping';
-    void lastSave.run().then((result) => {
-      // The system does not ask twice, so a signal is not held.
-      if (!signalled && lastSave.holds(result)) quitState = 'running';
-      else shutDown();
-    });
-  });
-
-  const shutDown = (): void => {
-    boardCommands.dispose();
-    externalTools.stop();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<void>((resolve) => {
-      timer = setTimeout(() => {
-        logger.error('main', `shutdown did not finish in ${SHUTDOWN_TIMEOUT_MS} ms`);
-        resolve();
-      }, SHUTDOWN_TIMEOUT_MS);
-    });
-    void Promise.race([
-      // The sync stops first: nothing may write when the database closes.
-      courses
-        .stop()
-        .then(() => lessons.stop())
-        .then(() => host.shutdown())
-        .catch((error: unknown) => {
-          logger.error('main', `shutdown failed: ${errorSummary(error)}`);
-        }),
-      timeout,
-    ]).finally(() => {
-      clearTimeout(timer);
-      quitState = 'done';
-      logger.info('main', 'exit');
-      app.quit();
-    });
-  };
-
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-    process.once(signal, () => {
-      signalled = true;
-      app.quit();
-    });
+    process.once(signal, () => lifecycle.signalled());
   }
 
   app.on('window-all-closed', () => {

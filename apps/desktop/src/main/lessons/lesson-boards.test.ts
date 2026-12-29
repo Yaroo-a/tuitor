@@ -1,6 +1,6 @@
 // Real files and the real database; only a failing disk is made up.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { renameSync, writeFileSync } from 'node:fs';
+import { renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -374,6 +374,78 @@ describe('two places', () => {
   });
 });
 
+describe('a library folder that has disappeared', () => {
+  it('is not created again at start, so a new board goes under userData', async () => {
+    await savedTwice();
+    renameSync(library, `${library}-away`);
+    const { start, save, load } = app();
+    expect(existsSync(library)).toBe(false);
+    expect(await load()).toEqual({ state: 'read_failed', hasPrevious: false });
+    expect(await save('blank')).toEqual({ saved: false, reason: 'not_opened' });
+    start('l2');
+    expect(await save('new', 'l2')).toEqual(SAVED);
+    expect(existsSync(library)).toBe(false);
+    expect(names(fallbackDir())).toEqual(['l2.board.json']);
+
+    // Connected again: the old board is as it was, the new one stays where it is.
+    renameSync(`${library}-away`, library);
+    const back = app();
+    expect(await back.load()).toMatchObject({ state: 'loaded', json: '2' });
+    expect(await back.load(undefined, 'l2')).toMatchObject({ state: 'loaded', json: 'new' });
+  });
+
+  it('an empty folder in its place gets no blank board instead of a saved one', async () => {
+    await savedTwice();
+    renameSync(library, `${library}-away`);
+    mkdirSync(library);
+    const { save, load } = app();
+    expect(await load()).toEqual({ state: 'read_failed', hasPrevious: false });
+    expect(await save('blank')).toEqual({ saved: false, reason: 'not_opened' });
+    expect(names(libraryDir())).toEqual([]);
+  });
+});
+
+it('a leftover link in place of the temporary file is replaced, not followed', async () => {
+  await savedTwice();
+  const other = join(root, 'other.txt');
+  writeFileSync(other, 'mine');
+  try {
+    symlinkSync(other, join(libraryDir(), 'l1.board.json.tmp'));
+  } catch {
+    return; // Windows without the right to make links.
+  }
+  const { save, load } = app();
+  await load();
+  expect(await save('3')).toEqual(SAVED);
+  expect(readFileSync(other, 'utf8')).toBe('mine');
+  expect(text(libraryDir(), 'l1.board.json')).toBe('3');
+});
+
+it('the new text is on disk before it takes the place of the old one', async () => {
+  await savedTwice();
+  const steps: string[] = [];
+  const { save, load } = app({
+    ops: {
+      open: async (path, flags, mode) => {
+        const handle = await diskOps.open(path, flags, mode);
+        const sync = handle.sync.bind(handle);
+        handle.sync = () => {
+          if (String(path).endsWith('board.json.tmp')) steps.push('sync');
+          return sync();
+        };
+        return handle;
+      },
+      rename: (from, to) => {
+        if (String(from).endsWith('board.json.tmp')) steps.push('rename');
+        return diskOps.rename(from, to);
+      },
+    },
+  });
+  await load();
+  expect(await save('3')).toEqual(SAVED);
+  expect(steps).toEqual(['sync', 'rename']);
+});
+
 describe('the lesson table', () => {
   it('lists the lessons of a course, newest first', async () => {
     const { start, save, boards } = app();
@@ -395,7 +467,9 @@ describe('the lesson table', () => {
     expect((await boards.list({ courseId: 'macro', limit: 1 })).lessons).toHaveLength(1);
     const opened = await boards.open('l1');
     expect(parseIpcResponse('lesson:open', opened).ok).toBe(true);
-    const handlers = createLessonBoardHandlers(boards, new BoardFlush(createMemoryLogger()));
+    const handlers = createLessonBoardHandlers(boards, new BoardFlush(createMemoryLogger()), {
+      boardSaved: () => undefined,
+    });
     await expect(handlers['lesson:open']({ lessonId: 'nope' })).rejects.toThrow('[no_lesson]');
   });
 

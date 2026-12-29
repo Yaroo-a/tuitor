@@ -2,7 +2,9 @@ import type { IpcRequest } from '@tutor/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryLogger } from '../logger.js';
 import { BoardFlush } from './board-flush.js';
+import { createLessonBoardHandlers } from './handlers.js';
 import { LastSave } from './last-save.js';
+import type { LessonBoards } from './lesson-boards.js';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -32,11 +34,11 @@ function setup() {
       if (!prevented) closed = true;
     },
   };
-  const quitting = { now: false };
-  lastSave.guardClose(win, () => quitting.now);
+  const hasLeft = { now: false };
+  lastSave.guardClose(win, () => hasLeft.now);
   const answer = (unsaved: boolean) => flush.answer({ requestId: asked.at(-1)!, unsaved });
   const settle = () => vi.advanceTimersByTimeAsync(0);
-  return { asked, boards, flush, lastSave, win, quitting, answer, settle, isClosed: () => closed };
+  return { asked, boards, flush, lastSave, win, hasLeft, answer, settle, isClosed: () => closed };
 }
 
 describe('closing the window', () => {
@@ -65,6 +67,54 @@ describe('closing the window', () => {
     expect(t.isClosed()).toBe(true);
   });
 
+  it('stays open again for changes that failed after a save', async () => {
+    const t = setup();
+    const save = vi.fn().mockResolvedValue({ saved: true });
+    const handlers = createLessonBoardHandlers(
+      { save } as unknown as LessonBoards,
+      t.flush,
+      t.lastSave,
+    );
+    const closeUnsaved = async () => {
+      t.win.close();
+      t.answer(true);
+      await t.settle();
+      return t.isClosed();
+    };
+    const request = { lessonId: 'l1', json: '{}', skippedCount: 0 };
+    expect(await closeUnsaved()).toBe(false);
+    await handlers['lesson:board-save'](request);
+    expect(await closeUnsaved()).toBe(false);
+    // A refused save is not one: the same changes are still not on disk.
+    save.mockResolvedValue({ saved: false, reason: 'write_failed' });
+    await handlers['lesson:board-save'](request);
+    expect(await closeUnsaved()).toBe(true);
+  });
+
+  it('stays open again on a new page', async () => {
+    const t = setup();
+    t.win.close();
+    t.answer(true);
+    await t.settle();
+    t.lastSave.pageChanged();
+    t.win.close();
+    t.answer(true);
+    await t.settle();
+    expect(t.isClosed()).toBe(false);
+  });
+
+  it.each([true, false])('waits with a quit that is asking, unsaved: %s', async (unsaved) => {
+    const t = setup();
+    const quit = t.lastSave.mayLeave();
+    t.win.close();
+    expect(t.isClosed()).toBe(false);
+    expect(t.asked).toHaveLength(1);
+    t.answer(unsaved);
+    expect(await quit).toBe(!unsaved);
+    await t.settle();
+    expect(t.isClosed()).toBe(!unsaved);
+  });
+
   it('a silent page or a hung disk does not hold it for ever', async () => {
     const t = setup();
     t.boards.idle.mockReturnValue(new Promise(() => undefined));
@@ -88,7 +138,7 @@ describe('closing the window', () => {
     expect(dead.isClosed()).toBe(true);
 
     const quit = setup();
-    quit.quitting.now = true;
+    quit.hasLeft.now = true;
     quit.win.close();
     expect(quit.isClosed()).toBe(true);
     expect([...unused.asked, ...quit.asked]).toEqual([]);
@@ -101,10 +151,10 @@ it('the quit waits for saves of a page that is gone', async () => {
   let end = () => {};
   t.boards.idle.mockReturnValue(new Promise((resolve) => (end = resolve)));
   const done = vi.fn();
-  void t.lastSave.run().then(done);
+  void t.lastSave.mayLeave().then(done);
   await t.settle();
   expect(done).not.toHaveBeenCalled();
   end();
   await t.settle();
-  expect(done).toHaveBeenCalledWith('saved');
+  expect(done).toHaveBeenCalledWith(true);
 });

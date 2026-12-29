@@ -32,11 +32,12 @@ import {
   type SourceUpdateRequest,
   type SourceView,
 } from '@tutor/contracts';
-import { Library, type Db } from '@tutor/storage';
+import type { Library} from '@tutor/storage';
+import { type Db } from '@tutor/storage';
 import type { ConfigStore } from '../config-store.js';
 import type { AppEventInput } from '../event-bus.js';
 import { errorSummary, type Logger } from '../logger.js';
-import { syncCourseRows } from './course-rows.js';
+import { openCourseLibrary, syncCourseRows } from './course-rows.js';
 import { GrantStore, MAX_GRANTS_PER_CALL, pathLabel, type GrantKind } from './grants.js';
 import {
   listMaterials,
@@ -401,10 +402,9 @@ export class CourseService {
     const db = this.#openDb();
     const config = this.#deps.config.getConfig();
     try {
-      const { libraryPath, courses } = config;
-      return { db, config, library: new Library({ libraryPath, courses }) };
+      return { db, config, library: openCourseLibrary(config) };
     } catch {
-      throw new LibraryUnavailableError('the course library is not configured');
+      throw new LibraryUnavailableError('the course library is not configured or not there');
     }
   }
 

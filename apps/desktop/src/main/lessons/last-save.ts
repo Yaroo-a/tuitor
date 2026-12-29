@@ -20,7 +20,9 @@ export interface ClosableWindow {
 
 export class LastSave {
   readonly #deps: LastSaveDeps;
+  /** The student has already been kept once for the changes that are not on disk now. */
   #held = false;
+  #asking: Promise<boolean> | null = null;
 
   constructor(deps: LastSaveDeps) {
     this.#deps = deps;
@@ -31,8 +33,24 @@ export class LastSave {
     return this.#deps.boards.pageUsed;
   }
 
-  /** Ends in a limited time and never rejects. */
-  async run(): Promise<FlushResult> {
+  /**
+   * Asks the page for its last save. `false`: changes are not on disk, and the app stays open once,
+   * so that the student sees what the page says about them. Asked again, it lets go: a full disk
+   * must not lock the app. The window and the quit asking at the same time get one answer. Ends in
+   * a limited time and never rejects.
+   */
+  mayLeave(): Promise<boolean> {
+    this.#asking ??= this.#ask().finally(() => (this.#asking = null));
+    return this.#asking;
+  }
+
+  async #ask(): Promise<boolean> {
+    if ((await this.#flush()) !== 'unsaved' || this.#held) return true;
+    this.#held = true;
+    return false;
+  }
+
+  async #flush(): Promise<FlushResult> {
     const { boards, flush, getPage, timeoutMs = BOARD_FLUSH_TIMEOUT_MS } = this.#deps;
     const page = this.needed ? getPage() : null;
     const result = page ? await flush.request(page) : 'saved';
@@ -44,14 +62,9 @@ export class LastSave {
     return result;
   }
 
-  /**
-   * Whether the app stays open because of unsaved changes: once, so that the student sees what the
-   * page says about them. Asked again, it closes: a full disk must not lock the app.
-   */
-  holds(result: FlushResult): boolean {
-    if (result !== 'unsaved' || this.#held) return false;
-    this.#held = true;
-    return true;
+  /** A board is on disk, so changes that fail after this are new ones and hold the app again. */
+  boardSaved(): void {
+    this.#held = false;
   }
 
   /** A new page, or the old one is gone. */
@@ -61,17 +74,17 @@ export class LastSave {
     this.#deps.boards.pageLoaded();
   }
 
-  /** `isQuitting`: the quit has made the last save itself. */
-  guardClose(win: ClosableWindow, isQuitting: () => boolean): void {
-    let state: 'open' | 'saving' | 'saved' = 'open';
+  /** `hasLeft`: the quit has asked the page itself and nothing calls it off any more. */
+  guardClose(win: ClosableWindow, hasLeft: () => boolean): void {
+    let state: 'open' | 'asking' | 'free' = 'open';
     win.on('close', (event) => {
-      if (state === 'saved' || isQuitting() || !this.needed) return;
+      if (state === 'free' || hasLeft() || !this.needed) return;
       event.preventDefault();
-      if (state === 'saving') return;
-      state = 'saving';
-      void this.run().then((result) => {
-        state = this.holds(result) ? 'open' : 'saved';
-        if (state === 'saved' && !win.isDestroyed()) win.close();
+      if (state === 'asking') return;
+      state = 'asking';
+      void this.mayLeave().then((may) => {
+        state = may ? 'free' : 'open';
+        if (may && !win.isDestroyed()) win.close();
       });
     });
   }

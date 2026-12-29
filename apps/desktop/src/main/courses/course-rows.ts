@@ -1,5 +1,6 @@
 // The `courses` rows mirror the config (SHELL-10, ADR 0017): the tables of sources and materials
 // refer to them, so a course needs its row as soon as it exists, with or without a library.
+import { statSync } from 'node:fs';
 import { courseSources, type AppConfig, type CourseConfig } from '@tutor/contracts';
 import { CourseRepository, Library, type Db } from '@tutor/storage';
 import { errorSummary, type Logger } from '../logger.js';
@@ -12,10 +13,24 @@ function rowConfig(course: CourseConfig): CourseConfig {
   return moodle ? { ...course, moodleCourseId: moodle.moodleCourseId } : course;
 }
 
+/**
+ * The library of the config. Throws when its folder is not there: a new one is never created in
+ * its place, because the disk with it may only be disconnected (ADR 0026).
+ */
+export function openCourseLibrary({
+  libraryPath,
+  courses,
+}: Pick<AppConfig, 'libraryPath' | 'courses'>): Library {
+  if (libraryPath !== undefined && !statSync(libraryPath).isDirectory()) {
+    throw new Error('the library is not a folder');
+  }
+  return new Library({ libraryPath, courses });
+}
+
 function libraryOf(config: AppConfig, logger: Logger): Library | null {
   if (config.libraryPath === undefined) return null;
   try {
-    return new Library({ libraryPath: config.libraryPath, courses: config.courses });
+    return openCourseLibrary(config);
   } catch (error) {
     logger.error(LOG, `library sync skipped: ${errorSummary(error)}`);
     return null;

@@ -83,7 +83,9 @@ export class BoardFiles {
     const nextPrevious = `${this.#previous}.tmp`;
     let aside: string | null = null;
     try {
-      const file = await this.#ops.open(next, 'w', 0o600);
+      // A leftover goes first: `w` would write through a link that lies in its place.
+      await this.#ops.rm(next, { force: true });
+      const file = await this.#ops.open(next, 'wx', 0o600);
       try {
         await file.writeFile(json, 'utf8');
         await file.sync();

@@ -4,14 +4,16 @@
 // - Follows zoom, pan, and container offset exactly like `AnswerFramesOverlay`.
 // - NOT Excalidraw elements: never moves/alters strokes, cannot be erased by the student's eraser,
 //   never enters undo/redo, and is NOT rasterized into `snapshotFrame` PNGs.
-// - Strictly `pointer-events: none` throughout so pen strokes pass straight through to Excalidraw.
+// - `pointer-events: none` so pen strokes pass straight through to Excalidraw; the one exception is
+//   the button that unfolds a verdict too long for its place (BOARD-29).
+// - Never covers a frame below: the panel folds to the room there is, see `verdictPanelMaxHeight`.
 // - Container uses `overflow: clip` (never `hidden`) so nothing introduces scroll offsets.
 // - All model-supplied text (`summary`, `comment.text`) is rendered as plain text via React
 //   (no `dangerouslySetInnerHTML`).
 // - Status uses a short neutral Ukrainian label, a distinct symbol, and border style — not color
 //   alone — and is announced via `role="status"`.
 import type { Verdict } from '@tutor/contracts';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { sceneRectToContainerRect, type ViewportTransform } from '../answer/geometry';
 import type { BoardController } from '../controller';
 import type { Rect } from '../layout';
@@ -20,6 +22,8 @@ import {
   VERDICT_PANEL_VISIBLE_COMMENTS,
   computeVerdictPanelRect,
   computeVerdictRegionLayout,
+  verdictPanelMaxHeight,
+  type VerdictPanelRect,
   type VerdictRegionLayout,
 } from './geometry';
 import { resolveVerdictLabels, type PartialVerdictLabels, type VerdictLabels } from './labels';
@@ -32,6 +36,10 @@ export interface VerdictFrameViewProps {
   readonly viewport: ViewportTransform;
   readonly offset: { readonly x: number; readonly y: number };
   readonly labels: VerdictLabels;
+  /** Room for the folded panel (CSS px), see `verdictPanelMaxHeight`. */
+  readonly maxHeight?: number | undefined;
+  /** Called with the rendered height of the panel whenever it may have changed. */
+  readonly onPanelResize?: ((frameId: string, height: number) => void) | undefined;
 }
 
 interface IndexedComment {
@@ -67,6 +75,128 @@ const VerdictStatusAnnouncement = memo(function VerdictStatusAnnouncement({
   );
 });
 
+interface VerdictPanelProps {
+  readonly frameId: string;
+  readonly verdict: Verdict;
+  readonly stale: boolean;
+  readonly comments: readonly IndexedComment[];
+  readonly rect: VerdictPanelRect;
+  readonly maxHeight: number;
+  readonly labels: VerdictLabels;
+  readonly onResize?: ((frameId: string, height: number) => void) | undefined;
+}
+
+/**
+ * Summary and comments. Folded, it takes at most `maxHeight`; what does not fit fades out and the
+ * header gets a button, the only part of the overlay that takes the pointer.
+ */
+function VerdictPanel({
+  frameId,
+  verdict,
+  stale,
+  comments,
+  rect,
+  maxHeight,
+  labels,
+  onResize,
+}: VerdictPanelProps) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const [openFor, setOpenFor] = useState<Verdict | null>(null);
+  const [cut, setCut] = useState(false);
+  // A new verdict starts folded again.
+  const open = openFor === verdict;
+  const hiddenCount = open ? 0 : Math.max(0, comments.length - VERDICT_PANEL_VISIBLE_COMMENTS);
+
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    const panel = panelRef.current;
+    if (!body || !panel) return;
+    setCut(body.scrollHeight > body.clientHeight + 1);
+    onResize?.(frameId, panel.offsetHeight);
+  }, [frameId, verdict, stale, open, cut, maxHeight, rect.width, labels, onResize]);
+
+  return (
+    <div
+      ref={panelRef}
+      className={`tutor-verdict-panel tutor-verdict-status--${verdict.status}`}
+      data-verdict-panel-for={frameId}
+      data-verdict-open={open ? 'true' : 'false'}
+      data-verdict-cut={cut ? 'true' : 'false'}
+      style={{
+        transform: `translate(${rect.x}px, ${rect.y}px)`,
+        width: `${rect.width}px`,
+        maxHeight: open ? 'none' : `${maxHeight}px`,
+      }}
+    >
+      <div className="tutor-verdict-header">
+        <span className="tutor-verdict-symbol" aria-hidden="true">
+          {labels.statusSymbol[verdict.status]}
+        </span>
+        <span className="tutor-verdict-status-label">{labels.status[verdict.status]}</span>
+        {stale && <span className="tutor-verdict-stale">{labels.staleNotice}</span>}
+        {(open || cut || hiddenCount > 0) && (
+          <button
+            type="button"
+            className="tutor-verdict-fold"
+            data-tutor-interactive="true"
+            aria-expanded={open}
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+            }}
+            onClick={(e) => {
+              setOpenFor(open ? null : verdict);
+              // Clicked, not pressed: give the keys back to the board.
+              if (e.detail > 0) e.currentTarget.blur();
+            }}
+          >
+            {open ? labels.collapse : labels.expand}
+          </button>
+        )}
+      </div>
+      <div ref={bodyRef} className="tutor-verdict-body">
+        <p className="tutor-verdict-summary">{verdict.summary}</p>
+        {comments.length > 0 && (
+          <ol className="tutor-verdict-comments" aria-label={labels.commentsAria}>
+            {comments.map((item, idx) => {
+              const isOverflow = !open && idx >= VERDICT_PANEL_VISIBLE_COMMENTS;
+              return (
+                <li
+                  key={`comment-${item.number}`}
+                  value={item.number}
+                  className={
+                    isOverflow
+                      ? 'tutor-verdict-comment tutor-verdict-sr-only'
+                      : 'tutor-verdict-comment'
+                  }
+                  data-comment-scope={item.hasRegion ? 'region' : 'frame'}
+                  data-comment-index={item.number}
+                  data-comment-overflow={isOverflow ? 'true' : undefined}
+                >
+                  <span
+                    className="tutor-verdict-comment-marker"
+                    aria-hidden={item.hasRegion ? true : undefined}
+                  >
+                    {item.hasRegion ? String(item.number) : labels.wholeFrameLabel}
+                  </span>
+                  <span className="tutor-verdict-comment-text">{item.text}</span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        {hiddenCount > 0 && (
+          <p className="tutor-verdict-more" aria-hidden="true">
+            {labels.moreComments(hiddenCount)}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Pure presentational view for one frame's verdict overlay. Exported for direct SSR rendering tests
  * without needing a mounted Excalidraw instance.
@@ -79,6 +209,8 @@ export function VerdictFrameView({
   viewport,
   offset,
   labels,
+  maxHeight = VERDICT_PANEL_MAX_HEIGHT_PX,
+  onPanelResize,
 }: VerdictFrameViewProps) {
   const localFrame = sceneRectToContainerRect(frameSceneRect, viewport);
   const frameRect: Rect = {
@@ -100,8 +232,6 @@ export function VerdictFrameView({
     (c): c is IndexedComment & { readonly layout: VerdictRegionLayout } => c.layout !== null,
   );
   const statusText = labels.status[verdict.status];
-  const statusSymbol = labels.statusSymbol[verdict.status];
-  const hiddenCommentsCount = Math.max(0, comments.length - VERDICT_PANEL_VISIBLE_COMMENTS);
 
   return (
     <div
@@ -145,58 +275,16 @@ export function VerdictFrameView({
         </div>
       ))}
 
-      <div
-        className={`tutor-verdict-panel tutor-verdict-status--${verdict.status}`}
-        data-verdict-panel-for={frameId}
-        style={{
-          transform: `translate(${panel.x}px, ${panel.y}px)`,
-          width: `${panel.width}px`,
-          maxHeight: `${VERDICT_PANEL_MAX_HEIGHT_PX}px`,
-        }}
-      >
-        <div className="tutor-verdict-header">
-          <span className="tutor-verdict-symbol" aria-hidden="true">
-            {statusSymbol}
-          </span>
-          <span className="tutor-verdict-status-label">{statusText}</span>
-          {stale && <span className="tutor-verdict-stale">{labels.staleNotice}</span>}
-        </div>
-        <p className="tutor-verdict-summary">{verdict.summary}</p>
-        {comments.length > 0 && (
-          <ol className="tutor-verdict-comments" aria-label={labels.commentsAria}>
-            {comments.map((item, idx) => {
-              const isOverflow = idx >= VERDICT_PANEL_VISIBLE_COMMENTS;
-              return (
-                <li
-                  key={`comment-${item.number}`}
-                  value={item.number}
-                  className={
-                    isOverflow
-                      ? 'tutor-verdict-comment tutor-verdict-sr-only'
-                      : 'tutor-verdict-comment'
-                  }
-                  data-comment-scope={item.hasRegion ? 'region' : 'frame'}
-                  data-comment-index={item.number}
-                  data-comment-overflow={isOverflow ? 'true' : undefined}
-                >
-                  <span
-                    className="tutor-verdict-comment-marker"
-                    aria-hidden={item.hasRegion ? true : undefined}
-                  >
-                    {item.hasRegion ? String(item.number) : labels.wholeFrameLabel}
-                  </span>
-                  <span className="tutor-verdict-comment-text">{item.text}</span>
-                </li>
-              );
-            })}
-          </ol>
-        )}
-        {hiddenCommentsCount > 0 && (
-          <p className="tutor-verdict-more" aria-hidden="true">
-            {labels.moreComments(hiddenCommentsCount)}
-          </p>
-        )}
-      </div>
+      <VerdictPanel
+        frameId={frameId}
+        verdict={verdict}
+        stale={stale}
+        comments={comments}
+        rect={panel}
+        maxHeight={maxHeight}
+        labels={labels}
+        onResize={onPanelResize}
+      />
     </div>
   );
 }
@@ -239,6 +327,7 @@ export function VerdictOverlay({
       verdict: Verdict;
       stale: boolean;
       frameSceneRect: Rect;
+      maxHeight: number;
     }[] = [];
     for (const [frameId, entry] of controller.verdictEntries()) {
       const frameSceneRect = frames[frameId];
@@ -248,50 +337,33 @@ export function VerdictOverlay({
         verdict: entry.verdict,
         stale: entry.stale,
         frameSceneRect,
+        maxHeight: verdictPanelMaxHeight(frames, frameId, viewport.zoom),
       });
     }
     return list;
-  }, [controller, tick]);
+  }, [controller, tick, viewport.zoom]);
 
-  const overlayRef = useRef<HTMLDivElement | null>(null);
-  const reportedRef = useRef(new Map<string, Verdict>());
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
 
-  useLayoutEffect(() => {
-    const root = overlayRef.current;
-    const reported = reportedRef.current;
-    const activeIds = new Set<string>();
-    const panels = new Map<string, HTMLElement>();
-    if (root) {
-      for (const el of root.querySelectorAll<HTMLElement>('[data-verdict-panel-for]')) {
-        const id = el.getAttribute('data-verdict-panel-for');
-        if (id !== null) panels.set(id, el);
-      }
-    }
-    for (const item of entries) {
-      activeIds.add(item.frameId);
-      if (reported.get(item.frameId) === item.verdict) continue;
-      const panel = panels.get(item.frameId);
-      if (!panel) continue;
-      reported.set(item.frameId, item.verdict);
-      const panelRect = computeVerdictPanelRect(
+  const onPanelResize = useCallback(
+    (frameId: string, height: number) => {
+      const item = entriesRef.current.find((e) => e.frameId === frameId);
+      if (!item) return;
+      const { width } = computeVerdictPanelRect(
         sceneRectToContainerRect(item.frameSceneRect, viewportRef.current),
       );
-      controller.verdictPanelRendered(item.frameId, {
-        width: panelRect.width,
-        height: panel.offsetHeight,
-      });
-    }
-    for (const id of [...reported.keys()]) {
-      if (!activeIds.has(id)) reported.delete(id);
-    }
-  }, [controller, entries]);
+      controller.verdictPanelRendered(frameId, { width, height });
+    },
+    [controller],
+  );
 
   if (entries.length === 0) return null;
 
   return (
-    <div ref={overlayRef} className="tutor-verdict-overlay">
+    <div className="tutor-verdict-overlay">
       {entries.map((item) => (
         <VerdictFrameView
           key={item.frameId}
@@ -302,6 +374,8 @@ export function VerdictOverlay({
           viewport={viewport}
           offset={offset}
           labels={labels}
+          maxHeight={item.maxHeight}
+          onPanelResize={onPanelResize}
         />
       ))}
     </div>

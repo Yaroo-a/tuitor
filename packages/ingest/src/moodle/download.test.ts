@@ -151,6 +151,13 @@ describe('downloadFile', () => {
     expect(await c.downloadFile(FILE, dir)).toMatchObject({ size: 11 });
   });
 
+  it('reads the error of a reply with an error status', async () => {
+    const { client } = await start((_, response) =>
+      json(response, { error: 'x', errorcode: 'invalidtoken' }, 403),
+    );
+    await expect(client().downloadFile(FILE, dir)).rejects.toMatchObject({ code: 'invalid_token' });
+  });
+
   it('finds an expired token behind an access error', async () => {
     const { client } = await start((_, response, count) =>
       json(response, failure(count === 1 ? 'accessexception' : 'invalidtoken')),
@@ -229,11 +236,21 @@ describe('safeFileName', () => {
     ['name. . ', 'name'],
     ['CON.pdf', '_CON.pdf'],
     ['nul', '_nul'],
+    ['CON .txt', '_CON .txt'],
+    ['CONIN$', '_CONIN$'],
+    ['conout$.log', '_conout$.log'],
+    ['Console.pdf', 'Console.pdf'],
     ['invoice\u202efdp.exe', 'invoice_fdp.exe'],
     ['a\u0000b\ud800', 'a_b_'],
     ['   ', 'file'],
   ])('%j becomes %j', (raw, expected) => {
     expect(safeFileName(raw)).toBe(expected);
+  });
+
+  it('stays fast on a long run of spaces', () => {
+    const began = performance.now();
+    safeFileName(`a${' .'.repeat(200_000)}b`);
+    expect(performance.now() - began).toBeLessThan(1000);
   });
 
   it('shortens a long name and keeps its extension', () => {

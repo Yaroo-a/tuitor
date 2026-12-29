@@ -7,7 +7,7 @@ import './board.css';
 import { CaptureUpdateAction, Excalidraw, MainMenu } from '@excalidraw/excalidraw';
 import type { AppState, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import type { PenColor, Verdict } from '@tutor/contracts';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AnswerFramesOverlay,
   type AnswerStatus,
@@ -28,7 +28,7 @@ import { installArrowDrag } from './arrow-drag';
 import { createPointerTracker } from './pointer-tracker';
 import { publishStrokeWidths, StrokeWidths } from './stroke-width';
 import { installToolWatch, type ToolWatch } from './tool-keys';
-import { VerdictOverlay, type PartialVerdictLabels } from './verdict';
+import { verdictFoldLabels, VerdictOverlay, type PartialVerdictLabels } from './verdict';
 import { installWheelForwarder } from './wheel-forward';
 
 export { INITIAL_BOARD_DATA, STUDENT_DEFAULT_STROKE_COLOR } from './initial-data';
@@ -103,12 +103,6 @@ export interface BoardProps {
    */
   renderTopLeft?: (() => ReactNode) | undefined;
   /**
-   * Whether Excalidraw's hamburger menu trigger is shown (default `true`). When `false`, the
-   * trigger and its empty container are hidden and unfocusable in desktop and mobile layouts;
-   * `<BoardMainMenu />` stays mounted so Excalidraw never falls back to external default items.
-   */
-  showMenu?: boolean | undefined;
-  /**
    * Where confidence radios and the «Перевір» button live (default `'frame'`). With `'host'`,
    * the answer frame omits them and frees the footer space; number, direction, and choice inputs
    * stay in the frame.
@@ -137,8 +131,8 @@ export interface BoardProps {
 /** Excalidraw UI that would reach the network or a web page is switched off here. */
 export const UI_OPTIONS = {
   canvasActions: {
-    changeViewBackgroundColor: true,
-    clearCanvas: true,
+    changeViewBackgroundColor: false,
+    clearCanvas: false,
     export: false,
     loadScene: false,
     saveAsImage: false,
@@ -171,17 +165,11 @@ function useSystemTheme(): BoardTheme {
 }
 
 /**
- * Main menu without links to excalidraw.com/GitHub/Discord, without help (its header links to
- * docs/blog/YouTube), library, export or collaboration: only canvas background and "clear"
- * (the guard puts the tutor layer back after a clear).
+ * The menu is empty and its button is hidden (`board.css`). It has to be mounted all the same:
+ * without a `<MainMenu>` Excalidraw shows its own, with links to excalidraw.com and GitHub.
  */
 export function BoardMainMenu() {
-  return (
-    <MainMenu>
-      <MainMenu.DefaultItems.ClearCanvas />
-      <MainMenu.DefaultItems.ChangeCanvasBackground />
-    </MainMenu>
-  );
+  return <MainMenu>{null}</MainMenu>;
 }
 
 export function Board({
@@ -191,7 +179,6 @@ export function Board({
   className,
   renderTopRightUI,
   renderTopLeft,
-  showMenu = true,
   checkControls = 'frame',
   textScale = 1,
   penColor = DEFAULT_PEN_COLOR,
@@ -218,6 +205,15 @@ export function Board({
   pendingRef.current = pending;
   const checkControlsRef = useRef<CheckControlsMode>(checkControls);
   checkControlsRef.current = checkControls;
+
+  const answerTitle = labels?.answerFrameAria;
+  const answerTitleRef = useRef(answerTitle);
+  answerTitleRef.current = answerTitle;
+  useEffect(() => controller.current?.setAnswerTitle(answerTitle), [answerTitle]);
+  const allVerdictLabels = useMemo(
+    () => ({ ...verdictFoldLabels(langCode), ...verdictLabels }),
+    [langCode, verdictLabels],
+  );
 
   const toolWatch = useRef<ToolWatch | null>(null);
   const [strokeWidths] = useState(() => new StrokeWidths());
@@ -312,6 +308,7 @@ export function Board({
           : undefined;
       };
       const c = new BoardController(excalidraw, {
+        answerTitle: answerTitleRef.current,
         getContainerSize: readContainerSize,
         getInsets: () => measureInsets(containerRef.current),
         isTextEntryFocused: () => {
@@ -465,7 +462,6 @@ export function Board({
       ref={containerRef}
       className={['tutor-board', className].filter(Boolean).join(' ')}
       data-theme={effectiveTheme}
-      data-show-menu={showMenu ? 'true' : 'false'}
       data-has-top-left={hasTopLeft ? 'true' : 'false'}
       data-check-controls={checkControls}
       data-panel={panel}
@@ -514,7 +510,7 @@ export function Board({
           controller={activeController}
           viewport={viewport}
           offset={offset}
-          labels={verdictLabels}
+          labels={allVerdictLabels}
         />
       )}
     </div>

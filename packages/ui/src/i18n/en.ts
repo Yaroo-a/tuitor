@@ -93,13 +93,10 @@ export const en: Messages = {
     notSent: 'Not sent:',
     retry: 'Try again',
     stop: 'Stop answering',
-    tool: 'tool',
-    toolNoDetails: 'No details.',
-    toolStatus: {
-      pending: 'waiting',
-      in_progress: 'running',
-      completed: 'done',
-      failed: 'failed',
+    activity: {
+      working: 'The tutor is working…',
+      board: 'Drawing on the board…',
+      materials: 'Searching the materials…',
     },
     footnotes: 'Footnotes',
     backToText: 'Back to the text',
@@ -111,6 +108,11 @@ export const en: Messages = {
     timeout: 'The agent didn’t respond in time.',
     killed: 'The agent session has ended.',
     error: 'Agent error.',
+    boardIncomplete:
+      'Not everything could be drawn on the board. If something is missing, tell the tutor.',
+    materialsUnread:
+      'The tutor could not read the course materials and may have answered without them.',
+    notSaved: 'Some results of the lesson could not be saved.',
     noTask: 'The tutor didn’t set a task.',
     loginNeeded: 'You need to sign in to the agent again.',
     processExited: 'The agent stopped running.',

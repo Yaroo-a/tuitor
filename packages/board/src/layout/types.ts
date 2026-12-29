@@ -49,6 +49,11 @@ export interface LayoutAnswerFrameInput {
   readonly items?: readonly LayoutElement[] | undefined;
   /** Optional intrinsic size used when `items` is empty or omitted. */
   readonly size?: Size | undefined;
+  /**
+   * Least distance from this answer frame to whatever comes next below it, for the verdict card
+   * (BOARD-29). Only widens the usual gap.
+   */
+  readonly spaceBelow?: number | undefined;
 }
 
 /** One ordered top-level tutor frame with its children and linked answer frames. */

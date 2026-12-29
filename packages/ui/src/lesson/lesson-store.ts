@@ -5,6 +5,7 @@
 import type { AnswerCheckPayload, BoardHandle } from '@tutor/board';
 import {
   DEFAULT_HOTKEYS,
+  type HotkeysConfig,
   ipcErrorCodeOf,
   type CourseConfig,
   type IpcErrorCode,
@@ -24,7 +25,7 @@ export interface LessonState {
   courses: readonly CourseConfig[];
   selectedCourseId: string | null;
   coursesLoaded: boolean;
-  checkHotkey: string;
+  hotkeys: HotkeysConfig;
   lessonId: string | null;
   sessionId: string | null;
   checkPending: boolean;
@@ -53,7 +54,7 @@ export class LessonStore {
     courses: [],
     selectedCourseId: null,
     coursesLoaded: false,
-    checkHotkey: DEFAULT_HOTKEYS.check,
+    hotkeys: DEFAULT_HOTKEYS,
     lessonId: null,
     sessionId: null,
     checkPending: false,
@@ -112,7 +113,7 @@ export class LessonStore {
         courses,
         selectedCourseId,
         coursesLoaded: true,
-        checkHotkey: config.hotkeys.check,
+        hotkeys: config.hotkeys,
       });
       if (courses.length === 0 && !this.#noCoursesNoticeShown) {
         this.#noCoursesNoticeShown = true;

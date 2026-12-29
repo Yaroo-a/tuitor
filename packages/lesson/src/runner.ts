@@ -58,9 +58,14 @@ import type {
   StageId,
   ToolResultReport,
 } from '@tutor/contracts';
-import { buildLessonFlow, nextTurnIndex } from './flow.js';
+import { buildLessonFlow, isOptionalStage, nextTurnIndex } from './flow.js';
 import type { LessonFlow, LessonTurn } from './flow.js';
-import { buildStagePrompt, buildSystemPrompt, MAX_THEORY_LINES } from './prompts.js';
+import {
+  buildStagePrompt,
+  buildSystemPrompt,
+  MAX_THEORY_LINE_CHARS,
+  MAX_THEORY_LINES,
+} from './prompts.js';
 import type { LessonPromptContext, TutorPromptTexts } from './prompts.js';
 
 export type LessonPhase =
@@ -76,7 +81,12 @@ export type LessonPhase =
   /** The last turn of the lesson is over. */
   | 'finished';
 
-export type StallReason = 'no_answer_frame' | 'task_not_registered' | 'task_frame_mismatch';
+export type StallReason =
+  | 'no_answer_frame'
+  | 'task_not_registered'
+  | 'task_frame_mismatch'
+  /** A turn without a task put no explanation on the board. */
+  | 'nothing_on_board';
 
 /** Main checks these tools before committing the change. */
 export type PreflightToolName =
@@ -86,6 +96,7 @@ export type PreflightToolName =
 export type ToolPreflightRejectionCode =
   | 'invalid_input'
   | 'theory_too_long'
+  | 'stage_required'
   | 'no_active_turn'
   | 'lesson_mismatch'
   | 'task_already_submitted'
@@ -193,7 +204,7 @@ export interface AnswerFrameRef {
 export interface LessonRunnerState {
   readonly phase: LessonPhase;
   readonly stageId: StageId | null;
-  /** "Step N of M" of the current stage; `null` when it has no steps. */
+  /** Turn N of M of the current stage; `null` when the stage is a single turn. */
   readonly step: LessonViewState['step'];
   /** Whether the current turn must end with a task. A turn that only explains is no failure. */
   readonly expectsTask: boolean;
@@ -459,6 +470,8 @@ export class LessonRunner {
   readonly #linesByFrame = new Map<BoardElementId, number>();
   /** Index of the current turn in the flow; -1 before the lesson starts. */
   #turnIndex = -1;
+  /** The current turn has put content on the board; a frame alone is only an empty box. */
+  #explained = false;
   /** The task solved right before the current turn; the tutor is told about it. */
   #solved: { readonly taskId: MicroTaskId; readonly attempts: number } | null = null;
   /** Private tasks for the current stage (keeps expectedAnswer, tolerance, hints, rubric private). */
@@ -499,7 +512,6 @@ export class LessonRunner {
       options.template,
       options.prompts.language,
       options.context.availableTools,
-      options.context.skippedStages,
     );
   }
 
@@ -645,7 +657,7 @@ export class LessonRunner {
       if (this.#lineCount(parsed.data) > MAX_THEORY_LINES) {
         return preflightReject(
           'theory_too_long',
-          `Use at most ${MAX_THEORY_LINES} short lines per frame. Split the explanation across new frames with board_add_frame.`,
+          `Use at most ${MAX_THEORY_LINES} lines of up to ${MAX_THEORY_LINE_CHARS} characters per frame. Split the explanation across new frames with board_add_frame.`,
         );
       }
       return PREFLIGHT_ACCEPTED;
@@ -673,6 +685,9 @@ export class LessonRunner {
           'invalid_input',
           'Give a reason for each stage between the current and the next applicable stage.',
         );
+      }
+      if (skipped.some((entry) => !isOptionalStage(this.#findStage(entry.stageId)))) {
+        return preflightReject('stage_required', 'A stage with theory or the summary stays.');
       }
       return PREFLIGHT_ACCEPTED;
     }
@@ -748,8 +763,12 @@ export class LessonRunner {
   }
 
   #lineCount({ frameId, element }: McpToolInput<'board_add_text'>): number {
-    const lines = element.text.split(/\r\n|[\r\n\u0085\u2028\u2029]/u);
-    return (this.#linesByFrame.get(frameId) ?? 0) + lines.length;
+    let lines = this.#linesByFrame.get(frameId) ?? 0;
+    if (element.latex) return lines;
+    for (const line of element.text.split(/[\r\n\u0085\u2028\u2029]/u)) {
+      lines += Math.ceil(line.trim().length / MAX_THEORY_LINE_CHARS);
+    }
+    return lines;
   }
 
   /**
@@ -788,6 +807,14 @@ export class LessonRunner {
     }
 
     const report = parsed.data;
+    if (
+      this.#state.phase === 'agent_turn' &&
+      report.toolName.startsWith('board_add_') &&
+      report.toolName !== ADD_FRAME &&
+      report.toolName !== ADD_ANSWER_FRAME
+    ) {
+      this.#explained = true;
+    }
     if (report.toolName === 'board_add_text') {
       if (this.#state.phase === 'agent_turn') {
         this.#linesByFrame.set(report.input.frameId, this.#lineCount(report.input));
@@ -952,6 +979,7 @@ export class LessonRunner {
     const turn = this.#flow.turns[index] as LessonTurn;
     const stage = this.#findStage(turn.stageId);
     this.#turnIndex = index;
+    this.#explained = false;
     this.#stageTasks.clear();
     this.#answerFrameElement = null;
     this.#activeCheck = null;
@@ -1010,7 +1038,11 @@ export class LessonRunner {
       // `max_tokens`: the explanation is on the board, sending it again would end the same way.
       const over = result.stopReason === 'end_turn' || result.stopReason === 'max_tokens';
       const last = nextTurnIndex(this.#flow, index) === null;
-      this.#patch({ phase: !over ? 'failed' : last ? 'finished' : 'read_step' });
+      if (!over) this.#patch({ phase: 'failed' });
+      else if (!this.#explained) {
+        // Words in the chat do not count: the theory belongs on the board.
+        this.#patch({ phase: 'stalled', stallReason: 'nothing_on_board' });
+      } else this.#patch({ phase: last ? 'finished' : 'read_step' });
       return this.#state;
     }
     if (result.stopReason === 'end_turn') {

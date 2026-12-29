@@ -22,12 +22,13 @@ import type {
   LessonTemplateStage,
   McpToolName,
   MicroTaskId,
-  SkippedStage,
 } from '@tutor/contracts';
 import { buildStageTurns, DEFAULT_TUTOR_TOOLS } from './flow.js';
 import type { LessonTurn } from './flow.js';
 
+/** Text of one frame (QUESTIONS п.44); a longer line counts as several. */
 export const MAX_THEORY_LINES = 3;
+export const MAX_THEORY_LINE_CHARS = 80;
 
 export interface TutorPromptTexts {
   /** Tutor language of the lesson: of every prompt built from these texts and of code verdicts. */
@@ -44,8 +45,6 @@ export interface LessonPromptContext {
   readonly extraContext?: readonly string[];
   /** Names of the tools the model really has. Prompts and turns mention no others. */
   readonly availableTools?: readonly string[];
-  /** Stages already ruled out for the topic when preparing this lesson. */
-  readonly skippedStages?: readonly SkippedStage[];
 }
 
 /** One turn inside a stage, for `buildStagePrompt`. */
@@ -184,6 +183,7 @@ export function buildSystemPrompt(
       .join(', '),
     stageList: template.stages.map((s) => `${s.id} («${s.title}»)`).join(' → '),
     maxTheoryLines: String(MAX_THEORY_LINES),
+    maxTheoryLineChars: String(MAX_THEORY_LINE_CHARS),
     maxRelativeTolerancePercent: String(MAX_MODEL_RELATIVE_TOLERANCE * 100),
     maxZeroTolerance: String(MAX_MODEL_ZERO_TOLERANCE),
     ...LANGUAGE_VALUES[texts.language],
@@ -210,8 +210,10 @@ export function buildStagePrompt(
   });
   const flags = [
     task ? 'task' : 'no_task',
-    ...(step ? ['step'] : []),
-    ...(step && step.total > 1 && step.current === step.total ? ['last_step'] : []),
+    ...(step ? [stage.repeatable ? 'step' : 'part'] : []),
+    ...(stage.repeatable && step && step.total > 1 && step.current === step.total
+      ? ['last_step']
+      : []),
     ...(solved ? ['solved'] : []),
     ...(context?.retry ? ['retry'] : []),
   ];

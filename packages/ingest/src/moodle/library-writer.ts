@@ -210,6 +210,15 @@ export class LibraryWriter {
           sha256,
           metadata: { type: 'link' },
         });
+      } else if (item.type === 'moodle_assignment') {
+        this.#materials.replaceDocument({
+          courseId,
+          kind: sameContent ? known.kind : item.kind,
+          relPath: path,
+          title: item.title,
+          text: `${item.title}\n${item.text}`,
+          sha256,
+        });
       }
       this.#sources.link({ courseId, sourceId, externalKey: item.key, relPath: path });
       this.#sync.put({

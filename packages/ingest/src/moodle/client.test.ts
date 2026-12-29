@@ -166,6 +166,8 @@ describe('read-only', () => {
       'core_webservice_get_site_info',
       'core_enrol_get_users_courses',
       'core_course_get_contents',
+      'mod_assign_get_assignments',
+      'mod_quiz_get_quizzes_by_courses',
     ]);
   });
 

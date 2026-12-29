@@ -88,6 +88,25 @@ export interface MoodleSection {
   readonly modules: readonly MoodleModule[];
 }
 
+export interface MoodleAssignment {
+  /** `MoodleModule.id`. */
+  readonly moduleId: number;
+  readonly name: string;
+  /** `null` without a date. The cut-off date is not one. */
+  readonly dueAt: number | null;
+  /** Untrusted HTML; `null` while the task is closed for the student. */
+  readonly taskHtml: string | null;
+  /** Attachments and the pictures inside the text. */
+  readonly files: readonly MoodleFile[];
+}
+
+export interface MoodleQuiz {
+  /** `MoodleModule.id`. */
+  readonly moduleId: number;
+  readonly name: string;
+  readonly closesAt: number | null;
+}
+
 const ENTITIES: Record<string, string> = {
   amp: '&',
   lt: '<',
@@ -116,8 +135,8 @@ type Content = NonNullable<
   Reply<'core_course_get_contents'>[number]['modules'][number]['contents']
 >[number];
 
-function toFile(content: Content): MoodleFile | undefined {
-  const url = content.type === 'file' ? URL.parse(content.fileurl ?? '') : null;
+function toFile(content: Omit<Content, 'type'>): MoodleFile | undefined {
+  const url = URL.parse(content.fileurl ?? '');
   if (!url) return undefined;
   url.searchParams.delete('token');
   const { filesize } = content;
@@ -145,6 +164,11 @@ function toLink(content: Content, moduleName: string): MoodleLink | undefined {
     name: plainText(content.filename ?? '') || moduleName,
     timeModified: unixTime(content.timemodified),
   };
+}
+
+function checkedCourseId(courseId: string): string {
+  if (!/^[1-9]\d{0,14}$/.test(courseId)) throw new MoodleError('invalid_options');
+  return courseId;
 }
 
 const isDefined = <T>(value: T | undefined): value is T => value !== undefined;
@@ -200,10 +224,9 @@ export class MoodleClient {
 
   /** Sections and modules of a course with their files and links, in the order of the course. */
   async getCourseContents(courseId: string, options: CallOptions = {}): Promise<MoodleSection[]> {
-    if (!/^[1-9]\d{0,14}$/.test(courseId)) throw new MoodleError('invalid_options');
     const sections = await this.#call(
       'core_course_get_contents',
-      { courseid: courseId },
+      { courseid: checkedCourseId(courseId) },
       options.signal,
     );
     return sections.map((section) => ({
@@ -220,10 +243,56 @@ export class MoodleClient {
           name,
           descriptionHtml: module.description ?? '',
           available: module.uservisible ?? true,
-          files: contents.map(toFile).filter(isDefined),
+          files: contents
+            .filter(({ type }) => type === 'file')
+            .map(toFile)
+            .filter(isDefined),
           links: contents.map((content) => toLink(content, name)).filter(isDefined),
         };
       }),
+    }));
+  }
+
+  /** `null` when Moodle does not answer for this course. Those the student cannot see are left out. */
+  async getAssignments(
+    courseId: string,
+    options: CallOptions = {},
+  ): Promise<MoodleAssignment[] | null> {
+    const { courses } = await this.#call(
+      'mod_assign_get_assignments',
+      { 'courseids[0]': checkedCourseId(courseId) },
+      options.signal,
+    );
+    const course = courses.find(({ id }) => String(id) === courseId);
+    if (!course) return null;
+    return course.assignments.map((assignment) => ({
+      moduleId: assignment.cmid,
+      name: plainText(assignment.name),
+      dueAt: unixTime(assignment.duedate),
+      taskHtml: assignment.intro ?? null,
+      files: [
+        ...(assignment.introattachments ?? []).map(toFile),
+        // A name of its own: a picture may be called the same as an attachment.
+        ...(assignment.introfiles ?? []).map((file) => {
+          const picture = toFile(file);
+          return picture && { ...picture, key: `text:${picture.key}` };
+        }),
+      ].filter(isDefined),
+    }));
+  }
+
+  /** `null` when Moodle does not answer for this course. */
+  async getQuizzes(courseId: string, options: CallOptions = {}): Promise<MoodleQuiz[] | null> {
+    const { quizzes, warnings } = await this.#call(
+      'mod_quiz_get_quizzes_by_courses',
+      { 'courseids[0]': checkedCourseId(courseId) },
+      options.signal,
+    );
+    if (warnings?.some(({ item }) => item === 'course')) return null;
+    return quizzes.map((quiz) => ({
+      moduleId: quiz.coursemodule,
+      name: plainText(quiz.name),
+      closesAt: unixTime(quiz.timeclose),
     }));
   }
 

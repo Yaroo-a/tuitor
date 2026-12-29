@@ -2,6 +2,7 @@
 // request at a time, no model calls. Nothing is ever deleted locally because Moodle dropped it.
 import type { CourseSource, SourceErrorCode, SyncReport } from '@tutor/contracts';
 import {
+  DeadlineRepository,
   LibraryPathError,
   MaterialFileRepository,
   MaterialSourceRepository,
@@ -11,10 +12,19 @@ import {
 } from '@tutor/storage';
 import { CourseIndexer, type IndexDocumentOptions } from '../documents/indexer.js';
 import { MAX_SLICE_ITEMS, Pacer } from '../pacer.js';
-import { MoodleClient } from './client.js';
+import { MoodleClient, type MoodleSection } from './client.js';
+import { courseDeadlines, type DeadlineModule, type ModuleDate } from './deadlines.js';
 import { MoodleError, throwIfAborted } from './errors.js';
+import { safeFileName } from './file-name.js';
 import { LibraryWriter, type Staged } from './library-writer.js';
-import { courseItems, moduleOfKey, type FileItem, type SyncItem } from './sync-items.js';
+import { cleanName } from './secrets.js';
+import {
+  courseItems,
+  moduleOfKey,
+  withAssignments,
+  type FileItem,
+  type SyncItem,
+} from './sync-items.js';
 import type { FetchLike, MoodleLimits } from './transport.js';
 
 /** The part of `SourceSyncContext<'moodle'>` (apps/desktop) this source uses. */
@@ -175,7 +185,28 @@ class CourseSync {
     const { signal, progress } = this.#context;
     const sections = await this.#contents();
     throwIfAborted(signal);
-    const course = await courseItems(sections, this.#context.moodleUrl!, () => this.#pause());
+    const assignments = await this.#dated(sections, 'assign', (id) =>
+      this.#client.getAssignments(id, { signal }),
+    );
+    const quizzes = await this.#dated(sections, 'quiz', (id) =>
+      this.#client.getQuizzes(id, { signal }),
+    );
+    // Before the files: a slow or failing download does not keep the dates from coming.
+    this.#saveDeadlines(
+      sections,
+      'assign',
+      assignments?.map((a) => ({ ...a, at: a.dueAt })),
+    );
+    this.#saveDeadlines(
+      sections,
+      'quiz',
+      quizzes?.map((q) => ({ ...q, at: q.closesAt })),
+    );
+    const course = await courseItems(
+      withAssignments(sections, assignments ?? []),
+      this.#context.moodleUrl!,
+      () => this.#pause(),
+    );
     for (const name of course.unsupported) {
       this.#changes.skipped.push({ name, reason: 'unsupported_format' });
     }
@@ -216,6 +247,48 @@ class CourseSync {
     }
   }
 
+  /**
+   * Asks only when the course has such modules. `undefined`: Moodle did not say, so what is on
+   * record stays, and the report names the modules.
+   */
+  async #dated<T>(
+    sections: readonly MoodleSection[],
+    type: DeadlineModule,
+    ask: (courseId: string) => Promise<T[] | null>,
+  ): Promise<T[] | undefined> {
+    const modules = sections.flatMap((s) => s.modules).filter((module) => module.type === type);
+    if (modules.length === 0) return [];
+    try {
+      const reply = await ask(this.#context.source.moodleCourseId);
+      throwIfAborted(this.#context.signal);
+      if (reply) return reply;
+    } catch (error) {
+      throwIfAborted(this.#context.signal);
+      if (!itemFailure(error)) throw error;
+    }
+    for (const { id, name } of modules) {
+      this.#changes.skipped.push({
+        name: safeFileName(cleanName(name, `${type} ${id}`)),
+        reason: 'download_failed',
+      });
+    }
+    return undefined;
+  }
+
+  #saveDeadlines(
+    sections: readonly MoodleSection[],
+    type: DeadlineModule,
+    dates: readonly ModuleDate[] | undefined,
+  ): void {
+    if (!dates) return;
+    const { courseId, source, db } = this.#context;
+    new DeadlineRepository(db).replaceMoodle(
+      courseId,
+      `${source.id}/${type}/`,
+      courseDeadlines(sections, type, dates),
+    );
+  }
+
   /** New, changed, failed before or lost from the disk. */
   async #pending(items: readonly SyncItem[]): Promise<SyncItem[]> {
     const { courseId, library } = this.#context;
@@ -240,7 +313,7 @@ class CourseSync {
         this.#fail(item, failure.reason, failure.code);
         continue;
       }
-      if (item.type === 'moodle_link') links.push(item);
+      if (item.type !== 'moodle_file') links.push(item);
       else if (state?.status === 'error') failedBefore.push(item);
       else files.push(item);
     }
@@ -262,7 +335,11 @@ class CourseSync {
       const staged =
         item.type === 'moodle_file'
           ? await this.#download(item)
-          : await this.#writer.stageText(`[InternetShortcut]\r\nURL=${item.url}\r\n`);
+          : await this.#writer.stageText(
+              item.type === 'moodle_link'
+                ? `[InternetShortcut]\r\nURL=${item.url}\r\n`
+                : `# ${item.title}\n\n${item.text}\n`,
+            );
       const { path, outcome } = await this.#writer.save(item, staged);
       if (outcome === 'duplicate') {
         this.#duplicates.push({ path, name: nameOf(item) });
@@ -307,7 +384,7 @@ class CourseSync {
     const pathOf = sources.paths(courseId, source.id);
     const stillListed = new Set([...pathOf].filter(([key]) => listed.has(key)).map(([, p]) => p));
     const unlisted = new Set<string>();
-    for (const type of ['moodle_file', 'moodle_link'] as const) {
+    for (const type of ['moodle_file', 'moodle_link', 'moodle_assignment'] as const) {
       for (const key of this.#states.keys(courseId, source.id, type)) {
         if (listed.has(key) || closedModules.has(moduleOfKey(key))) continue;
         await this.#pause();

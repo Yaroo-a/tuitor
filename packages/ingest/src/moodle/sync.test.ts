@@ -18,6 +18,7 @@ import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { capSyncReport, CourseConfig, courseSources, SyncReport } from '@tutor/contracts';
 import {
+  DeadlineRepository,
   Library,
   LocalIndexRepository,
   MaterialFileRepository,
@@ -111,6 +112,8 @@ interface RemoteFile {
   mime?: string;
   /** Plain address, for names that cannot be part of one. */
   path?: string;
+  /** Listed with the assignment, not with the course. `text`: a picture in its text. */
+  inTask?: 'attachment' | 'text';
   /** Instead of sending the body. */
   respond?: (response: ServerResponse) => void;
 }
@@ -121,6 +124,12 @@ interface RemoteModule {
   link?: string;
   html?: string;
   open?: boolean;
+  /** Unix seconds: when an assignment is due or a quiz closes. */
+  due?: number;
+  /** Text of an assignment when it is not `html`; `null`: closed for now. */
+  task?: string | null;
+  /** `false`: in the course, but not in the list of assignments. */
+  listed?: boolean;
 }
 
 /** The made-up course that the local server shows. Tests change it between syncs. */
@@ -132,11 +141,47 @@ const remote = {
   summary: '',
   /** Instead of the course contents. */
   contents: undefined as ((response: ServerResponse) => void) | undefined,
+  /** Instead of the assignments, or the quizzes. */
+  assignments: undefined as ((response: ServerResponse) => void) | undefined,
+  quizzes: undefined as ((response: ServerResponse) => void) | undefined,
 };
 
 const address = (file: RemoteFile): string =>
   `/webservice/pluginfile.php/${file.module}/content/${file.revision ?? 1}` +
   (file.path ?? `${encodeURI(file.folder ?? '/')}${encodeURIComponent(file.name)}`);
+
+const fileOf = (file: RemoteFile) => ({
+  filename: file.name,
+  filepath: file.folder ?? '/',
+  filesize: file.size ?? Buffer.byteLength(file.body),
+  fileurl: `${BASE}${address(file)}?forcedownload=1`,
+  timemodified: file.time ?? 1_790_000_000,
+  mimetype: file.mime ?? 'application/pdf',
+});
+
+function assignments(): object {
+  const listed = remote.modules.filter((m) => m.type === 'assign' && m.listed !== false);
+  const files = (id: number, place: RemoteFile['inTask']) =>
+    remote.files.filter((file) => file.module === id && file.inTask === place).map(fileOf);
+  const list = listed.map((module) => ({
+    cmid: module.id,
+    name: module.name,
+    duedate: module.due ?? 0,
+    cutoffdate: 1_795_000_000,
+    ...(module.task === null ? {} : { intro: module.task ?? module.html ?? '' }),
+    introattachments: files(module.id, 'attachment'),
+    introfiles: files(module.id, 'text'),
+  }));
+  return { courses: [{ id: 7, assignments: list }], warnings: [] };
+}
+
+function quizzes(): object {
+  const list = remote.modules.filter((m) => m.type === 'quiz');
+  return {
+    quizzes: list.map((m) => ({ coursemodule: m.id, name: m.name, timeclose: m.due ?? 0 })),
+    warnings: [],
+  };
+}
 
 function contents(): object[] {
   const modules = remote.modules.map((module) => ({
@@ -147,16 +192,8 @@ function contents(): object[] {
     uservisible: module.open ?? true,
     contents: [
       ...remote.files
-        .filter((file) => file.module === module.id)
-        .map((file) => ({
-          type: 'file',
-          filename: file.name,
-          filepath: file.folder ?? '/',
-          filesize: file.size ?? Buffer.byteLength(file.body),
-          fileurl: `${BASE}${address(file)}?forcedownload=1`,
-          timemodified: file.time ?? 1_790_000_000,
-          mimetype: file.mime ?? 'application/pdf',
-        })),
+        .filter((file) => file.module === module.id && !file.inTask)
+        .map((file) => ({ type: 'file', ...fileOf(file) })),
       ...(module.link === undefined
         ? []
         : [{ type: 'url', filename: module.name, fileurl: module.link, timemodified: 5 }]),
@@ -185,7 +222,8 @@ const courses = [
 beforeEach(async () => {
   Object.assign(disk, { left: Infinity, rename: '', renamed: () => {} });
   token = TOKEN;
-  Object.assign(remote, { modules: [], files: [], site: SITE, summary: '', contents: undefined });
+  Object.assign(remote, { modules: [], files: [], site: SITE, summary: '' });
+  Object.assign(remote, { contents: undefined, assignments: undefined, quizzes: undefined });
   tmp = mkdtempSync(join(tmpdir(), 'tutor-moodle-sync-'));
   root = join(tmp, 'library');
   library = new Library({ libraryPath: root, courses });
@@ -195,6 +233,12 @@ beforeEach(async () => {
     if (request.path === REST) {
       if (request.body.get('wsfunction') === 'core_webservice_get_site_info') {
         return json(response, remote.site);
+      }
+      if (request.body.get('wsfunction') === 'mod_assign_get_assignments') {
+        return remote.assignments ? remote.assignments(response) : json(response, assignments());
+      }
+      if (request.body.get('wsfunction') === 'mod_quiz_get_quizzes_by_courses') {
+        return remote.quizzes ? remote.quizzes(response) : json(response, quizzes());
       }
       return remote.contents ? remote.contents(response) : json(response, contents());
     }
@@ -771,6 +815,8 @@ describe('links inside texts', () => {
     const changes = await run();
     expect(changes.skipped).toEqual([]);
     expect(changes.added.map((entry) => entry.path).sort()).toEqual([
+      'assignments/Task 2/Task 2.md',
+      'assignments/Task/Task.md',
       'slides/Module.url',
       'slides/Task 2/B.url',
       'slides/Week 1/Week 1 (a.test).url',
@@ -1438,5 +1484,209 @@ describe('the token', () => {
       expect(spy).not.toHaveBeenCalled();
       spy.mockRestore();
     }
+  });
+});
+
+describe('deadlines', () => {
+  const list = () =>
+    new DeadlineRepository(db).list('trade').map((d) => [d.title, d.kind, d.due_at.slice(0, 16)]);
+  const at = (iso: string) => Date.parse(iso) / 1000;
+  const essay = { id: 21, name: 'Essay', type: 'assign' };
+
+  it('come from the date fields only: none without one, nothing out of a text', async () => {
+    remote.modules = [
+      { ...essay, due: at('2027-02-10T21:59:00Z') },
+      { id: 22, name: 'Report, due 1 March 2027', type: 'assign', task: 'Submit by 2027-03-01' },
+      { id: 23, name: 'Test 1', type: 'quiz', due: at('2027-02-03T10:00:00Z') },
+      { id: 24, name: 'Practice', type: 'quiz' },
+      { id: 25, name: 'Midterm 5 March', type: 'label', html: 'Exam: 05.03.2027' },
+    ];
+    await run();
+    expect(list()).toEqual([
+      ['Test 1', 'quiz', '2027-02-03T10:00'],
+      ['Essay', 'assignment', '2027-02-10T21:59'],
+    ]);
+    const [first] = new DeadlineRepository(db).list('trade');
+    expect(first).toMatchObject({ source: 'moodle', external_id: 'src1/quiz/23' });
+    const asked = moodle.seen.map((r) => r.body.get('courseids[0]')).filter(Boolean);
+    expect(asked).toEqual(['7', '7']);
+  });
+
+  it('a moved one is updated in place, a dropped or hidden one goes', async () => {
+    const task: RemoteModule = { ...essay, due: at('2027-02-10T10:00:00Z') };
+    const quiz: RemoteModule = { id: 23, name: 'Test', type: 'quiz', due: at('2027-02-03T10:00Z') };
+    remote.modules = [task, quiz];
+    await run();
+    const before = new DeadlineRepository(db).list('trade');
+    db.prepare(
+      `INSERT INTO deadlines (id, course_id, title, kind, source, due_at)
+       VALUES ('m1', 'trade', 'Final', 'final', 'manual', '2027-06-01T23:59:59.000Z')`,
+    ).run();
+    task.due = at('2027-02-17T10:00:00Z');
+    await run();
+    const after = new DeadlineRepository(db).list('trade');
+    expect(after.map((d) => d.id)).toEqual([...before.map((d) => d.id), 'm1']);
+    expect(list()[1]).toEqual(['Essay', 'assignment', '2027-02-17T10:00']);
+
+    task.open = false;
+    await run();
+    expect(list().map(([title]) => title)).toEqual(['Test', 'Final']);
+    task.open = true;
+    await run();
+    expect(new DeadlineRepository(db).list('trade')).toMatchObject([{}, { id: before[1]!.id }, {}]);
+    // The date is taken away; then the module, and with it the last quiz.
+    task.due = 0;
+    remote.modules = [task];
+    await run();
+    expect(list().map(([title]) => title)).toEqual(['Final']);
+  });
+
+  it.each(['UTC', 'Europe/Kyiv', 'America/New_York', 'Pacific/Auckland'])(
+    'are the same moment in %s, also around a change of the clocks',
+    async (zone) => {
+      vi.stubEnv('TZ', zone);
+      try {
+        expect(new Date(0).getTimezoneOffset() === 0).toBe(zone === 'UTC');
+        // 23:59 in Kyiv the day before and the day after the clocks change, and twice 03:30.
+        const moments = [
+          '2027-03-27T21:59:00.000Z',
+          '2027-03-28T20:59:00.000Z',
+          '2027-10-31T00:30:00.000Z',
+          '2027-10-31T01:30:00.000Z',
+        ];
+        remote.modules = moments.map((moment, i) => ({
+          ...{ id: 30 + i, name: `T${i}`, type: 'assign', due: at(moment) },
+        }));
+        await run();
+        const due = new DeadlineRepository(db).list('trade').map((d) => d.due_at);
+        expect(due).toEqual(moments);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it('stay when Moodle does not say; the files still come and the report names the task', async () => {
+    remote.modules = [
+      { ...essay, task: 'Write.', due: at('2027-02-10T10:00:00Z') },
+      { id: 23, name: 'Test', type: 'quiz', due: at('2027-02-03T10:00:00Z') },
+    ];
+    remote.files = [{ module: 21, name: 'data.pdf', body: 'data', inTask: 'attachment' }];
+    await run();
+    const before = list();
+    const nothing = (body: object) => (response: ServerResponse) => json(response, body);
+    const course = [{ item: 'course', itemid: 7, warningcode: '1', message: 'no' }];
+    for (const [assignmentsReply, quizzesReply] of [
+      [nothing(failure('accessexception')), nothing(failure('accessexception'))],
+      [nothing({ courses: [], warnings: course }), nothing({ quizzes: [], warnings: course })],
+      [nothing({ strange: 1 }), nothing([])],
+    ]) {
+      Object.assign(remote, { assignments: assignmentsReply, quizzes: quizzesReply });
+      remote.files.push({ module: 26, name: `${remote.files.length}.pdf`, body: 'x' });
+      remote.modules = [...remote.modules.slice(0, 2), { id: 26, name: 'New', type: 'folder' }];
+      const report = await run();
+      expect(report.skipped.filter((s) => s.reason === 'download_failed')).toEqual([
+        { name: 'Essay', reason: 'download_failed' },
+        { name: 'Test', reason: 'download_failed' },
+      ]);
+      expect(report.removed).toEqual([]);
+      expect(list()).toEqual(before);
+    }
+    remote.assignments = nothing(failure('invalidtoken'));
+    expect(await failureOf()).toMatchObject({ code: 'needs_login' });
+    expect(list()).toEqual(before);
+  });
+
+  it('have clean names of a length that the app shows', async () => {
+    remote.modules = [
+      { id: 31, name: `Zoom pwd=${TOKEN}`, type: 'quiz', due: at('2027-02-01T10:00:00Z') },
+      { id: 32, name: 'ї'.repeat(400), type: 'quiz', due: at('2027-02-02T10:00:00Z') },
+      { id: 33, name: ' ', type: 'quiz', due: at('2027-02-03T10:00:00Z') },
+    ];
+    await run();
+    expect(list().map(([title]) => title)).toEqual(['quiz 31', 'ї'.repeat(200), 'quiz 33']);
+  });
+});
+
+describe('assignments', () => {
+  const path = 'assignments/Essay/Essay.md';
+  const search = (word: string) =>
+    new MaterialSearch(db, { isArchived: () => false })
+      .search('trade', word)
+      .results.map((hit) => hit.path);
+
+  it('keep the task as a note that search finds, with its files next to it', async () => {
+    remote.modules = [
+      {
+        id: 21,
+        name: 'Essay',
+        type: 'assign',
+        task: '<p>Explain <b>dumping</b>.</p><p>2 pages</p>',
+      },
+    ];
+    remote.files = [
+      { module: 21, name: 'data.pdf', body: 'data', inTask: 'attachment' },
+      { module: 21, name: 'data.pdf', body: 'curve', inTask: 'text', revision: 2 },
+    ];
+    const { added } = await run();
+    expect(added).toEqual([
+      { path, kind: 'assignment' },
+      { path: 'assignments/Essay/data.pdf', kind: 'assignment' },
+      {
+        path: expect.stringMatching(/^assignments\/Essay\/data~\w+\.pdf$/) as string,
+        kind: 'assignment',
+      },
+    ]);
+    expect(local(path)).toBe('# Essay\n\nExplain dumping.\n\n2 pages\n');
+    expect(search('dumping')).toEqual([path]);
+    expect(await run()).toEqual({ added: [], updated: [], removed: [], skipped: [] });
+
+    remote.modules[0]!.task = '<p>Explain subsidies.</p>';
+    expect((await run()).updated).toEqual([{ path, kind: 'assignment' }]);
+    expect([search('dumping'), search('subsidies')]).toEqual([[], [path]]);
+  });
+
+  it('closed for now, or not listed, are not gone', async () => {
+    const task: RemoteModule = {
+      id: 21,
+      name: 'Essay',
+      type: 'assign',
+      task: 'Write https://a.test/',
+    };
+    remote.modules = [task];
+    remote.files = [{ module: 21, name: 'data.pdf', body: 'data', inTask: 'attachment' }];
+    await run();
+    const files = tree();
+    expect(files).toHaveLength(3);
+    remote.files = [];
+    task.task = null;
+    expect((await run()).removed).toEqual([]);
+    task.task = 'x';
+    task.listed = false;
+    expect((await run()).removed).toEqual([]);
+    remote.modules = [];
+    expect((await run()).removed).toHaveLength(3);
+    expect(tree()).toEqual(files);
+  });
+
+  it('have no secrets in the file, the database or the report', async () => {
+    // Not the token: the client masks that one itself.
+    const secret = 'Zq7f31ab90cd';
+    remote.modules = [
+      {
+        ...{ id: 21, name: 'Essay', type: 'assign' },
+        task:
+          `<p>Join <a href="https://zoom.test/j/1?pwd=${secret}">here</a>, ` +
+          `https://zoom.test/j/2?pwd=${secret}&amp;a=1.</p><p>Password:</p><p>${secret}</p>` +
+          `<p>Read chapter 2.</p><p>token=${secret}</p>`,
+      },
+    ];
+    const report = await run();
+    expect(local(path)).toBe(
+      '# Essay\n\nJoin here (https://zoom.test/j/1), https://zoom.test/j/2?a=1.\n\n[…]\n\n[…]\n\nRead chapter 2.\n\n[…]\n',
+    );
+    expect(JSON.stringify(report)).not.toContain(secret);
+    expect(db.serialize().includes(secret)).toBe(false);
+    for (const file of tree()) expect(file + local(file)).not.toContain(secret);
   });
 });

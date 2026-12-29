@@ -2,11 +2,18 @@
 // no disk. Every name here comes from Moodle and is untrusted.
 import { createHash } from 'node:crypto';
 import { toMaterialPath, type MaterialKind } from '@tutor/contracts';
-import type { MoodleFile, MoodleLink, MoodleModule, MoodleSection } from './client.js';
+import type {
+  MoodleAssignment,
+  MoodleFile,
+  MoodleLink,
+  MoodleModule,
+  MoodleSection,
+} from './client.js';
 import { safeFileName } from './file-name.js';
 import { htmlLinks } from './html-links.js';
 import { cleanName, hasSecret } from './secrets.js';
 import { cleanLink, isInside } from './link-url.js';
+import { taskText } from './task-text.js';
 
 interface ItemBase {
   /** Stable for the same thing in Moodle, whatever its version. Unique within the course. */
@@ -33,7 +40,22 @@ export interface LinkItem extends ItemBase {
   readonly title: string;
 }
 
-export type SyncItem = FileItem | LinkItem;
+/** The task itself, as a note. */
+export interface TaskItem extends ItemBase {
+  readonly type: 'moodle_assignment';
+  readonly title: string;
+  readonly text: string;
+}
+
+export type SyncItem = FileItem | LinkItem | TaskItem;
+
+export interface CourseModule extends MoodleModule {
+  /** Untrusted HTML of an assignment. */
+  readonly taskHtml?: string;
+}
+export interface CourseSection extends MoodleSection {
+  readonly modules: readonly CourseModule[];
+}
 
 export interface CourseItems {
   readonly items: readonly SyncItem[];
@@ -81,7 +103,7 @@ function fileFingerprint(file: MoodleFile): string {
 }
 
 /** A module or file as it is, unless its names have a secret in them. */
-function withoutSecretNames(module: MoodleModule): MoodleModule {
+function withoutSecretNames(module: CourseModule): CourseModule {
   const plain = `${module.type} ${module.id}`;
   return {
     ...module,
@@ -125,6 +147,52 @@ function fileItem(module: MoodleModule, file: MoodleFile, key: string): FileItem
   };
 }
 
+async function taskItem(
+  module: CourseModule,
+  key: string,
+  pause: () => Promise<void>,
+): Promise<TaskItem | undefined> {
+  const title = cleanName(module.name, `${module.type} ${module.id}`);
+  const text = await taskText(module.taskHtml ?? '', pause);
+  if (text === '') return undefined;
+  return {
+    type: 'moodle_assignment',
+    key,
+    kind: 'assignment',
+    ...placed('assignments', [safeFileName(title), safeFileName(`${title}.md`)]),
+    fingerprint: sha256(`${title}\n${text}`),
+    timeModified: null,
+    title,
+    text,
+  };
+}
+
+/**
+ * The course with what only the list of assignments knows: the task and its files. One that is not
+ * in the list, or is closed, counts as closed for now: what the library has of it is not gone.
+ */
+export function withAssignments(
+  sections: readonly MoodleSection[],
+  assignments: readonly MoodleAssignment[],
+): CourseSection[] {
+  const byModule = new Map(assignments.map((assignment) => [assignment.moduleId, assignment]));
+  return sections.map((section) => ({
+    ...section,
+    modules: section.modules.map((module): CourseModule => {
+      if (module.type !== 'assign') return module;
+      const assignment = byModule.get(module.id);
+      if (!assignment || assignment.taskHtml === null) return { ...module, available: false };
+      const listed = new Set(module.files.map((file) => file.key));
+      return {
+        ...module,
+        descriptionHtml: assignment.taskHtml,
+        taskHtml: assignment.taskHtml,
+        files: [...module.files, ...assignment.files.filter((file) => !listed.has(file.key))],
+      };
+    }),
+  }));
+}
+
 function linkItem(link: MoodleLink, url: string, key: string): LinkItem {
   const name = cleanName(link.name, new URL(url).hostname);
   return {
@@ -148,7 +216,7 @@ interface CourseText {
   readonly html: string;
 }
 
-function* courseTexts(sections: readonly MoodleSection[]): Generator<CourseText, void> {
+function* courseTexts(sections: readonly CourseSection[]): Generator<CourseText, void> {
   for (const section of sections) {
     const sectionName = cleanName(section.name, `section ${section.id}`);
     yield { owner: `section-${section.id}`, name: sectionName, html: section.summaryHtml };
@@ -184,7 +252,7 @@ function textLinkItem(text: CourseText, url: string, title: string, key: string)
 
 /** `pause` is awaited between the modules and files of a course. */
 export async function courseItems(
-  sections: readonly MoodleSection[],
+  sections: readonly CourseSection[],
   moodleUrl: string,
   pause: () => Promise<void>,
 ): Promise<CourseItems> {
@@ -201,6 +269,14 @@ export async function courseItems(
       await pause();
       const module = withoutSecretNames(raw);
       if (!section.available || !module.available) closedModules.add(String(module.id));
+      if (module.taskHtml !== undefined) {
+        const key = itemKey(module.id, 'task', keys);
+        const task = await taskItem(module, key, pause);
+        if (task) {
+          items.push(task);
+          keys.add(key);
+        }
+      }
       for (const file of module.files) {
         await pause();
         const key = itemKey(module.id, file.key.replace(/^\/+/, ''), keys);

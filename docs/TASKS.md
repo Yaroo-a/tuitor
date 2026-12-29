@@ -493,11 +493,12 @@ e2e за критерієм M1 + чекліст ручного прогону з
 (другий урок 2026-12-28) Смуга «File Edit View Window» зайва й лише англійською.
 - [ ] на Linux і Windows смуги немає, на macOS лишається системне меню; копіювання, вставлення й скасування працюють із клавіатури
 
-**SHELL-26 · Moodle source in the app** — architect · M2 · S · INGEST-03, SHELL-17, INGEST-07
+**SHELL-26 · Moodle source in the app** — architect · M2 · S · INGEST-03, SHELL-17, INGEST-07, INGEST-09
 (INGEST-03) Main реєструє джерело Moodle з `@tutor/ingest`, один екземпляр на застосунок; токен дає SHELL-17.
 - [ ] `MoodleSyncError.code` перетворюється на `SourceSyncError`; наскрізний тест: недійсний токен → `needs_login` → `moodle_relogin_required`
 - [ ] `progress` є в `SourceSyncContext` і доходить до `source:state`
 - [ ] синк, що зупинився помилкою, повідомляє, скільки файлів уже завантажено
+- [ ] (ревʼю #79) ADR 0017 і коментар у `packages/contracts/src/db/rows.ts` кажуть правду: запис іде кількома транзакціями, а не однією (окремий `contract-change`)
 
 **CONTRACT-17 · Contracts for the approved design** — architect · M2 · M · CONTRACT-15, SHELL-13
 (п.40) `course:delete` з вибором «лишити файли»; список уроків курсу (незавершений, останній, підсумок, мініатюра дошки); необовʼязковий поступ джерела; поля вигляду в конфігу: тема за часом, вечірнє небо, розмір тексту, рух, ввід, колір пера, тло.
@@ -753,6 +754,12 @@ yt-dlp лише субтитри (ручні, інакше авто) → `transc
 **INGEST-08 · Links inside Moodle texts** — data-ingest · M2 · S · INGEST-03
 (INGEST-03) Посилання, зокрема YouTube, з описів і текстових блоків курсу; зараз беруться лише окремі модулі-посилання.
 - [ ] лише `http`/`https`, без повторів і без службових посилань самого Moodle; HTML не виконується й не зберігається як код
+
+**INGEST-09 · Student copies and hidden files survive a sync** — data-ingest · M2 · S · INGEST-07
+(ревʼю #79) Нова версія файлу в Moodle не має ховати роботу студента.
+- [ ] копія студента з нотатками лишається у списку матеріалів і в пошуку поруч із новою версією
+- [ ] прихований матеріал лишається прихованим після нової версії
+- [ ] перебудова бази над наявною бібліотекою не дублює файлів Moodle
 
 **DATA-01 · External data: World Bank, FRED, NBU, Wikimedia** — data-ingest · M2 · M · STORE-01
 Адаптери з єдиною схемою серії, каталог аліасів (`inflation` → коди джерел), кеш у SQLite; пошук зображень Wikimedia Commons з фільтром вільних ліцензій і атрибуцією.

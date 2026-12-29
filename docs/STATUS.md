@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **96 / 207**
+Готово: **96 / 208**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -70,7 +70,7 @@
 | SHELL-14 | Window size with enlarged text | architect | M1 | S | SHELL-13 | done | tuitor#54 |
 | SHELL-15 | Tutor language in lessons | architect | M2 | S | LESSON-11, SHELL-14 | done | tuitor#75 |
 | SHELL-25 | No system menu bar | architect | M2 | S | SHELL-04 | done | tuitor#75 |
-| SHELL-26 | Moodle source in the app | architect | M2 | S | INGEST-03, SHELL-17, INGEST-07 | todo |  |
+| SHELL-26 | Moodle source in the app | architect | M2 | S | INGEST-03, SHELL-17, INGEST-07, INGEST-09 | todo |  |
 | CONTRACT-17 | Contracts for the approved design | architect | M2 | M | CONTRACT-15, SHELL-13 | done | tuitor#57 |
 | CONTRACT-18 | Experience contracts | architect | M2 | S | CONTRACT-17 | todo |  |
 | CONTRACT-19 | Pet character, approach and voice | architect | M2 | S | CONTRACT-17 | todo |  |
@@ -108,8 +108,9 @@
 | LESSON-11 | Tutor language | learning-engine | M2 | S | LESSON-07, CONTRACT-15 | done | tuitor#51 |
 | LESSON-12 | Pet character and teaching approaches | learning-engine | M2 | M | LESSON-11, CONTRACT-19 | todo |  |
 | INGEST-06 | Folder, file and link sources | data-ingest | M2 | M | INGEST-01, CONTRACT-11, SHELL-13 | todo |  |
-| INGEST-07 | Text of synced files | data-ingest | M2 | S | INGEST-01, INGEST-03 | review | tuitor#79 |
+| INGEST-07 | Text of synced files | data-ingest | M2 | S | INGEST-01, INGEST-03 | in-progress | tuitor#79: правки після ревʼю |
 | INGEST-08 | Links inside Moodle texts | data-ingest | M2 | S | INGEST-03 | in-progress | після INGEST-07 |
+| INGEST-09 | Student copies and hidden files survive a sync | data-ingest | M2 | S | INGEST-07 | todo |  |
 | DATA-01 | External data: World Bank, FRED, NBU, Wikimedia | data-ingest | M2 | M | STORE-01 | done | tuitor#46 |
 | DATA-02 | External data follow-ups | data-ingest | M2 | S | DATA-01 | done | tuitor#52 |
 | DATA-03 | Cache rows and licence words | data-ingest | M2 | S | DATA-02 | done | tuitor#59 |

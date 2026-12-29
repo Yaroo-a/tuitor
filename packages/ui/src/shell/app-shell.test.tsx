@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 import {
   DEFAULT_APP_CONFIG,
+  LESSON_NOW,
+  NEXT_REFUSALS,
+  type LessonNextResponse,
+  type LessonViewState,
   parseIpcRequest,
   type IpcInvokeChannelName,
   type RedactedAppConfig,
@@ -11,6 +15,8 @@ import { useEffect, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatPanel } from '../chat/chat-panel';
 import { ChatStore } from '../chat/chat-store';
+import { MESSAGES } from '../i18n/messages';
+import { LanguageProvider } from '../i18n/use-language';
 import { LessonToolbar } from '../lesson/LessonToolbar';
 import { LessonStore } from '../lesson/lesson-store';
 import type { TutorApi } from '../theme/bridge';
@@ -36,6 +42,7 @@ function createApi(
   startError?: string | Promise<never>,
   config: Partial<RedactedAppConfig> = {},
 ) {
+  const next = vi.fn<() => Promise<LessonNextResponse>>().mockResolvedValue({ moved: true });
   const calls: { channel: string; request: unknown }[] = [];
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
   const api = {
@@ -46,6 +53,7 @@ function createApi(
     },
     invoke: (channel: IpcInvokeChannelName, request: unknown) => {
       calls.push({ channel, request });
+      if (channel === 'lesson:next') return next();
       if (channel === 'config:get') {
         return Promise.resolve({
           ...DEFAULT_APP_CONFIG,
@@ -67,7 +75,7 @@ function createApi(
     act(() => {
       listeners.get(channel)?.forEach((listener) => listener(payload));
     });
-  return { api, calls, push };
+  return { api, calls, push, next };
 }
 
 const boardMounts = vi.fn();
@@ -89,6 +97,7 @@ function FakeBoard({ onKey }: { onKey: (key: string) => void }) {
 
 async function setup(
   options: {
+    language?: 'uk' | 'en';
     courses?: RedactedAppConfig['courses'];
     props?: Partial<AppShellProps>;
     /** A promise fails when the test wants it to. */
@@ -112,16 +121,18 @@ async function setup(
   connectionStore.connect();
   const boardKey = vi.fn();
   render(
-    <ThemeProvider api={fake.api}>
-      <AppShell
-        lessonStore={lessonStore}
-        connectionStore={connectionStore}
-        lessonControls={<LessonToolbar store={lessonStore} />}
-        board={<FakeBoard onKey={boardKey} />}
-        chat={(slot) => <ChatPanel api={fake.api} store={chatStore} {...slot} />}
-        {...options.props}
-      />
-    </ThemeProvider>,
+    <LanguageProvider initialLanguage={options.language ?? 'uk'}>
+      <ThemeProvider api={fake.api}>
+        <AppShell
+          lessonStore={lessonStore}
+          connectionStore={connectionStore}
+          lessonControls={<LessonToolbar store={lessonStore} />}
+          board={<FakeBoard onKey={boardKey} />}
+          chat={(slot) => <ChatPanel api={fake.api} store={chatStore} {...slot} />}
+          {...options.props}
+        />
+      </ThemeProvider>
+    </LanguageProvider>,
   );
   await waitFor(() => expect(lessonStore.getState().coursesLoaded).toBe(true));
   await act(async () => {});
@@ -644,5 +655,133 @@ describe('AppShell', () => {
     expect(isChatHotkey({ ...base, metaKey: true })).toBe(true);
     expect(isChatHotkey(base)).toBe(false);
     expect(isChatHotkey({ ...base, ctrlKey: true, altKey: true })).toBe(false);
+  });
+});
+
+const current: LessonViewState = {
+  lessonId: 'l1',
+  courseId: 'c1',
+  stages: [
+    { id: 'recap', title: 'Recap', status: 'done' },
+    { id: 'case', title: 'Case', status: 'current' },
+  ],
+  step: { current: 2, total: 4 },
+  task: null,
+  now: 'read_step',
+  controls: ['next'],
+};
+
+function pendingNext() {
+  let resolve!: (reply: LessonNextResponse) => void;
+  const promise = new Promise<LessonNextResponse>((done) => (resolve = done));
+  return {
+    promise,
+    reply: (response: LessonNextResponse) =>
+      act(async () => {
+        resolve(response);
+        await promise;
+      }),
+  };
+}
+
+describe('lesson steps above the composer', () => {
+  it('retains the first push during start, even with a late push for another lesson', async () => {
+    const { lessonStore, push, next } = await setup();
+    await act(async () => {
+      const start = lessonStore.start();
+      push('lesson:state', current);
+      push('lesson:state', { ...current, lessonId: 'other', controls: [] });
+      await start;
+    });
+    expect(button('Далі')).toBeTruthy();
+    push('lesson:state', { ...current, lessonId: 'other', controls: [] });
+    expect(button('Далі')).toBeTruthy();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('follows the active snapshot, survives folding and sends just the displayed step on Enter', async () => {
+    const { user, calls, push, next } = await setup();
+    await user.click(button('Почати урок'));
+    const absent = () => expect(screen.queryByRole('button', { name: 'Далі' })).toBeNull();
+    absent();
+    push('lesson:state', { ...current, lessonId: 'other' });
+    absent();
+    push('lesson:state', { ...current, controls: ['finish'] });
+    absent();
+    expect(screen.getByText('читай крок')).toBeTruthy();
+    push('lesson:state', current);
+    expect(chatArea().contains(button('Далі'))).toBe(true);
+    expect(button('Далі').closest('form')).toBeNull();
+    await user.click(button('Сховати чат'));
+    expect(chatArea().contains(button('Далі'))).toBe(false);
+    resize(600, 420);
+    const pending = pendingNext();
+    next.mockReturnValueOnce(pending.promise);
+    button('Далі').focus();
+    await user.keyboard('{Enter}');
+    fireEvent.click(button('Далі'));
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(calls.at(-1)).toEqual({
+      channel: 'lesson:next',
+      request: { lessonId: 'l1', stageId: 'case', step: 2 },
+    });
+    await pending.reply({ moved: true });
+    expect(button('Далі').hasAttribute('disabled')).toBe(true);
+    push('lesson:state', { ...current, step: null, now: 'read_solution' });
+    expect(button('Далі').hasAttribute('disabled')).toBe(false);
+    button('Далі').focus();
+    await user.keyboard(' ');
+    expect(calls.at(-1)).toEqual({
+      channel: 'lesson:next',
+      request: { lessonId: 'l1', stageId: 'case', step: null },
+    });
+    expect(next).toHaveBeenCalledTimes(2);
+    push('lesson:state', { ...current, controls: undefined, now: undefined });
+    absent();
+    expect(screen.queryByText('Зараз:')).toBeNull();
+  });
+
+  it.each(['uk', 'en'] as const)(
+    'explains every phase and refusal in %s and allows retry',
+    async (language) => {
+      const { user, push, next } = await setup({ language });
+      const t = MESSAGES[language].lesson;
+      await user.click(button(t.start));
+      for (const now of LESSON_NOW) {
+        push('lesson:state', { ...current, now });
+        expect(screen.getByText(t.phases[now])).toBeTruthy();
+      }
+      push('lesson:state', { ...current, pause: 'connection_lost', controls: [] });
+      expect(screen.getByText(t.paused)).toBeTruthy();
+      expect(screen.queryByText(t.phases.read_step)).toBeNull();
+      push('lesson:state', current);
+      for (const reason of NEXT_REFUSALS) {
+        next.mockResolvedValueOnce({ moved: false, reason });
+        await user.click(button(t.next));
+        expect(within(chatArea()).getByRole('alert').textContent).toBe(t.nextError[reason]);
+      }
+      next.mockRejectedValueOnce(new Error('private detail'));
+      await user.click(button(t.next));
+      expect(within(chatArea()).getByRole('alert').textContent).toBe(t.nextError.failed);
+      push('lesson:state', { ...current, controls: [] });
+      expect(within(chatArea()).queryByRole('alert')).toBeNull();
+    },
+  );
+
+  it('ignores a late reply after a new snapshot or stop', async () => {
+    const { user, push, next } = await setup();
+    await user.click(button('Почати урок'));
+    const pending = pendingNext();
+    next.mockReturnValueOnce(pending.promise);
+    push('lesson:state', current);
+    await user.click(button('Далі'));
+    push('lesson:state', { ...current, step: { current: 3, total: 4 } });
+    await pending.reply({ moved: false, reason: 'tutor_busy' });
+    expect(within(chatArea()).queryByRole('alert')).toBeNull();
+    expect(button('Далі').hasAttribute('disabled')).toBe(false);
+    await user.click(button('Стоп'));
+    push('lesson:state', current);
+    await user.click(button('Почати урок'));
+    expect(screen.queryByRole('button', { name: 'Далі' })).toBeNull();
   });
 });

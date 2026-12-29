@@ -31,7 +31,9 @@ export interface LessonState {
   lessonId: string | null;
   sessionId: string | null;
   checkPending: boolean;
+  /** The last `lesson:state` of this lesson; null until main sends one. */
   view: LessonViewState | null;
+  /** The last «Next»: on its way, accepted until the next snapshot, or why not. */
   nextStatus: 'pending' | 'moved' | NextRefusal | 'failed' | null;
   /** What the student wrote about the next lesson, by course; kept until a lesson starts with it. */
   topics: Readonly<Record<string, string>>;
@@ -237,8 +239,11 @@ export class LessonStore {
       result = 'failed';
     }
     if (this.#isStale(mount, lesson)) return;
-    // After success wait for the replacement snapshot. It can arrive before the reply.
-    this.#set({ nextStatus: this.#state.view === view ? result : null });
+    // After success the button waits for the next snapshot, which can arrive before the reply. A
+    // refusal is about the step, so it is said while that step can still be left.
+    const now = this.#state.view;
+    const applies = now === view || (result !== 'moved' && now !== null && isSameStep(now, view));
+    this.#set({ nextStatus: applies ? result : null });
   }
 
   stop(): Promise<void> {
@@ -343,4 +348,14 @@ export class LessonStore {
     this.#state = { ...this.#state, ...patch };
     for (const listener of this.#listeners) listener();
   }
+}
+
+/** Both offer to leave the same step of the same stage. */
+function isSameStep(a: LessonViewState, b: LessonViewState): boolean {
+  const stage = ({ stages }: LessonViewState) => stages.find((s) => s.status === 'current')?.id;
+  return (
+    Boolean(a.controls?.includes('next')) &&
+    stage(a) === stage(b) &&
+    a.step?.current === b.step?.current
+  );
 }

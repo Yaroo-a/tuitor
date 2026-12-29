@@ -662,6 +662,8 @@ const current: LessonViewState = {
   controls: ['next'],
 };
 
+const waits = () => button('Далі').getAttribute('aria-disabled') === 'true';
+
 function pendingNext() {
   let resolve!: (reply: LessonNextResponse) => void;
   const promise = new Promise<LessonNextResponse>((done) => (resolve = done));
@@ -717,9 +719,13 @@ describe('lesson steps above the composer', () => {
       request: { lessonId: 'l1', stageId: 'case', step: 2 },
     });
     await pending.reply({ moved: true });
-    expect(button('Далі').hasAttribute('disabled')).toBe(true);
+    // Accepted, but the next snapshot is not here: one more press is still the same «Next».
+    expect(waits()).toBe(true);
+    expect(document.activeElement).toBe(button('Далі'));
+    await user.keyboard('{Enter}');
+    expect(next).toHaveBeenCalledTimes(1);
     push('lesson:state', { ...current, step: null, now: 'read_solution' });
-    expect(button('Далі').hasAttribute('disabled')).toBe(false);
+    expect(waits()).toBe(false);
     button('Далі').focus();
     await user.keyboard(' ');
     expect(calls.at(-1)).toEqual({
@@ -769,10 +775,44 @@ describe('lesson steps above the composer', () => {
     push('lesson:state', { ...current, step: { current: 3, total: 4 } });
     await pending.reply({ moved: false, reason: 'tutor_busy' });
     expect(within(chatArea()).queryByRole('alert')).toBeNull();
-    expect(button('Далі').hasAttribute('disabled')).toBe(false);
+    expect(waits()).toBe(false);
     await user.click(button('Стоп'));
     push('lesson:state', current);
     await user.click(button('Почати урок'));
     expect(screen.queryByRole('button', { name: 'Далі' })).toBeNull();
+  });
+
+  it('keeps the focus while the tutor works and gives it back to the button', async () => {
+    const { user, push } = await setup();
+    await user.click(button('Почати урок'));
+    push('lesson:state', current);
+    button('Далі').focus();
+    await user.keyboard('{Enter}');
+    push('lesson:state', { ...current, now: 'tutor_works', controls: [] });
+    expect(document.activeElement).toBe(screen.getByTestId('step-bar'));
+    push('lesson:state', { ...current, step: { current: 3, total: 4 } });
+    expect(document.activeElement).toBe(button('Далі'));
+    // Whoever writes in the chat is left alone.
+    const field = screen.getByRole('textbox', { name: 'Повідомлення' });
+    field.focus();
+    push('lesson:state', { ...current, controls: [] });
+    push('lesson:state', current);
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('says a refusal although a snapshot of the same step came before it', async () => {
+    const { user, push, next } = await setup();
+    await user.click(button('Почати урок'));
+    push('lesson:state', { ...current, minutesLeft: 20 });
+    expect(screen.getByText('ще ≈ 20 хв')).toBeTruthy();
+    const pending = pendingNext();
+    next.mockReturnValueOnce(pending.promise);
+    await user.click(button('Далі'));
+    push('lesson:state', { ...current, minutesLeft: 19 });
+    expect(waits()).toBe(true);
+    await pending.reply({ moved: false, reason: 'tutor_busy' });
+    expect(within(chatArea()).getByRole('alert').textContent).toMatch(/^Тютор ще пояснює/);
+    push('lesson:state', current);
+    expect(within(chatArea()).queryByRole('alert')).toBeNull();
   });
 });

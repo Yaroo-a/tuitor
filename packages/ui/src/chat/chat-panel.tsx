@@ -14,7 +14,7 @@ import { Markdown } from './markdown';
 
 /** Where the chat stands. */
 export interface ChatSlot {
-  /** The current step and its actions remain above the field when the log is closed. */
+  /** Above the field, also while the conversation is closed: what to do now in the lesson. */
   above?: ReactNode;
   /** Another board is on the screen: the conversation is not about it and is not shown. */
   away?: boolean;

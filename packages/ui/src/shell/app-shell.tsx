@@ -20,8 +20,8 @@ import { Card } from '../components/card';
 import { Icon } from '../icons/icon';
 import { useLanguage } from '../i18n/use-language';
 import { cn } from '../lib';
-import { LessonStepBar } from '../lesson/LessonStepBar';
 import type { LessonStore } from '../lesson/lesson-store';
+import { StepBar } from '../lesson/step-bar';
 import { Landscape, PetStill } from '../pixel/art';
 import { placeOf } from '../pixel/palettes';
 import { usePixelRatio } from '../pixel/pixel-scale';
@@ -70,6 +70,8 @@ export interface AppShellProps {
 
 /** Growth is not counted yet: PET-02 and the mastery model (M3) replace this. */
 const PET_STAGE = 'calf';
+/** Below it the board needs every line. */
+const LOW_HEIGHT = 440;
 /** Width of the folded column. */
 const STRIP_WIDTH = 112;
 
@@ -276,13 +278,13 @@ export function AppShell({
           : undefined;
   const toggleLabel = open ? t.shell.hideChat : t.shell.showChat;
   const stepBar = onLesson && !onPast && lesson.phase === 'active' && lesson.view && (
-    <LessonStepBar
+    <StepBar
       view={lesson.view}
       status={lesson.nextStatus}
       store={lessonStore}
       folded={folded}
-      narrow={narrow}
-      low={height < 440}
+      over={narrow}
+      low={height < LOW_HEIGHT}
     />
   );
   const slot: ChatSlot = {

@@ -1,5 +1,5 @@
 import type { MaterialKind } from '@tutor/contracts';
-import type { Db } from '../database.js';
+import { DEFAULT_AUTOMERGE, type Db } from '../database.js';
 import { normalizeText } from '../search/text.js';
 import { nowIso } from '../time.js';
 import { MATERIAL_COLUMNS, type DocumentPageInput } from './materials.js';
@@ -20,8 +20,6 @@ const INDEX_VERSION = '1';
 /** One slice holds the event loop about this long; a single page may take a little more. */
 const SLICE_MS = 10;
 const MERGE_PAGES = 32;
-/** What FTS5 has when nothing is set. */
-const DEFAULT_AUTOMERGE = 4;
 
 const version = (sha256: string): string => `${sha256}:${INDEX_VERSION}`;
 

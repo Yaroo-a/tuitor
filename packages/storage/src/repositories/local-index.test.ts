@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase, type Db } from '../database.js';
 import { MaterialSearch } from '../search/search.js';
@@ -59,6 +62,24 @@ describe('LocalIndexRepository', () => {
     expect(automerge()).toBe(4);
     for (const _ of index.write(document(9, 'tariff', 'v1')));
     expect(automerge()).toBe(4);
+  });
+
+  it('merges again after a crash in the middle of a document', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tutor-automerge-'));
+    const path = join(dir, 'app.db');
+    const value = (connection: Db) =>
+      connection.prepare("SELECT v FROM materials_fts_config WHERE k = 'automerge'").pluck().get();
+    try {
+      const first = openDatabase({ path }).db;
+      first.exec("INSERT INTO materials_fts(materials_fts, rank) VALUES ('automerge', 0)");
+      expect(value(first)).toBe(0);
+      first.close();
+      const second = openDatabase({ path }).db;
+      expect(value(second)).toBe(4);
+      second.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('an unfinished document is hidden and not current', () => {

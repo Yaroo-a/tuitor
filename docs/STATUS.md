@@ -78,7 +78,7 @@
 | SHELL-17 | Moodle sign-in | architect | M2 | M | INGEST-02, CONTRACT-14 | todo |  |
 | SHELL-18 | Save and reopen the board | architect | M2 | M | CONTRACT-21, SHELL-14, UI-40, CONTRACT-25 | in-progress |  |
 | SHELL-27 | Restore boards in the window | architect | M2 | M | SHELL-18, UI-42 | todo |  |
-| UI-42 | Texts for past boards in a lesson | ui-pet | M2 | S | UI-40 | in-progress | після #78 |
+| UI-42 | Texts for past boards in a lesson | ui-pet | M2 | S | UI-40 | review | tuitor#82 |
 | QA-08 | E2E: boards survive a restart | qa | M2 | S | SHELL-27 | todo |  |
 | SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | done | tuitor#62 |
 | SHELL-10 | Course and source service | architect | M2 | M | CONTRACT-11, SHELL-03 | done | tuitor#42 |
@@ -156,7 +156,7 @@
 | BOARD-28 | Corrected step | board-engine | M2 | S | CONTRACT-25 | todo |  |
 | AGENT-11 | Correct a step tool | agent-bridge | M2 | S | BOARD-28, AGENT-06 | todo |  |
 | UI-35 | Design: lesson start and control | ui-pet | M2 | S | UI-22 | done | макети погоджено 2026-12-29 |
-| UI-36 | Lesson topic at start | ui-pet | M2 | S | UI-35 | in-progress | tuitor#78: одна правка після ревʼю |
+| UI-36 | Lesson topic at start | ui-pet | M2 | S | UI-35 | review | tuitor#78, повторне ревʼю |
 | UI-37 | Lesson control | ui-pet | M2 | M | UI-35, UI-03, SHELL-20, SHELL-23, SHELL-24 | todo |  |
 | UI-25 | Answer sheet | ui-pet | M2 | M | UI-24, CONTRACT-23 | todo |  |
 | UI-26 | Formula lines | ui-pet | M2 | M | UI-25, LESSON-13 | todo |  |

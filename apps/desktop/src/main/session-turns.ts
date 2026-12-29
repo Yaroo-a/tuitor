@@ -51,7 +51,7 @@ export type TurnRequest =
       readonly kind: 'stage';
       readonly blocks: readonly PromptContentBlock[];
       /** Read once when the turn finishes; sent as `taskReady` (ADR 0015). */
-      readonly taskReady?: () => boolean;
+      readonly taskReady?: () => boolean | undefined;
     }
   | { readonly kind: 'chat' | 'check'; readonly blocks: readonly PromptContentBlock[] };
 
@@ -156,7 +156,7 @@ export class SessionTurns {
    * before its turn leaves the queue. `cancel` stops only its own running turn, never a chat or
    * check turn; it does nothing while the stage turn still waits.
    */
-  stageSession(options: { readonly taskReady?: () => boolean } = {}): AgentSession {
+  stageSession(options: { readonly taskReady?: () => boolean | undefined } = {}): AgentSession {
     const { session } = this.#deps;
     const own = new WeakSet<TurnRequest>();
     const ownTurnRuns = (): boolean => this.#current !== null && own.has(this.#current.request);

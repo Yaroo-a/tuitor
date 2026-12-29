@@ -36,4 +36,5 @@ export const unwiredChannels = {
   lessonStart: unwired,
   lessonStop: unwired,
   lessonCheck: unwired,
+  lessonNext: unwired,
 } satisfies Partial<AppHandlerDeps>;

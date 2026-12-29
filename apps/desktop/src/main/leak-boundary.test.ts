@@ -947,6 +947,7 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
       promptsDir: DEFAULT_PROMPTS_DIR,
       drawOnBoard: createBrokerCommandHandler(broker, () => target, env.logger),
       emitEvent: (event) => void bus.emit(event),
+      pushState: (state) => void sendPush(target, 'lesson:state', state),
       logger: env.logger,
     });
     const ipc = makeFakeIpcMain();
@@ -968,6 +969,21 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
       courseId: 'macro-1',
     })) as IpcResponse<'lesson:start'>;
     expectNoLeak('lesson:start response', started);
+    expect(started.stageId).toBe('overview');
+    endTurn();
+    await vi.waitFor(() =>
+      expect(pushed.at(-1)).toMatchObject({
+        channel: 'lesson:state',
+        payload: { now: 'read_step', controls: ['next'] },
+      }),
+    );
+    expect(
+      await ipc.call('lesson:next', {
+        lessonId: started.lessonId,
+        stageId: started.stageId,
+        step: null,
+      }),
+    ).toEqual({ moved: true });
 
     const logError = (line: string) => void process.stderr.write(`[tutor-mcp] ${line}\n`);
     const mcp = await startMcpHost(mcpEnv, { logError });
@@ -1040,7 +1056,7 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
 
     endTurn();
     await vi.waitFor(() =>
-      expect(pushed.at(-1)).toMatchObject({
+      expect(pushed.filter((p) => p.channel === 'agent:turn').at(-1)).toMatchObject({
         channel: 'agent:turn',
         payload: { state: 'finished', taskReady: true },
       }),
@@ -1067,7 +1083,7 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
         .filter((p) => p.channel === 'app:event')
         .map((p) => p.payload as AppEvent)
         .map((e) => e.type),
-    ).toEqual(['task_wrong', 'task_correct']);
+    ).toEqual(['lesson_stage_changed', 'lesson_stage_changed', 'task_wrong', 'task_correct']);
 
     const again = await ipc.call('lesson:start', { courseId: 'macro-1' }).catch((e: unknown) => e);
     expect(again).toMatchObject({ code: 'lesson_active' });
@@ -1111,8 +1127,8 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
     answers.push((failed as Error).message);
 
     const pending = check();
-    await vi.waitFor(() => expect(prompts).toHaveLength(2));
-    expect(prompts[1]).toContain(RUBRIC_SECRET);
+    await vi.waitFor(() => expect(prompts).toHaveLength(3));
+    expect(prompts[2]).toContain(RUBRIC_SECRET);
     const verdict = { taskId: 'task-free-1', status: 'wrong', summary: 'Look at the direction.' };
     // Refused calls quote the secrets back to us.
     for (const bad of [
@@ -1131,6 +1147,8 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
     endTurn();
 
     expect(pushed.filter((p) => p.channel === 'app:event')).toMatchObject([
+      { payload: { type: 'lesson_stage_changed', stageId: 'overview' } },
+      { payload: { type: 'lesson_stage_changed', stageId: 'case' } },
       { payload: { type: 'task_wrong', attempt: 1, confidence: 'guessing' } },
     ]);
     expectNoLeak('tool results and lesson:check answers', answers);

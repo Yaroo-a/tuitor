@@ -126,7 +126,6 @@ describe('control of the lesson (CONTRACT-25)', () => {
     const lessonId = 'lesson-1';
     const calls = [
       () => control['lesson:leave-task']({ lessonId, taskId: 'task-1', frameId: 't3' }),
-      () => control['lesson:next']({ lessonId, stageId: 'case', step: 2 }),
       () => control['lesson:skip-known']({ lessonId, stageId: 'case', step: null }),
       () => control['lesson:finish']({ lessonId }),
       () => control['lesson:resume']({ lessonId }),
@@ -142,9 +141,13 @@ describe('lesson:* handlers on the lesson host (SHELL-08)', () => {
     const lessons = {
       start: vi.fn(() => Promise.reject(new LessonHostError('unknown_course', 'no such course'))),
       stopLesson: vi.fn(() => Promise.resolve(response)),
+      next: vi.fn(() => ({ moved: true as const })),
       check: vi.fn(() => Promise.reject(new LessonHostError('no_verdict', 'no verdict'))),
     };
     const deps = lessonHostDeps(lessons);
+    const current = { lessonId: 'lesson-1', stageId: 'case', step: 2 };
+    expect(deps.lessonNext(current)).toEqual({ moved: true });
+    expect(lessons.next).toHaveBeenCalledWith(current);
     await expect(deps.lessonStart({ courseId: 'macro-1' })).rejects.toMatchObject({
       name: 'IpcError',
       code: 'unknown_course',

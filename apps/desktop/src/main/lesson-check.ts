@@ -44,7 +44,8 @@ export interface LessonChecksDeps {
   readonly runner: LessonRunner;
   readonly prompts: TutorPromptTexts;
   /** Settles when the stage turn is over; an answer cannot be submitted earlier. Never rejects. */
-  readonly stageEnded: Promise<void>;
+  readonly stageEnded: () => Promise<void>;
+  readonly pushState: () => void;
   /** Aborted when the lesson ends, with the `LessonHostError` for the student as its reason. */
   readonly lessonEnded: AbortSignal;
   readonly host: Pick<ServiceHost, 'activeSessionId' | 'queueTurn'>;
@@ -89,6 +90,7 @@ export class LessonChecks {
       this.#turn?.withdraw();
       runner.cancelActiveCheck();
       this.#cancel = null;
+      this.#deps.pushState();
     }
   }
 
@@ -124,7 +126,8 @@ export class LessonChecks {
   }
 
   async #run(request: LessonCheckRequest): Promise<Verdict> {
-    const { runner, stageEnded } = this.#deps;
+    const { runner } = this.#deps;
+    const stageEnded = this.#deps.stageEnded();
     const task = this.#ownTask(request);
     if ((task.check === 'freehand') !== (request.answer === null)) {
       throw new LessonHostError('invalid_answer', 'the answer does not fit the task');
@@ -197,6 +200,7 @@ export class LessonChecks {
   ): Promise<Verdict> {
     const { runner, prompts, host, sessionId } = this.#deps;
     const pending = runner.submitAnswer(null);
+    this.#deps.pushState();
     if (pending.kind !== 'needs_model') throw new Error('a freehand check needs the model');
     const { rubric } = pending;
     const text = buildCheckPrompt(prompts, {

@@ -405,7 +405,7 @@ export class ServiceHost {
    */
   stageSession(
     sessionId: string,
-    options: { readonly taskReady?: () => boolean } = {},
+    options: { readonly taskReady?: () => boolean | undefined } = {},
   ): AgentSession {
     return this.#activeFor(sessionId).turns.stageSession(options);
   }

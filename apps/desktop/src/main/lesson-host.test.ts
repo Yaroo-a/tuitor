@@ -9,6 +9,7 @@ import { ConfigStore } from './config-store.js';
 import type { LessonHostDeps } from './lesson-host.js';
 import {
   added,
+  beginCase,
   answerFrame,
   blocks,
   choiceTask,
@@ -45,8 +46,14 @@ async function startedLesson(overrides: Partial<LessonHostDeps> = {}) {
   return { ...made, lesson, session: made.sessions[0]! };
 }
 
+async function practicalLesson(overrides: Partial<LessonHostDeps> = {}) {
+  const made = await startedLesson(overrides);
+  await beginCase(made, made.lesson);
+  return made;
+}
+
 describe('LessonHost: start and stop', () => {
-  it('starts the session and the practical stage of the template', async () => {
+  it('starts the session with the first available stage of the template', async () => {
     const { lesson, session, turns } = await startedLesson();
     expect(LessonStartResponse.parse(lesson)).toEqual(lesson);
     const template = await loadLessonTemplate(DEFAULT_TEMPLATES_DIR, 'default');
@@ -81,7 +88,7 @@ describe('LessonHost: start and stop', () => {
 
   it('tells that a lesson whose agent died ended when the next one replaces it', async () => {
     const onEnded = vi.fn<NonNullable<LessonHostDeps['onEnded']>>();
-    const { lessons, lesson, session } = await startedLesson({ onEnded });
+    const { lessons, lesson, session } = await practicalLesson({ onEnded });
     session.crash();
     expect(onEnded).not.toHaveBeenCalled();
     await lessons.start({ courseId: COURSE.id });
@@ -270,7 +277,7 @@ describe('LessonHost: language of the tutor (SHELL-15)', () => {
 
   it('a change during the lesson reaches its check and verdict only in the next lesson', async () => {
     const configStore = store({}, 'en-US');
-    const made = await startedLesson(fromStore(configStore));
+    const made = await practicalLesson(fromStore(configStore));
     const { lessons, lesson, session, sessions } = made;
     configStore.update({ appLanguage: 'uk' });
 
@@ -289,6 +296,7 @@ describe('LessonHost: language of the tutor (SHELL-15)', () => {
     await lessons.stopLesson(lesson.lessonId);
     const next = await lessons.start({ courseId: COURSE.id });
     await expectLanguage(sessions[1]!.prompts[0]!, next.stageId, 'uk');
+    await beginCase(made, next);
     await lessons.handleBoardCommand(frame);
     await setTask(lessons);
     await lessons.handleBoardCommand(answerFrame());
@@ -298,7 +306,7 @@ describe('LessonHost: language of the tutor (SHELL-15)', () => {
 
   it('the prompt of a freehand check is in the language of the lesson too', async () => {
     const configStore = store({}, 'en-US');
-    const { lessons, lesson, session } = await startedLesson({
+    const { lessons, lesson, session } = await practicalLesson({
       ...fromStore(configStore),
       drawOnBoard: (command) =>
         Promise.resolve(
@@ -331,9 +339,9 @@ describe('LessonHost: language of the tutor (SHELL-15)', () => {
         ...{ confidence: 'unsure', answer: null },
       }),
     );
-    await vi.waitFor(() => expect(session.prompts).toHaveLength(2));
-    expect(session.prompts[1]).toContain(DIRECTIVE.en);
-    expect(session.prompts[1]).not.toContain(DIRECTIVE.uk);
+    await vi.waitFor(() => expect(session.prompts).toHaveLength(3));
+    expect(session.prompts[2]).toContain(DIRECTIVE.en);
+    expect(session.prompts[2]).not.toContain(DIRECTIVE.uk);
     session.end();
     await checked;
   });
@@ -341,7 +349,7 @@ describe('LessonHost: language of the tutor (SHELL-15)', () => {
 
 describe('LessonHost: tool calls', () => {
   it('task, frame, answer frame: the stage ends with taskReady', async () => {
-    const { lessons, session, turns, drawn, logger } = await startedLesson();
+    const { lessons, session, turns, drawn, logger } = await practicalLesson();
     await expect(setTask(lessons)).resolves.toEqual({
       ok: true,
       output: { taskId: 'task-1', check: 'choice' },
@@ -358,7 +366,7 @@ describe('LessonHost: tool calls', () => {
   });
 
   it('refuses an answer frame before drawing: no task, other options, second frame', async () => {
-    const { lessons, drawn } = await startedLesson();
+    const { lessons, drawn } = await practicalLesson();
     const refused = (code: string) => ({
       ok: false,
       error: { code: 'invalid_input', message: expect.stringContaining(`(${code})`) as string },
@@ -416,7 +424,7 @@ describe('LessonHost: tool calls', () => {
       return realStage(id, options);
     });
     await made.host.start();
-    await made.lessons.start({ courseId: COURSE.id });
+    const lesson = await made.lessons.start({ courseId: COURSE.id });
     expect(made.host.currentTurn()?.kind).toBe('chat');
     await expect(setTask(made.lessons)).resolves.toMatchObject({
       ok: false,
@@ -424,6 +432,7 @@ describe('LessonHost: tool calls', () => {
     });
     made.sessions[0]!.end();
     await vi.waitFor(() => expect(made.host.currentTurn()?.kind).toBe('stage'));
+    await beginCase(made, lesson);
     await expect(setTask(made.lessons)).resolves.toMatchObject({ ok: true });
   });
 
@@ -432,7 +441,7 @@ describe('LessonHost: tool calls', () => {
     const drawOnBoard = vi.fn<BoardCommandHandler>(
       () => new Promise((resolve) => (finishDraw = resolve)),
     );
-    const { host, lessons, session, turns, logger } = await startedLesson({ drawOnBoard });
+    const { host, lessons, session, turns, logger } = await practicalLesson({ drawOnBoard });
     await setTask(lessons);
     const late = lessons.handleBoardCommand(answerFrame());
     await vi.waitFor(() => expect(drawOnBoard).toHaveBeenCalled());
@@ -455,7 +464,7 @@ describe('LessonHost: tool calls', () => {
       .mockResolvedValueOnce(failure)
       .mockRejectedValueOnce(new Error('broken'))
       .mockResolvedValue(added('t2'));
-    const { lessons } = await startedLesson({ drawOnBoard });
+    const { lessons } = await practicalLesson({ drawOnBoard });
     await setTask(lessons);
     await expect(lessons.handleBoardCommand(answerFrame())).resolves.toEqual(failure);
     await expect(lessons.handleBoardCommand(answerFrame())).rejects.toThrow('broken');
@@ -484,7 +493,7 @@ describe('LessonHost: tool calls', () => {
     const drawOnBoard = vi.fn<BoardCommandHandler>(
       () => new Promise((resolve) => (finishDraw = resolve)),
     );
-    const { lessons } = await startedLesson({ drawOnBoard });
+    const { lessons } = await practicalLesson({ drawOnBoard });
     const start = Date.now();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
     try {

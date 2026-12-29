@@ -141,6 +141,10 @@ const lessons = new LessonHost({
   promptsDir: join(__dirname, 'lesson', 'prompts'),
   drawOnBoard: createBrokerCommandHandler(boardCommands, rendererTarget, logger),
   emitEvent: (event) => void eventBus.emit(event),
+  pushState: (state) => {
+    const target = rendererTarget();
+    if (target) sendPush(target, 'lesson:state', state);
+  },
   onStarted: (lesson) => lessonBoards.lessonStarted(lesson),
   onEnded: (lessonId) => lessonBoards.lessonEnded(lessonId),
   logger,

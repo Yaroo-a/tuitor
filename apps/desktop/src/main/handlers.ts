@@ -42,6 +42,7 @@ export type AppHandlerDeps = {
   readonly lessonStop: (
     request: IpcRequest<'lesson:stop'>,
   ) => IpcResponse<'lesson:stop'> | Promise<IpcResponse<'lesson:stop'>>;
+  readonly lessonNext: (request: IpcRequest<'lesson:next'>) => IpcResponse<'lesson:next'>;
   readonly lessonCheck: (
     request: IpcRequest<'lesson:check'>,
   ) => IpcResponse<'lesson:check'> | Promise<IpcResponse<'lesson:check'>>;
@@ -95,6 +96,7 @@ export function createAppHandlers(deps: AppHandlerDeps): InvokeHandlers {
       deps.boardCommands.handleResult(request.requestId, request.result),
     'lesson:start': (request) => deps.lessonStart(request),
     'lesson:stop': (request) => deps.lessonStop(request),
+    'lesson:next': (request) => deps.lessonNext(request),
     'lesson:check': (request) => deps.lessonCheck(request),
     ...unimplementedHintHandlers(),
     ...unimplementedLessonControlHandlers(),
@@ -147,8 +149,8 @@ export function serviceHostAgentDeps(
 
 /** `lesson:*` handler deps; the IPC code is the lesson error code. */
 export function lessonHostDeps(
-  lessons: Pick<LessonHost, 'start' | 'stopLesson' | 'check'>,
-): Pick<AppHandlerDeps, 'lessonStart' | 'lessonStop' | 'lessonCheck'> {
+  lessons: Pick<LessonHost, 'start' | 'stopLesson' | 'check' | 'next'>,
+): Pick<AppHandlerDeps, 'lessonStart' | 'lessonStop' | 'lessonCheck' | 'lessonNext'> {
   const toIpc = (error: unknown): never => {
     if (error instanceof LessonHostError) throw new IpcError(error.code, error.message);
     throw error;
@@ -156,6 +158,7 @@ export function lessonHostDeps(
   return {
     lessonStart: (request) => lessons.start(request).catch(toIpc),
     lessonStop: (request) => lessons.stopLesson(request.lessonId).catch(toIpc),
+    lessonNext: (request) => lessons.next(request),
     lessonCheck: (request) => lessons.check(request).catch(toIpc),
   };
 }

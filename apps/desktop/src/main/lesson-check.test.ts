@@ -13,6 +13,7 @@ import { serviceHostAgentDeps } from './handlers.js';
 import type { LessonHostDeps } from './lesson-host.js';
 import {
   added,
+  beginCase,
   answerFrame,
   blocks,
   COURSE,
@@ -73,6 +74,8 @@ async function readyLesson(
   hosts.push(made.host);
   await made.host.start();
   const lesson = await made.lessons.start({ courseId: COURSE.id });
+  await beginCase(made, lesson);
+  made.events.length = 0; // Assertions below concern only verdict events.
   const session = made.sessions[0]!;
   const { lessons } = made;
   if (kind === 'choice') {
@@ -84,7 +87,9 @@ async function readyLesson(
   }
   if (endStage) {
     session.end();
-    await vi.waitFor(() => expect(made.logger.lines.join('\n')).toContain('stage ended'));
+    await vi.waitFor(() =>
+      expect(made.logger.lines.join('\n')).toContain('stage ended as awaiting_answer'),
+    );
   }
   const request = (extra: Partial<LessonCheckRequest> = {}): LessonCheckRequest => ({
     ...{ lessonId: lesson.lessonId, taskId: 'task-1', frameId: 't1', confidence: 'unsure' },
@@ -127,7 +132,7 @@ describe('lesson:check by code', () => {
     ]);
     await expect(check()).rejects.toMatchObject(code('task_already_correct'));
     expect(events).toHaveLength(2);
-    expect(session.prompts).toHaveLength(1); // the stage only
+    expect(session.prompts).toHaveLength(2); // overview and first case step
     expect(board.snapshot).not.toHaveBeenCalled();
   });
 
@@ -194,9 +199,9 @@ describe('lesson:check by the model', () => {
   it('sends one text and one PNG of the frame; the verdict comes before the turn ends', async () => {
     const { check, submit, session, board, events, host, logger } = await readyLesson('freehand');
     const pending = check({ confidence: 'guessing' });
-    await prompted(session, 2);
+    await prompted(session, 3);
     expect(board.snapshot.mock.calls).toEqual([['t1']]);
-    const [text, image, ...rest] = session.blocks[1]!;
+    const [text, image, ...rest] = session.blocks[2]!;
     expect(rest).toEqual([]);
     expect(image).toEqual({ type: 'image', mimeType: 'image/png', data: PNG });
     for (const part of ['Намалюй зсув попиту.', RUBRIC, 'вгадую', 'task-1', 't1']) {
@@ -222,7 +227,7 @@ describe('lesson:check by the model', () => {
   it('partial gives no event but counts; the next check works while the old turn still talks', async () => {
     const { check, submit, session, events } = await readyLesson('freehand');
     const first = check();
-    await prompted(session, 2);
+    await prompted(session, 3);
     await submit('partial');
     await expect(first).resolves.toMatchObject({ verdict: { status: 'partial' } });
     expect(events).toEqual([]);
@@ -232,9 +237,9 @@ describe('lesson:check by the model', () => {
     await vi.waitFor(async () =>
       expect(await submit('correct')).toMatchObject(refused('no_active_check')),
     );
-    expect(session.prompts).toHaveLength(2);
+    expect(session.prompts).toHaveLength(3);
     session.end();
-    await prompted(session, 3);
+    await prompted(session, 4);
     await submit('correct');
     await expect(second).resolves.toMatchObject({ verdict: { status: 'correct' } });
     expect(events).toMatchObject([{ type: 'task_correct', attempt: 2 }]);
@@ -253,15 +258,15 @@ describe('lesson:check by the model', () => {
     async (stop, expected) => {
       const { check, submit, session, events } = await readyLesson('freehand');
       const pending = expect(check()).rejects.toMatchObject(code(expected));
-      await prompted(session, 2);
+      await prompted(session, 3);
       session.end(stop);
       await pending;
       await expect(submit('correct')).resolves.toMatchObject(refused('no_active_check'));
       expect(events).toEqual([]);
-      expect(session.prompts).toHaveLength(2);
+      expect(session.prompts).toHaveLength(3);
 
       const next = check();
-      await prompted(session, 3);
+      await prompted(session, 4);
       await submit('correct');
       await expect(next).resolves.toMatchObject({ verdict: { status: 'correct' } });
       expect(events).toMatchObject([{ attempt: 1 }]);
@@ -271,7 +276,7 @@ describe('lesson:check by the model', () => {
   it('a verdict sent after the student cancelled does not count', async () => {
     const { check, submit, session, host, events } = await readyLesson('freehand');
     const pending = expect(check()).rejects.toMatchObject(code('check_cancelled'));
-    await prompted(session, 2);
+    await prompted(session, 3);
     session.cancel.mockResolvedValueOnce(undefined); // the agent needs time to stop
     await host.cancel('s1');
     await expect(submit('correct')).resolves.toMatchObject(refused('no_active_check'));
@@ -283,7 +288,7 @@ describe('lesson:check by the model', () => {
   it('a verdict of a cancelled check behind a slow drawing does not grade the next check', async () => {
     const { lessons, check, submit, stop, session, board, events } = await readyLesson('freehand');
     const first = expect(check()).rejects.toMatchObject(code('check_cancelled'));
-    await prompted(session, 2);
+    await prompted(session, 3);
     let finishDrawing!: (result: BoardCommandResult) => void;
     board.draw.mockReturnValueOnce(new Promise((resolve) => (finishDrawing = resolve)));
     const drawing = lessons.handleBoardCommand(frame);
@@ -295,7 +300,7 @@ describe('lesson:check by the model', () => {
 
     const second = check();
     session.end('cancelled');
-    await prompted(session, 3);
+    await prompted(session, 4);
     finishDrawing(added('t9'));
     await drawing;
     await expect(late).resolves.toMatchObject(refused('no_active_check'));
@@ -310,7 +315,7 @@ describe('lesson:check by the model', () => {
   it('a verdict does not wait for a slow drawing of the same turn', async () => {
     const { lessons, check, submit, session, board, events } = await readyLesson('freehand');
     const pending = check();
-    await prompted(session, 2);
+    await prompted(session, 3);
     board.draw.mockReturnValueOnce(new Promise(() => undefined));
     void lessons.handleBoardCommand(frame);
     await expect(submit('correct')).resolves.toMatchObject({ ok: true });
@@ -328,7 +333,7 @@ describe('lesson:check by the model', () => {
     );
     session.end();
     await chat;
-    await prompted(session, 3);
+    await prompted(session, 4);
     await expect(submit('correct', { taskId: 'other' })).resolves.toMatchObject(
       refused('verdict_mismatch'),
     );
@@ -346,7 +351,9 @@ describe('lesson:check by the model', () => {
       const made = createLessons(dir, { drawOnBoard: board.handler });
       hosts.push(made.host);
       await made.host.start();
-      const { lessonId } = await made.lessons.start({ courseId: COURSE.id });
+      const lesson = await made.lessons.start({ courseId: COURSE.id });
+      await beginCase(made, lesson);
+      const { lessonId } = lesson;
       const check = (frameId: string) =>
         made.lessons.check({
           ...{ lessonId, taskId: 'task-1', frameId, confidence: 'unsure', answer: null },
@@ -370,7 +377,7 @@ describe('lesson:check by the model', () => {
     await expect(check('t1')).rejects.toMatchObject(code('frame_mismatch'));
     expect(board.snapshot).not.toHaveBeenCalled();
     const pending = check('t2');
-    await prompted(session, 2);
+    await prompted(session, 3);
     expect(board.snapshot.mock.calls).toEqual([['t2']]);
     await expect(submit('t1')).resolves.toMatchObject(refused('verdict_mismatch'));
     await submit('t2');
@@ -391,7 +398,7 @@ describe('lesson:check by the model', () => {
     await expect(check()).rejects.toMatchObject(code('snapshot_failed'));
     board.snapshot.mockRejectedValueOnce(new Error('broken'));
     await expect(check()).rejects.toMatchObject(code('check_failed'));
-    expect(session.prompts).toHaveLength(1);
+    expect(session.prompts).toHaveLength(2);
     expect(turns.filter((t) => t.kind === 'check')).toEqual([]);
   });
 
@@ -400,10 +407,10 @@ describe('lesson:check by the model', () => {
     await expect(check(choose('a'))).rejects.toMatchObject(code('invalid_answer'));
     session.capabilities = { ...session.capabilities, imagePrompts: false };
     await expect(check()).rejects.toMatchObject(code('images_not_supported'));
-    expect(session.prompts).toHaveLength(1);
+    expect(session.prompts).toHaveLength(2);
     session.capabilities = { ...session.capabilities, imagePrompts: true };
     void check().catch(() => undefined);
-    await prompted(session, 2);
+    await prompted(session, 3);
   });
 
   it('a dead session is session_ended: before the check, during the snapshot, in the turn', async () => {
@@ -421,14 +428,14 @@ describe('lesson:check by the model', () => {
 
     const turn = await readyLesson('freehand');
     const crashed = expect(turn.check()).rejects.toMatchObject(code('session_ended'));
-    await prompted(turn.session, 2);
+    await prompted(turn.session, 3);
     turn.session.end('error'); // the pipe closes first, the exit is reported later
     setTimeout(() => turn.session.crash(), 10);
     await crashed;
 
     const killed = await readyLesson('freehand');
     const gone = expect(killed.check()).rejects.toMatchObject(code('session_ended'));
-    await prompted(killed.session, 2);
+    await prompted(killed.session, 3);
     killed.session.end('killed');
     await gone;
     for (const { events } of [before, snapshot, turn, killed]) expect(events).toEqual([]);
@@ -441,9 +448,11 @@ describe('lesson:check by the model', () => {
       await new Promise((r) => setTimeout(r, 5));
       await stop();
       await pending;
-      await vi.waitFor(() => expect(logger.lines.join('\n')).toContain('stage ended'));
+      await vi.waitFor(() =>
+        expect(logger.lines.join('\n')).toContain('stage ended as awaiting_answer'),
+      );
       await new Promise((r) => setTimeout(r, 5));
-      expect(session.prompts).toHaveLength(1);
+      expect(session.prompts).toHaveLength(2);
       expect(events).toEqual([]);
     }
   });
@@ -458,10 +467,10 @@ describe('lesson:check by the model', () => {
     await pending;
     finish(snapshotOf('t1'));
     await new Promise((r) => setTimeout(r, 5));
-    expect(session.prompts).toHaveLength(1);
+    expect(session.prompts).toHaveLength(2);
 
     const next = check();
-    await prompted(session, 2);
+    await prompted(session, 3);
     await submit('wrong');
     await next;
     expect(events).toMatchObject([{ type: 'task_wrong', attempt: 1 }]);
@@ -477,8 +486,8 @@ describe('lesson:check by the model', () => {
     await stop();
     await pending;
     await expect(running).resolves.toMatchObject({ stopReason: 'cancelled' });
-    await prompted(session, 3);
-    expect(session.prompts[2]).toBe('second chat');
+    await prompted(session, 4);
+    expect(session.prompts[3]).toBe('second chat');
     session.end();
     await expect(waiting).resolves.toMatchObject({ stopReason: 'end_turn' });
     expect(turns.some((turn) => turn.kind === 'check')).toBe(false);
@@ -499,7 +508,7 @@ describe('lesson:check by the model', () => {
     const stopping = shot.lessons.stop();
     finish(snapshotOf('t1'));
     await Promise.all([inShot, stopping]);
-    expect(shot.session.prompts).toHaveLength(1);
+    expect(shot.session.prompts).toHaveLength(2);
 
     const queued = await readyLesson('freehand');
     void queued.host.prompt('s1', blocks('chat'));
@@ -508,11 +517,11 @@ describe('lesson:check by the model', () => {
     await new Promise((r) => setTimeout(r, 5));
     await queued.lessons.stop();
     await inQueue;
-    expect(queued.session.prompts).toHaveLength(2);
+    expect(queued.session.prompts).toHaveLength(3);
 
     const turn = await readyLesson('freehand');
     const inTurn = expect(turn.check()).rejects.toMatchObject(code('lesson_stopped'));
-    await prompted(turn.session, 2);
+    await prompted(turn.session, 3);
     await turn.lessons.stop();
     await inTurn;
     await expect(turn.check()).rejects.toMatchObject(code('no_lesson'));

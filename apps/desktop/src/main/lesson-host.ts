@@ -28,6 +28,9 @@ import {
   type Language,
   type LessonCheckRequest,
   type LessonCheckResponse,
+  type LessonNextRequest,
+  type LessonNextResponse,
+  type LessonViewState,
   type LessonStartRequest,
   type LessonStartResponse,
   type LessonStopResponse,
@@ -43,11 +46,13 @@ import {
   LessonTemplateError,
   loadLessonTemplate,
   loadTutorPrompts,
-  selectPracticalStage,
+  buildLessonFlow,
+  nextTurnIndex,
+  type LessonRunnerState,
   type LessonPromptContext,
   type TutorPromptTexts,
 } from '@tutor/lesson';
-import type { HostToolName, HostToolResult } from '@tutor/mcp-server';
+import { M1_TOOL_NAMES, type HostToolName, type HostToolResult } from '@tutor/mcp-server';
 import { DEFAULT_BOARD_COMMAND_TIMEOUT_MS } from './board-command-broker.js';
 import { BOARD_TIMEOUT_TEXT, type BoardCommandHandler } from './board-ipc-server.js';
 import { LessonChecks } from './lesson-check.js';
@@ -82,6 +87,7 @@ export interface LessonHostDeps {
   readonly promptsDir: string;
   /** Draws on the board (in production: broker -> renderer). */
   readonly drawOnBoard: BoardCommandHandler;
+  readonly pushState: (state: LessonViewState) => void;
   /** The event bus. */
   readonly emitEvent: (event: AppEvent) => void;
   /** The lesson has really started; called before `lesson:start` answers. Must not throw. */
@@ -97,6 +103,7 @@ interface RunningLesson {
   readonly sessionId: string;
   readonly runner: LessonRunner;
   readonly checks: LessonChecks;
+  stageEnded: Promise<void>;
 }
 
 interface Lesson {
@@ -145,7 +152,7 @@ export class LessonHost {
   }
 
   /**
-   * Checks the course, template and prompts, then starts the agent session and the practical
+   * Checks the course, template and prompts, then starts the agent session and the first available
    * stage. Resolves when the stage turn is queued, not when it ends: progress is in `agent:turn`.
    * A lesson whose CLI died is replaced only by a start that succeeds.
    */
@@ -166,6 +173,7 @@ export class LessonHost {
     this.#starting = lesson;
     try {
       const context: LessonPromptContext = {
+        availableTools: M1_TOOL_NAMES,
         topic: request.title ?? course.title,
         extraContext: request.title === undefined ? [] : [`Курс: ${course.title}`],
       };
@@ -181,10 +189,13 @@ export class LessonHost {
       const checks = new LessonChecks({
         ...{ lessonId: lesson.id, courseId: course.id, sessionId, runner, prompts },
         ...{ host, board: drawOnBoard, emitEvent, logger },
-        stageEnded: this.#runStage(lesson, runner, stage.id),
+        stageEnded: () => running.stageEnded,
+        pushState: () => this.#pushState(lesson),
         lessonEnded: lesson.end.signal,
       });
-      lesson.running = { sessionId, runner, checks };
+      const running: RunningLesson = { sessionId, runner, checks, stageEnded: Promise.resolve() };
+      lesson.running = running;
+      this.#trackTurn(lesson, running, runner.start());
       this.#deps.onStarted?.({
         id: lesson.id,
         courseId: course.id,
@@ -208,6 +219,17 @@ export class LessonHost {
     } finally {
       if (this.#starting === lesson) this.#starting = null;
     }
+  }
+
+  /** Accepted synchronously. The turn stays in main and reports progress through lesson:state. */
+  next({ lessonId, stageId, step }: LessonNextRequest): LessonNextResponse {
+    const lesson = this.#lesson;
+    if (!lesson?.running || lesson.id !== lessonId) return { moved: false, reason: 'no_lesson' };
+    if (this.#hasDeadSession(lesson)) return { moved: false, reason: 'lesson_paused' };
+    const result = lesson.running.runner.next({ stageId, step });
+    if (!result.moved) return result;
+    this.#trackTurn(lesson, lesson.running, result.turn, stageId);
+    return { moved: true };
   }
 
   /** Whether a lesson of the course starts or runs. */
@@ -314,7 +336,10 @@ export class LessonHost {
         loadLessonTemplate(this.#deps.templatesDir, templateId, language),
         loadTutorPrompts(this.#deps.promptsDir, language),
       ]);
-      const stage = selectPracticalStage(template);
+      const flow = buildLessonFlow(template, language, context.availableTools);
+      const first = nextTurnIndex(flow, -1);
+      const stage = template.stages.find((s) => s.id === flow.turns[first ?? -1]?.stageId);
+      if (!stage) throw new Error('no available stage');
       // A broken prompt file must fail here, before the CLI starts.
       buildSystemPrompt(prompts, template, context);
       buildStagePrompt(prompts, template, stage);
@@ -343,7 +368,10 @@ export class LessonHost {
       this.#assertNotStopped(lesson);
       const runner: LessonRunner = new LessonRunner({
         session: host.stageSession(sessionId, {
-          taskReady: () => runner.getState().activeTask !== null,
+          taskReady: () => {
+            const { expectsTask, activeTask, answerFrame } = runner.getState();
+            return expectsTask ? activeTask !== null && answerFrame !== null : undefined;
+          },
         }),
         template,
         prompts,
@@ -366,17 +394,53 @@ export class LessonHost {
     if (lesson.end.signal.aborted) throw startCancelled();
   }
 
-  #runStage(lesson: Lesson, runner: LessonRunner, stageId: string): Promise<void> {
-    const { logger } = this.#deps;
-    return runner.runStage(stageId).then(
-      ({ phase, stallReason }) => {
-        const reason = stallReason === null ? '' : ` (${stallReason})`;
-        logger.info(LOG, `lesson ${lesson.id}: stage ended as ${phase}${reason}`);
-      },
-      (error: unknown) => {
-        logger.warn(LOG, `lesson ${lesson.id}: stage did not run: ${errorSummary(error)}`);
-      },
-    );
+  #pushState(lesson: Lesson): void {
+    if (lesson !== this.#lesson || !lesson.running) return;
+    try {
+      const view = lesson.running.runner.getView();
+      this.#deps.pushState({ lessonId: lesson.id, courseId: lesson.courseId, ...view });
+    } catch (error) {
+      this.#deps.logger.warn(LOG, `lesson state not sent: ${errorSummary(error)}`);
+    }
+  }
+
+  #trackTurn(
+    lesson: Lesson,
+    running: RunningLesson,
+    turn: Promise<LessonRunnerState>,
+    previousStageId?: string,
+  ): void {
+    const { logger, emitEvent } = this.#deps;
+    running.stageEnded = turn
+      .then(
+        ({ phase, stallReason }) => {
+          const reason = stallReason === null ? '' : ` (${stallReason})`;
+          logger.info(LOG, `lesson ${lesson.id}: stage ended as ${phase}${reason}`);
+        },
+        (error: unknown) => {
+          logger.warn(LOG, `lesson ${lesson.id}: stage did not run: ${errorSummary(error)}`);
+        },
+      )
+      .then(() => this.#pushState(lesson));
+    this.#pushState(lesson);
+    const { stages } = running.runner.getView();
+    const stageIndex = stages.findIndex((stage) => stage.status === 'current');
+    const stageId = stages[stageIndex]?.id;
+    if (!stageId || stageId === previousStageId) return;
+    try {
+      emitEvent({
+        type: 'lesson_stage_changed',
+        timestamp: new Date().toISOString(),
+        courseId: lesson.courseId,
+        lessonId: lesson.id,
+        stageId,
+        stageIndex,
+        stageCount: stages.length,
+        ...(previousStageId === undefined ? {} : { previousStageId }),
+      });
+    } catch (error) {
+      logger.error(LOG, `stage event failed: ${errorSummary(error)}`);
+    }
   }
 
   /**
@@ -413,6 +477,13 @@ export class LessonHost {
   ): Promise<BoardCommandResult> {
     const turn = this.#deps.host.currentTurn();
     const report = reportFor(command);
+    if (turn?.kind === 'stage' && report?.toolName === 'board_add_text') {
+      const refusal = refusalOf(runner.preflightToolCall(report.toolName, report.input));
+      if (refusal) {
+        this.#logRefusal(report.toolName, refusal);
+        return boardRefusal(refusal);
+      }
+    }
     if (command.method === 'add' && primitiveKind(command.input.element) === 'answer') {
       const toolName = 'board_add_answer_frame';
       const parsed = parseToolInput(toolName, command.input);
@@ -476,15 +547,20 @@ export class LessonHost {
   }
 }
 
-type FrameReport =
+type DrawingReport =
+  | Omit<Extract<ToolResultReport, { toolName: 'board_add_text' }>, 'output'>
   | Omit<Extract<ToolResultReport, { toolName: 'board_add_frame' }>, 'output'>
   | Omit<Extract<ToolResultReport, { toolName: 'board_add_answer_frame' }>, 'output'>;
 
-/** The tool call behind a board command, for the two frames the runner follows. */
-function reportFor(command: BoardCommand): FrameReport | null {
+/** The tool call behind a board command, for the elements the runner follows. */
+function reportFor(command: BoardCommand): DrawingReport | null {
   if (command.method !== 'add') return null;
   const { input } = command;
   switch (primitiveKind(input.element)) {
+    case 'text': {
+      const parsed = parseToolInput('board_add_text', input);
+      return parsed.ok ? { toolName: 'board_add_text', input: parsed.data } : null;
+    }
     case 'frame': {
       const parsed = parseToolInput('board_add_frame', input);
       return parsed.ok ? { toolName: 'board_add_frame', input: parsed.data } : null;

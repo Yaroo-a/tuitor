@@ -9,7 +9,7 @@
 // - Failures are codes, never texts of the site.
 import { z } from 'zod';
 import { IsoTimestamp } from './db/rows.js';
-import { MoodleCourseId } from './source.js';
+import { MoodleCourseId, MoodleCourseTitle } from './source.js';
 
 // ---------------------------------------------------------------------------
 // State of the account and of a sign-in
@@ -123,7 +123,7 @@ export const MAX_MOODLE_COURSES = 1000;
 /** A course the student is enrolled in. Texts come from the site. */
 export const MoodleCourseView = z.strictObject({
   id: MoodleCourseId.describe('Goes into `source:add` as `moodleCourseId`.'),
-  fullName: z.string().trim().min(1).max(500),
+  fullName: MoodleCourseTitle.describe('Goes into `source:add` as `title`.'),
   shortName: z.string().trim().max(255),
   startsAt: IsoTimestamp.nullable(),
   endsAt: IsoTimestamp.nullable(),

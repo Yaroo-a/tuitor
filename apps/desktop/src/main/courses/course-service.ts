@@ -250,7 +250,10 @@ export class CourseService {
     let used: readonly string[] = [];
     switch (request.kind) {
       case 'moodle':
-        source = { id, autosync: false, kind: 'moodle', moodleCourseId: request.moodleCourseId };
+        source = {
+          ...{ id, autosync: false, kind: 'moodle', moodleCourseId: request.moodleCourseId },
+          ...(request.title === undefined ? {} : { title: request.title }),
+        };
         break;
       case 'link':
         source = { id, autosync: false, kind: 'link', url: request.url };
@@ -269,7 +272,15 @@ export class CourseService {
     }
     this.#changeCourse(courseId, (course) => {
       const sources = courseSources(course);
-      if (sources.some((other) => sameOrigin(other, source))) return course;
+      if (sources.some((other) => sameOrigin(other, source))) {
+        if (source.kind !== 'moodle' || source.title === undefined) return course;
+        // Added again: only its name may be newer, or missing until now.
+        const { title } = source;
+        return {
+          ...course,
+          sources: sources.map((s) => (sameOrigin(s, source) ? { ...s, title } : s)),
+        };
+      }
       if (sources.length >= MAX_SOURCES) throw new CourseError('course_limit');
       return { ...course, sources: [...sources, source] };
     });
@@ -566,6 +577,7 @@ export class CourseService {
         id: source.id,
         kind: source.kind,
         label: sourceLabel(source),
+        ...(source.kind === 'moodle' && source.title !== undefined ? { title: source.title } : {}),
         autosync: source.autosync,
         ...this.#state(job, this.#readRecord(job)),
       };

@@ -142,6 +142,12 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 128
+                      },
+                      "title": {
+                        "description": "Absent in sources added before CONTRACT-14.",
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
                       }
                     },
                     "required": [
@@ -2421,6 +2427,12 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 128
+                },
+                "title": {
+                  "description": "Absent in sources added before CONTRACT-14.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
                 }
               },
               "required": [
@@ -2561,6 +2573,12 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
+          },
+          "title": {
+            "description": "Absent in sources added before CONTRACT-14.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
           }
         },
         "required": [

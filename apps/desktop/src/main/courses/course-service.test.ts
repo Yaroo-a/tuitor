@@ -163,6 +163,21 @@ describe('courses', () => {
     expect(t.storage.db.prepare('SELECT count(*) FROM courses').pluck().get()).toBe(1);
   });
 
+  it('names a Moodle source; an old one gets its name when it is added again', async () => {
+    const courses = [{ id: 'old', title: 'Old', moodleCourseId: '7' }];
+    const t = setup({ config: { libraryPath, courses } });
+    const add = async (title?: string) => {
+      const source = { kind: 'moodle' as const, moodleCourseId: '7', ...(title && { title }) };
+      return (await t.call('source:add', { courseId: 'old', source })).course.sources;
+    };
+    expect((await add())[0]).not.toHaveProperty('title');
+    expect(await add('Macro')).toMatchObject([{ id: 'moodle', label: '7', title: 'Macro' }]);
+    expect(await add()).toMatchObject([{ title: 'Macro' }]);
+    expect(t.written().courses[0]!.sources).toMatchObject([
+      { moodleCourseId: '7', title: 'Macro' },
+    ]);
+  });
+
   it('keeps the plant the student chose until it is given back', async () => {
     const t = setup();
     const { course } = await t.call('course:create', { title: 'Macro', plant: 'fern' });

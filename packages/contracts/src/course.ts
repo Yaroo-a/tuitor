@@ -19,6 +19,7 @@ import {
   CoursePlant,
   MaterialPath,
   MoodleCourseId,
+  MoodleCourseTitle,
   SourceFileName,
   SourceId,
   SourceKind,
@@ -160,6 +161,9 @@ export const SourceView = z
       .min(1)
       .max(2048)
       .describe('Folder or file name, link URL or Moodle course id. Never a file system path.'),
+    title: MoodleCourseTitle.optional().describe(
+      'Name of the Moodle course; show it instead of `label` when it is there.',
+    ),
     autosync: z.boolean(),
     ...syncStateShape,
   })
@@ -167,6 +171,10 @@ export const SourceView = z
     (s) => (s.kind !== 'folder' && s.kind !== 'files') || !/[/\\]/.test(s.label),
     'label of a folder or file source must be a name, not a path',
   )
+  .refine((s) => s.title === undefined || s.kind === 'moodle', {
+    message: 'only a Moodle source has a title',
+    path: ['title'],
+  })
   .refine((s) => (s.status === 'error') === (s.errorCode !== undefined), {
     message: 'errorCode goes with status "error" only',
     path: ['errorCode'],
@@ -296,7 +304,11 @@ export const DropGrantResponse = SourcePickResponse;
 // ---------------------------------------------------------------------------
 
 export const NewSource = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('moodle'), moodleCourseId: MoodleCourseId }),
+  z.strictObject({
+    kind: z.literal('moodle'),
+    moodleCourseId: MoodleCourseId,
+    title: MoodleCourseTitle.optional().describe('`fullName` from `moodle:courses`.'),
+  }),
   z.strictObject({ kind: z.literal('folder'), grantId: GrantId }),
   z.strictObject({ kind: z.literal('files'), grantIds: z.array(GrantId).min(1).max(500) }),
   z.strictObject({ kind: z.literal('link'), url: SourceLinkUrl }),

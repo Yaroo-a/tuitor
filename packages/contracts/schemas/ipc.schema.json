@@ -6835,6 +6835,12 @@
                       "maxLength": 2048,
                       "description": "Folder or file name, link URL or Moodle course id. Never a file system path."
                     },
+                    "title": {
+                      "description": "Name of the Moodle course; show it instead of `label` when it is there.",
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
                     "autosync": {
                       "type": "boolean"
                     },
@@ -7254,6 +7260,12 @@
                     "minLength": 1,
                     "maxLength": 2048,
                     "description": "Folder or file name, link URL or Moodle course id. Never a file system path."
+                  },
+                  "title": {
+                    "description": "Name of the Moodle course; show it instead of `label` when it is there.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
                   },
                   "autosync": {
                     "type": "boolean"
@@ -7740,6 +7752,12 @@
                     "maxLength": 2048,
                     "description": "Folder or file name, link URL or Moodle course id. Never a file system path."
                   },
+                  "title": {
+                    "description": "Name of the Moodle course; show it instead of `label` when it is there.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
                   "autosync": {
                     "type": "boolean"
                   },
@@ -8141,6 +8159,12 @@
                     "maxLength": 2048,
                     "description": "Folder or file name, link URL or Moodle course id. Never a file system path."
                   },
+                  "title": {
+                    "description": "Name of the Moodle course; show it instead of `label` when it is there.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
                   "autosync": {
                     "type": "boolean"
                   },
@@ -8523,6 +8547,12 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 128
+                },
+                "title": {
+                  "description": "`fullName` from `moodle:courses`.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
                 }
               },
               "required": [
@@ -8723,6 +8753,12 @@
                     "minLength": 1,
                     "maxLength": 2048,
                     "description": "Folder or file name, link URL or Moodle course id. Never a file system path."
+                  },
+                  "title": {
+                    "description": "Name of the Moodle course; show it instead of `label` when it is there.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
                   },
                   "autosync": {
                     "type": "boolean"
@@ -9130,6 +9166,12 @@
                     "minLength": 1,
                     "maxLength": 2048,
                     "description": "Folder or file name, link URL or Moodle course id. Never a file system path."
+                  },
+                  "title": {
+                    "description": "Name of the Moodle course; show it instead of `label` when it is there.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
                   },
                   "autosync": {
                     "type": "boolean"
@@ -9541,6 +9583,12 @@
                     "minLength": 1,
                     "maxLength": 2048,
                     "description": "Folder or file name, link URL or Moodle course id. Never a file system path."
+                  },
+                  "title": {
+                    "description": "Name of the Moodle course; show it instead of `label` when it is there.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
                   },
                   "autosync": {
                     "type": "boolean"
@@ -11270,7 +11318,8 @@
                   "fullName": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 500
+                    "maxLength": 500,
+                    "description": "Goes into `source:add` as `title`."
                   },
                   "shortName": {
                     "type": "string",

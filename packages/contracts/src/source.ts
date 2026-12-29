@@ -160,10 +160,17 @@ const sourceBase = {
 };
 
 export const MoodleCourseId = z.string().trim().min(1).max(128);
+/** Name of a course in Moodle: text of the site, so a label only. */
+export const MoodleCourseTitle = z.string().trim().min(1).max(500);
 
 /** One stored source of a course. Folder and file paths come only from main's pick or drop. */
 export const CourseSource = z.discriminatedUnion('kind', [
-  z.strictObject({ ...sourceBase, kind: z.literal('moodle'), moodleCourseId: MoodleCourseId }),
+  z.strictObject({
+    ...sourceBase,
+    kind: z.literal('moodle'),
+    moodleCourseId: MoodleCourseId,
+    title: MoodleCourseTitle.optional().describe('Absent in sources added before CONTRACT-14.'),
+  }),
   z.strictObject({ ...sourceBase, kind: z.literal('folder'), path: AbsolutePath }),
   z.strictObject({
     ...sourceBase,

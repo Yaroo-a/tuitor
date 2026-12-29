@@ -102,14 +102,15 @@ describe('moodle courses', () => {
     expect(MoodleCoursesResponse.safeParse({ ...list, token: 'x' }).success).toBe(false);
   });
 
-  it('give an id that a source accepts', () => {
+  it('give an id and a name that a source accepts', () => {
     const { data } = MoodleCoursesResponse.safeParse({
       status: 'ok',
       courses: [course],
       omitted: 0,
     });
     if (data?.status !== 'ok') throw new Error('expected courses');
-    const source = { kind: 'moodle', moodleCourseId: data.courses[0]!.id };
+    const { id, fullName } = data.courses[0]!;
+    const source = { kind: 'moodle', moodleCourseId: id, title: fullName };
     expect(parseIpcRequest('source:add', { courseId: 'c', source }).ok).toBe(true);
   });
 });

@@ -235,6 +235,21 @@ describe('plant of a course', () => {
   });
 });
 
+describe('name of a Moodle course', () => {
+  it('is optional and belongs to Moodle sources only', () => {
+    const named = { id: 'm', kind: 'moodle', moodleCourseId: '7', title: 'Macro', autosync: false };
+    expect(CourseSource.parse(named)).toEqual(named);
+    const { title: _, ...old } = named;
+    expect(CourseSource.parse(old)).toEqual(old);
+    expect(CourseSource.safeParse({ ...folder, title: 'Macro' }).success).toBe(false);
+
+    const view = { id: 'm', kind: 'moodle', label: '7', autosync: false, status: 'never' };
+    expect(SourceView.safeParse(view).success).toBe(true);
+    expect(SourceView.safeParse({ ...view, title: 'Macro' }).success).toBe(true);
+    expect(SourceView.safeParse({ ...view, kind: 'folder', title: 'Macro' }).success).toBe(false);
+  });
+});
+
 describe('a sync stopped by an error', () => {
   it('tells how many files are already here, and only then', () => {
     const base = { courseId: 'c', sourceId: 'f', downloadedCount: 12 };

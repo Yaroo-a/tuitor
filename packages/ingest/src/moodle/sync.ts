@@ -10,7 +10,7 @@ import {
   type Library,
 } from '@tutor/storage';
 import { CourseIndexer, type IndexDocumentOptions } from '../documents/indexer.js';
-import { Pacer } from '../pacer.js';
+import { MAX_SLICE_ITEMS, Pacer } from '../pacer.js';
 import { MoodleClient } from './client.js';
 import { MoodleError, throwIfAborted } from './errors.js';
 import { LibraryWriter, type Staged } from './library-writer.js';
@@ -59,9 +59,6 @@ export class MoodleSyncError extends Error {
 
 /** After this many failures in a row the site is considered down. */
 const MAX_FAILURES_IN_A_ROW = 3;
-
-/** The event loop runs at least once per so many items. */
-const MAX_SLICE_ITEMS = 25;
 
 /** The network or the server, not the file. */
 const SITE_TROUBLE: ReadonlySet<string> = new Set(['offline', 'timeout', 'server_error']);

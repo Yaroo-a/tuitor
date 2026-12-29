@@ -9,7 +9,7 @@ import {
   type Db,
   type Library,
 } from '@tutor/storage';
-import { Pacer } from '../pacer.js';
+import { MAX_SLICE_ITEMS, Pacer } from '../pacer.js';
 import { DocumentError, throwIfAborted } from './errors.js';
 import { isSupportedDocument, processDocument } from './process.js';
 import type { ProcessDocumentOptions, ProcessedDocument } from './types.js';
@@ -37,7 +37,7 @@ export class CourseIndexer {
   readonly #options: IndexerOptions;
   readonly #files: MaterialFileRepository;
   readonly #index: LocalIndexRepository;
-  readonly #pacer = new Pacer();
+  readonly #pacer = new Pacer(MAX_SLICE_ITEMS);
 
   constructor(options: IndexerOptions) {
     this.#options = options;

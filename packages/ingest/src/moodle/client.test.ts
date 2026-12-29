@@ -368,6 +368,23 @@ describe('failures', () => {
     expect(busy.seen).toHaveLength(1);
   });
 
+  it('believes a Retry-After for an hour at most', async () => {
+    const { client, seen } = await start((_, response, count) =>
+      count === 1
+        ? response.writeHead(429, { 'retry-after': '31536000' }).end()
+        : json(response, SITE),
+    );
+    const c = client();
+    await failureOf(c.getSite());
+    const now = performance.now();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(now + 59 * 60_000);
+    expect((await failureOf(c.getSite())).code).toBe('rate_limited');
+    clock.mockReturnValue(now + 61 * 60_000);
+    expect((await c.getSite()).userId).toBe(42);
+    clock.mockRestore();
+    expect(seen).toHaveLength(2);
+  });
+
   it('limits the reply size, announced or not', async () => {
     const { client } = await start((_, response, count) => {
       if (count === 1) response.writeHead(200, { 'content-length': '5000' });

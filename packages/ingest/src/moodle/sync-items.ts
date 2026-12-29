@@ -114,15 +114,21 @@ function linkItem(link: MoodleLink, url: string, key: string): LinkItem {
   };
 }
 
-export function courseItems(sections: readonly MoodleSection[]): CourseItems {
+/** `pause` is awaited between the modules and files of a course. */
+export async function courseItems(
+  sections: readonly MoodleSection[],
+  pause: () => Promise<void>,
+): Promise<CourseItems> {
   const items: SyncItem[] = [];
   const unsupported: string[] = [];
   const keys = new Set<string>();
   const closedModules = new Set<string>();
   for (const section of sections) {
     for (const module of section.modules) {
+      await pause();
       if (!section.available || !module.available) closedModules.add(String(module.id));
       for (const file of module.files) {
+        await pause();
         const key = itemKey(module.id, file.key.replace(/^\/+/, ''), keys);
         keys.add(key);
         if (/^(?:audio|video)\//i.test(file.mimeType ?? '') || MEDIA_RE.test(file.name)) {

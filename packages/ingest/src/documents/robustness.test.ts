@@ -83,7 +83,7 @@ describe('linear time', () => {
   );
 
   it('dehyphenates a very long word', async () => {
-    await expectLinear(25_000, (n) => dehyphenate(['a'.repeat(n)]));
+    await expectLinear(25_000, (n) => dehyphenate(['a'.repeat(n)], () => Promise.resolve()));
   }, 60_000);
 
   it('cuts a flood of combining marks before normalizing', async () => {
@@ -176,7 +176,9 @@ describe('bounded resources', () => {
       size: 100,
       body: whole.subarray(0, whole.length - 4),
     };
-    await expect(unpackEntry(entry, 1024)).rejects.toMatchObject({ code: 'unpacked_too_large' });
+    await expect(unpackEntry(entry, 1024, new Budget(undefined, 60_000))).rejects.toMatchObject({
+      code: 'unpacked_too_large',
+    });
   });
 
   it('stops a PDF whose small stream unpacks to a lot of memory', async () => {

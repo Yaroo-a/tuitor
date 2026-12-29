@@ -1,5 +1,11 @@
 // @tutor/ingest — data-ingest: Moodle sync, YouTube subtitles, documents.
 export { DocumentError, type DocumentErrorCode } from './documents/errors.js';
+export {
+  CourseIndexer,
+  type IndexDocumentOptions,
+  type IndexerOptions,
+  type IndexOutcome,
+} from './documents/indexer.js';
 export { findLibreOffice } from './documents/libreoffice.js';
 export { isSupportedDocument, processDocument } from './documents/process.js';
 export {

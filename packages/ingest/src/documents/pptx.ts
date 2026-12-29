@@ -74,7 +74,7 @@ export async function readPresentation(
 
   const part = async (name: string): Promise<string | undefined> => {
     const entry = entries.get(name);
-    return entry && decodeXml(await unpackEntry(entry, MAX_XML_BYTES));
+    return entry && decodeXml(await unpackEntry(entry, MAX_XML_BYTES, budget));
   };
   const relationships = async (name: string): Promise<Map<string, Relationship>> => {
     const dir = posix.dirname(name);

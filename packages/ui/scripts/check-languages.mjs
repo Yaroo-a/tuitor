@@ -58,7 +58,12 @@ function fakeMain({ language, courses, hold }) {
     theme: 'light',
     provider: 'claude-code',
     effectiveLanguages: { app: state.language, tutor: state.language },
-    hotkeys: { check: 'CommandOrControl+Enter' },
+    hotkeys: {
+      check: 'CommandOrControl+Enter',
+      hint: 'CommandOrControl+H',
+      toggleChat: 'CommandOrControl+\\',
+      undo: 'CommandOrControl+Z',
+    },
     courses,
   });
   const replies = [];
@@ -336,12 +341,6 @@ async function boardSpeaks(page, language) {
 /** The board and the chat of a running lesson. */
 async function lesson(page, language) {
   await look(page, language, 'lesson');
-  await page
-    .locator('.excalidraw .main-menu-trigger, .excalidraw .dropdown-menu-button')
-    .first()
-    .click();
-  await look(page, language, 'board-menu');
-  await page.keyboard.press('Escape');
   await page.locator('.excalidraw [data-testid=toolbar-rectangle]').click({ force: true });
   await look(page, language, 'board-tool');
   await boardSpeaks(page, language);
@@ -393,7 +392,6 @@ async function chat(page, language) {
     push({ type: 'auth_required' });
     push({ type: 'process_exit' });
   });
-  await page.locator('details').last().click();
   await look(page, language, 'chat-queue-and-error');
   await button(page, w.hideChat).click();
   await look(page, language, 'chat-folded');

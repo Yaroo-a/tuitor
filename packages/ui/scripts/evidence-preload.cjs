@@ -9,7 +9,12 @@ const config = {
   theme: 'light',
   effectiveLanguages: { app: 'uk', tutor: 'uk' },
   provider: 'antigravity',
-  hotkeys: { check: 'CommandOrControl+Enter' },
+  hotkeys: {
+    check: 'CommandOrControl+Enter',
+    hint: 'CommandOrControl+H',
+    toggleChat: 'CommandOrControl+\\',
+    undo: 'CommandOrControl+Z',
+  },
   courses:
     title === 'no-courses'
       ? []

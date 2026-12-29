@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **92 / 197**
+Готово: **93 / 197**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -130,7 +130,7 @@
 | UI-24 | Design: answers without a pen | ui-pet | M2 | M | UI-22 | review | макети чекають на людину |
 | UI-34 | Hotkeys from the config | ui-pet | M2 | S | SHELL-04, UI-22 | todo |  |
 | UI-39 | Quiet tool activity in chat | ui-pet | M2 | S | UI-22 | done | tuitor#72 |
-| UI-40 | Past boards look | ui-pet | M2 | S | UI-22, CONTRACT-21 | review | tuitor#76, повторне ревʼю |
+| UI-40 | Past boards look | ui-pet | M2 | S | UI-22, CONTRACT-21 | done | tuitor#76 |
 | UI-41 | Board errors reach the tutor | ui-pet | M2 | S | BOARD-11 | todo |  |
 | BOARD-26 | Undo from outside | board-engine | M2 | S | SHELL-04, BOARD-20 | todo |  |
 | SHELL-22 | Board diagnostics and text scale | architect | M1 | S | BOARD-20, SHELL-14 | done | tuitor#63, tuitor#66 |

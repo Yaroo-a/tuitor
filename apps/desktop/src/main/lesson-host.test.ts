@@ -59,6 +59,35 @@ describe('LessonHost: start and stop', () => {
     expect(turns).toMatchObject([{ kind: 'stage', state: 'started', sessionId: 's1' }]);
   });
 
+  it('tells once about a lesson that started and that it ended, not about a refused start', async () => {
+    const onStarted = vi.fn<NonNullable<LessonHostDeps['onStarted']>>();
+    const onEnded = vi.fn<NonNullable<LessonHostDeps['onEnded']>>();
+    const { lessons, lesson } = await startedLesson({ onStarted, onEnded });
+    await failure(lessons.start({ courseId: COURSE.id }));
+    expect(onStarted.mock.calls).toEqual([
+      [
+        {
+          ...{ id: lesson.lessonId, courseId: COURSE.id, templateId: 'default' },
+          ...{ title: COURSE.title, stageId: lesson.stageId, providerId: 'antigravity' },
+          startedAt: expect.stringMatching(/^\d{4}-.*Z$/) as string,
+        },
+      ],
+    ]);
+    expect(onEnded).not.toHaveBeenCalled();
+    await lessons.stopLesson(lesson.lessonId);
+    await lessons.stop();
+    expect(onEnded.mock.calls).toEqual([[lesson.lessonId]]);
+  });
+
+  it('tells that a lesson whose agent died ended when the next one replaces it', async () => {
+    const onEnded = vi.fn<NonNullable<LessonHostDeps['onEnded']>>();
+    const { lessons, lesson, session } = await startedLesson({ onEnded });
+    session.crash();
+    expect(onEnded).not.toHaveBeenCalled();
+    await lessons.start({ courseId: COURSE.id });
+    expect(onEnded.mock.calls).toEqual([[lesson.lessonId]]);
+  });
+
   it('refuses an unknown course, a bad template, wrong mode or broken prompts without a CLI', async () => {
     writeFileSync(join(dir, 'broken.json'), '{ "secret": ');
     const { host, lessons, spawn, logger } = setup({ templatesDir: dir });

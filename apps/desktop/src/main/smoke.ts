@@ -243,6 +243,61 @@ async function menuChecks(wc: WebContents): Promise<Check[]> {
   return checks;
 }
 
+/**
+ * SHELL-18: closing and quitting through the real window and app. The page says that its board is
+ * not saved, so both have to ask it and stay; a reload between them starts a new page. The last
+ * quit is let through, and its order is read from the log.
+ */
+async function quitChecks(win: BrowserWindow, logFile: string): Promise<Check[]> {
+  const wc = win.webContents;
+  const js = <T>(code: string) => wc.executeJavaScript(code, true) as Promise<T>;
+  const answerFlush = (unsaved: boolean) =>
+    js(`(async () => {
+      globalThis.__smokeFlushes = 0;
+      globalThis.__smokeUnsubscribe?.();
+      globalThis.__smokeUnsubscribe = window.tutor.on('lesson:board-flush', ({ requestId }) => {
+        globalThis.__smokeFlushes += 1;
+        void window.tutor.invoke('lesson:board-flushed', { requestId, unsaved: ${unsaved} });
+      });
+      await window.tutor.invoke('lesson:board-load', { lessonId: 'lesson-1' });
+      return true;
+    })()`);
+  const stays = async (leave: () => void): Promise<string | true> => {
+    await answerFlush(true);
+    leave();
+    await wait(500);
+    if (win.isDestroyed()) return 'the window is gone';
+    const flushes = await js<number>('globalThis.__smokeFlushes');
+    return flushes === 1 || `asked ${flushes} times`;
+  };
+
+  const checks = [
+    await check('closing the window asks for the board and waits', () => stays(() => win.close())),
+  ];
+  const loaded = new Promise<void>((resolve) => wc.once('did-finish-load', () => resolve()));
+  wc.reload();
+  await loaded;
+  checks.push(
+    await check('quitting asks a reloaded page again and waits', () => stays(() => app.quit())),
+    await check('quitting closes the database, then exits', async () => {
+      await answerFlush(false);
+      const from = readFileSync(logFile, 'utf8').length;
+      await new Promise<void>((resolve) => {
+        app.once('will-quit', (event) => {
+          event.preventDefault();
+          resolve();
+        });
+        app.quit();
+      });
+      const lines = readFileSync(logFile, 'utf8').slice(from).split('\n');
+      const at = (end: string) => lines.findIndex((line) => line.endsWith(end));
+      const order = [at('database closed'), at('exit')];
+      return (order[0]! >= 0 && order[0]! < order[1]!) || `lines ${order.join(', ')}`;
+    }),
+  );
+  return checks;
+}
+
 export async function runSmoke(
   win: BrowserWindow,
   watched: { errors: string[] },
@@ -332,6 +387,20 @@ export async function runSmoke(
     }),
   );
   checks.push(
+    await check('an unknown lesson has no board and no place in the list', async () => {
+      const answers = await js<unknown>(
+        `Promise.all([
+          window.tutor.invoke('lesson:board-load', { lessonId: 'lesson-1' }),
+          window.tutor.invoke('lesson:board-save', { lessonId: 'lesson-1', json: '{}', skippedCount: 0 }),
+          window.tutor.invoke('lesson:list', { courseId: 'course-1' }),
+        ]).then(JSON.stringify)`,
+      );
+      return (
+        answers ===
+          '[{"state":"unknown_lesson"},{"saved":false,"reason":"unknown_lesson"},{"lessons":[]}]' ||
+        String(answers)
+      );
+    }),
     await check('window.open denied', async () => {
       const opened = await js<boolean>(`window.open('https://example.invalid/') !== null`);
       return !opened || 'window.open returned a window';
@@ -390,6 +459,9 @@ export async function runSmoke(
     ok: unexpected.length === 0,
     ...(unexpected.length ? { detail: unexpected.join(' | ') } : {}),
   });
+
+  // Nothing runs after these: the app has stopped.
+  checks.push(...(await quitChecks(win, board.logFile)));
 
   const ok = checks.every((c) => c.ok);
   const result = {

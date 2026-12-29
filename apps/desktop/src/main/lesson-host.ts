@@ -53,6 +53,7 @@ import { BOARD_TIMEOUT_TEXT, type BoardCommandHandler } from './board-ipc-server
 import { LessonChecks } from './lesson-check.js';
 import { invalidInput, LessonHostError, toolRefusal, type Refusal } from './lesson-errors.js';
 import { errorSummary, type Logger } from './logger.js';
+import type { StartedLesson } from './lessons/lesson-rows.js';
 import { ServiceHostError, TUTOR_MCP_SERVER_NAME, type ServiceHost } from './service-host.js';
 
 /** Template used when `lesson:start` names none: `<templatesDir>/default.json`. */
@@ -83,6 +84,10 @@ export interface LessonHostDeps {
   readonly drawOnBoard: BoardCommandHandler;
   /** The event bus. */
   readonly emitEvent: (event: AppEvent) => void;
+  /** The lesson has really started; called before `lesson:start` answers. Must not throw. */
+  readonly onStarted?: (lesson: StartedLesson) => void;
+  /** It was stopped, replaced or lost its window. Once per started lesson; must not throw. */
+  readonly onEnded?: (lessonId: string) => void;
   readonly logger: Logger;
   /** Limit of one tool call from its arrival. Default: the broker timeout. */
   readonly toolTimeoutMs?: number;
@@ -180,6 +185,16 @@ export class LessonHost {
         lessonEnded: lesson.end.signal,
       });
       lesson.running = { sessionId, runner, checks };
+      this.#deps.onStarted?.({
+        id: lesson.id,
+        courseId: course.id,
+        templateId: template.id,
+        title: context.topic,
+        stageId: stage.id,
+        providerId: this.#deps.getConfig().provider,
+        startedAt: new Date().toISOString(),
+      });
+      lesson.end.signal.addEventListener('abort', () => this.#deps.onEnded?.(lesson.id));
       return {
         lessonId: lesson.id,
         sessionId,
@@ -210,7 +225,7 @@ export class LessonHost {
     } else if (lesson?.id === lessonId) await this.stop();
     else if (this.#stopping?.lessonId === lessonId) await this.#stopping.done;
     else throw new LessonHostError('no_lesson', 'no such active lesson');
-    // Saving a lesson is LESSON-04.
+    // The board is saved by the page; the lesson with its chat and summary by LESSON-04.
     return { saved: false };
   }
 

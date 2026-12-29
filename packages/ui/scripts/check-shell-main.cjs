@@ -197,6 +197,9 @@ async function main() {
     win.webContents.reload();
     win.setContentSize(WIDTH, HEIGHT);
     await sleep(2500);
+    await run(`[...document.querySelectorAll('button')]
+      .find((b) => b.textContent === 'Відкрити дошку').click()`);
+    await sleep(300);
     const found = await run(`(${measureHeader})(${JSON.stringify(title)})`);
     problems.push(...found.map((p) => `[${title.length} chars] ${p}`));
   }

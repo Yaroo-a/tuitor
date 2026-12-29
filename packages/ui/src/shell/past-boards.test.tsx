@@ -156,8 +156,9 @@ async function setup(initial: Partial<PastBoardsView> | null, language: 'uk' | '
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const list = (name = 'Минулі дошки') => screen.queryByRole('region', { name });
 const path = () => within(screen.getByRole('navigation', { name: 'Шлях' }));
+/** By its card on the home screen or by the way back from the board. */
 const toCourse = (user: ReturnType<typeof userEvent.setup>) =>
-  user.click(path().getByRole('button', { name: 'Мікроекономіка' }));
+  user.click(screen.getByRole('button', { name: 'Мікроекономіка' }));
 const ready = (...lessons: LessonSummary[]) =>
   ({ courseId: 'c1', state: 'ready', lessons, more: false }) as const;
 

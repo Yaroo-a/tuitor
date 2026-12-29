@@ -357,6 +357,8 @@ describe('changing the language during a lesson', () => {
       </ThemeProvider>,
     );
     const { uk, en } = MESSAGES;
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: uk.lesson.openBoard }));
     const toolbar = within(screen.getByTestId('lesson-toolbar'));
     await waitFor(() =>
       expect(toolbar.getByRole('button', { name: uk.lesson.start })).toHaveProperty(

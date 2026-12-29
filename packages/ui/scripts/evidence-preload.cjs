@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('tutor', {
       const event = { type: 'text_delta', text };
       setTimeout(() => listeners.forEach((l) => l({ sessionId: 'session', event })), 100);
     }
+    if (channel === 'course:list') return Promise.resolve({ courses: [] });
     return Promise.resolve(
       channel === 'lesson:start' ? { lessonId: 'lesson', sessionId: 'session' } : config,
     );

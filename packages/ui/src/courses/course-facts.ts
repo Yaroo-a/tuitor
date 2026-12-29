@@ -55,8 +55,8 @@ export function syncFact(sources: readonly SourceView[]): SyncFact {
     return { state: 'needs_login' };
   }
   if (failed.length > 0) return { state: 'failed' };
-  const at = sources
+  const [at] = sources
     .flatMap(({ lastSyncedAt }) => lastSyncedAt ?? [])
-    .reduce((last, time) => (Date.parse(time) > Date.parse(last) ? time : last), '');
-  return at === '' ? null : { state: 'synced', at };
+    .sort((a, b) => Date.parse(b) - Date.parse(a));
+  return at === undefined ? null : { state: 'synced', at };
 }

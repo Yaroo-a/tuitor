@@ -5,8 +5,9 @@ import type { Backdrop, CourseConfig, CourseView } from '@tutor/contracts';
 import { useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Button } from '../components/button';
 import { nextExam } from '../courses/course-facts';
-import { CourseLines, DueText } from '../courses/course-lines';
+import { CourseLines, dueName, DueText } from '../courses/course-lines';
 import { Icon } from '../icons/icon';
+import { formatDays } from '../i18n/format';
 import type { Messages } from '../i18n/messages';
 import { useLanguage } from '../i18n/use-language';
 import type { LessonState } from '../lesson/lesson-store';
@@ -236,7 +237,7 @@ export function HomeScreen({
   onArchive,
   ...actions
 }: HomeScreenProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [query, setQuery] = useState('');
   const { courses, archived, coursesLoaded, selectedCourseId } = actions.lesson;
   const exam = nextExam(views, new Date());
@@ -269,13 +270,15 @@ export function HomeScreen({
         {exam && examCourse && (
           <Button
             variant="glass"
+            aria-label={`${dueName(t, exam.deadline)} ${formatDays(language, exam.days)}, ${examCourse.title}`}
             title={`${exam.deadline.title} · ${examCourse.title}`}
             onClick={() => onCourse(examCourse.id)}
             className="mt-pad max-w-full rounded-full"
           >
             <Icon name="calendar" className="text-warn" />
             <DueText {...exam} />
-            {courses.length > 1 && (
+            {/* The course above is named already. */}
+            {examCourse.id !== selectedCourseId && (
               <span className="min-w-0 truncate text-fg-muted">{examCourse.title}</span>
             )}
           </Button>
@@ -286,7 +289,7 @@ export function HomeScreen({
           {t.courses.title}
         </Heading>
         {courses.length >= ROWS_FROM && (
-          <label className="flex h-control-sm w-search items-center gap-gap rounded-tt bg-glass px-pad-x text-scene-muted has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring">
+          <label className="flex h-control-sm max-w-search min-w-0 flex-1 items-center gap-gap rounded-tt bg-glass px-pad-x text-scene-muted has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring">
             <Icon name="search" size="sm" />
             <input
               type="search"

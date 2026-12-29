@@ -61,6 +61,7 @@ async function main() {
 
   if (!all) {
     await size(1440, 900);
+    await click('Відкрити дошку');
     for (const name of Object.keys(THEMES)) {
       await theme(name);
       await shot(name);
@@ -73,9 +74,6 @@ async function main() {
       for (const [width, height] of SIZES) {
         await size(width, height);
         const tag = `${name}-${width}x${height}`;
-        await shot(`${tag}-1-lesson`);
-        await click('Перший курс');
-        await click('Мої курси');
         await shot(`${tag}-2-home`);
         await click('Перший курс');
         await shot(`${tag}-3-course`);
@@ -85,6 +83,9 @@ async function main() {
         await shot(`${tag}-5-settings`);
         await click('Головна');
         await click('Відкрити дошку');
+        await shot(`${tag}-1-lesson`);
+        await click('Перший курс');
+        await click('Мої курси');
       }
     }
     await size(1100, 700);
@@ -111,7 +112,6 @@ async function main() {
     await win.loadFile(html, { hash: 'no-courses' });
     win.webContents.reload();
     await sleep(2500);
-    await click('Мої курси');
     for (const [name, width, height] of [
       ['light', 1600, 900],
       ['dark', 1100, 700],

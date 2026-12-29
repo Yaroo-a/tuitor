@@ -8,7 +8,6 @@
 // - `lesson:start` / `lesson:stop` / `lesson:check` run on the `LessonHost` (SHELL-08, SHELL-09).
 import type { IpcRequest, IpcResponse } from '@tutor/contracts';
 import type { BoardCommandBroker } from './board-command-broker.js';
-import { unimplementedBoardSaveHandlers } from './board-save-handlers.js';
 import { ConfigError, toConfigLoadErrorState, type ConfigStore } from './config-store.js';
 import { unimplementedHintHandlers } from './hint-handlers.js';
 import { unimplementedChatHandlers } from './chat-handlers.js';
@@ -16,8 +15,8 @@ import type { CourseHandlers } from './course-handlers.js';
 import { IpcError, type InvokeHandlers } from './ipc.js';
 import { LessonHostError } from './lesson-errors.js';
 import { unimplementedLessonControlHandlers } from './lesson-control-handlers.js';
-import { unimplementedLessonHistoryHandlers } from './lesson-history-handlers.js';
 import type { LessonHost } from './lesson-host.js';
+import type { LessonBoardHandlers } from './lessons/handlers.js';
 import { ServiceHostError, type ServiceHost } from './service-host.js';
 import { TurnNotStartedError } from './session-turns.js';
 import type { ToolsHandlers } from './tools-handlers.js';
@@ -25,6 +24,7 @@ import type { WindowHandlers } from './window-handlers.js';
 
 export type AppHandlerDeps = {
   readonly courses: CourseHandlers;
+  readonly lessonBoards: LessonBoardHandlers;
   readonly tools: ToolsHandlers;
   readonly window: WindowHandlers;
   readonly configStore: ConfigStore;
@@ -98,8 +98,7 @@ export function createAppHandlers(deps: AppHandlerDeps): InvokeHandlers {
     'lesson:check': (request) => deps.lessonCheck(request),
     ...unimplementedHintHandlers(),
     ...unimplementedLessonControlHandlers(),
-    ...unimplementedLessonHistoryHandlers(),
-    ...unimplementedBoardSaveHandlers(),
+    ...deps.lessonBoards,
     ...deps.tools,
     ...deps.window,
     ...deps.courses,

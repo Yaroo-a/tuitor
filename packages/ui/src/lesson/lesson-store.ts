@@ -301,6 +301,15 @@ export class LessonStore {
     }
     if (!this.#api || checkPending) return Promise.resolve();
 
+    // Frames of former tasks stay on the board: only the current one is sent. Without a
+    // `lesson:state` main alone decides.
+    const task = this.#state.view?.task;
+    if (task === null) return Promise.resolve();
+    if (task && (task.taskId !== payload.taskId || task.frameId !== payload.frameId)) {
+      this.#options.onNotice?.((t) => t.errors.codes.task_mismatch);
+      return Promise.resolve();
+    }
+
     const mountToken = this.#mountToken;
     const lessonToken = this.#lessonToken;
     const submittedBoard = board;

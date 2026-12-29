@@ -52,6 +52,8 @@ export class MoodleSyncError extends Error {
   constructor(
     readonly code: SourceErrorCode,
     readonly detail: string,
+    /** Files this sync had put into the library before it stopped: neither links nor failures. */
+    readonly downloadedCount = 0,
   ) {
     super(`Moodle sync stopped: ${code} (${detail})`);
   }
@@ -95,11 +97,13 @@ function codeOf(error: unknown): string {
   return typeof code === 'string' && /^\w{1,64}$/.test(code) ? code : 'unexpected';
 }
 
-function toSyncError(error: unknown): MoodleSyncError {
+function toSyncError(error: unknown, downloaded = 0): MoodleSyncError {
   if (error instanceof MoodleSyncError) return error;
-  if (error instanceof MoodleError) return new MoodleSyncError(sourceCode(error), error.code);
-  if (error instanceof LibraryPathError) return new MoodleSyncError('failed', 'library_path');
-  return new MoodleSyncError('failed', codeOf(error));
+  if (error instanceof MoodleError) {
+    return new MoodleSyncError(sourceCode(error), error.code, downloaded);
+  }
+  const detail = error instanceof LibraryPathError ? 'library_path' : codeOf(error);
+  return new MoodleSyncError('failed', detail, downloaded);
 }
 
 /** A failure of one item; the rest goes on. `undefined`: the sync has to stop. */
@@ -132,6 +136,7 @@ class CourseSync {
     skipped: [] as MoodleSyncChanges['skipped'],
   };
   #failuresInARow = 0;
+  #downloaded = 0;
 
   constructor(
     context: MoodleSyncContext,
@@ -157,6 +162,9 @@ class CourseSync {
     try {
       await this.#writer.prepare();
       return await this.#sync();
+    } catch (error) {
+      throwIfAborted(this.#context.signal);
+      throw toSyncError(error, this.#downloaded);
     } finally {
       // What stays after a failure here is cleared by the next sync.
       await this.#writer.cleanUp().catch(() => {});
@@ -255,11 +263,12 @@ class CourseSync {
         item.type === 'moodle_file'
           ? await this.#download(item)
           : await this.#writer.stageText(`[InternetShortcut]\r\nURL=${item.url}\r\n`);
-      const { path, outcome } = await this.#writer.save(item, staged);
+      const { path, outcome, written } = await this.#writer.save(item, staged);
       if (outcome === 'duplicate') {
         this.#duplicates.push({ path, name: nameOf(item) });
       } else if (outcome !== 'unchanged') {
         this.#changes[outcome].push({ path, kind: item.kind });
+        if (written && item.type === 'moodle_file') this.#downloaded += 1;
       }
       if ((await this.#indexer.index(path)).status === 'failed') this.#unreadable(path);
     } catch (error) {

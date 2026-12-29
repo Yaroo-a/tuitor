@@ -17,6 +17,8 @@ export interface OpenedDatabase {
 
 const BUSY_TIMEOUT_MS = 5000;
 const RETRY_MS = 20;
+/** What FTS5 has when nothing is set. */
+export const DEFAULT_AUTOMERGE = 4;
 
 /**
  * Switching a new file to WAL can fail with SQLITE_BUSY at once, without the busy handler, when
@@ -36,6 +38,22 @@ export function enableWal(db: Pick<Db, 'pragma'>): void {
   }
 }
 
+/** Writing a long document switches the merging of the search index off; a crash leaves it so. */
+function restoreAutomerge(db: Db): void {
+  const hasIndex = db
+    .prepare("SELECT 1 FROM sqlite_master WHERE name = 'materials_fts_config'")
+    .get();
+  if (hasIndex === undefined) return;
+  const value = db
+    .prepare("SELECT v FROM materials_fts_config WHERE k = 'automerge'")
+    .pluck()
+    .get();
+  if (value !== 0) return;
+  db.exec(
+    `INSERT INTO materials_fts(materials_fts, rank) VALUES ('automerge', ${String(DEFAULT_AUTOMERGE)})`,
+  );
+}
+
 /**
  * Opens a connection with the pragmas required by ADR 0007: `foreign_keys = ON` (per
  * connection, outside any transaction) and WAL journaling for file databases.
@@ -47,6 +65,7 @@ export function openDatabase(options: OpenDatabaseOptions): OpenedDatabase {
     db.pragma(`busy_timeout = ${String(BUSY_TIMEOUT_MS)}`);
     if (options.path !== ':memory:') enableWal(db);
     const migration = options.migrate === false ? null : migrate(db);
+    restoreAutomerge(db);
     return { db, migration };
   } catch (err) {
     db.close();

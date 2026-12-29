@@ -1,5 +1,5 @@
 import type { MaterialKind } from '@tutor/contracts';
-import type { Db } from '../database.js';
+import { DEFAULT_AUTOMERGE, type Db } from '../database.js';
 import { normalizeText } from '../search/text.js';
 import { nowIso } from '../time.js';
 import { MATERIAL_COLUMNS, type DocumentPageInput } from './materials.js';
@@ -20,8 +20,8 @@ const INDEX_VERSION = '1';
 /** One slice holds the event loop about this long; a single page may take a little more. */
 const SLICE_MS = 10;
 const MERGE_PAGES = 32;
-/** What FTS5 has when nothing is set. */
-const DEFAULT_AUTOMERGE = 4;
+
+const FAILED = ':failed:';
 
 const version = (sha256: string): string => `${sha256}:${INDEX_VERSION}`;
 
@@ -112,15 +112,27 @@ export class LocalIndexRepository {
     });
   }
 
-  /** The file stays in the library without text. With `retry` it is not `isCurrent`. */
+  /** How many times in a row this content failed with `retry`. */
+  failures(courseId: string, relPath: string, sha256: string): number {
+    const etag = this.states.get(this.key(courseId, relPath))?.etag_or_hash;
+    const [content, count] = etag?.split(FAILED) ?? [];
+    return content === version(sha256) && count !== undefined ? Number(count) : 0;
+  }
+
+  /**
+   * The file stays in the library without text. With `retry`, how many times it has failed so far,
+   * it is not `isCurrent`.
+   */
   fail(
     courseId: string,
     relPath: string,
-    problem: { sha256: string; code: string; retry: boolean },
+    problem: { sha256: string; code: string; retry: number | false },
   ): void {
     this.states.put({
       ...this.key(courseId, relPath),
-      etagOrHash: problem.retry ? null : version(problem.sha256),
+      etagOrHash:
+        version(problem.sha256) +
+        (problem.retry === false ? '' : `${FAILED}${String(problem.retry)}`),
       status: 'error',
       lastError: problem.code,
     });

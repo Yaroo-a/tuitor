@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -49,9 +50,15 @@ import {
 
 /**
  * `left`: bytes the disk still takes; the write after that fails as a full disk does. `rename`: the
- * error code of every rename. `renamed`: called after one that went well.
+ * error code of every rename. `renamed`: called after one that went well. `listing`: before a folder
+ * is read.
  */
-const disk = vi.hoisted(() => ({ left: Infinity, rename: '', renamed: () => {} }));
+const disk = vi.hoisted(() => ({
+  left: Infinity,
+  rename: '',
+  renamed: () => {},
+  listing: (_folder: string) => {},
+}));
 vi.mock('node:fs', async (original) => {
   const fs = await original<typeof Fs>();
   return {
@@ -68,6 +75,10 @@ vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof FsPromises>();
   return {
     ...fs,
+    readdir: (...args: Parameters<typeof fs.readdir>) => {
+      disk.listing(String(args[0]));
+      return fs.readdir(...args);
+    },
     open: async (...args: Parameters<typeof fs.open>) => {
       const handle = await fs.open(...args);
       const write = handle.writeFile.bind(handle);
@@ -183,7 +194,7 @@ const courses = [
 ];
 
 beforeEach(async () => {
-  Object.assign(disk, { left: Infinity, rename: '', renamed: () => {} });
+  Object.assign(disk, { left: Infinity, rename: '', renamed: () => {}, listing: () => {} });
   token = TOKEN;
   Object.assign(remote, { modules: [], files: [], site: SITE, summary: '', contents: undefined });
   tmp = mkdtempSync(join(tmpdir(), 'tutor-moodle-sync-'));
@@ -488,12 +499,17 @@ describe('files of the student', () => {
 
   it('a copy with the very content of Moodle stays when Moodle changes', async () => {
     writeFileSync(join(root, 'trade/slides/a.pdf'), 'v1');
-    const [first] = (await run()).added;
+    expect((await run()).added.map((i) => i.path)).toEqual(['slides/a.pdf']);
+    expect(tree()).toEqual(['slides/a.pdf']);
     remote.files[0]!.body = 'version 2';
-    expect((await run()).updated.map((i) => i.path)).toEqual([first!.path]);
+    const [next] = (await run()).updated;
     expect(local('slides/a.pdf')).toBe('v1');
-    expect(local(first!.path)).toBe('version 2');
-    expect(files()).toEqual([first!.path]);
+    expect(local(next!.path)).toBe('version 2');
+    expect(files()).toEqual([next!.path]);
+    // From then on Moodle's own copy is replaced in place.
+    remote.files[0]!.body = 'version 3!';
+    expect((await run()).updated.map((i) => i.path)).toEqual([next!.path]);
+    expect(tree()).toHaveLength(2);
   });
 
   it('a link in place of a brought file is kept, and not downloaded over', async () => {
@@ -509,6 +525,7 @@ describe('files of the student', () => {
     expect(lstatSync(join(root, 'trade/slides/a.pdf')).isSymbolicLink()).toBe(true);
     expect(local('notes/mine.pdf')).toBe('mine');
     expect(local(next!.path)).toBe('version 2');
+    expect(files()).toEqual(['slides/a.pdf', next!.path]);
   });
 
   it('an old version that comes back is not mistaken for the copy with notes', async () => {
@@ -516,8 +533,7 @@ describe('files of the student', () => {
     writeFileSync(join(root, 'trade/slides/a.pdf'), 'v1 with my notes');
     remote.files[0]!.body = 'version 2';
     const [second] = (await run()).updated;
-    // The old version is the student's now, and search is not to show it for the new one.
-    expect(files()).toEqual([second!.path]);
+    expect(files()).toEqual(['slides/a.pdf', second!.path]);
     remote.files[0]!.body = 'v1';
     expect((await run()).updated.map((i) => i.path)).toEqual([second!.path]);
     expect(local(second!.path)).toBe('v1');
@@ -531,6 +547,244 @@ describe('files of the student', () => {
     remote.files.push({ module: 2, name: 'b.pdf', body: 'v1' });
     expect((await run()).added.map((i) => i.path)).toEqual(['slides/b.pdf']);
     expect(local('slides/b.pdf')).toBe('v1');
+  });
+});
+
+describe('a new version next to the work of the student', () => {
+  const pdf = (line: string) => makePdf([[line]]).toString('latin1');
+  const find = (word: string) =>
+    new MaterialSearch(db, { isArchived: () => false })
+      .search('trade', word)
+      .results.map((hit) => hit.path);
+  const repository = () => new MaterialFileRepository(db);
+  const file = (path: string) => repository().get('trade', path)!;
+  const copy = 'slides/a.pdf';
+
+  beforeEach(async () => {
+    remote.modules = [{ id: 1, name: 'M', type: 'resource' }];
+    remote.files = [{ module: 1, name: 'a.pdf', body: pdf('tariff') }];
+    await run();
+  });
+
+  it('both are listed and found, each by its own text', async () => {
+    writeFileSync(join(root, 'trade', copy), pdf('tariff annotated'), 'latin1');
+    remote.files[0]!.body = pdf('subsidy');
+    const [next] = (await run()).updated;
+    expect(
+      repository()
+        .list('trade')
+        .map((f) => f.rel_path),
+    ).toEqual([copy, next!.path]);
+    expect(find('annotated')).toEqual([copy]);
+    expect(find('subsidy')).toEqual([next!.path]);
+
+    // Later versions leave the copy alone, even one with its very content.
+    for (const body of [pdf('tariff annotated'), pdf('quota')]) {
+      remote.files[0]!.body = body;
+      expect((await run()).removed).toEqual([]);
+      expect(find('annotated')).toContain(copy);
+    }
+    expect(readFileSync(join(root, 'trade', copy), 'latin1')).toBe(pdf('tariff annotated'));
+    expect(await run()).toEqual({ added: [], updated: [], removed: [], skipped: [] });
+  });
+
+  it('a sync cut off right after the new version came shows no text of before', async () => {
+    writeFileSync(join(root, 'trade', copy), pdf('annotated'), 'latin1');
+    remote.files[0]!.body = pdf('subsidy');
+    const controller = new AbortController();
+    disk.renamed = () => controller.abort();
+    await expect(run({ signal: controller.signal })).rejects.toThrow();
+    expect(find('tariff')).toEqual([]);
+    disk.renamed = () => {};
+    await run();
+    expect(find('annotated')).toEqual([copy]);
+    expect(find('subsidy')).toHaveLength(1);
+  });
+
+  it('an old version without changes is not left in the list', async () => {
+    remote.modules.push({ id: 2, name: 'N', type: 'resource' });
+    remote.files.push({ module: 2, name: 'b.pdf', body: pdf('quota') });
+    await run();
+    // The first one now has the content of the second.
+    remote.files[0]!.body = pdf('quota');
+    await run();
+    expect(find('tariff')).toEqual([]);
+    expect(
+      repository()
+        .list('trade')
+        .map((f) => f.rel_path),
+    ).toEqual(['slides/b.pdf']);
+  });
+
+  it("a file brought again after its record was deleted is Moodle's own", async () => {
+    writeFileSync(join(root, 'trade', copy), pdf('annotated'), 'latin1');
+    remote.files[0]!.body = pdf('subsidy');
+    await run();
+    // The student deletes the copy with notes, from the list and from the disk.
+    repository().delete('trade', copy);
+    rmSync(join(root, 'trade', copy));
+    remote.modules.push({ id: 2, name: 'N', type: 'resource' });
+    remote.files.push({ module: 2, name: 'a.pdf', body: pdf('quota') });
+    expect((await run()).added.map((i) => i.path)).toEqual([copy]);
+    remote.files[1]!.body = pdf('embargo');
+    expect((await run()).updated.map((i) => i.path)).toEqual([copy]);
+    expect(find('embargo')).toEqual([copy]);
+  });
+
+  it('stays hidden and of the chosen kind, in place and at a new path', async () => {
+    repository().setHidden('trade', copy, true);
+    repository().setKindOverride('trade', copy, 'assignment');
+    remote.files[0]!.body = pdf('subsidy');
+    await run();
+    expect(file(copy)).toMatchObject({ hidden: 1, kind_override: 'assignment' });
+
+    writeFileSync(join(root, 'trade', copy), pdf('subsidy annotated'), 'latin1');
+    remote.files[0]!.body = pdf('quota');
+    const [next] = (await run()).updated;
+    expect(next!.path).not.toBe(copy);
+    for (const path of [copy, next!.path]) {
+      expect(file(path)).toMatchObject({ hidden: 1, kind_override: 'assignment' });
+    }
+    expect(find('quota')).toEqual([]);
+    expect(find('annotated')).toEqual([]);
+  });
+});
+
+describe('a new database over the same library', () => {
+  const lose = () => {
+    db.close();
+    ({ db } = openDatabase({ path: ':memory:' }));
+    syncCoursesFromConfig(db, library, courses);
+  };
+
+  it('takes the files that are there, whatever their names became', async () => {
+    remote.modules = [
+      { id: 1, name: 'M', type: 'folder' },
+      { id: 2, name: 'Video', type: 'url', link: 'https://video.example.test/1' },
+      { id: 3, name: 'Task', type: 'assign' },
+    ];
+    remote.files = [
+      { module: 1, name: 'a.pdf', body: 'a, one' },
+      { module: 1, name: 'A.pdf', body: 'A, two' },
+      { module: 1, name: 'old name.pdf', body: 'renamed' },
+      { module: 3, name: 'task.pdf', body: 'task' },
+    ];
+    await run();
+    remote.files[1]!.body = 'A, changed in place';
+    remote.files[2]!.name = 'new name.pdf';
+    await run();
+    const before = tree();
+    lose();
+    const changes = await run();
+    expect(tree()).toEqual(before);
+    expect(changes.added).toHaveLength(5);
+    expect(changes.skipped).toEqual([]);
+    expect(await run()).toEqual({ added: [], updated: [], removed: [], skipped: [] });
+    expect(tree()).toEqual(before);
+  });
+
+  it('does not take a copy with notes, a link or a file outside its folders', async () => {
+    remote.modules = [{ id: 1, name: 'M', type: 'resource' }];
+    remote.files = [{ module: 1, name: 'a.pdf', body: 'v1' }];
+    await run();
+    writeFileSync(join(root, 'trade/slides/a.pdf'), 'v1 with my notes');
+    writeFileSync(join(root, 'trade/notes/mine.pdf'), 'v1');
+    symlinkSync(join(root, 'trade/notes/mine.pdf'), join(root, 'trade/slides/link.pdf'));
+    lose();
+    const [added] = (await run()).added;
+    expect(added!.path).toMatch(/^slides\/a~[\da-f]{8}\.pdf$/);
+    expect(local('slides/a.pdf')).toBe('v1 with my notes');
+  });
+
+  /** A junction needs no rights on Windows; elsewhere it is a plain link. */
+  const linkFolder = (to: string, at: string) =>
+    symlinkSync(to, join(root, 'trade/slides', at), 'junction');
+
+  it('does not walk in circles through links that lead back', async () => {
+    remote.modules = [{ id: 1, name: 'M', type: 'folder' }];
+    remote.files = [{ module: 1, name: 'a.pdf', body: 'v1' }];
+    linkFolder(join(root, 'trade/slides'), 'l0');
+    linkFolder(join(root, 'trade/slides'), 'l1');
+    const listed: string[] = [];
+    disk.listing = (folder) => void listed.push(folder);
+    expect((await run()).added.map((i) => i.path)).toEqual(['slides/M/a.pdf']);
+    expect(listed.filter((folder) => /l[01]/.test(folder))).toEqual([]);
+  });
+
+  it('does not take a file from behind a link to a folder', async () => {
+    const outside = join(tmp, 'outside');
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'o.pdf'), 'v1');
+    linkFolder(outside, 'x');
+    remote.modules = [{ id: 1, name: 'M', type: 'folder' }];
+    remote.files = [{ module: 1, name: 'a.pdf', body: 'v1' }];
+    expect(await run()).toMatchObject({ added: [{ path: 'slides/M/a.pdf' }], skipped: [] });
+    expect(local('slides/M/a.pdf')).toBe('v1');
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'passes over what it may not read, in the folders and in place of a file',
+    async () => {
+      remote.modules = [{ id: 1, name: 'M', type: 'folder' }];
+      remote.files = [
+        { module: 1, name: 'a.pdf', body: 'v1' },
+        { module: 1, name: 'b.pdf', body: 'v2' },
+      ];
+      const slides = join(root, 'trade/slides');
+      mkdirSync(join(slides, 'closed'), { recursive: true });
+      mkdirSync(join(slides, 'M'));
+      for (const name of ['same size.pdf', 'M/b.pdf']) writeFileSync(join(slides, name), 'zz');
+      const closed = ['closed', 'same size.pdf', 'M/b.pdf'].map((name) => join(slides, name));
+      for (const path of closed) chmodSync(path, 0);
+      try {
+        const { added, skipped } = await run();
+        expect(skipped).toEqual([]);
+        expect(added.map((i) => i.path)).toEqual([
+          'slides/M/a.pdf',
+          expect.stringMatching(/^slides\/M\/b~\w+\.pdf$/),
+        ]);
+        // The new version of a file that has become unreadable comes next to it.
+        chmodSync(join(slides, 'M/a.pdf'), 0);
+        closed.push(join(slides, 'M/a.pdf'));
+        remote.files[0]!.body = 'v3, longer';
+        const next = await run();
+        expect(next.skipped).toEqual([]);
+        expect(next.updated).toHaveLength(1);
+      } finally {
+        for (const path of closed) chmodSync(path, 0o700);
+      }
+      expect(local('slides/M/b.pdf')).toBe('zz');
+      expect(local('slides/M/a.pdf')).toBe('v1');
+    },
+  );
+
+  it('an abort ends the walk at the next folder', async () => {
+    for (const name of ['one', 'two', 'three']) {
+      mkdirSync(join(root, 'trade/slides', name), { recursive: true });
+    }
+    remote.modules = [{ id: 1, name: 'M', type: 'folder' }];
+    remote.files = [{ module: 1, name: 'a.pdf', body: 'v1' }];
+    const controller = new AbortController();
+    let listed = 0;
+    disk.listing = (folder) => {
+      if (!/one|two|three/.test(folder)) return;
+      listed += 1;
+      controller.abort();
+    };
+    await expect(run({ signal: controller.signal })).rejects.toThrow();
+    expect(listed).toBe(1);
+  });
+
+  it('files found on the disk do not count as downloaded', async () => {
+    remote.modules = [{ id: 1, name: 'M', type: 'folder' }];
+    remote.files = [{ module: 1, name: 'a.pdf', body: 'v1' }];
+    await run();
+    lose();
+    remote.files.push(
+      { module: 1, name: 'b.pdf', body: 'v2' },
+      { module: 1, name: 'c.pdf', body: '', respond: (r) => json(r, failure('sitemaintenance')) },
+    );
+    expect(await failureOf()).toMatchObject({ detail: 'maintenance', downloadedCount: 1 });
   });
 });
 
@@ -1154,6 +1408,30 @@ describe('the site', () => {
     moodle.seen.length = 0;
     expect((await run()).added).toHaveLength(1);
     expect(moodle.seen[0]!.body.get('wstoken')).toBe(token);
+  });
+
+  it('says how many files came before it stopped: no links, failures or copies', async () => {
+    remote.modules = [
+      { id: 1, name: 'M', type: 'folder' },
+      { id: 2, name: 'Site', type: 'url', link: 'https://site.example.test/' },
+    ];
+    const stop = (response: ServerResponse) => json(response, failure('sitemaintenance'));
+    remote.files = [
+      { module: 1, name: 'a.pdf', body: 'one' },
+      { module: 1, name: 'b.pdf', body: 'one' },
+      { module: 1, name: 'c.pdf', body: '', respond: (r) => void r.writeHead(404).end() },
+      { module: 1, name: 'd.pdf', body: 'four' },
+      { module: 1, name: 'e.pdf', body: '', respond: stop },
+      { module: 1, name: 'f.pdf', body: 'six' },
+    ];
+    const done: number[] = [];
+    const error = await failureOf({ progress: (p) => void done.push(p.done) });
+    expect(error).toMatchObject({ code: 'unreachable', detail: 'maintenance', downloadedCount: 2 });
+    expect(done.at(-1)).toBe(5);
+    expect(tree()).toHaveLength(3);
+
+    remote.contents = stop;
+    expect(await failureOf()).toMatchObject({ downloadedCount: 0 });
   });
 
   it('stops at once under maintenance', async () => {

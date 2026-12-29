@@ -6,6 +6,8 @@ export const PDF_WORKER_SOURCE = `
 const { parentPort, workerData } = require('node:worker_threads');
 const { readFile } = require('node:fs/promises');
 
+let ready = false;
+
 async function main() {
   // pdf.js treats any Electron process type other than "browser" as not being Node.
   if (process.type && process.type !== 'browser') {
@@ -13,7 +15,11 @@ async function main() {
   }
   const pdfjs = await import(workerData.libUrl);
   pdfjs.GlobalWorkerOptions.workerSrc = workerData.workerUrl;
+  // Now, not inside getDocument: a wrong folder must not look like a damaged document.
+  await import(workerData.workerUrl);
   const data = new Uint8Array(await readFile(workerData.file));
+  ready = true;
+  parentPort.postMessage({ type: 'ready' });
   const task = pdfjs.getDocument({
     data,
     cMapUrl: workerData.cMapDir,
@@ -58,7 +64,8 @@ async function main() {
 }
 
 main().catch((error) => {
-  const code = error && error.name === 'PasswordException' ? 'encrypted' : 'corrupted';
+  const content = error && error.name === 'PasswordException' ? 'encrypted' : 'corrupted';
+  const code = ready ? content : 'unavailable';
   parentPort.postMessage({ type: 'error', code });
 });
 `;

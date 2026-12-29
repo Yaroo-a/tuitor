@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   existsSync,
   lstatSync,
@@ -658,6 +659,101 @@ describe('links inside texts', () => {
     ];
     await run();
     expect(local('slides/Module.url')).toContain('URL=https://c.test/?a=1\r\n');
+  });
+
+  it('a secret in any place and disguise reaches neither the disk nor the report', async () => {
+    const names = [
+      ...['token', 'pwd', 'apitoken', 'apiToken', 'sessiontoken', 'oauthToken', 'authkey'],
+      ...['auth_key', 'ticket', 'access_token', 'sesskey', 'client_secret', 'X-Amz-Signature'],
+      ...['sig', 'password', 'pass', 'sid', 'user[token]', 'Authorization', 'пароль'],
+    ];
+    const encode = encodeURIComponent;
+    const shapes: ((name: string, secret: string) => string)[] = [
+      (n, s) => `https://h.test/p?x=1&${n}=${s}`,
+      (n, s) => `h.test/p?${n}=${s}`,
+      (n, s) => encode(`https://h.test/p?${n}=${s}`),
+      (n, s) => `https://h.test/p?${n}%3D${s}`,
+      (n, s) => `https://h.test/p?${n}&equals;${s}`,
+      (n, s) => `https://h.test/p#${n}=${s}?x`,
+      (n, s) => `https://h.test/p#${n}%3D${s}`,
+      (n, s) => `https://h.test/p#/r?${n}=${s}`,
+      (n, s) => `https://h.test/p;${n}=${s}`,
+      (n, s) => `https://r.test/?url=${encode(`https://h.test/p?${n}=${s}`)}&z=1`,
+      (n, s) => `https://r.test/?url=${encode(encode(encode(`https://h.test/p?${n}=${s}`)))}`,
+      (n, s) => `https://r.test/?next=${encode(`/p?${n}=${s}`)}`,
+      (n, s) => `https://r.test/go/${encode(`https://h.test/p?${n}=${s}`)}`,
+      (n, s) => `https://${n}:${s}@h.test/p`,
+      (n, s) => `join: https://h.test/p?${n}=${s} (${n}=${s})`,
+    ];
+    let id = 100;
+    const mark = `Zq7${randomBytes(4).toString('hex')}`;
+    for (const name of names) {
+      for (const shape of shapes) {
+        const text = shape(name, `${mark}${randomBytes(6).toString('hex')}`);
+        const page = `https://ok.test/${(id += 1)}`;
+        remote.modules.push(
+          { id: (id += 1), name: text, type: 'url', link: text },
+          { id: (id += 1), name: text, type: 'url', link: page },
+          {
+            id: (id += 1),
+            name: text,
+            type: 'assign',
+            html:
+              `<a href="${text}">open</a> <a href="${page}/a">${text}</a> ${text} ` +
+              `<iframe src="${text}"></iframe><iframe src="${page}/b" title="${text}"></iframe>` +
+              `<a href="${page}/c"></a>`,
+          },
+        );
+      }
+    }
+    remote.modules.push({ id: 1, name: `pwd=${mark}`, type: 'folder' });
+    remote.files = [{ module: 1, name: `token=${mark}.pdf`, folder: `/key=${mark}/`, body: 'x' }];
+    remote.summary = '<a href="https://ok.test/summary"></a>';
+    // More than one course may give.
+    const { items, unsupported } = await courseItems(
+      (await moodle.client().getCourseContents('7')).map((s) => ({ ...s, name: `pwd=${mark}` })),
+      BASE,
+      () => Promise.resolve(),
+    );
+    const refused = await courseItems(
+      [
+        {
+          ...{ id: 1, name: 'S', summaryHtml: '', available: true },
+          modules: [
+            {
+              ...{ id: 2, type: 'url', name: 'M', descriptionHtml: '', available: true, files: [] },
+              links: [{ url: `ftp://u:${mark}@h.test/`, name: `u:${mark}@h`, timeModified: null }],
+            },
+          ],
+        },
+      ],
+      BASE,
+      () => Promise.resolve(),
+    );
+    expect(refused.unsupported).toEqual(['link 2']);
+    const planned = items.map((item) => ({ ...item, file: undefined }));
+    expect(JSON.stringify([planned, unsupported])).not.toContain(mark);
+    expect(items.length).toBeGreaterThan(1000);
+
+    remote.modules = remote.modules.filter((_, at) => at % 7 === 0 || at > 890);
+    const report = await runWithText();
+    expect(JSON.stringify(report)).not.toContain(mark);
+    expect(db.serialize().includes(mark)).toBe(false);
+    for (const path of tree()) expect(path + local(path)).not.toContain(mark);
+  }, 60_000);
+
+  it('are at most a thousand, and the rest is not taken for gone', async () => {
+    remote.summary = Array.from({ length: 1005 }, (_, i) => `https://a.test/${i}`).join(' ');
+    let pauses = 0;
+    const sections = await moodle.client().getCourseContents('7');
+    const course = await courseItems(sections, BASE, () => {
+      pauses += 1;
+      return Promise.resolve();
+    });
+    expect(course.items).toHaveLength(1000);
+    expect(course.keys.size).toBe(1005);
+    expect(course.unsupported).toEqual(['+5 links']);
+    expect(pauses).toBeGreaterThan(1005);
   });
 
   it('are reported once when gone, not when the text is closed or the link moved', async () => {

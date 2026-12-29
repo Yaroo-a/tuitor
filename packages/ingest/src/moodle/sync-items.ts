@@ -5,6 +5,7 @@ import { toMaterialPath, type MaterialKind } from '@tutor/contracts';
 import type { MoodleFile, MoodleLink, MoodleModule, MoodleSection } from './client.js';
 import { safeFileName } from './file-name.js';
 import { htmlLinks } from './html-links.js';
+import { cleanName, hasSecret } from './secrets.js';
 import { cleanUrl, isInside, pageKey } from './link-url.js';
 
 interface ItemBase {
@@ -45,6 +46,8 @@ export interface CourseItems {
 }
 
 const MAX_KEY_CHARS = 1000;
+/** Of a course, from its texts. Each becomes a file. */
+const MAX_TEXT_LINKS = 1000;
 const SLIDES_RE = /\.(?:pdf|pptx?|pptm|ppsx?|odp)$/i;
 // The app reads subtitles, never sound or picture, and these are the largest files of a course.
 const MEDIA_RE = /\.(?:mp4|m4v|mov|avi|mkv|webm|wmv|mpe?g|mp3|m4a|wav|ogg|oga|ogv|flac|aac)$/i;
@@ -60,7 +63,10 @@ function itemKey(moduleId: number | string, rest: string, taken: ReadonlySet<str
     .replaceAll('\0', '')
     .replace(/\p{Cs}/gu, '\ufffd')
     .normalize('NFC');
-  const base = clean.length > MAX_KEY_CHARS ? `${moduleId}/sha256:${sha256(clean)}` : clean;
+  const base =
+    clean.length > MAX_KEY_CHARS || hasSecret(clean)
+      ? `${moduleId}/sha256:${sha256(clean)}`
+      : clean;
   let key = base;
   for (let n = 2; taken.has(key); n += 1) key = `${base}#${n}`;
   return key;
@@ -70,6 +76,20 @@ function fileFingerprint(file: MoodleFile): string {
   const version = `${file.timeModified ?? '?'}-${file.size ?? '?'}`;
   // Without a date only the revision inside the address tells the versions apart.
   return file.timeModified === null ? `${version}-${sha256(file.url).slice(0, 16)}` : version;
+}
+
+/** A module or file as it is, unless its names have a secret in them. */
+function withoutSecretNames(module: MoodleModule): MoodleModule {
+  const plain = `${module.type} ${module.id}`;
+  return {
+    ...module,
+    name: hasSecret(module.name) ? plain : module.name,
+    files: module.files.map((file) => ({
+      ...file,
+      name: hasSecret(file.name) ? `${plain}${/\.\w{1,8}$/.exec(file.name)?.[0] ?? ''}` : file.name,
+      folders: file.folders.map((folder) => (hasSecret(folder) ? plain : folder)),
+    })),
+  };
 }
 
 /** Library folders and name of a file, before they are checked as a path. */
@@ -104,15 +124,16 @@ function fileItem(module: MoodleModule, file: MoodleFile, key: string): FileItem
 }
 
 function linkItem(link: MoodleLink, url: string, key: string): LinkItem {
+  const name = cleanName(link.name, new URL(url).hostname);
   return {
     type: 'moodle_link',
     key,
     kind: 'other',
-    ...placed('slides', [safeFileName(`${link.name}.url`)]),
-    fingerprint: sha256(`${url}\n${link.name}`),
+    ...placed('slides', [safeFileName(`${name}.url`)]),
+    fingerprint: sha256(`${url}\n${name}`),
     timeModified: link.timeModified,
     url,
-    title: link.name,
+    title: name,
   };
 }
 
@@ -127,18 +148,19 @@ interface CourseText {
 
 function* courseTexts(sections: readonly MoodleSection[]): Generator<CourseText, void> {
   for (const section of sections) {
-    yield { owner: `section-${section.id}`, name: section.name, html: section.summaryHtml };
+    const sectionName = cleanName(section.name, `section ${section.id}`);
+    yield { owner: `section-${section.id}`, name: sectionName, html: section.summaryHtml };
     for (const { id, type, name, descriptionHtml: html } of section.modules) {
       // The name of a label is the beginning of its own text.
-      yield { owner: String(id), name: type === 'label' ? section.name : name, html };
+      const own = type === 'label' ? sectionName : cleanName(name, `${type} ${id}`);
+      yield { owner: String(id), name: own, html };
     }
   }
 }
 
 function textLinkItem(text: CourseText, url: string, title: string, key: string): LinkItem {
   const { hostname } = new URL(url);
-  // An address as the text of a link says nothing, and may carry what was cut from the link.
-  const name = /^$|:\/\/|^www\./i.test(title) ? `${text.name} (${hostname})`.trim() : title;
+  const name = cleanName(title, `${text.name} (${hostname})`.trim());
   return {
     type: 'moodle_link',
     key,
@@ -164,8 +186,9 @@ export async function courseItems(
   const pages = new Set<string>();
   for (const section of sections) {
     if (!section.available) closedModules.add(`section-${section.id}`);
-    for (const module of section.modules) {
+    for (const raw of section.modules) {
       await pause();
+      const module = withoutSecretNames(raw);
       if (!section.available || !module.available) closedModules.add(String(module.id));
       for (const file of module.files) {
         await pause();
@@ -184,10 +207,11 @@ export async function courseItems(
         if (url !== undefined) {
           items.push(linkItem(link, url, key));
           pages.add(pageKey(url));
-        } else unsupported.push(safeFileName(link.name));
+        } else unsupported.push(safeFileName(cleanName(link.name, `link ${module.id}`)));
       });
     }
   }
+  let taken = 0;
   // After all modules: a link that has its own module is not taken from a text as well.
   for (const text of courseTexts(sections)) {
     for (const link of htmlLinks(text.html)) {
@@ -199,8 +223,11 @@ export async function courseItems(
       pages.add(page);
       const key = itemKey(text.owner, `text:${sha256(page).slice(0, 32)}`, keys);
       keys.add(key);
-      items.push(textLinkItem(text, url, link!.title, key));
+      taken += 1;
+      // The key above still says that Moodle has it.
+      if (taken <= MAX_TEXT_LINKS) items.push(textLinkItem(text, url, link!.title, key));
     }
   }
+  if (taken > MAX_TEXT_LINKS) unsupported.push(`+${taken - MAX_TEXT_LINKS} links`);
   return { items, unsupported, keys, closedModules };
 }

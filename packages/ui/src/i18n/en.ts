@@ -125,7 +125,7 @@ export const en: Messages = {
       too_large: 'The board is too large, new changes are not saved. Remove a few images from it.',
       refused: 'Changes on this board are not saved. Close it and open it again.',
       refusedInLesson:
-        'New work on this board is not saved and will be gone after the lesson. You can go on; to keep what matters, take a screenshot.',
+        'New work on the board is not saved and will be gone after the lesson. Keep what matters in a screenshot.',
     },
     unsaved: {
       title: 'Changes are not saved',

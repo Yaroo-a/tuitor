@@ -513,7 +513,7 @@ describe('saving', () => {
     const { set, lessonStore } = await setup({ trouble: 'refused' });
     await act(() => lessonStore.start());
     const line = () => within(screen.getByTestId('board-area')).getByRole('alert').textContent;
-    expect(line()).toMatch(/зникне після уроку.*зроби знімок екрана/);
+    expect(line()).toMatch(/зникне після уроку.*знімком екрана/);
     expect(line()).not.toMatch(/Закрий/);
     await act(() => lessonStore.stop());
     set({ open: { lesson: lesson('l1'), problem: null } });

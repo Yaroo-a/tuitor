@@ -501,6 +501,12 @@ e2e за критерієм M1 + чекліст ручного прогону з
 - [ ] (ревʼю #79) ADR 0017 і коментар у `packages/contracts/src/db/rows.ts` кажуть правду: запис іде кількома транзакціями, а не однією (окремий `contract-change`)
 - [ ] (INGEST-07) main передає `documents: { pdfjsRoot }` у `createMoodleSource`: без цього в зібраному застосунку PDF не читаються
 - [ ] (ревʼю #85) `moodle_relogin_required.reason` не несе у вікно довільного тексту помилки, лише код
+- [ ] (INGEST-09) `downloadedCount` з `MoodleSyncError` передається в однойменне поле контракту
+
+**SHELL-34 · Keep the student's file when a source is removed** — architect · M2 · S · INGEST-09
+(INGEST-09) «Видалити джерело разом із файлами» не стирає файл, який студент поклав сам, навіть якщо вміст збігається з файлом Moodle.
+- [ ] тест: файл студента з тим самим вмістом і копія з нотатками лишаються після видалення джерела
+- [ ] файли, що належать лише джерелу, видаляються, як і раніше
 
 **SHELL-32 · Data sources in main** — architect · M2 · S · CONTRACT-14, DATA-01
 (CONTRACT-14) Main відповідає на канали `data:series`, `data:image-search`, `data:image` через `@tutor/data-sources`.

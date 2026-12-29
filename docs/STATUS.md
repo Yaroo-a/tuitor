@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **103 / 213**
+Готово: **103 / 214**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -71,6 +71,7 @@
 | SHELL-15 | Tutor language in lessons | architect | M2 | S | LESSON-11, SHELL-14 | done | tuitor#75 |
 | SHELL-25 | No system menu bar | architect | M2 | S | SHELL-04 | done | tuitor#75 |
 | SHELL-26 | Moodle source in the app | architect | M2 | S | INGEST-03, SHELL-17, INGEST-07, INGEST-09 | todo |  |
+| SHELL-34 | Keep the student's file when a source is removed | architect | M2 | S | INGEST-09 | todo |  |
 | SHELL-32 | Data sources in main | architect | M2 | S | CONTRACT-14, DATA-01 | todo |  |
 | CONTRACT-17 | Contracts for the approved design | architect | M2 | M | CONTRACT-15, SHELL-13 | done | tuitor#57 |
 | CONTRACT-18 | Experience contracts | architect | M2 | S | CONTRACT-17 | todo |  |
@@ -110,8 +111,8 @@
 | LESSON-12 | Pet character and teaching approaches | learning-engine | M2 | M | LESSON-11, CONTRACT-19 | todo |  |
 | INGEST-06 | Folder, file and link sources | data-ingest | M2 | M | INGEST-01, CONTRACT-11, SHELL-13 | todo |  |
 | INGEST-07 | Text of synced files | data-ingest | M2 | S | INGEST-01, INGEST-03 | done | tuitor#79 |
-| INGEST-08 | Links inside Moodle texts | data-ingest | M2 | S | INGEST-03 | in-progress | tuitor#81: остання правка після ревʼю |
-| INGEST-09 | Student copies and hidden files survive a sync | data-ingest | M2 | S | INGEST-07 | in-progress |  |
+| INGEST-08 | Links inside Moodle texts | data-ingest | M2 | S | INGEST-03 | review | Claude · tuitor#81, повторне ревʼю |
+| INGEST-09 | Student copies and hidden files survive a sync | data-ingest | M2 | S | INGEST-07 | review | Claude · tuitor#90, після #81 |
 | DATA-01 | External data: World Bank, FRED, NBU, Wikimedia | data-ingest | M2 | M | STORE-01 | done | tuitor#46 |
 | DATA-02 | External data follow-ups | data-ingest | M2 | S | DATA-01 | done | tuitor#52 |
 | DATA-03 | Cache rows and licence words | data-ingest | M2 | S | DATA-02 | done | tuitor#59 |

@@ -1906,6 +1906,7 @@ function SelfTestApp() {
   return (
     <Board
       onReady={(h) => void setup(h)}
+      langCode="uk-UA"
       {...(english ? ENGLISH : {})}
       pending={pending}
       penColor={penColor}

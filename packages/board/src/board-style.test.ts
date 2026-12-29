@@ -197,7 +197,7 @@ describe('BOARD-15 board.css palette, contrast, Excalidraw overrides, and layout
 
 describe('BOARD-15 Board props defaults and opt-in flags', () => {
   it('keeps default props backward compatible', () => {
-    const html = renderToStaticMarkup(createElement(Board, {}));
+    const html = renderToStaticMarkup(createElement(Board, { langCode: 'uk-UA' }));
     expect(html).toContain('data-has-top-left="false"');
     expect(html).toContain('data-check-controls="frame"');
     expect(html).not.toContain('tutor-board-top-left');
@@ -212,6 +212,7 @@ describe('BOARD-15 Board props defaults and opt-in flags', () => {
   it('applies checkControls="host", and renderTopLeft slot', () => {
     const html = renderToStaticMarkup(
       createElement(Board, {
+        langCode: 'uk-UA',
         checkControls: 'host',
         renderTopLeft: () => createElement('button', { type: 'button' }, 'Кейс 3/6 ▾'),
       }),

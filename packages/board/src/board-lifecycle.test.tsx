@@ -2,6 +2,7 @@
 // Real <Board> and real React, with an Excalidraw that has the lifecycle of 0.18.1: an
 // asynchronous start that replaces the scene, and an unmount that leaves an empty one behind
 // (BOARD-12). The self-test repeats the unmount on the real Excalidraw.
+import type { Verdict } from '@tutor/contracts';
 import { Activity, act, StrictMode, useEffect, useLayoutEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -106,6 +107,7 @@ vi.mock('./pen/addon', () => ({ installPenAddon: () => ({ dispose: () => {} }) }
 
 import { Board, type BoardHandle } from './Board';
 import { isBoardSaveError, parseSavedBoard } from './persistence';
+import { DEFAULT_VERDICT_LABELS, VerdictFrameView } from './verdict';
 
 function ink(id: string): El {
   return {
@@ -193,7 +195,7 @@ afterEach(async () => {
 
 async function open(wrap: (board: React.ReactNode) => React.ReactNode = (b) => b) {
   const ready: BoardHandle[] = [];
-  const board = <Board onReady={(h) => ready.push(h)} />;
+  const board = <Board langCode="uk-UA" onReady={(h) => ready.push(h)} />;
   await update(() => root.render(wrap(board)));
   return { board, ready, handle: ready.at(-1)! };
 }
@@ -208,6 +210,102 @@ async function aSave() {
   handle.markSaved(revision);
   return { handle, json };
 }
+
+describe('the languages of <Board>', () => {
+  const texts = (h: BoardHandle) =>
+    h.excalidraw
+      .getSceneElements()
+      .flatMap((e) => (e.type === 'text' ? [e.text] : e.type === 'frame' ? [e.name] : []));
+  type Props = Partial<React.ComponentProps<typeof Board>>;
+  let handle: BoardHandle | undefined;
+  const show = (props: Props) =>
+    update(() => root.render(<Board langCode="uk-UA" onReady={(h) => (handle = h)} {...props} />));
+  const addCurve = async (curve: string) => {
+    await act(async () => {
+      const { id: frameId } = await handle!.api.add({ element: { frame: 'F' } });
+      await handle!.api.add({ frameId, element: { curve } });
+    });
+  };
+
+  it('answer frames are renamed as soon as the interface language changes (BOARD-19)', async () => {
+    await show({ labels: { answerFrameAria: 'Твоя відповідь' } });
+    await act(async () => {
+      const { id: frameId } = await handle!.api.add({ element: { frame: 'F' } });
+      await handle!.api.add({ frameId, element: { answer: 'mt-1', check: 'freehand' } });
+    });
+    expect(texts(handle!)).toContain('Твоя відповідь');
+    await show({ langCode: 'en', labels: { answerFrameAria: 'Your answer' } });
+    expect(texts(handle!)).toContain('Your answer');
+    expect(texts(handle!)).not.toContain('Твоя відповідь');
+  });
+
+  it('curves take the language of the lesson and keep it, also when reopened (BOARD-30)', async () => {
+    await show({ lessonLanguage: 'en' });
+    await addCurve('demand');
+    expect(texts(handle!)).toContain('Demand');
+    await show({ lessonLanguage: 'uk' });
+    await addCurve('supply');
+    expect(texts(handle!)).toEqual(expect.arrayContaining(['Demand', 'Supply']));
+    const { json } = handle!.serialize();
+
+    await update(() => root.render(null));
+    await show({ lessonLanguage: 'uk' });
+    await update(() => void handle!.restore(json));
+    await addCurve('ppf');
+    expect(texts(handle!)).toContain('Production possibilities frontier (PPF)');
+    expect(texts(handle!).join(' ')).not.toMatch(/\p{Script=Cyrillic}/u);
+  });
+
+  it.each([
+    ['uk-UA', 'Попит'],
+    ['en', 'Demand'],
+  ])('without its own language a lesson takes the one of the interface: %s', async (code, name) => {
+    await show({ langCode: code });
+    await addCurve('demand');
+    expect(texts(handle!)).toContain(name);
+  });
+});
+
+describe('a verdict card', () => {
+  it('a new verdict starts folded again, also after the student unfolded the last one', async () => {
+    const container = document.body.appendChild(document.createElement('div'));
+    const cards = createRoot(container);
+    const show = (verdict: Verdict) =>
+      update(() =>
+        cards.render(
+          <VerdictFrameView
+            frameId="t2"
+            verdict={verdict}
+            stale={false}
+            frameSceneRect={{ x: 0, y: 0, w: 400, h: 300 }}
+            viewport={{ scrollX: 0, scrollY: 0, zoom: 1 }}
+            offset={{ x: 0, y: 0 }}
+            labels={DEFAULT_VERDICT_LABELS}
+          />,
+        ),
+      );
+    const verdict = (summary: string): Verdict => ({
+      taskId: 'mt-1',
+      frameId: 't2',
+      status: 'partial',
+      summary,
+      comments: Array.from({ length: 9 }, (_, i) => ({ text: `${i}` })),
+      checkedBy: 'model',
+    });
+    const isOpen = () =>
+      container.querySelector('[data-verdict-panel-for]')!.getAttribute('data-verdict-open');
+
+    const first = verdict('Перша');
+    await show(first);
+    expect(isOpen()).toBe('false');
+    await act(() => container.querySelector<HTMLElement>('.tutor-verdict-fold')!.click());
+    await show(first);
+    expect(isOpen()).toBe('true');
+    await show(verdict('Друга'));
+    expect(isOpen()).toBe('false');
+    await update(() => cards.unmount());
+  });
+});
 
 describe('saving around the life of <Board>', () => {
   it('an unmounted board refuses to save and asks for nothing', async () => {
@@ -241,7 +339,7 @@ describe('saving around the life of <Board>', () => {
         },
         [],
       );
-      return <Board onReady={(h) => (handle = h)} />;
+      return <Board langCode="uk-UA" onReady={(h) => (handle = h)} />;
     }
     await update(() => root.render(<Lesson />));
     await draw(handle!, 'stroke');
@@ -271,7 +369,7 @@ describe('saving around the life of <Board>', () => {
         results.push({ early, save: parsed(h.serialize().json), unsaved: h.hasUnsavedChanges() });
       });
     };
-    await update(() => root.render(wrap(<Board onReady={onReady} />)));
+    await update(() => root.render(wrap(<Board langCode="uk-UA" onReady={onReady} />)));
     expect(loading).toBe(true);
     expect(results).toEqual([
       { early: { save: 'not_ready', unsaved: false }, save: parsed(json), unsaved: false },
@@ -296,7 +394,9 @@ describe('saving around the life of <Board>', () => {
     let restoring: Promise<string> | undefined;
     start.gate = new Promise(() => {});
     await update(() =>
-      root.render(<Board onReady={(h) => void (restoring = settled(h.restore(json)))} />),
+      root.render(
+        <Board langCode="uk-UA" onReady={(h) => void (restoring = settled(h.restore(json)))} />,
+      ),
     );
     expect(restoring).toBeDefined();
     await update(() => root.render(null));

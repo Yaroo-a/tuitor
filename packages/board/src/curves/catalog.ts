@@ -2,6 +2,7 @@
 // Macro: demand, supply, ad, as, ad-as, is-lm, phillips, ppf, labor-market.
 // Micro (ECON201 Micro II): budget-constraint, indifference, cost-curves (TC/MC/AC).
 // Adding a new curve type = adding/registering a `CurveDef` entry; the renderer has no per-curve logic.
+import { LANGUAGES } from '@tutor/contracts';
 import type {
   CatalogValidationIssue,
   CurveCatalog,
@@ -49,8 +50,8 @@ const DEFAULT_SAMPLE_COUNT = 48;
  * Built-in curve catalogue data (all entries from QUESTIONS.md п.9).
  *
  * Naming convention:
- * - `title` is always in Ukrainian.
- * - `axes` use standard single-letter economic symbols that fit plot margins:
+ * - `title` has every language of the application (BOARD-30).
+ * - `axes` are the same in every language: they use standard single-letter economic symbols that fit plot margins:
  *   `Q` — обсяг/кількість, `P` — ціна / рівень цін, `Y` — випуск (або товар Y),
  *   `i` — ставка відсотка, `u` — рівень безробіття, `π` — інфляція,
  *   `X` — товар X, `L` — праця, `w` — реальна зарплата, `C` — витрати.
@@ -59,7 +60,7 @@ const DEFAULT_SAMPLE_COUNT = 48;
 export const BUILTIN_CURVES: readonly CurveDef[] = [
   {
     id: 'demand',
-    title: 'Попит',
+    title: { uk: 'Попит', en: 'Demand' },
     axes: { x: 'Q', y: 'P' },
     shiftMode: 'horizontal',
     domain: [0, 100],
@@ -75,7 +76,7 @@ export const BUILTIN_CURVES: readonly CurveDef[] = [
   },
   {
     id: 'supply',
-    title: 'Пропозиція',
+    title: { uk: 'Пропозиція', en: 'Supply' },
     axes: { x: 'Q', y: 'P' },
     shiftMode: 'horizontal',
     domain: [0, 100],
@@ -91,7 +92,7 @@ export const BUILTIN_CURVES: readonly CurveDef[] = [
   },
   {
     id: 'ad',
-    title: 'Сукупний попит (AD)',
+    title: { uk: 'Сукупний попит (AD)', en: 'Aggregate demand (AD)' },
     axes: { x: 'Y', y: 'P' },
     shiftMode: 'horizontal',
     domain: [0, 100],
@@ -107,7 +108,7 @@ export const BUILTIN_CURVES: readonly CurveDef[] = [
   },
   {
     id: 'as',
-    title: 'Сукупна пропозиція (AS)',
+    title: { uk: 'Сукупна пропозиція (AS)', en: 'Aggregate supply (AS)' },
     axes: { x: 'Y', y: 'P' },
     shiftMode: 'horizontal',
     domain: [0, 100],
@@ -123,7 +124,7 @@ export const BUILTIN_CURVES: readonly CurveDef[] = [
   },
   {
     id: 'ad-as',
-    title: 'Модель AD–AS',
+    title: { uk: 'Модель AD–AS', en: 'AD–AS model' },
     axes: { x: 'Y', y: 'P' },
     shiftMode: 'horizontal',
     domain: [0, 100],
@@ -151,7 +152,7 @@ export const BUILTIN_CURVES: readonly CurveDef[] = [
   },
   {
     id: 'is-lm',
-    title: 'Модель IS–LM',
+    title: { uk: 'Модель IS–LM', en: 'IS–LM model' },
     axes: { x: 'Y', y: 'i' },
     shiftMode: 'horizontal',
     domain: [0, 100],
@@ -173,7 +174,7 @@ export const BUILTIN_CURVES: readonly CurveDef[] = [
   },
   {
     id: 'phillips',
-    title: 'Крива Філліпса',
+    title: { uk: 'Крива Філліпса', en: 'Phillips curve' },
     axes: { x: 'u', y: 'π' },
     shiftMode: 'vertical',
     domain: [1.5, 12],
@@ -189,7 +190,10 @@ export const BUILTIN_CURVES: readonly CurveDef[] = [
   },
   {
     id: 'ppf',
-    title: 'Межа виробничих можливостей (PPF)',
+    title: {
+      uk: 'Межа виробничих можливостей (PPF)',
+      en: 'Production possibilities frontier (PPF)',
+    },
     axes: { x: 'X', y: 'Y' },
     shiftMode: 'parameter',
     domain: [0, 100],
@@ -205,7 +209,7 @@ export const BUILTIN_CURVES: readonly CurveDef[] = [
   },
   {
     id: 'labor-market',
-    title: 'Ринок праці',
+    title: { uk: 'Ринок праці', en: 'Labour market' },
     axes: { x: 'L', y: 'w' },
     shiftMode: 'horizontal',
     domain: [0, 100],
@@ -227,7 +231,7 @@ export const BUILTIN_CURVES: readonly CurveDef[] = [
   },
   {
     id: 'budget-constraint',
-    title: 'Бюджетне обмеження',
+    title: { uk: 'Бюджетне обмеження', en: 'Budget constraint' },
     axes: { x: 'X', y: 'Y' },
     shiftMode: 'parameter',
     domain: [0, 100],
@@ -243,7 +247,7 @@ export const BUILTIN_CURVES: readonly CurveDef[] = [
   },
   {
     id: 'indifference',
-    title: 'Криві байдужості',
+    title: { uk: 'Криві байдужості', en: 'Indifference curves' },
     axes: { x: 'X', y: 'Y' },
     shiftMode: 'parameter',
     domain: [0, 100],
@@ -267,7 +271,7 @@ export const BUILTIN_CURVES: readonly CurveDef[] = [
   },
   {
     id: 'cost-curves',
-    title: 'Криві витрат (TC, MC, AC)',
+    title: { uk: 'Криві витрат (TC, MC, AC)', en: 'Cost curves (TC, MC, AC)' },
     axes: { x: 'Q', y: 'C' },
     shiftMode: 'parameter',
     domain: [0, 10],
@@ -462,8 +466,11 @@ export function validateCurveDef(def: CurveDef): CatalogValidationIssue[] {
       message: `curve id "${def.id}" must be a lowercase slug (<= 64 chars)`,
     });
   }
-  if (typeof def.title !== 'string' || def.title.trim().length === 0) {
-    issues.push({ path: 'title', message: 'title must be a non-empty string' });
+  for (const language of LANGUAGES) {
+    const title: unknown = def.title[language];
+    if (typeof title !== 'string' || title.trim().length === 0) {
+      issues.push({ path: `title.${language}`, message: 'title must be a non-empty string' });
+    }
   }
   if (typeof def.axes.x !== 'string' || def.axes.x.trim().length === 0) {
     issues.push({ path: 'axes.x', message: 'axes.x must be a non-empty string' });

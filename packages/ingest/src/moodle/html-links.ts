@@ -16,9 +16,20 @@ const NAMED: Record<string, string> = {
   ldquo: '\u201c',
   rdquo: '\u201d',
   hellip: '…',
+  // Only an address written to be hard to read has these.
+  equals: '=',
+  quest: '?',
+  colon: ':',
+  sol: '/',
+  num: '#',
+  percnt: '%',
+  commat: '@',
+  period: '.',
+  lowbar: '_',
+  semi: ';',
 };
 
-function decode(html: string): string {
+export function decodeEntities(html: string): string {
   return html.replace(
     /&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]{2,6}));/gi,
     (whole, dec, hex, name) => {
@@ -30,6 +41,10 @@ function decode(html: string): string {
 }
 
 const MAX_TITLE_CHARS = 200;
+/** Text, attributes and addresses are taken in pieces, so that no step is long. */
+const PIECE_CHARS = 32_768;
+const PIECE_ATTRIBUTES = 500;
+const MAX_VALUE_CHARS = 4096;
 
 /** One line of visible text. */
 const oneLine = (text: string): string =>
@@ -52,14 +67,19 @@ interface Tag {
   readonly end: number;
 }
 
+/** The value of an attribute; a huge one is none. */
+const valueOf = (raw: string | undefined): string | undefined =>
+  raw === undefined || raw.length > MAX_VALUE_CHARS ? undefined : decodeEntities(raw);
+
 /** The tag at `start`: `null` when `<` is only text, `undefined` when the tag never ends. */
-function readTag(html: string, start: number): Tag | null | undefined {
+function* readTag(html: string, start: number): Generator<undefined, Tag | null | undefined> {
   TAG_NAME_RE.lastIndex = start;
   const open = TAG_NAME_RE.exec(html);
   if (!open) return null;
   const attributes = new Map<string, string>();
   let at = TAG_NAME_RE.lastIndex;
-  for (;;) {
+  for (let count = 1; ; count += 1) {
+    if (count % PIECE_ATTRIBUTES === 0) yield undefined;
     TAG_END_RE.lastIndex = at;
     if (TAG_END_RE.test(html)) {
       const [, slash, name] = open;
@@ -111,30 +131,48 @@ export function* htmlLinks(html: string): Generator<TextLink | undefined, void> 
     anchor = undefined;
     return link;
   };
+  function* take(piece: string): Generator<TextLink | undefined, void> {
+    if (!anchor) {
+      for (const [url] of decodeEntities(piece).matchAll(PLAIN_URL_RE)) {
+        yield url.length > MAX_VALUE_CHARS ? undefined : { href: trimSentence(url), title: '' };
+      }
+    } else if (anchor.text.length < 4 * MAX_TITLE_CHARS) {
+      anchor.text += decodeEntities(piece.slice(0, MAX_VALUE_CHARS));
+    }
+    yield undefined;
+  }
   let at = 0;
   // Of a text that ran into a `<` that is no tag.
   let text = '';
   while (at < html.length) {
     const next = html.indexOf('<', at);
     const start = next === -1 ? html.length : next;
+    if (start - at > PIECE_CHARS) {
+      // Between two words when there are any: an address has no spaces and is far shorter.
+      const piece = html.slice(at, at + PIECE_CHARS);
+      const space = Math.max(piece.lastIndexOf(' '), piece.lastIndexOf('\n'));
+      const end = space > 0 ? space : PIECE_CHARS;
+      yield* take(text + piece.slice(0, end));
+      text = '';
+      at += end;
+      continue;
+    }
     text += html.slice(at, start);
     const comment = html.startsWith('<!--', start);
-    const tag = comment || start === html.length ? null : readTag(html, start);
+    const tag = comment || start === html.length ? null : yield* readTag(html, start);
     if (tag === null && !comment && start < html.length && !/[!?/]/.test(html[start + 1] ?? '')) {
       text += '<';
       at = start + 1;
+      if (text.length > PIECE_CHARS) {
+        yield* take(text);
+        text = '';
+      }
       yield undefined;
       continue;
     }
 
-    const plain = decode(text);
+    yield* take(text);
     text = '';
-    if (anchor) {
-      if (anchor.text.length < 4 * MAX_TITLE_CHARS) anchor.text += plain;
-    } else {
-      for (const [url] of plain.matchAll(PLAIN_URL_RE))
-        yield { href: trimSentence(url), title: '' };
-    }
 
     if (tag === undefined) break;
     if (tag === null) {
@@ -147,12 +185,12 @@ export function* htmlLinks(html: string): Generator<TextLink | undefined, void> 
     at = tag.end;
     if (tag.name === 'a') {
       yield finish();
-      const href = tag.closing ? undefined : tag.attributes.get('href');
-      if (href !== undefined) anchor = { href: decode(href), text: '' };
+      const href = tag.closing ? undefined : valueOf(tag.attributes.get('href'));
+      if (href !== undefined) anchor = { href, text: '' };
     } else if (tag.name === 'iframe' && !tag.closing) {
-      const src = tag.attributes.get('src');
-      const title = oneLine(decode(tag.attributes.get('title') ?? ''));
-      yield src === undefined ? undefined : { href: decode(src), title };
+      const src = valueOf(tag.attributes.get('src'));
+      const title = oneLine(valueOf(tag.attributes.get('title')) ?? '');
+      yield src === undefined ? undefined : { href: src, title };
     } else if (RAW.has(tag.name) && !tag.closing) {
       const close = new RegExp(`</${tag.name}(?=[\\s/>])`, 'gi');
       close.lastIndex = at;

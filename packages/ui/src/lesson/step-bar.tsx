@@ -19,6 +19,12 @@ export interface StepBarProps {
   low: boolean;
 }
 
+export function offersNext(view: LessonViewState | null): boolean {
+  return Boolean(
+    view?.controls?.includes('next') && view.stages.some((s) => s.status === 'current'),
+  );
+}
+
 export function StepBar({ view, status, store, folded, over, low }: StepBarProps) {
   const {
     t: { lesson },
@@ -27,9 +33,7 @@ export function StepBar({ view, status, store, folded, over, low }: StepBarProps
   const bar = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const now = view.pause ? lesson.paused : view.now && lesson.phases[view.now];
-  const next = Boolean(
-    view.controls?.includes('next') && view.stages.some((s) => s.status === 'current'),
-  );
+  const next = offersNext(view);
   const waiting = status === 'pending' || status === 'moved';
   const quiet = low || folded;
 

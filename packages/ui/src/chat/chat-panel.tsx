@@ -16,6 +16,8 @@ import { Markdown } from './markdown';
 export interface ChatSlot {
   /** Above the field, also while the conversation is closed: what to do now in the lesson. */
   above?: ReactNode;
+  /** `above` has a button now: it stands right at the field, in the place kept for a turn. */
+  aboveActs?: boolean;
   /** Another board is on the screen: the conversation is not about it and is not shown. */
   away?: boolean;
   /** Why nothing can be written now; the draft is kept. */
@@ -83,6 +85,7 @@ export function ChatPanel({
   store: externalStore,
   inactiveReason,
   above,
+  aboveActs = false,
   beside,
   over,
   away = false,
@@ -260,7 +263,7 @@ export function ChatPanel({
         </p>
         <form className="flex flex-col gap-gap px-pad-x-lg pt-pad pb-pad-x-lg" onSubmit={submit}>
           {/* Its place is kept for the whole lesson: the chat must not jump with every turn. */}
-          {(live || state.busy) && (
+          {((live && !aboveActs) || state.busy) && (
             <div className="flex min-h-control items-center gap-gap">
               {state.busy && (
                 <>

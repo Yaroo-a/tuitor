@@ -21,7 +21,7 @@ import { Icon } from '../icons/icon';
 import { useLanguage } from '../i18n/use-language';
 import { cn } from '../lib';
 import type { LessonStore } from '../lesson/lesson-store';
-import { StepBar } from '../lesson/step-bar';
+import { offersNext, StepBar } from '../lesson/step-bar';
 import { Landscape, PetStill } from '../pixel/art';
 import { placeOf } from '../pixel/palettes';
 import { usePixelRatio } from '../pixel/pixel-scale';
@@ -289,6 +289,7 @@ export function AppShell({
   );
   const slot: ChatSlot = {
     above: !folded && stepBar,
+    aboveActs: Boolean(stepBar) && offersNext(lesson.view),
     inactiveReason: chatInactive,
     away: onPast,
     beside: layout.pet === 'strip' && !folded && <PetStill stage={PET_STAGE} px={petPixel} />,

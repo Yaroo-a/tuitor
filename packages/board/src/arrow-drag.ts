@@ -3,7 +3,7 @@
 // the arrow. Its ends keep their handles, and a double click still opens point editing. A line
 // that is bound to a shape is bent instead, selected or not: moving would tear it off (BOARD-27).
 // (Excalidraw has no middle handle on lines shorter than 40 px; those still move.)
-import { viewportCoordsToSceneCoords } from '@excalidraw/excalidraw';
+import { CaptureUpdateAction, viewportCoordsToSceneCoords } from '@excalidraw/excalidraw';
 import type { AppState, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import { flushSync } from 'react-dom';
 
@@ -117,11 +117,38 @@ function selected(
   };
 }
 
-type Host = Pick<ExcalidrawImperativeAPI, 'getAppState' | 'getSceneElements' | 'updateScene'>;
+type Host = Pick<
+  ExcalidrawImperativeAPI,
+  'getAppState' | 'getSceneElements' | 'getSceneElementsIncludingDeleted' | 'updateScene'
+>;
 
 /** Runs before Excalidraw's own handler and hides or adds the middle handle for this one press. */
 export function installArrowDrag(host: Host, target: Window = window): () => void {
+  let before: StraightLine | null = null;
+  // Excalidraw forgets to put the bend into the undo history if the line is no longer where it was
+  // pressed: undoing would then remove the whole line. Already there, this changes nothing.
+  const onUp = () => {
+    const old = before;
+    before = null;
+    if (!old) return;
+    // After Excalidraw's own handler of this event.
+    setTimeout(() => {
+      const now = host.getSceneElements().find((x) => x.id === old.id);
+      if (!now || now.version === old.version) return;
+      // A change made in place counts as unfinished and is not recorded: from the old line to the
+      // new one it is a change of the scene.
+      const bent = { ...now };
+      const withLine = (line: SceneElement) =>
+        host.getSceneElementsIncludingDeleted().map((x) => (x.id === old.id ? line : x));
+      host.updateScene({ elements: withLine(old), captureUpdate: CaptureUpdateAction.EVENTUALLY });
+      host.updateScene({
+        elements: withLine(bent),
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+    });
+  };
   const onDown = (e: PointerEvent) => {
+    before = null;
     if (e.button !== 0 || !(e.target instanceof Element) || e.target.tagName !== 'CANVAS') return;
     const st: AppState = host.getAppState();
     if (st.editingLinearElement || st.activeTool.type !== 'selection') return;
@@ -131,14 +158,24 @@ export function installArrowDrag(host: Host, target: Window = window): () => voi
     const el = editor && elements.find((x) => x.id === editor.elementId);
     // Excalidraw reads its state later in this very event, hence `flushSync`.
     if (el && isStraight(el) && hitsMiddleOf(el, at, st.zoom.value)) {
-      if (el.startBinding || el.endBinding) return;
+      if (el.startBinding || el.endBinding) {
+        before = { ...el };
+        return;
+      }
       flushSync(() => host.updateScene({ appState: { selectedLinearElement: null } }));
       return;
     }
     if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
     const line = boundLineAt(elements, st.selectedElementIds, at, st.zoom.value);
-    if (line) flushSync(() => host.updateScene({ appState: selected(line) }));
+    if (!line) return;
+    flushSync(() => host.updateScene({ appState: selected(line) }));
+    before = { ...line };
   };
-  target.addEventListener('pointerdown', onDown, { capture: true });
-  return () => target.removeEventListener('pointerdown', onDown, { capture: true });
+  const opts = { capture: true } as const;
+  target.addEventListener('pointerdown', onDown, opts);
+  target.addEventListener('pointerup', onUp, opts);
+  return () => {
+    target.removeEventListener('pointerdown', onDown, opts);
+    target.removeEventListener('pointerup', onUp, opts);
+  };
 }

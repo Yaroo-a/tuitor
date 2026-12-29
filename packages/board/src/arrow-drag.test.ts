@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@excalidraw/excalidraw', () => ({ viewportCoordsToSceneCoords: vi.fn() }));
+vi.mock('@excalidraw/excalidraw', () => ({
+  viewportCoordsToSceneCoords: vi.fn(),
+  CaptureUpdateAction: {},
+}));
 
 import { boundLineAt, hitsMiddleHandle } from './arrow-drag';
 

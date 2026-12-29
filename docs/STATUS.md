@@ -77,7 +77,7 @@
 | CONTRACT-19 | Pet character, approach and voice | architect | M2 | S | CONTRACT-17 | todo |  |
 | SHELL-16 | Delete a course | architect | M2 | S | CONTRACT-17 | todo |  |
 | SHELL-17 | Moodle sign-in | architect | M2 | M | INGEST-02, CONTRACT-14 | todo |  |
-| SHELL-18 | Save and reopen the board | architect | M2 | M | CONTRACT-21, SHELL-14, UI-40, CONTRACT-25 | in-progress | Codex · task/SHELL-18-board-save · sh18 · tuitor#83: остання правка після ревʼю · 3 локальні виправлення без коміту, 93 цільові тести пройшли |
+| SHELL-18 | Save and reopen the board | architect | M2 | M | CONTRACT-21, SHELL-14, UI-40, CONTRACT-25 | in-progress | Claude · task/SHELL-18-board-save · sh18 · tuitor#83, код Codex збережено комітом, CI Windows червоний |
 | SHELL-27 | Restore boards in the window | architect | M2 | M | SHELL-18, UI-42 | todo |  |
 | UI-42 | Texts for past boards in a lesson | ui-pet | M2 | S | UI-40 | done | tuitor#82 |
 | QA-08 | E2E: boards survive a restart | qa | M2 | S | SHELL-27 | todo |  |
@@ -115,9 +115,9 @@
 | DATA-01 | External data: World Bank, FRED, NBU, Wikimedia | data-ingest | M2 | M | STORE-01 | done | tuitor#46 |
 | DATA-02 | External data follow-ups | data-ingest | M2 | S | DATA-01 | done | tuitor#52 |
 | DATA-03 | Cache rows and licence words | data-ingest | M2 | S | DATA-02 | done | tuitor#59 |
-| LESSON-02 | Full default template runner | learning-engine | M2 | M | LESSON-01, AGENT-05 | in-progress | Codex · task/LESSON-02-full-lesson · ls02 · локально без коміту, 85 тестів пройшли · далі SHELL-33 і наскрізний тест |
-| UI-44 | Next button in the lesson | ui-pet | M2 | S | UI-35, UI-36, CONTRACT-25 | in-progress | Codex · task/UI-44-next-button · ui44 · передано з черги дизайнера · локально без коміту, 885 тестів UI пройшли · чекає інтеграції SHELL-33 |
-| SHELL-33 | Move the lesson forward | architect | M2 | S | LESSON-02, UI-44 | in-progress | Codex · локальна інтеграційна копія .claude/worktrees/sh33 без Git · залежності ls02, ui44, sh18 перевірені локально, PR чекає злиття залежностей |
+| LESSON-02 | Full default template runner | learning-engine | M2 | M | LESSON-01, AGENT-05 | in-progress | Claude · task/LESSON-02-full-lesson · ls02 · код Codex збережено комітом, перевіряється |
+| UI-44 | Next button in the lesson | ui-pet | M2 | S | UI-35, UI-36, CONTRACT-25 | in-progress | Claude · task/UI-44-next-button · ui44 · код Codex збережено комітом, перевіряється |
+| SHELL-33 | Move the lesson forward | architect | M2 | S | LESSON-02, UI-44 | in-progress | Claude · копія Codex у .claude/worktrees/sh33 без Git, гілку робить architect |
 | LESSON-03 | Hint ladder | learning-engine | M2 | S | LESSON-02, SHELL-09, CONTRACT-13 | todo |  |
 | LESSON-04 | Lesson summary & save | learning-engine | M2 | S | LESSON-02, SHELL-27 | todo |  |
 | UI-03 | Lesson screen | ui-pet | M2 | M | UI-15, UI-20, LESSON-02, LESSON-03, AGENT-08, CONTRACT-10, BOARD-15, SHELL-12, UI-21, UI-22 | todo |  |

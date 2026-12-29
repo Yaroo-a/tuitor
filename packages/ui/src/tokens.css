@@ -49,7 +49,7 @@
   --tt-bubble-max-w: 86%;
   --tt-bubble-tutor-max-w: 92%;
   --tt-settings-w: 47.5rem;
-  --tt-hero-max-w: 56%;
+  --tt-hero-max-w: min(100%, max(56%, 22rem));
   --tt-hero-top: 1.25rem;
   --tt-search-w: 12.5rem;
 
@@ -60,6 +60,7 @@
   --tt-tile-few-w: 56.25rem;
   --tt-tile-art-h: 7.5rem;
   --tt-row-min-w: 18.5rem;
+  --tt-row-action-min-w: 22rem;
   --tt-row-h: 4.5rem;
   --tt-preview-h: 4rem;
 

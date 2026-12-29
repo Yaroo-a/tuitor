@@ -64,6 +64,23 @@ export const en: Messages = {
     notFound: 'No course with this name.',
     title: 'My courses',
     list: 'Courses',
+    retry: 'Try again',
+    archive: 'Archive',
+    archived: (count: number) =>
+      `${count} ${plural('en', count, { one: 'finished course', other: 'finished courses' })}`,
+    archiveEmpty: 'The archive is empty.',
+    allArchived: 'All your courses are in the archive.',
+    restore: 'Bring back',
+    restoreCourse: (title: string) => `Bring back “${title}”`,
+    restored: (title: string) => `“${title}” is back in “My courses”.`,
+    restoreFailed: (title: string) => `Couldn’t bring back “${title}”.`,
+    due: { midterm: 'Midterm', final: 'Final exam', quiz: 'Quiz' },
+    sync: {
+      syncing: 'Updating materials…',
+      needs_login: 'Moodle sign-in needed',
+      failed: 'Materials not updated',
+      synced: (when: string) => `Updated ${when}`,
+    },
   },
   lesson: {
     next: 'Next',

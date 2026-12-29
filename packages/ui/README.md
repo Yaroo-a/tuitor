@@ -109,6 +109,9 @@ The human approves the design; the shell reproduces it and shows only what the a
 - The topic of a lesson is optional and kept in `LessonStore` by course: it goes as `title` in
   `lesson:start` and is forgotten only when the lesson has started. After a failed start the shell
   returns to the field.
+- The app opens on the home screen. What a course card says beside its name comes from `course:list`
+  (`src/courses`): the state of its materials and what is due within two weeks. What is not known
+  is not shown. Archived courses are only on the screen `archive`.
 - `lesson/step-bar.tsx` stands above the field of the chat: the line "Now" and "Next", as the last
   `lesson:state` says. One press sends one `lesson:next`; the button then waits for the next
   snapshot. The folded column keeps the button. Until main sends `lesson:state` nothing is shown.

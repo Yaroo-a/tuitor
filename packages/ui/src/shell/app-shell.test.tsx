@@ -145,11 +145,15 @@ const crumbs = () => within(screen.getByRole('navigation', { name: 'Шлях' })
 
 /** From the lesson by way of its course, as the student goes. */
 async function goHome(user: ReturnType<typeof userEvent.setup>) {
+  if (screen.queryByTestId('home-screen') !== null) return;
   if (screen.queryByTestId('course-screen') === null) {
     await user.click(crumbs().getByRole('button'));
   }
   if (screen.queryByTestId('home-screen') === null) await user.click(button('Мої курси'));
 }
+
+/** From the home screen, without a lesson. */
+const toBoard = (user: ReturnType<typeof userEvent.setup>) => user.click(button('Відкрити дошку'));
 
 function resize(width: number, height: number) {
   vi.stubGlobal('innerWidth', width);
@@ -303,6 +307,7 @@ describe('AppShell', () => {
 
     it('a failed start from the board stays on the board', async () => {
       const { user } = await setup({ startError: 'Error: [session_failed] no session' });
+      await toBoard(user);
       await user.click(button('Почати урок'));
       expect(screen.queryByTestId('home-screen')).toBeNull();
       expect(boardArea().hasAttribute('inert')).toBe(false);
@@ -326,6 +331,8 @@ describe('AppShell', () => {
     const { user, boardKey } = await setup();
     const paste = vi.fn();
     document.addEventListener('paste', paste);
+    await toBoard(user);
+    boardKey.mockClear();
 
     fireEvent.keyDown(document.body, { key: 'r' });
     expect(boardKey).toHaveBeenCalledTimes(1);
@@ -489,6 +496,7 @@ describe('AppShell', () => {
   it('what the layer covers is out of reach; Escape and a press beside it close it', async () => {
     resize(640, 560);
     const { user, boardKey, chatStore } = await setup();
+    await toBoard(user);
     const board = button('Штрихів: 0');
     board.focus();
     await user.keyboard('{Control>}\\{/Control}');
@@ -533,8 +541,9 @@ describe('AppShell', () => {
     ['full', true],
     ['reduced', false],
   ] as const)('with %s motion the clouds move: %s', async (motion, moves) => {
-    const timers = vi.spyOn(globalThis, 'setInterval');
     const { user } = await setup({ config: { motion } });
+    await toBoard(user);
+    const timers = vi.spyOn(globalThis, 'setInterval');
     await goHome(user);
     expect(timers.mock.calls.some(([, ms]) => ms === CLOUD_STEP_MS)).toBe(moves);
     timers.mockRestore();
@@ -641,6 +650,7 @@ describe('AppShell', () => {
     const { user } = await setup({
       courses: [{ id: 'c1', title, manualDeadlines: [] }, COURSES[1]!],
     });
+    await toBoard(user);
     const crumb = crumbs().getByRole('button', { name: title });
     expect(crumb.getAttribute('title')).toBe(title);
     expect(screen.getByRole('combobox', { name: 'Курс' }).getAttribute('title')).toBe(title);
@@ -679,7 +689,8 @@ function pendingNext() {
 
 describe('lesson steps above the composer', () => {
   it('retains the first push during start, even with a late push for another lesson', async () => {
-    const { lessonStore, push, next } = await setup();
+    const { user, lessonStore, push, next } = await setup();
+    await toBoard(user);
     await act(async () => {
       const start = lessonStore.start();
       push('lesson:state', current);

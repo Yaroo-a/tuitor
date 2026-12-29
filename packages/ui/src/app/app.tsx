@@ -5,6 +5,7 @@ import { useBoardBridge } from '../board-bridge/use-board-bridge';
 import { LanguageProvider, useLanguage, useSettledLanguage } from '../i18n/use-language';
 import { ChatPanel } from '../chat/chat-panel';
 import { ChatStore } from '../chat/chat-store';
+import { CoursesStore } from '../courses/courses-store';
 import { LessonToolbar } from '../lesson/LessonToolbar';
 import { LessonStore } from '../lesson/lesson-store';
 import { AppShell } from '../shell/app-shell';
@@ -60,10 +61,13 @@ function Lesson({ api }: { api: TutorApi | undefined }) {
         onNotice: (text) => chatStore.addNotice(text),
       }),
   );
+  const [coursesStore] = useState(() => new CoursesStore(api, () => void lessonStore.loadConfig()));
+  const courseViews = useSyncExternalStore(coursesStore.subscribe, coursesStore.getState);
   const lessonState = useSyncExternalStore(lessonStore.subscribe, lessonStore.getState);
 
   useEffect(() => lessonStore.connect(), [lessonStore]);
   useEffect(() => connectionStore.connect(), [connectionStore]);
+  useEffect(() => coursesStore.connect(), [coursesStore]);
   const onBoardReady = useCallback(
     (handle: BoardHandle) => {
       lessonStore.setBoard(handle);
@@ -81,6 +85,8 @@ function Lesson({ api }: { api: TutorApi | undefined }) {
     <AppShell
       lessonStore={lessonStore}
       connectionStore={connectionStore}
+      courseViews={courseViews}
+      onRestoreCourse={coursesStore.restore}
       lessonControls={<LessonToolbar store={lessonStore} />}
       chat={(slot) => <ChatPanel api={api} store={chatStore} {...slot} />}
       board={

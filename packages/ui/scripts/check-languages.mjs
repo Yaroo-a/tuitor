@@ -25,6 +25,7 @@ const WORDS = {
     stop: 'Стоп',
     home: 'Головна',
     openBoard: 'Відкрити дошку',
+    archive: 'Архів',
     me: 'Я',
     theme: 'Тема',
     settings: 'Налаштування',
@@ -38,6 +39,7 @@ const WORDS = {
     stop: 'Stop',
     home: 'Home',
     openBoard: 'Open the board',
+    archive: 'Archive',
     me: 'Me',
     theme: 'Theme',
     settings: 'Settings',
@@ -56,7 +58,12 @@ function fakeMain({ language, courses, hold }) {
     theme: 'light',
     provider: 'claude-code',
     effectiveLanguages: { app: state.language, tutor: state.language },
-    hotkeys: { check: 'CommandOrControl+Enter' },
+    hotkeys: {
+      check: 'CommandOrControl+Enter',
+      hint: 'CommandOrControl+H',
+      toggleChat: 'CommandOrControl+\\',
+      undo: 'CommandOrControl+Z',
+    },
     courses,
   });
   const replies = [];
@@ -80,6 +87,21 @@ function fakeMain({ language, courses, hold }) {
       if (channel === 'board:command-result') {
         replies.push(request);
         return Promise.resolve({ accepted: true });
+      }
+      if (channel === 'course:list') {
+        const day = (days) => new Date(Date.now() + days * 86_400_000).toISOString();
+        const deadline = { id: 'd', title: 'ZZ exam', kind: 'midterm', source: 'manual' };
+        const source = { id: 's', kind: 'moodle', label: '1', autosync: true };
+        const views = courses.map(({ id, title, archived = false }, index) => ({
+          ...{ id, title, archived },
+          deadlines: index === 0 ? [{ ...deadline, dueDate: day(9).slice(0, 10) }] : [],
+          sources: [
+            index === 0
+              ? { ...source, status: 'ok', lastSyncedAt: day(-1) }
+              : { ...source, status: 'error', errorCode: 'needs_login' },
+          ],
+        }));
+        return Promise.resolve({ courses: views });
       }
       if (channel === 'lesson:start') {
         return Promise.resolve({ lessonId: 'lesson', sessionId: 'session' });
@@ -202,6 +224,7 @@ let checked = 0;
 const COURSES = [
   { id: 'c1', title: 'ZZ Course one', manualDeadlines: [] },
   { id: 'c2', title: 'ZZ Course two', manualDeadlines: [] },
+  { id: 'c3', title: 'ZZ Course three', manualDeadlines: [], archived: true },
 ];
 
 async function open(language, courses, hold = false) {
@@ -209,8 +232,8 @@ async function open(language, courses, hold = false) {
   page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
   await page.addInitScript(fakeMain, { language, courses, hold });
   await page.goto(url);
-  await page.getByRole('button', { name: WORDS[language].start, exact: true }).waitFor();
-  await page.locator('.excalidraw canvas').first().waitFor();
+  await page.getByRole('button', { name: WORDS[language].openBoard, exact: true }).waitFor();
+  await page.locator('.excalidraw canvas').first().waitFor({ state: 'attached' });
   await page.waitForTimeout(800);
   return page;
 }
@@ -270,12 +293,16 @@ async function goHome(page) {
 /** Everything outside a lesson. */
 async function screens(page, language) {
   const w = WORDS[language];
+  await look(page, language, 'home');
+  await button(page, w.archive).click();
+  await look(page, language, 'archive');
+  await page.locator('nav button').first().click();
+  await button(page, w.openBoard).click();
   await look(page, language, 'lesson-idle');
   await button(page, w.theme).click();
   await look(page, language, 'theme-menu');
   await page.keyboard.press('Escape');
   await goHome(page);
-  await look(page, language, 'home');
   await page.locator('[data-testid=home-screen] li button').first().click();
   await look(page, language, 'course');
   for (const [agent, event] of [
@@ -314,12 +341,6 @@ async function boardSpeaks(page, language) {
 /** The board and the chat of a running lesson. */
 async function lesson(page, language) {
   await look(page, language, 'lesson');
-  await page
-    .locator('.excalidraw .main-menu-trigger, .excalidraw .dropdown-menu-button')
-    .first()
-    .click();
-  await look(page, language, 'board-menu');
-  await page.keyboard.press('Escape');
   await page.locator('.excalidraw [data-testid=toolbar-rectangle]').click({ force: true });
   await look(page, language, 'board-tool');
   await boardSpeaks(page, language);
@@ -371,7 +392,6 @@ async function chat(page, language) {
     push({ type: 'auth_required' });
     push({ type: 'process_exit' });
   });
-  await page.locator('details').last().click();
   await look(page, language, 'chat-queue-and-error');
   await button(page, w.hideChat).click();
   await look(page, language, 'chat-folded');
@@ -425,7 +445,6 @@ for (const [language, other] of [
   await running.close();
 
   const empty = await open(language, []);
-  await goHome(empty);
   await look(empty, language, 'no-courses');
   await empty.close();
 }

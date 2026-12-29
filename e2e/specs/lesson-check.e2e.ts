@@ -197,6 +197,8 @@ describe('lesson:check (SHELL-09)', () => {
       BrowserWindow.getAllWindows()[0]!.setContentSize(1600, 900);
     });
     await expect.poll(() => app.page.evaluate(() => window.innerWidth)).toBe(1600);
+    // The app starts on the home screen.
+    await app.page.getByTestId('open-board').click();
     await app.page.locator('[data-testid="toolbar-freedraw"]').click({ force: true });
     const box = (await frame.boundingBox())!;
     await app.page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.4);

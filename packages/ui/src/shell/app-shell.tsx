@@ -2,7 +2,7 @@
 // pet and the chat on the right. The lesson screen (the board) is always mounted and laid out:
 // other screens stand in front of it, so the lesson, the chat and unsaved input survive every
 // transition, and no transition calls the model.
-import type { LessonSummary } from '@tutor/contracts';
+import type { CourseView, LessonSummary } from '@tutor/contracts';
 import {
   useCallback,
   useEffect,
@@ -48,7 +48,7 @@ import {
   useWindowSize,
 } from './layout';
 import { APP_TITLE, type Screen } from './screen';
-import { CourseScreen, FirstScreen, HomeScreen, SettingsScreen } from './screens';
+import { ArchiveScreen, CourseScreen, FirstScreen, HomeScreen, SettingsScreen } from './screens';
 import { hotkeyLabel, useHotkeys } from './hotkeys';
 import { CHROME_ATTRIBUTE, useBoardKeys } from './use-board-keys';
 import { useChatOpen } from './use-chat-open';
@@ -66,7 +66,13 @@ export interface AppShellProps {
   trail?: ReactNode;
   /** Without it there is no list and no word about saving. */
   past?: PastBoardsView | undefined;
+  /** Deadlines and materials of the courses (`course:list`). */
+  courseViews?: readonly CourseView[];
+  /** Takes a course out of the archive; `false`: it could not. */
+  onRestoreCourse?: (courseId: string) => Promise<boolean>;
 }
+
+const NO_VIEWS: readonly CourseView[] = [];
 
 /** Growth is not counted yet: PET-02 and the mastery model (M3) replace this. */
 const PET_STAGE = 'calf';
@@ -84,14 +90,15 @@ export function AppShell({
   progress,
   trail,
   past,
+  courseViews = NO_VIEWS,
+  onRestoreCourse = () => Promise.resolve(false),
 }: AppShellProps) {
   const pastName = usePastBoardName();
   const { t } = useLanguage();
   const { backdrop, mood, reducedMotion } = useTheme();
   const lesson = useSyncExternalStore(lessonStore.subscribe, lessonStore.getState);
   const connection = useSyncExternalStore(connectionStore.subscribe, connectionStore.getState);
-  // The app opens on the board: the home screen has no content of its own before UI-04.
-  const [screen, setScreen] = useState<Screen>({ name: 'lesson' });
+  const [screen, setScreen] = useState<Screen>({ name: 'home' });
   const { width, height } = useWindowSize();
   const ratio = usePixelRatio();
   const narrow = width < NARROW_WIDTH;
@@ -111,7 +118,10 @@ export function AppShell({
       ? Boolean(focused?.closest('[data-conversation], main'))
       : (column.current?.contains(focused) ?? false);
   }, [narrow]);
-  const first = screen.name === 'home' && lesson.coursesLoaded && lesson.courses.length === 0;
+  const first =
+    screen.name === 'home' &&
+    lesson.coursesLoaded &&
+    lesson.courses.length + lesson.archived.length === 0;
   // In a narrow window there is nothing to open over a past board.
   const hasChat = screen.name !== 'settings' && !first && !(narrow && onPast);
   const { open, setOpen } = useChatOpen(narrow, hasChat, rememberFocus);
@@ -209,8 +219,9 @@ export function AppShell({
     onOpenBoard: openFreeBoard,
   };
   const plants = useMemo(
-    () => plantsForCourses(lesson.courses.map((course) => course.id)),
-    [lesson.courses],
+    // The archived ones too: a course that comes back keeps its plant.
+    () => plantsForCourses([...lesson.courses, ...lesson.archived].map((course) => course.id)),
+    [lesson.courses, lesson.archived],
   );
 
   const courseOf = ({ courseId }: LessonSummary): Screen =>
@@ -260,7 +271,7 @@ export function AppShell({
   const folded = !narrow && !open;
   const layout = shellLayout({
     ...{ width, height, ratio },
-    kind: first ? 'first' : screen.name,
+    kind: first ? 'first' : screen.name === 'archive' ? 'course' : screen.name,
     folded: folded ? STRIP_WIDTH : null,
   });
   const { head, petPixel, horizon, scene } = layout;
@@ -350,7 +361,9 @@ export function AppShell({
                 {APP_TITLE}
               </p>
             )}
-            {screen.name === 'course' && <BackLink label={t.courses.title} onSelect={goHome} />}
+            {(screen.name === 'course' || screen.name === 'archive') && (
+              <BackLink label={t.courses.title} onSelect={goHome} />
+            )}
             {onLesson && (
               <>
                 {course ? (
@@ -437,7 +450,7 @@ export function AppShell({
                 />
               )}
             </div>
-            {(screen.name === 'home' || screen.name === 'course') && (
+            {(screen.name === 'home' || screen.name === 'course' || screen.name === 'archive') && (
               <div
                 data-testid={`${screen.name}-screen`}
                 className="absolute inset-0 overflow-y-auto"
@@ -467,14 +480,29 @@ export function AppShell({
                       openFreeBoard();
                     }}
                   />
+                ) : screen.name === 'archive' ? (
+                  <ArchiveScreen
+                    headingRef={heading}
+                    courses={lesson.archived}
+                    plants={plants}
+                    heroHeight={heroHeight}
+                    onRestore={onRestoreCourse}
+                  />
                 ) : first ? (
-                  <FirstScreen headingRef={heading} onOpenBoard={openFreeBoard} />
+                  <FirstScreen
+                    headingRef={heading}
+                    failed={lesson.configFailed}
+                    onRetry={() => void lessonStore.loadConfig()}
+                    onOpenBoard={openFreeBoard}
+                  />
                 ) : (
                   <HomeScreen
                     headingRef={heading}
                     plants={plants}
                     heroHeight={heroHeight}
+                    views={courseViews}
                     onCourse={goCourse}
+                    onArchive={() => go({ name: 'archive' })}
                     {...actions}
                   />
                 )}

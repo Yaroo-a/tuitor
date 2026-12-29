@@ -9,7 +9,12 @@ const config = {
   theme: 'light',
   effectiveLanguages: { app: 'uk', tutor: 'uk' },
   provider: 'antigravity',
-  hotkeys: { check: 'CommandOrControl+Enter' },
+  hotkeys: {
+    check: 'CommandOrControl+Enter',
+    hint: 'CommandOrControl+H',
+    toggleChat: 'CommandOrControl+\\',
+    undo: 'CommandOrControl+Z',
+  },
   courses:
     title === 'no-courses'
       ? []
@@ -26,6 +31,7 @@ contextBridge.exposeInMainWorld('tutor', {
       const event = { type: 'text_delta', text };
       setTimeout(() => listeners.forEach((l) => l({ sessionId: 'session', event })), 100);
     }
+    if (channel === 'course:list') return Promise.resolve({ courses: [] });
     return Promise.resolve(
       channel === 'lesson:start' ? { lessonId: 'lesson', sessionId: 'session' } : config,
     );

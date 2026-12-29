@@ -86,6 +86,7 @@ it('retires a solved task, keeps its verdict and accepts only the current frame 
     invoke: (channel, request) => {
       if (channel === 'lesson:start')
         return Promise.resolve({ lessonId: 'l1', sessionId: 's1' } as never);
+      if (channel === 'course:list') return Promise.resolve({ courses: [] } as never);
       if (channel === 'lesson:check') {
         checks(request);
         push(state);

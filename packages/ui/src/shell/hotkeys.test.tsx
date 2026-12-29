@@ -60,6 +60,8 @@ async function setup(hotkeys: Partial<HotkeysConfig> = {}, courses = 1) {
   await waitFor(() => expect(lessonStore.getState().coursesLoaded).toBe(true));
   // As in the app: the board is ready later than the shell and nothing is rendered for it.
   lessonStore.setBoard({ submitCheck } as unknown as BoardHandle);
+  // The app starts on the home screen.
+  if (courses > 0) act(() => void fireEvent.click(screen.getByTestId('open-board')));
   document.addEventListener('keydown', onDocument);
   /** `false`: the key was taken. */
   const press = (init: KeyboardEventInit, target: Element = screen.getByTestId('canvas')) => {
@@ -167,7 +169,6 @@ describe('an action that is not available leaves the key alone', () => {
     expect(press(BACKSLASH[0]!, document.body)).toBe(true);
     cleanup();
     const empty = await setup({}, 0);
-    act(() => void fireEvent.click(screen.getByRole('button', { name: 'Мої курси' })));
     expect(empty.press(BACKSLASH[0]!, document.body)).toBe(true);
   });
 

@@ -1,10 +1,13 @@
 // The screens the shell leads to, with only what the app knows: the courses and whether a lesson
-// runs. The rest belongs to UI-04 (home), UI-16 (course) and UI-05 (settings).
+// runs. The rest belongs to UI-16 (course) and UI-05 (settings).
 import * as ToggleGroup from '@radix-ui/react-toggle-group';
-import type { Backdrop, CourseConfig } from '@tutor/contracts';
-import { useId, useState, type ReactNode, type Ref } from 'react';
+import type { Backdrop, CourseConfig, CourseView } from '@tutor/contracts';
+import { useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Button } from '../components/button';
+import { nextExam } from '../courses/course-facts';
+import { CourseLines, dueName, DueText } from '../courses/course-lines';
 import { Icon } from '../icons/icon';
+import { formatDays } from '../i18n/format';
 import type { Messages } from '../i18n/messages';
 import { useLanguage } from '../i18n/use-language';
 import type { LessonState } from '../lesson/lesson-store';
@@ -140,7 +143,7 @@ function LessonButtons({
     );
   }
   const openBoard = (
-    <Button variant="glass" size="lg" onClick={onOpenBoard}>
+    <Button variant="glass" size="lg" data-testid="open-board" onClick={onOpenBoard}>
       {t.lesson.openBoard}
     </Button>
   );
@@ -158,14 +161,17 @@ const matches = (title: string, query: string) =>
 
 function CourseTiles({
   courses,
+  views,
   plants,
   onCourse,
 }: {
   courses: readonly CourseConfig[];
+  views: readonly CourseView[];
   plants: ReadonlyMap<string, PlantName>;
   onCourse: (courseId: string) => void;
 }) {
   const { t } = useLanguage();
+  const facts = useId();
   const rows = courses.length >= ROWS_FROM;
   return (
     <ul
@@ -178,6 +184,8 @@ function CourseTiles({
           <button
             type="button"
             title={course.title}
+            aria-label={course.title}
+            aria-describedby={`${facts}-${course.id}`}
             onClick={() => onCourse(course.id)}
             className={cn(
               'tt-tile flex w-full min-w-0 cursor-pointer overflow-hidden rounded-card bg-surface text-left text-fg shadow-sheet focus-ring',
@@ -188,13 +196,20 @@ function CourseTiles({
               name={plants.get(course.id)!}
               className={rows ? 'size-row' : 'h-tile-art w-full'}
             />
-            <span
-              className={cn(
-                'line-clamp-2 min-w-0 font-title break-words',
-                rows ? 'mx-pad-x-lg text-body' : 'mx-pad-x-lg my-pad-x text-brand',
-              )}
-            >
-              {course.title}
+            <span className={cn('flex min-w-0 flex-col px-pad-x-lg', !rows && 'w-full py-pad-x')}>
+              <span
+                className={cn(
+                  'line-clamp-2 font-title break-words',
+                  rows ? 'text-body' : 'text-brand',
+                )}
+              >
+                {course.title}
+              </span>
+              <CourseLines
+                id={`${facts}-${course.id}`}
+                course={views.find(({ id }) => id === course.id)}
+                short={rows}
+              />
             </span>
           </button>
         </li>
@@ -207,19 +222,26 @@ export interface HomeScreenProps extends ScreenHeadingProps, LessonActions {
   plants: ReadonlyMap<string, PlantName>;
   /** Height of the part that stands on the landscape. */
   heroHeight: number;
+  /** What main knows of the courses; empty: the cards show only their names. */
+  views: readonly CourseView[];
   onCourse: (courseId: string) => void;
+  onArchive: () => void;
 }
 
 export function HomeScreen({
   headingRef,
   plants,
   heroHeight,
+  views,
   onCourse,
+  onArchive,
   ...actions
 }: HomeScreenProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [query, setQuery] = useState('');
-  const { courses, selectedCourseId } = actions.lesson;
+  const { courses, archived, coursesLoaded, selectedCourseId } = actions.lesson;
+  const exam = nextExam(views, new Date());
+  const examCourse = courses.find((course) => course.id === exam?.courseId);
   const selected = courses.find((course) => course.id === selectedCourseId);
   const searched = courses.length >= ROWS_FROM && query.trim() !== '';
   const found = searched ? courses.filter(({ title }) => matches(title, query)) : courses;
@@ -242,15 +264,32 @@ export function HomeScreen({
           </>
         )}
         <div className="mt-pad-x-lg flex w-full flex-wrap gap-gap">
-          <LessonButtons {...actions} courseId={selectedCourseId} />
+          {/* Until the courses are known there is nothing to start. */}
+          {coursesLoaded && <LessonButtons {...actions} courseId={selectedCourseId} />}
         </div>
+        {exam && examCourse && (
+          <Button
+            variant="glass"
+            aria-label={`${dueName(t, exam.deadline)} ${formatDays(language, exam.days)}, ${examCourse.title}`}
+            title={`${exam.deadline.title} · ${examCourse.title}`}
+            onClick={() => onCourse(examCourse.id)}
+            className="mt-pad max-w-full rounded-full"
+          >
+            <Icon name="calendar" className="text-warn" />
+            <DueText {...exam} />
+            {/* The course above is named already. */}
+            {examCourse.id !== selectedCourseId && (
+              <span className="min-w-0 truncate text-fg-muted">{examCourse.title}</span>
+            )}
+          </Button>
+        )}
       </section>
       <div className="tt-on-scene mt-section flex flex-none flex-wrap items-center gap-gap px-page pb-pad">
         <Heading headingRef={headingRef} className="mr-auto text-heading">
           {t.courses.title}
         </Heading>
         {courses.length >= ROWS_FROM && (
-          <label className="flex h-control-sm w-search items-center gap-gap rounded-tt bg-glass px-pad-x text-scene-muted has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring">
+          <label className="flex h-control-sm max-w-search min-w-0 flex-1 items-center gap-gap rounded-tt bg-glass px-pad-x text-scene-muted has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring">
             <Icon name="search" size="sm" />
             <input
               type="search"
@@ -262,17 +301,106 @@ export function HomeScreen({
             />
           </label>
         )}
+        {archived.length > 0 && (
+          <Button variant="glass" size="sm" onClick={onArchive}>
+            <Icon name="archive" size="sm" />
+            {t.courses.archive}
+          </Button>
+        )}
       </div>
       <div className="tt-fade-ends min-h-tiles flex-1 overflow-y-auto px-page pt-pad pb-page">
         {found.length > 0 ? (
-          <CourseTiles courses={found} plants={plants} onCourse={onCourse} />
+          <CourseTiles {...{ courses: found, views, plants, onCourse }} />
         ) : (
-          searched && (
-            <p role="status" className="text-chat">
-              {t.courses.notFound}
-            </p>
-          )
+          <p role="status" className="text-chat">
+            {searched ? t.courses.notFound : archived.length > 0 && t.courses.allArchived}
+          </p>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** Finished courses. Their pages and boards stay as they were. */
+export function ArchiveScreen({
+  headingRef,
+  courses,
+  plants,
+  heroHeight,
+  onRestore,
+}: ScreenHeadingProps & {
+  courses: readonly CourseConfig[];
+  plants: ReadonlyMap<string, PlantName>;
+  heroHeight: number;
+  /** `false`: the course is still here. */
+  onRestore: (courseId: string) => Promise<boolean>;
+}) {
+  const { t } = useLanguage();
+  const [note, setNote] = useState<{ failed: boolean; title: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  const restore = async ({ id, title }: CourseConfig) => {
+    if (busy) return;
+    setBusy(true);
+    const done = await onRestore(id);
+    setBusy(false);
+    setNote({ failed: !done, title });
+    // The button of the course goes away with it.
+    if (done) list.current?.focus();
+  };
+  return (
+    <div className="flex min-h-full flex-col">
+      <div
+        style={{ minHeight: heroHeight }}
+        className="tt-on-scene flex flex-none flex-col items-start justify-end px-page pb-pad-x-lg"
+      >
+        <Heading headingRef={headingRef} className="text-hero">
+          {t.courses.archive}
+        </Heading>
+        {courses.length > 0 && (
+          <p className="font-control text-scene-muted">{t.courses.archived(courses.length)}</p>
+        )}
+      </div>
+      <div
+        ref={list}
+        tabIndex={-1}
+        aria-label={t.courses.archive}
+        role="region"
+        className="mx-page my-pad-x-lg flex flex-col gap-pad-x-lg rounded-card focus-ring"
+      >
+        <p role={note?.failed ? 'alert' : 'status'} className="text-chat empty:hidden">
+          {note
+            ? (note.failed ? t.courses.restoreFailed : t.courses.restored)(note.title)
+            : courses.length === 0 && t.courses.archiveEmpty}
+        </p>
+        <ul aria-label={t.courses.list} data-size="actions" className="tt-tiles">
+          {courses.map((course) => (
+            <li
+              key={course.id}
+              className="flex min-h-row min-w-0 items-center overflow-hidden rounded-card bg-surface text-fg shadow-sheet"
+            >
+              <PlantCard name={plants.get(course.id)!} className="size-row self-start" />
+              {/* Large text or a long name: the button goes under it. */}
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-pad-xs py-pad pr-pad-x pl-pad-x-lg">
+                <span
+                  title={course.title}
+                  className="line-clamp-2 max-w-full min-w-0 flex-auto font-title text-body break-words"
+                >
+                  {course.title}
+                </span>
+                <Button
+                  size="sm"
+                  aria-label={t.courses.restoreCourse(course.title)}
+                  onClick={() => void restore(course)}
+                  className="ml-auto"
+                >
+                  <Icon name="archive-restore" size="sm" />
+                  {t.courses.restore}
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   );
@@ -281,16 +409,29 @@ export function HomeScreen({
 /** No courses yet: one wide scene with the pet (it is drawn by the shell). */
 export function FirstScreen({
   headingRef,
+  failed,
+  onRetry,
   onOpenBoard,
-}: ScreenHeadingProps & Pick<LessonActions, 'onOpenBoard'>) {
+}: ScreenHeadingProps &
+  Pick<LessonActions, 'onOpenBoard'> & {
+    /** The config was not read, so whether there are courses is not known. */
+    failed: boolean;
+    onRetry: () => void;
+  }) {
   const { t } = useLanguage();
   return (
     <div className="tt-on-scene flex flex-col items-center gap-pad-x px-page pt-page text-center">
       <Heading headingRef={headingRef} className="text-hero text-balance">
-        {t.courses.first}
+        {failed ? t.lesson.configFailed : t.courses.first}
       </Heading>
-      <p className="max-w-dialog text-chat text-scene-muted text-balance">{t.lesson.noCourses}</p>
-      <Button variant="glass" size="lg" onClick={onOpenBoard}>
+      {failed ? (
+        <Button variant="primary" size="lg" onClick={onRetry}>
+          {t.courses.retry}
+        </Button>
+      ) : (
+        <p className="max-w-dialog text-chat text-scene-muted text-balance">{t.lesson.noCourses}</p>
+      )}
+      <Button variant="glass" size="lg" data-testid="open-board" onClick={onOpenBoard}>
         {t.lesson.openBoard}
       </Button>
     </div>
@@ -324,7 +465,7 @@ export function CourseScreen({
         className="tt-on-scene flex flex-wrap items-end gap-x-pad-x-lg gap-y-pad px-page"
       >
         {plant && <Plant name={plant} scale={3} className="-mb-pad" />}
-        <div className="min-w-crumbs flex-1 pb-pad-x">
+        <div className="min-w-0 shrink grow basis-crumbs pb-pad-x">
           <Heading headingRef={headingRef} className="line-clamp-3 text-hero text-balance">
             {course.title}
           </Heading>

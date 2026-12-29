@@ -173,6 +173,10 @@
       max-width: var(--tt-tile-few-w);
       grid-template-columns: repeat(auto-fill, minmax(min(var(--tt-tile-wide-w), 100%), 1fr));
     }
+    &[data-size='actions'] {
+      gap: var(--tt-gap);
+      grid-template-columns: repeat(auto-fill, minmax(min(var(--tt-row-action-min-w), 100%), 1fr));
+    }
     &[data-size='rows'] {
       gap: var(--tt-gap);
       grid-template-columns: repeat(auto-fill, minmax(min(var(--tt-row-min-w), 100%), 1fr));

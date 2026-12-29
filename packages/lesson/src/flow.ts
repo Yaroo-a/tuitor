@@ -4,11 +4,11 @@
 // are read from the template, never from stage ids:
 // - A question moment with `checkTypes` is a micro-task. It ends its turn; the actions after it wait
 //   for the answer (predict first, see the animation later).
-// - An `ask_micro_task` action starts a turn of its own. So a template chooses whether the theory and
-//   the task of a step come together (no such action) or one click apart.
 // - `count.min` of the moment is the number of such task turns.
 // - In a `repeatable` stage the first action with `repeat` gives the number of steps (`repeat.min`),
 //   and all turns of the stage run once per step.
+// - `step` numbers the turns of a stage that has more than one, so a late click on an older turn never
+//   looks like a click on the current one. With one turn per step it is the number of the step.
 // - An action whose tool the model does not have is left out; a stage with nothing left is skipped.
 import type {
   Language,
@@ -25,7 +25,7 @@ import type {
 
 export interface LessonTurn {
   readonly stageId: StageId;
-  /** `null` when the stage has no steps. */
+  /** `null` when the stage is a single turn and not `repeatable`. */
   readonly step: LessonStepProgress | null;
   readonly actions: readonly TutorAction[];
   /** Moments without a task: the tutor may invite questions. */
@@ -103,14 +103,17 @@ export function buildStageTurns(
   tools: readonly string[] = DEFAULT_TUTOR_TOOLS,
 ): LessonTurn[] {
   const once = splitAtTasks(stage, tools);
-  const total = stage.repeatable
+  const repeats = stage.repeatable
     ? (stage.actions.find((action) => action.repeat)?.repeat?.min ?? 1)
-    : null;
-  const turns: LessonTurn[] = [];
-  for (let current = 1; current <= (total ?? 1); current += 1) {
-    const step = total === null ? null : { current, total };
-    for (const part of once) turns.push({ stageId: stage.id, step, moments: [], ...part });
-  }
+    : 1;
+  const parts = Array.from({ length: repeats }, () => once).flat();
+  const total = parts.length;
+  const numbered = stage.repeatable === true || total > 1;
+  const turns = parts.map((part, i) => ({
+    stageId: stage.id,
+    step: numbered ? { current: i + 1, total } : null,
+    ...part,
+  }));
   const free = stage.questionMoments.filter((moment) => !isTask(moment));
   return turns.map((turn, i) => ({
     ...turn,
@@ -148,7 +151,6 @@ function splitAtTasks(
   };
   closeWithTasks(-1);
   stage.actions.forEach((action, i) => {
-    if (action.kind === 'ask_micro_task') close(null);
     if (canDo(action)) actions = [...actions, action];
     closeWithTasks(i);
   });

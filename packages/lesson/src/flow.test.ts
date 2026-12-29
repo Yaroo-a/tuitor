@@ -35,6 +35,9 @@ const tool = (name: string, input: Record<string, unknown>): StepInput => ({
   input,
 });
 const frame = tool('board_add_frame', { element: { frame: 'Крок' } });
+const words = tool('board_add_text', { frameId: 'f', element: { text: 'Теорія' } });
+const CURVE = tool('board_add_curve', { frameId: 'f', element: { curve: 'demand' } });
+const theory: StepInput[] = [frame, words];
 const pair = (id: string): StepInput[] => [
   frame,
   tool('lesson_set_micro_task', { task: task(id) }),
@@ -117,8 +120,8 @@ describe('buildLessonFlow', () => {
       `case 2/4: ${CASE}`,
       `case 3/4: ${CASE}`,
       `case 4/4: ${CASE}`,
-      'live_graphs: graphs-curve ?',
-      'live_graphs: graphs-animate',
+      'live_graphs 1/2: graphs-curve ?',
+      'live_graphs 2/2: graphs-animate',
       'summary: summary-points+summary-preview',
     ]);
     for (const language of LANGUAGES) {
@@ -129,28 +132,7 @@ describe('buildLessonFlow', () => {
 
   it('adds real data by itself once the tool exists', () => {
     const turns = shape(template, [...DEFAULT_TUTOR_TOOLS, 'board_add_series']);
-    expect(turns).toContain('live_graphs: graphs-curve+graphs-data ?');
-  });
-
-  it('splits theory and task when the template has an ask_micro_task action', () => {
-    const apart = withStage('case', (stage) => ({
-      ...stage,
-      actions: [
-        ...stage.actions,
-        { id: 'case-task', kind: 'ask_micro_task', instruction: 'Дай задачу.' },
-      ],
-      questionMoments: stage.questionMoments.map((moment) => ({
-        ...moment,
-        trigger: 'after_action' as const,
-        afterActionId: 'case-task',
-      })),
-    }));
-    expect(shape(apart).slice(1, 5)).toEqual([
-      'case 1/4: case-theory+case-example+case-nuances',
-      'case 1/4: case-task ?',
-      'case 2/4: case-theory+case-example+case-nuances',
-      'case 2/4: case-task ?',
-    ]);
+    expect(turns).toContain('live_graphs 1/2: graphs-curve+graphs-data ?');
   });
 
   it('takes the number of steps from the template', () => {
@@ -177,10 +159,10 @@ describe('buildLessonFlow', () => {
 describe('a whole lesson', () => {
   it('goes through every stage, one turn per click', async () => {
     const h = await lesson([
-      { steps: [frame] },
+      { steps: theory },
       ...['t1', 't2', 't3', 't4', 't5'].map((id) => ({ steps: pair(id) })),
-      { steps: [frame] },
-      { steps: [frame] },
+      { steps: theory },
+      { steps: theory },
     ]);
     expect(valid(h.runner).stages.map((s) => s.status)).toEqual([
       'skipped',
@@ -216,7 +198,7 @@ describe('a whole lesson', () => {
   });
 
   it('a wrong answer does not pass the task; the tutor learns the number of attempts', async () => {
-    const h = await lesson([{ steps: [] }, { steps: pair('t1') }, { steps: pair('t2') }]);
+    const h = await lesson([{ steps: theory }, { steps: pair('t1') }, { steps: pair('t2') }]);
     await h.runner.start();
     await h.next();
     expect(h.refusal()).toBe('task_open');
@@ -237,7 +219,7 @@ describe('a whole lesson', () => {
   });
 
   it('refuses a click on an older step and a second click while the tutor works', async () => {
-    const h = await lesson([{ steps: [] }, { steps: pair('t1') }]);
+    const h = await lesson([{ steps: theory }, { steps: pair('t1') }]);
     await h.runner.start();
     const seen = { stageId: 'overview', step: null };
     const first = h.runner.next(seen);
@@ -256,7 +238,7 @@ describe('a whole lesson', () => {
   ] as const satisfies readonly (readonly [string, StepInput])[])(
     'repeats a task turn that ended %s instead of passing the step over',
     async (_name, end) => {
-      const h = await lesson([{ steps: [] }, { steps: [frame, end] }, { steps: pair('t1') }]);
+      const h = await lesson([{ steps: theory }, { steps: [frame, end] }, { steps: pair('t1') }]);
       await h.runner.start();
       expect(['stalled', 'failed']).toContain((await h.next()).phase);
       expect(valid(h.runner).controls).toEqual(['next']);
@@ -266,10 +248,71 @@ describe('a whole lesson', () => {
     },
   );
 
+  describe.each([
+    ['the big picture', 0, 'overview', 'read_step'],
+    ['the animated graph', 6, 'live_graphs', 'read_step'],
+    ['the summary', 7, 'summary', 'finished'],
+  ] as const)('%s with nothing on the board', (_name, index, stageId, done) => {
+    const full = [
+      { steps: theory },
+      ...['t1', 't2', 't3', 't4', 't5'].map((id) => ({ steps: pair(id) })),
+      { steps: theory },
+      { steps: theory },
+    ];
+    const say: StepInput = { do: 'say', text: 'Поясню словами.' };
+
+    it.each([
+      ['no output', []],
+      ['words in the chat only', [say]],
+      ['an empty frame', [frame]],
+      ['an empty turn cut by the limit', [{ do: 'end', stopReason: 'max_tokens' }]],
+    ] as const satisfies readonly (readonly [string, readonly StepInput[]])[])(
+      'is repeated after %s',
+      async (_case, steps) => {
+        const h = await lesson([
+          ...full.slice(0, index),
+          { steps: [...steps] },
+          { steps: [frame, CURVE] },
+        ]);
+        await h.runner.start();
+        for (let i = 1; i <= index; i += 1) {
+          if (h.runner.getState().activeTask) h.runner.submitAnswer(RIGHT);
+          await h.next();
+        }
+        const position = { stageId, step: h.runner.getState().step };
+        expect(h.runner.getState()).toMatchObject({
+          ...position,
+          phase: 'stalled',
+          stallReason: 'nothing_on_board',
+        });
+        expect(valid(h.runner).controls).toEqual(['next']);
+        expect(await h.next()).toMatchObject({ ...position, phase: done, stallReason: null });
+        expect(h.session.promptTexts.at(-1)).toContain('уже починався');
+      },
+    );
+  });
+
+  it('does not repeat an explanation cut by the token limit', async () => {
+    const h = await lesson([{ steps: [...theory, { do: 'end', stopReason: 'max_tokens' }] }]);
+    expect((await h.runner.start()).phase).toBe('read_step');
+  });
+
+  it('a late click on the first graph turn does not pass the second', async () => {
+    const h = await lesson([{ steps: pair('t5') }, { steps: theory }]);
+    await h.runner.runStage('live_graphs');
+    h.runner.submitAnswer(RIGHT);
+    const seen = { stageId: 'live_graphs', step: valid(h.runner).step?.current ?? null };
+    const click = h.runner.next(seen);
+    if (click.moved) await click.turn;
+    expect(valid(h.runner)).toMatchObject({ step: { current: 2, total: 2 }, now: 'read_step' });
+    expect(h.runner.next(seen)).toEqual({ moved: false, reason: 'step_mismatch' });
+    expect(h.session.promptTexts[1]).toContain('Частина 2 з 2');
+  });
+
   it('repeats an explanation the student stopped', async () => {
     const h = await lesson([
       { steps: [{ do: 'end', stopReason: 'cancelled' }] },
-      { steps: [] },
+      { steps: theory },
       { steps: pair('t1') },
     ]);
     expect((await h.runner.start()).phase).toBe('failed');
@@ -278,7 +321,7 @@ describe('a whole lesson', () => {
   });
 
   it('repeats a turn the agent did not take, with the system prompt', async () => {
-    const h = await lesson([{ steps: [] }]);
+    const h = await lesson([{ steps: theory }]);
     const prompt = h.session.prompt.bind(h.session);
     h.session.prompt = () => Promise.reject(new Error('not sent'));
     await expect(h.runner.start()).rejects.toThrow('not sent');
@@ -290,7 +333,7 @@ describe('a whole lesson', () => {
 
   it('a question in the chat in the middle of a stage leaves the lesson as it was', async () => {
     const h = await lesson([
-      { steps: [] },
+      { steps: theory },
       { steps: pair('t1') },
       { steps: [{ do: 'say', text: 'Бо так.' }, ...pair('t9')] },
       { steps: pair('t2') },
@@ -308,7 +351,7 @@ describe('a whole lesson', () => {
   });
 
   it('refuses a task in a turn that only explains, before and after drawing', async () => {
-    const h = await lesson([{ steps: pair('t1') }]);
+    const h = await lesson([{ steps: [...pair('t1'), words] }]);
     const started = h.runner.start();
     expect(h.runner.preflightToolCall('lesson_set_micro_task', { task: task('t1') })).toMatchObject(
       {
@@ -316,7 +359,7 @@ describe('a whole lesson', () => {
       },
     );
     await started;
-    expect(h.outcomes).toEqual(['ok', 'no_task_in_turn', 'no_task_in_turn']);
+    expect(h.outcomes).toEqual(['ok', 'no_task_in_turn', 'no_task_in_turn', 'ok']);
     expect(h.runner.getState()).toMatchObject({ phase: 'read_step', activeTask: null });
   });
 
@@ -365,7 +408,7 @@ describe('a plan adapted to the topic', () => {
     const h = await lesson([
       { steps: pair('t1') },
       ...['t2', 't3', 't4'].map((id) => ({ steps: pair(id) })),
-      { steps: [frame] },
+      { steps: theory },
     ]);
     const first = h.runner.runStage('case');
     expect(h.runner.preflightToolCall('lesson_set_stage', input)).toEqual({ accepted: true });

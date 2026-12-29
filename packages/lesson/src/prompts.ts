@@ -210,8 +210,10 @@ export function buildStagePrompt(
   });
   const flags = [
     task ? 'task' : 'no_task',
-    ...(step ? ['step'] : []),
-    ...(step && step.total > 1 && step.current === step.total ? ['last_step'] : []),
+    ...(step ? [stage.repeatable ? 'step' : 'part'] : []),
+    ...(stage.repeatable && step && step.total > 1 && step.current === step.total
+      ? ['last_step']
+      : []),
     ...(solved ? ['solved'] : []),
     ...(context?.retry ? ['retry'] : []),
   ];

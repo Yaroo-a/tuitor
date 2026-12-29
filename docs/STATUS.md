@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **99 / 209**
+Готово: **100 / 209**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -141,7 +141,7 @@
 | BOARD-27 | Remaining tool resets | board-engine | M2 | S | BOARD-20 | in-progress |  |
 | BOARD-29 | Verdict does not cover the next step | board-engine | M2 | S | BOARD-11 | done | tuitor#74 |
 | BOARD-30 | Curve names in the lesson language | board-engine | M2 | S | BOARD-29 | in-progress | у черзі агента дошки |
-| BOARD-31 | Tutor drawing does not cut a stroke | board-engine | M2 | S | BOARD-29 | review | tuitor#80 |
+| BOARD-31 | Tutor drawing does not cut a stroke | board-engine | M2 | S | BOARD-29 | done | tuitor#80 |
 | BOARD-32 | Mermaid edge cases | board-engine | M2 | S | BOARD-11 | todo |  |
 | CONTRACT-22 | Input mode and new hotkeys | architect | M2 | S | SHELL-04 | todo |  |
 | CONTRACT-23 | Answer forms | architect | M2 | M | CONTRACT-17 | todo |  |

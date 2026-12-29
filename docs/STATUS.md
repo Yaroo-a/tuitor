@@ -118,7 +118,7 @@
 | LESSON-03 | Hint ladder | learning-engine | M2 | S | LESSON-02, SHELL-09, CONTRACT-13 | todo |  |
 | LESSON-04 | Lesson summary & save | learning-engine | M2 | S | LESSON-02, SHELL-27 | todo |  |
 | UI-03 | Lesson screen | ui-pet | M2 | M | UI-15, UI-20, LESSON-02, LESSON-03, AGENT-08, CONTRACT-10, BOARD-15, SHELL-12, UI-21, UI-22 | todo |  |
-| UI-04 | Home screen | ui-pet | M2 | M | UI-15, UI-20, INGEST-03, SHELL-10, UI-21, UI-22 | todo |  |
+| UI-04 | Home screen | ui-pet | M2 | M | UI-15, UI-20, INGEST-03, SHELL-10, UI-21, UI-22 | in-progress | після UI-34 |
 | UI-05 | Settings + Moodle relogin + sync | ui-pet | M2 | M | UI-15, UI-20, SHELL-04, SHELL-17, UI-21, CONTRACT-19, LESSON-12 | todo |  |
 | UI-06 | Materials & lesson history | ui-pet | M2 | M | UI-16, STORE-02, LESSON-04 | todo |  |
 | UI-15 | App shell and navigation | ui-pet | M2 | M | UI-14 | done | tuitor#33 |
@@ -132,7 +132,7 @@
 | UI-19 | Tutor chat on home and course pages | ui-pet | M2 | S | UI-04, SHELL-11 | todo |  |
 | QA-03 | M2 e2e + fixtures | qa | M2 | M | AGENT-06, AGENT-08, LESSON-04, INGEST-05, UI-03, UI-05, UI-06, UI-17, UI-18, UI-19, BOARD-16, LESSON-10, LESSON-11, QA-07, UI-36, UI-37, AGENT-11, UI-39, BOARD-29, SHELL-25, BOARD-18, BOARD-19, SHELL-15 | todo |  |
 | UI-24 | Design: answers without a pen | ui-pet | M2 | M | UI-22 | done | макети погоджено 2026-12-29 |
-| UI-34 | Hotkeys from the config | ui-pet | M2 | S | SHELL-04, UI-22 | todo |  |
+| UI-34 | Hotkeys from the config | ui-pet | M2 | S | SHELL-04, UI-22 | in-progress |  |
 | UI-39 | Quiet tool activity in chat | ui-pet | M2 | S | UI-22 | done | tuitor#72 |
 | UI-40 | Past boards look | ui-pet | M2 | S | UI-22, CONTRACT-21 | done | tuitor#76 |
 | UI-41 | Board errors reach the tutor | ui-pet | M2 | S | BOARD-11 | todo |  |

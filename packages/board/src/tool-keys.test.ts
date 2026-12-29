@@ -51,6 +51,17 @@ describe('tool keys (BOARD-20)', () => {
     expect(seen).toHaveBeenCalledTimes(1);
   });
 
+  it('the shortcut that wipes the board does not reach Excalidraw, deleting does', () => {
+    setup();
+    press({ key: 'Delete', ctrlKey: true });
+    press({ key: 'Backspace', metaKey: true });
+    expect(seen).not.toHaveBeenCalled();
+    press({ key: 'Delete' });
+    const field = document.body.appendChild(document.createElement('input'));
+    press({ key: 'Backspace', ctrlKey: true }, field);
+    expect(seen).toHaveBeenCalledTimes(2);
+  });
+
   it('typing repeats freely and leaves nothing in the log', () => {
     const w = setup();
     const field = document.body.appendChild(document.createElement('textarea'));

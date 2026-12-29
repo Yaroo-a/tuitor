@@ -373,9 +373,20 @@ export const BoardElement = z
       'Parent tutor frame id; null for top-level frames. For an answer frame, this is the id of the tutor frame it belongs to (logical link, not nesting). An answer frame cannot be a parent.',
     ),
     primitive: BoardPrimitive,
+    corrected: z
+      .literal(true)
+      .optional()
+      .describe('The tutor replaced its own mistake here; shown as "corrected".'),
   })
   .superRefine((el, ctx) => {
     const kind = primitiveKind(el.primitive);
+    if (el.corrected && (el.author !== 'tutor' || kind === 'answer' || kind === 'annotation')) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'only a step of the tutor can be corrected',
+        path: ['corrected'],
+      });
+    }
     if (el.parentId === el.id) {
       ctx.addIssue({
         code: 'custom',
@@ -500,10 +511,21 @@ export const AddElementResult = z.strictObject({
 export type AddElementResult = z.infer<typeof AddElementResult>;
 
 /** Replaces the primitive of an existing tutor element; the board rejects a change of kind. */
-export const UpdateElementInput = z.strictObject({
-  id: BoardElementId,
-  element: z.union([FramePrimitive, FrameContent, AnswerFramePrimitive]),
-});
+export const UpdateElementInput = z
+  .strictObject({
+    id: BoardElementId,
+    element: z.union([FramePrimitive, FrameContent, AnswerFramePrimitive]),
+    corrected: z
+      .literal(true)
+      .optional()
+      .describe(
+        'Mark the element as corrected. The mark stays after later updates; student strokes and the place of every step stay as they are.',
+      ),
+  })
+  .refine((input) => !(input.corrected && 'answer' in input.element), {
+    message: 'an answer frame cannot be marked as corrected',
+    path: ['corrected'],
+  });
 export type UpdateElementInput = z.infer<typeof UpdateElementInput>;
 
 export const UpdateElementResult = z.strictObject({

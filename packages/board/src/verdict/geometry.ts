@@ -24,6 +24,12 @@ export const VERDICT_PANEL_MAX_HEIGHT_PX = 220;
  * DOM `<ol>` in order so assistive technology can read every comment in full.
  */
 export const VERDICT_PANEL_VISIBLE_COMMENTS = 3;
+/** Room (CSS px) between the panel and the next frame, whose title stands above its edge. */
+export const VERDICT_PANEL_CLEARANCE_PX = 28;
+/** The least height of the panel: its header with the status and the button. */
+export const VERDICT_PANEL_MIN_HEIGHT_PX = 30;
+/** Panel height kept free before the next step if the verdict has not come yet. */
+export const VERDICT_PANEL_EXPECTED_HEIGHT_PX = 130;
 /** Maximum share of a 1280×860 visible board the compact verdict panel may cover (`440×220`). */
 export const VERDICT_PANEL_MAX_BOARD_SHARE = 0.1;
 
@@ -232,4 +238,41 @@ export function verdictPanelToSceneRect(
     w: panelSize.width / zoom,
     h: panelSize.height / zoom,
   };
+}
+
+/**
+ * Distance (scene px) to keep between an answer frame and the next thing below it, so that a
+ * panel of `heightPx` fits at this zoom. Zooming in needs no less room later at zoom 1.
+ */
+export function verdictSpaceBelow(heightPx: number, zoom: number): number {
+  const scale = clamp(Number.isFinite(zoom) ? zoom : 1, 0.5, 1);
+  return Math.ceil((VERDICT_PANEL_GAP_PX + heightPx + VERDICT_PANEL_CLEARANCE_PX) / scale);
+}
+
+/**
+ * Height (CSS px) the panel of `frameId` may take without covering a frame below it. Frames are
+ * never moved to make room: a longer verdict is folded and opens with its button.
+ */
+export function verdictPanelMaxHeight(
+  frames: Readonly<Record<string, Rect>>,
+  frameId: string,
+  zoom: number,
+): number {
+  const frame = frames[frameId];
+  if (!frame) return VERDICT_PANEL_MAX_HEIGHT_PX;
+  const left = frame.x;
+  const right = frame.x + computeVerdictPanelRect({ ...frame, w: frame.w * zoom }).width / zoom;
+  const bottom = frame.y + frame.h;
+  let room = Infinity;
+  for (const [id, other] of Object.entries(frames)) {
+    if (id === frameId || other.y < bottom || other.x >= right || other.x + other.w <= left) {
+      continue;
+    }
+    room = Math.min(room, other.y - bottom);
+  }
+  return clamp(
+    Math.floor(room * zoom - VERDICT_PANEL_GAP_PX - VERDICT_PANEL_CLEARANCE_PX),
+    VERDICT_PANEL_MIN_HEIGHT_PX,
+    VERDICT_PANEL_MAX_HEIGHT_PX,
+  );
 }

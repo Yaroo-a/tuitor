@@ -18,6 +18,10 @@ export interface VerdictLabels {
   readonly commentsAria: string;
   /** Compact visual notice when more comments exist than fit inside the panel height cap. */
   readonly moreComments: (hiddenCount: number) => string;
+  /** Button that opens a verdict which does not fit into its place. */
+  readonly expand: string;
+  /** The same button while the verdict is open. */
+  readonly collapse: string;
 }
 
 export interface PartialVerdictLabels extends Partial<
@@ -43,7 +47,18 @@ export const DEFAULT_VERDICT_LABELS: VerdictLabels = {
   wholeFrameLabel: 'Увесь фрейм',
   commentsAria: 'Коментарі до відповіді',
   moreComments: (hiddenCount) => `Ще коментарів: ${hiddenCount}`,
+  expand: 'Показати все',
+  collapse: 'Згорнути',
 };
+
+/** Texts of the fold button in the language of the board, for hosts that do not give their own. */
+export function verdictFoldLabels(langCode: string): Pick<VerdictLabels, 'expand' | 'collapse'> {
+  if (langCode.toLowerCase().startsWith('uk')) {
+    const { expand, collapse } = DEFAULT_VERDICT_LABELS;
+    return { expand, collapse };
+  }
+  return { expand: 'Show all', collapse: 'Collapse' };
+}
 
 /** Merge optional caller overrides over `DEFAULT_VERDICT_LABELS`. */
 export function resolveVerdictLabels(overrides?: PartialVerdictLabels): VerdictLabels {

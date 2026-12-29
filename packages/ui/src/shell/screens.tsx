@@ -2,7 +2,7 @@
 // runs. The rest belongs to UI-04 (home), UI-16 (course) and UI-05 (settings).
 import * as ToggleGroup from '@radix-ui/react-toggle-group';
 import type { Backdrop, CourseConfig } from '@tutor/contracts';
-import { useState, type ReactNode, type Ref } from 'react';
+import { useId, useState, type ReactNode, type Ref } from 'react';
 import { Button } from '../components/button';
 import { Icon } from '../icons/icon';
 import type { Messages } from '../i18n/messages';
@@ -37,8 +37,10 @@ function Heading({
 
 export interface LessonActions {
   lesson: LessonState;
+  topicRef: Ref<HTMLInputElement>;
   /** Starts a lesson of the course and shows the board. */
   onStart: (courseId: string) => void;
+  onTopic: (courseId: string, topic: string) => void;
   /** Shows the board as it is. */
   onOpenBoard: () => void;
 }
@@ -46,11 +48,87 @@ export interface LessonActions {
 const lessonLabel = (t: Messages, lesson: LessonState) =>
   lesson.phase === 'idle' ? t.lesson.new : t.lesson.running;
 
+/** Length of `title` in `lesson:start`. */
+const MAX_TOPIC = 300;
+
+/** The topic is optional: the button starts at once, and so does Enter in the field. */
+function StartForm({
+  lesson,
+  courseId,
+  topicRef,
+  onStart,
+  onTopic,
+  children,
+}: Pick<LessonActions, 'lesson' | 'topicRef' | 'onStart' | 'onTopic'> & {
+  courseId: string;
+  children: ReactNode;
+}) {
+  const { t } = useLanguage();
+  const noteId = useId();
+  const topic = lesson.topics[courseId] ?? '';
+  const failed = lesson.startFailedFor === courseId;
+  return (
+    <form
+      className="w-full max-w-pane"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onStart(courseId);
+      }}
+    >
+      {/* By the width of the column: the other button leaves the row before the hint is cut. */}
+      <div className="flex flex-wrap items-start gap-gap">
+        <div className="flex max-w-full min-w-0 flex-auto flex-col items-start gap-pad-xs">
+          {/* Large text in a small window: the button goes under the hint instead of over it. */}
+          <div className="flex w-full min-w-0 flex-wrap items-center rounded-dialog bg-surface p-pad-xs shadow-field has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-ring">
+            {/* As wide as its hint in any language and size of text, whatever is typed. */}
+            <div
+              data-hint={t.lesson.topicPlaceholder}
+              className="grid h-control max-w-full min-w-0 flex-auto items-center text-chat *:col-start-1 *:row-start-1 before:invisible before:min-w-0 before:col-start-1 before:row-start-1 before:overflow-hidden before:pl-pad-x before:whitespace-nowrap before:content-[attr(data-hint)]"
+            >
+              <input
+                ref={topicRef}
+                type="text"
+                aria-label={t.lesson.topic}
+                aria-describedby={failed ? noteId : undefined}
+                placeholder={t.lesson.topicPlaceholder}
+                maxLength={MAX_TOPIC}
+                autoComplete="off"
+                value={topic}
+                onChange={(event) => onTopic(courseId, event.target.value)}
+                className="h-full w-0 min-w-full scroll-mb-field bg-transparent pl-pad-x text-fg outline-none placeholder:text-fg-muted placeholder-shown:text-ellipsis"
+              />
+            </div>
+            <Button type="submit" variant="primary" className="ml-auto rounded-card">
+              {t.lesson.start}
+            </Button>
+          </div>
+          {/* Right under the field; it does not widen the column. */}
+          {failed && (
+            <div className="w-0 min-w-full">
+              <p
+                id={noteId}
+                role="alert"
+                className="flex w-fit items-center gap-gap rounded-tt bg-warn-soft px-pad-x py-pad-xs text-small text-fg"
+              >
+                <Icon name="triangle-alert" size="sm" className="text-warn" />
+                {topic.trim() === '' ? t.lesson.startFailed : t.lesson.startFailedTopic}
+              </p>
+            </div>
+          )}
+        </div>
+        {children}
+      </div>
+    </form>
+  );
+}
+
 /** Goes on with the lesson that runs, or starts a new one. */
 function LessonButtons({
   lesson,
   courseId,
+  topicRef,
   onStart,
+  onTopic,
   onOpenBoard,
 }: LessonActions & { courseId: string | null }) {
   const { t } = useLanguage();
@@ -61,23 +139,13 @@ function LessonButtons({
       </Button>
     );
   }
-  return (
-    <>
-      <Button
-        variant="primary"
-        size="lg"
-        disabled={courseId === null}
-        onClick={() => {
-          if (courseId !== null) onStart(courseId);
-        }}
-      >
-        {t.lesson.start}
-      </Button>
-      <Button variant="glass" size="lg" onClick={onOpenBoard}>
-        {t.lesson.openBoard}
-      </Button>
-    </>
+  const openBoard = (
+    <Button variant="glass" size="lg" onClick={onOpenBoard}>
+      {t.lesson.openBoard}
+    </Button>
   );
+  if (courseId === null) return openBoard;
+  return <StartForm {...{ lesson, courseId, topicRef, onStart, onTopic }}>{openBoard}</StartForm>;
 }
 
 /** From this number on the courses are rows with a search field. */
@@ -173,7 +241,7 @@ export function HomeScreen({
             </p>
           </>
         )}
-        <div className="mt-pad-x-lg flex flex-wrap gap-gap">
+        <div className="mt-pad-x-lg flex w-full flex-wrap gap-gap">
           <LessonButtons {...actions} courseId={selectedCourseId} />
         </div>
       </section>
@@ -231,8 +299,11 @@ export function FirstScreen({
 
 export interface CourseScreenProps extends ScreenHeadingProps, LessonActions {
   course: CourseConfig;
-  plant: PlantName;
+  /** `null`: no room for it. */
+  plant: PlantName | null;
   heroHeight: number;
+  /** Past boards, under the landscape. */
+  past?: ReactNode;
 }
 
 export function CourseScreen({
@@ -240,29 +311,33 @@ export function CourseScreen({
   course,
   plant,
   heroHeight,
+  past,
   ...actions
 }: CourseScreenProps) {
   const { t } = useLanguage();
   const { phase, selectedCourseId } = actions.lesson;
   const other = phase !== 'idle' && selectedCourseId !== course.id;
   return (
-    <div
-      style={{ minHeight: heroHeight }}
-      className="tt-on-scene flex flex-wrap items-end gap-x-pad-x-lg gap-y-pad px-page"
-    >
-      <Plant name={plant} scale={3} className="-mb-pad" />
-      <div className="min-w-crumbs flex-1 pb-pad-x">
-        <Heading headingRef={headingRef} className="line-clamp-3 text-hero text-balance">
-          {course.title}
-        </Heading>
-        <p className="font-control text-scene-muted">
-          {other ? t.lesson.otherRunning : lessonLabel(t, actions.lesson)}
-        </p>
+    <>
+      <div
+        style={{ minHeight: heroHeight }}
+        className="tt-on-scene flex flex-wrap items-end gap-x-pad-x-lg gap-y-pad px-page"
+      >
+        {plant && <Plant name={plant} scale={3} className="-mb-pad" />}
+        <div className="min-w-crumbs flex-1 pb-pad-x">
+          <Heading headingRef={headingRef} className="line-clamp-3 text-hero text-balance">
+            {course.title}
+          </Heading>
+          <p className="font-control text-scene-muted">
+            {other ? t.lesson.otherRunning : lessonLabel(t, actions.lesson)}
+          </p>
+        </div>
+        <div className={cn('flex flex-wrap gap-gap pb-pad-x-lg', phase === 'idle' && 'w-full')}>
+          <LessonButtons {...actions} courseId={course.id} />
+        </div>
       </div>
-      <div className="flex flex-wrap gap-gap pb-pad-x-lg">
-        <LessonButtons {...actions} courseId={course.id} />
-      </div>
-    </div>
+      {past}
+    </>
   );
 }
 

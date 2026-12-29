@@ -94,7 +94,7 @@ export class CourseIndexer {
     const { courseId, library } = this.#options;
     const failed: { path: string; code: string }[] = [];
     const courseDir = library.courseDir(courseId);
-    for (const { rel_path: path } of this.#files.list(courseId)) {
+    for (const path of this.#files.paths(courseId)) {
       await this.#pause();
       if (!existsSync(join(courseDir, path))) {
         await this.drop(path);

@@ -170,7 +170,7 @@ class CourseSync {
     const { signal, progress } = this.#context;
     const sections = await this.#contents();
     throwIfAborted(signal);
-    const course = courseItems(sections);
+    const course = await courseItems(sections, () => this.#pause());
     for (const name of course.unsupported) {
       this.#changes.skipped.push({ name, reason: 'unsupported_format' });
     }
@@ -296,25 +296,27 @@ class CourseSync {
   ): Promise<void> {
     const { courseId, source, db } = this.#context;
     const sources = new MaterialSourceRepository(db);
-    const links = sources.list(courseId, source.id);
     const library = new MaterialFileRepository(db);
-    const pathOf = new Map(links.map((link) => [link.external_key, link.rel_path]));
-    const stillListed = new Set(
-      links.filter((link) => listed.has(link.external_key)).map((link) => link.rel_path),
-    );
+    const pathOf = sources.paths(courseId, source.id);
+    const stillListed = new Set([...pathOf].filter(([key]) => listed.has(key)).map(([, p]) => p));
     const unlisted = new Set<string>();
     for (const type of ['moodle_file', 'moodle_link'] as const) {
-      for (const state of this.#states.list(courseId, source.id, type)) {
-        await this.#pause();
-        const key = state.external_key;
+      for (const key of this.#states.keys(courseId, source.id, type)) {
         if (listed.has(key) || closedModules.has(moduleOfKey(key))) continue;
+        await this.#pause();
         const path = pathOf.get(key);
         if (path !== undefined) {
           unlisted.add(path);
           // Now the file belongs to the new name alone, and its next version replaces it in place.
           if (stillListed.has(path)) sources.unlink(courseId, source.id, key);
         }
-        if (state.status === 'missing') continue;
+        const state = this.#states.get({
+          courseId,
+          sourceId: source.id,
+          kind: type,
+          externalKey: key,
+        });
+        if (!state || state.status === 'missing') continue;
         this.#states.put({
           courseId,
           sourceId: source.id,

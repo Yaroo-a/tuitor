@@ -19,6 +19,9 @@ export interface IndexedDocument {
 const INDEX_VERSION = '1';
 /** One slice holds the event loop about this long; a single page may take a little more. */
 const SLICE_MS = 10;
+const MERGE_PAGES = 32;
+/** What FTS5 has when nothing is set. */
+const DEFAULT_AUTOMERGE = 4;
 
 const version = (sha256: string): string => `${sha256}:${INDEX_VERSION}`;
 
@@ -135,6 +138,30 @@ export class LocalIndexRepository {
       while (step()) if (performance.now() - began >= SLICE_MS) return true;
       return false;
     });
-    while (slice.immediate()) yield;
+    if (!slice.immediate()) return;
+    // Left alone, FTS5 merges its segments inside some insert, which then takes 100 ms and more.
+    // While a long document is written they are merged here, a little at a time.
+    const tune = this.db.prepare(
+      'INSERT INTO materials_fts(materials_fts, rank) VALUES (?, CAST(? AS INTEGER))',
+    );
+    tune.run('automerge', 0);
+    try {
+      do {
+        yield;
+        tune.run('merge', MERGE_PAGES);
+        yield;
+      } while (slice.immediate());
+      // The rest, so that the next insert does not have to: fewer than two changes is «all done».
+      const changes = this.db.prepare('SELECT total_changes()').pluck();
+      for (let before = -2; ;) {
+        const now = changes.get() as number;
+        if (now - before < 2) break;
+        before = now;
+        tune.run('merge', MERGE_PAGES);
+        yield;
+      }
+    } finally {
+      tune.run('automerge', DEFAULT_AUTOMERGE);
+    }
   }
 }

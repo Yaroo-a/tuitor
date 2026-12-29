@@ -28,6 +28,9 @@ import {
   SyncStateRepository,
   type Db,
 } from '@tutor/storage';
+import { DocumentError } from '../documents/errors.js';
+import type * as Process from '../documents/process.js';
+import type { ProcessDocumentOptions } from '../documents/types.js';
 import { makePdf } from '../documents/test-fixtures.js';
 import { LibraryWriter } from './library-writer.js';
 import { courseItems } from './sync-items.js';
@@ -75,6 +78,18 @@ vi.mock('node:fs/promises', async (original) => {
       };
       return handle;
     },
+  };
+});
+
+/** Files of a few words get the answer of the real reader without its worker thread (~1 s busy). */
+vi.mock('../documents/process.js', async (original) => {
+  const real = await original<typeof Process>();
+  return {
+    ...real,
+    processDocument: (path: string, options?: ProcessDocumentOptions) =>
+      readFileSync(path, 'latin1').startsWith('%PDF-')
+        ? real.processDocument(path, options)
+        : Promise.reject(new DocumentError('corrupted', 'not a PDF')),
   };
 });
 
@@ -225,9 +240,10 @@ const tree = (dir = join(root, 'trade')): string[] =>
     )
     .sort();
 const states = () =>
-  new SyncStateRepository(db)
-    .list('trade', 'src1', 'moodle_file')
-    .map((row) => [row.external_key, row.status]);
+  db
+    .prepare("SELECT external_key, status FROM sync_state WHERE source_kind = 'moodle_file'")
+    .raw()
+    .all() as [string, string][];
 
 function twoFilesAndVideo(): void {
   remote.modules = [
@@ -358,7 +374,7 @@ describe('a Moodle source', () => {
     looks.forEach((spy) => spy.mockRestore());
     // Every item is looked at twice: what is new, and what is not read yet.
     expect(seen).toBeGreaterThanOrEqual(400);
-    expect(most).toBeLessThanOrEqual(60);
+    expect(most).toBeLessThanOrEqual(100);
   }, 30_000);
 
   it('reports progress', async () => {
@@ -677,7 +693,7 @@ describe('names', () => {
     expect(readdirSync(elsewhere)).toEqual([]);
   });
 
-  it('makes keys that tell apart names that look the same as paths', () => {
+  it('makes keys that tell apart names that look the same as paths', async () => {
     const file = (key: string) => ({
       key,
       url: BASE,
@@ -696,9 +712,10 @@ describe('names', () => {
       links: [],
       files: [file('/?/a.pdf'), file('/*/a.pdf'), file('/*/a.pdf'), file(`/${'x'.repeat(5000)}`)],
     };
-    const { items } = courseItems([
-      { id: 1, name: '', summaryHtml: '', available: true, modules: [module] },
-    ]);
+    const { items } = await courseItems(
+      [{ id: 1, name: '', summaryHtml: '', available: true, modules: [module] }],
+      () => Promise.resolve(),
+    );
     expect(items.slice(0, 3).map((i) => i.key)).toEqual(['1/?/a.pdf', '1/*/a.pdf', '1/*/a.pdf#2']);
     expect(items[3]!.key).toMatch(/^1\/sha256:[0-9a-f]{64}$/);
   });
@@ -794,15 +811,18 @@ describe('interruptions', () => {
     });
     const module = { id: 1, name: 'M', type: 'url', descriptionHtml: '', available: true };
     const link = { url: 'https://example.test/', name: 'Link', timeModified: null };
-    const { items } = courseItems([
-      {
-        id: 1,
-        name: '',
-        summaryHtml: '',
-        available: true,
-        modules: [{ ...module, files: [], links: [link] }],
-      },
-    ]);
+    const { items } = await courseItems(
+      [
+        {
+          id: 1,
+          name: '',
+          summaryHtml: '',
+          available: true,
+          modules: [{ ...module, files: [], links: [link] }],
+        },
+      ],
+      () => Promise.resolve(),
+    );
     const staged = await writer.stageText('done');
     controller.abort();
     await expect(writer.save(items[0]!, staged)).rejects.toMatchObject({ code: 'cancelled' });

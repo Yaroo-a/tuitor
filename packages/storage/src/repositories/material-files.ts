@@ -49,7 +49,18 @@ export class MaterialFileRepository {
       .map((row) => MaterialFileRow.parse(row));
   }
 
-  /** The files of a course in the shape `placeMaterial` takes. */
+  /** Paths of all files of a course. */
+  paths(courseId: string): string[] {
+    return this.db
+      .prepare('SELECT rel_path FROM material_files WHERE course_id = ? ORDER BY rel_path')
+      .pluck()
+      .all(courseId) as string[];
+  }
+
+  /**
+   * The files of a course in the shape `placeMaterial` takes. The rows are not parsed again: for
+   * a large course that alone would hold the app up.
+   */
   libraryFiles(courseId: string): LibraryFile[] {
     const links = this.db
       .prepare(
@@ -58,14 +69,17 @@ export class MaterialFileRepository {
       )
       .all(courseId) as { rel_path: string; sourceId: string; externalKey: string }[];
     const byPath = new Map<string, LibraryFile['links'][number][]>();
-    for (const { rel_path, ...link } of links) {
-      byPath.set(rel_path, [...(byPath.get(rel_path) ?? []), link]);
+    for (const { rel_path, sourceId, externalKey } of links) {
+      const known = byPath.get(rel_path);
+      if (known) known.push({ sourceId, externalKey });
+      else byPath.set(rel_path, [{ sourceId, externalKey }]);
     }
-    return this.list(courseId).map((file) => ({
-      path: file.rel_path,
-      sha256: file.sha256,
-      links: byPath.get(file.rel_path) ?? [],
-    }));
+    const files = this.db
+      .prepare(
+        'SELECT rel_path AS path, sha256 FROM material_files WHERE course_id = ? ORDER BY rel_path',
+      )
+      .all(courseId) as { path: string; sha256: string }[];
+    return files.map(({ path, sha256 }) => ({ path, sha256, links: byPath.get(path) ?? [] }));
   }
 
   /** `null` returns to the detected kind. False when there is no such file. */

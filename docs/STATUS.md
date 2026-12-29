@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **88 / 195**
+Готово: **88 / 196**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -68,7 +68,7 @@
 | CONTRACT-15 | Language settings | architect | M2 | S | CONTRACT-10 | done | tuitor#44 |
 | CONTRACT-16 | Tool identity of agy 1.6 | architect | M1 | S | CONTRACT-15 | done | tuitor#53 |
 | SHELL-14 | Window size with enlarged text | architect | M1 | S | SHELL-13 | done | tuitor#54 |
-| SHELL-15 | Tutor language in lessons | architect | M2 | S | LESSON-11, SHELL-14 | review | tuitor#75 |
+| SHELL-15 | Tutor language in lessons | architect | M2 | S | LESSON-11, SHELL-14 | review | tuitor#75 схвалено, чекає на дозвіл людини |
 | SHELL-25 | No system menu bar | architect | M2 | S | SHELL-04 | review | tuitor#75 |
 | SHELL-26 | Moodle source in the app | architect | M2 | S | INGEST-03, SHELL-17, INGEST-07 | todo |  |
 | CONTRACT-17 | Contracts for the approved design | architect | M2 | M | CONTRACT-15, SHELL-13 | done | tuitor#57 |
@@ -136,6 +136,7 @@
 | SHELL-22 | Board diagnostics and text scale | architect | M1 | S | BOARD-20, SHELL-14 | done | tuitor#63, tuitor#66 |
 | BOARD-27 | Remaining tool resets | board-engine | M2 | S | BOARD-20 | todo |  |
 | BOARD-29 | Verdict does not cover the next step | board-engine | M2 | S | BOARD-11 | review | tuitor#74 |
+| BOARD-30 | Curve names in the lesson language | board-engine | M2 | S | BOARD-29 | todo |  |
 | CONTRACT-22 | Input mode and new hotkeys | architect | M2 | S | SHELL-04 | todo |  |
 | CONTRACT-23 | Answer forms | architect | M2 | M | CONTRACT-17 | todo |  |
 | LESSON-13 | Typed formulas | learning-engine | M2 | S | CONTRACT-23 | todo |  |

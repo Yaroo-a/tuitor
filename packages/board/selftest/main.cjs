@@ -2006,15 +2006,18 @@ async function runSelfTest(win) {
         await click(wc, await B(`center('[data-testid="toolbar-${tool}"]')`));
         await frames(wc, 3);
         let done = false;
+        let drawing = null;
         await penStroke(wc, wave(at, 25), () => 0.5, {
           between: async (i) => {
-            if (done || i < 9 || !change) return;
+            if (done || i < 9) return;
             done = true;
-            await change();
+            await change?.();
+            drawing = await B('drawing()');
           },
         });
         const [ink, ...more] = await B('studentInk()');
         (uncut[tool] ??= {})[name] = {
+          drawing,
           points: ink?.points ?? 0,
           width: ink?.width ?? 0,
           more: more.length,
@@ -2029,10 +2032,12 @@ async function runSelfTest(win) {
       'BOARD-31: a tutor command or another language in the middle of a stroke does not cut it',
       Object.entries(uncut).every(
         ([tool, { none, frame, language }]) =>
-          none.width > 80 === (tool !== 'eraser') &&
-          // The last move before the release may be merged into it: a step or two, not half.
-          [frame, language].every(
-            (r) => Math.abs(r.points - none.points) <= 2 && Math.abs(r.width - none.width) <= 12,
+          // Excalidraw may skip the last moves of an arrow, with a command or without: the exact
+          // width is not compared. A cut one ends before the middle (69 of 128 px, 12 points).
+          [none, frame, language].every((r) =>
+            tool === 'eraser'
+              ? r.width === 0 && r.drawing === null
+              : r.drawing === 'in-scene' && r.width > 90 && (tool !== 'freedraw' || r.points >= 22),
           ) &&
           [none, frame, language].every((r) => r.more === 0) &&
           frame.tutor === 2 * none.tutor &&

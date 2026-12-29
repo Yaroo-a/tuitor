@@ -21,11 +21,12 @@ import { createBoardApi, type ExtendedBoardApi } from './api';
 import { BoardController, type BoardSave } from './controller';
 import { initialBoardData } from './initial-data';
 import { panelKind, type PanelKind } from './panel-kind';
-import { DEFAULT_PEN_COLOR, PEN_PALETTE } from './pen-colors';
+import { DEFAULT_PEN_COLOR, PEN_PALETTE, publishColorNames } from './pen-colors';
 import { measureInsets } from './panel-inset';
 import { installPenAddon, type PenAddon } from './pen/addon';
 import { installArrowDrag } from './arrow-drag';
 import { createPointerTracker } from './pointer-tracker';
+import { ShapeBackground } from './shape-background';
 import { publishStrokeWidths, StrokeWidths } from './stroke-width';
 import { installToolWatch, type ToolWatch } from './tool-keys';
 import { verdictFoldLabels, VerdictOverlay, type PartialVerdictLabels } from './verdict';
@@ -219,6 +220,8 @@ export function Board({
   const [strokeWidths] = useState(() => new StrokeWidths());
   strokeWidths.textScale = textScale;
 
+  publishColorNames(langCode);
+  const [shapeBackground] = useState(() => new ShapeBackground());
   const [panel, setPanel] = useState<PanelKind>('pen');
   const [initialData] = useState(() => initialBoardData(penColor));
   const penColorRef = useRef(penColor);
@@ -433,6 +436,13 @@ export function Board({
     if (excalidraw) {
       syncStrokeWidth(excalidraw);
       syncPenColor(excalidraw);
+      const background = shapeBackground.update(excalidraw.getAppState());
+      if (background !== null) {
+        excalidraw.updateScene({
+          appState: { currentItemBackgroundColor: background },
+          captureUpdate: CaptureUpdateAction.NEVER,
+        });
+      }
     }
     setPanel(panelKind(appState));
     controller.current?.guard();

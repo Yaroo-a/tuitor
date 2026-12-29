@@ -26,7 +26,7 @@ describe('INITIAL_BOARD_DATA (BOARD-14, BOARD-15)', () => {
   it('starts with the pen colour of the settings, everything else is the same (BOARD-18)', () => {
     expect(initialBoardData('blue')).toEqual(INITIAL_BOARD_DATA);
     const { appState } = initialBoardData('red');
-    expect(appState).toEqual({ ...INITIAL_BOARD_DATA.appState, currentItemStrokeColor: '#d32020' });
+    expect(appState).toEqual({ ...INITIAL_BOARD_DATA.appState, currentItemStrokeColor: '#b01515' });
   });
 
   it('keeps a stable module-level identity and avoids resetting scene elements or scroll', async () => {

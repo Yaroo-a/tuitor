@@ -3,7 +3,8 @@
 // The values are in a JSON file because the Vite plugin puts the same ones into Excalidraw's panel
 // (`patchStrokePicks` in vite/assets.mjs). An element keeps one value for both themes: Excalidraw
 // draws the dark board through a CSS filter, so changing the theme or the setting never repaints
-// what is drawn. Black is pure black because only that comes out nearly white on the dark board.
+// what is drawn. Red is darker than
+// orange so that they differ without telling red from green. Black is pure black because only that comes out nearly white on the dark board.
 import type { PenColor } from '@tutor/contracts';
 import type { BoardTheme } from './Board';
 import palette from './pen-palette.json';
@@ -36,4 +37,33 @@ export function onDarkBoard(hex: string): string {
 export function penColorOnScreen(color: PenColor, theme: BoardTheme): string {
   const hex = PEN_PALETTE[color];
   return theme === 'dark' ? onDarkBoard(hex) : hex;
+}
+
+/** Name of the global the patched Excalidraw asks for the names of its colour buttons. */
+export const COLOR_NAME_GLOBAL = '__tutorColorName';
+
+const COLOR_NAMES: Readonly<Record<string, readonly [uk: string, en: string]>> = {
+  [PEN_PALETTE.black]: ['Чорний', 'Black'],
+  [PEN_PALETTE.red]: ['Червоний', 'Red'],
+  [PEN_PALETTE.green]: ['Зелений', 'Green'],
+  [PEN_PALETTE.blue]: ['Синій', 'Blue'],
+  [PEN_PALETTE.orange]: ['Помаранчевий', 'Orange'],
+  [PEN_PALETTE.purple]: ['Фіолетовий', 'Purple'],
+  // The backgrounds of Excalidraw.
+  transparent: ['Прозорий', 'Transparent'],
+  '#ffc9c9': ['Світло-червоний', 'Light red'],
+  '#b2f2bb': ['Світло-зелений', 'Light green'],
+  '#a5d8ff': ['Світло-синій', 'Light blue'],
+  '#ffec99': ['Світло-жовтий', 'Light yellow'],
+};
+
+/** What a screen reader says for a colour button; `undefined` for a colour without a name. */
+export function colorName(color: string, langCode: string): string | undefined {
+  return COLOR_NAMES[color]?.[langCode.toLowerCase().startsWith('uk') ? 0 : 1];
+}
+
+/** Excalidraw reads the names while it renders, so `Board` calls this before that. */
+export function publishColorNames(langCode: string): void {
+  (globalThis as unknown as Record<string, unknown>)[COLOR_NAME_GLOBAL] = (color: string) =>
+    colorName(color, langCode);
 }

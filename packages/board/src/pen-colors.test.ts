@@ -1,7 +1,7 @@
 import { PEN_COLORS } from '@tutor/contracts';
 import { describe, expect, it } from 'vitest';
 import { panelKind } from './panel-kind';
-import { onDarkBoard, PEN_PALETTE, penColorOnScreen } from './pen-colors';
+import { colorName, onDarkBoard, PEN_PALETTE, penColorOnScreen } from './pen-colors';
 
 const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 function luminance(hex: string): number {
@@ -32,6 +32,21 @@ describe('pen colours (BOARD-18)', () => {
     expect(
       contrast(penColorOnScreen(color, 'dark'), onDarkBoard('#ffffff')),
     ).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('red and orange differ in lightness, for eyes that see their hues alike', () => {
+    expect(contrast(PEN_PALETTE.red, PEN_PALETTE.orange)).toBeGreaterThan(1.5);
+  });
+
+  it('every colour has a name in both languages', () => {
+    for (const lang of ['uk-UA', 'en']) {
+      const names = Object.values(PEN_PALETTE).map((c) => colorName(c, lang));
+      expect(names).not.toContain(undefined);
+      expect(new Set(names).size).toBe(6);
+    }
+    expect(colorName(PEN_PALETTE.red, 'uk-UA')).toBe('Червоний');
+    expect(colorName(PEN_PALETTE.red, 'en')).toBe('Red');
+    expect(colorName('#123456', 'en')).toBeUndefined();
   });
 
   it('black is neutral and stands out most in both themes', () => {

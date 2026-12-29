@@ -96,6 +96,23 @@ export function patchStrokePicks(code) {
   return patched === code ? null : patched;
 }
 
+// `title: C, onClick: …, "data-testid": `color-top-pick-${C}``: a colour button of the panel.
+const COLOR_TITLE = /title:\s*([\w$]+)(?=,\s*onClick:[^"]{1,60}"data-testid":\s*`color-top-pick-)/g;
+const COLOR_NAME_GLOBAL = '__tutorColorName';
+
+/**
+ * Colour buttons are called by their hex value; the board knows names (`src/pen-colors.ts`).
+ * @param {string} code
+ * @returns {string | null}
+ */
+export function patchColorNames(code) {
+  const patched = code.replace(
+    COLOR_TITLE,
+    (_, color) => `title:globalThis.${COLOR_NAME_GLOBAL}?.(${color})??${color}`,
+  );
+  return patched === code ? null : patched;
+}
+
 /** Rolldown/Vite transform shared by the build and the dev dependency pre-bundle. */
 const offlineFontsTransform = {
   name: 'tutor-board-excalidraw-offline-fonts',
@@ -104,7 +121,8 @@ const offlineFontsTransform = {
     if (!EXCALIDRAW_DIST.test(id)) return null;
     const offline = stripRemoteFontFallback(code, id) ?? code;
     const widths = patchStrokeWidths(offline) ?? offline;
-    const patched = patchStrokePicks(widths) ?? widths;
+    const picks = patchStrokePicks(widths) ?? widths;
+    const patched = patchColorNames(picks) ?? picks;
     return patched === code ? null : { code: patched, map: null };
   },
 };
@@ -130,6 +148,11 @@ export function excalidrawAssets() {
         if (!chunks.some((c) => c.code.includes(STROKE_WIDTH_GLOBAL + '?.'))) {
           this.error(
             '@tutor/board/vite: Excalidraw stroke widths not found; update patchStrokeWidths',
+          );
+        }
+        if (!chunks.some((c) => c.code.includes(COLOR_NAME_GLOBAL + '?.'))) {
+          this.error(
+            '@tutor/board/vite: Excalidraw colour buttons not found; update patchColorNames',
           );
         }
         // Minifiers choose the quotes; a list of all colours in this order is only in the panel.

@@ -78,11 +78,12 @@ function StartForm({
       {/* By the width of the column: the other button leaves the row before the hint is cut. */}
       <div className="flex flex-wrap items-start gap-gap">
         <div className="flex max-w-full min-w-0 flex-auto flex-col items-start gap-pad-xs">
-          <div className="flex w-full min-w-0 items-center rounded-dialog bg-surface p-pad-xs shadow-field has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-ring">
+          {/* Large text in a small window: the button goes under the hint instead of over it. */}
+          <div className="flex w-full min-w-0 flex-wrap items-center rounded-dialog bg-surface p-pad-xs shadow-field has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-ring">
             {/* As wide as its hint in any language and size of text, whatever is typed. */}
             <div
               data-hint={t.lesson.topicPlaceholder}
-              className="grid h-control min-w-0 flex-auto items-center text-chat *:col-start-1 *:row-start-1 before:invisible before:min-w-0 before:col-start-1 before:row-start-1 before:overflow-hidden before:px-pad-x before:whitespace-nowrap before:content-[attr(data-hint)]"
+              className="grid h-control max-w-full min-w-0 flex-auto items-center text-chat *:col-start-1 *:row-start-1 before:invisible before:min-w-0 before:col-start-1 before:row-start-1 before:overflow-hidden before:pl-pad-x before:whitespace-nowrap before:content-[attr(data-hint)]"
             >
               <input
                 ref={topicRef}
@@ -94,10 +95,10 @@ function StartForm({
                 autoComplete="off"
                 value={topic}
                 onChange={(event) => onTopic(courseId, event.target.value)}
-                className="h-full w-0 min-w-full scroll-mb-field bg-transparent px-pad-x text-fg outline-none placeholder:text-fg-muted"
+                className="h-full w-0 min-w-full scroll-mb-field bg-transparent pl-pad-x text-fg outline-none placeholder:text-fg-muted placeholder-shown:text-ellipsis"
               />
             </div>
-            <Button type="submit" variant="primary" className="rounded-card">
+            <Button type="submit" variant="primary" className="ml-auto rounded-card">
               {t.lesson.start}
             </Button>
           </div>

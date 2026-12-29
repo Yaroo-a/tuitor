@@ -1984,6 +1984,68 @@ async function runSelfTest(win) {
       room,
     );
 
+    // 11n3. A tutor command in the middle of a stroke does not cut it (BOARD-31).
+    const uncut = {};
+    const midway = {
+      none: null,
+      frame: () => B(`addAnswerDemoFrame('freehand')`),
+      language: () => B('setEnglish(true)'),
+    };
+    for (const tool of ['freedraw', 'arrow', 'line', 'eraser']) {
+      for (const [name, change] of Object.entries(midway)) {
+        await B('setEnglish(false)');
+        await B('resetTutorDoc()');
+        await B('clearStudentLayer()');
+        await B('setScroll(0, 0)');
+        const demo = await B(`addAnswerDemoFrame('freehand')`);
+        await frames(wc, 5);
+        const area = await B(`freeArea(${JSON.stringify(demo.answerId)})`);
+        const at = { x: area.x, y: area.y - 20, w: Math.min(160, area.w), h: 24 };
+        await B("setTool('freedraw')");
+        if (tool === 'eraser') await penStroke(wc, wave(at, 12), () => 0.5);
+        await click(wc, await B(`center('[data-testid="toolbar-${tool}"]')`));
+        await frames(wc, 3);
+        let done = false;
+        let drawing = null;
+        await penStroke(wc, wave(at, 25), () => 0.5, {
+          between: async (i) => {
+            if (done || i < 9) return;
+            done = true;
+            await change?.();
+            drawing = await B('drawing()');
+          },
+        });
+        const [ink, ...more] = await B('studentInk()');
+        (uncut[tool] ??= {})[name] = {
+          drawing,
+          points: ink?.points ?? 0,
+          width: ink?.width ?? 0,
+          more: more.length,
+          tutor: await B('tutorCount()'),
+        };
+      }
+    }
+    await B('setEnglish(false)');
+    await B("setTool('freedraw')");
+    M.board31 = uncut;
+    check(
+      'BOARD-31: a tutor command or another language in the middle of a stroke does not cut it',
+      Object.entries(uncut).every(
+        ([tool, { none, frame, language }]) =>
+          // Excalidraw may skip the last moves of an arrow, with a command or without: the exact
+          // width is not compared. A cut one ends before the middle (69 of 128 px, 12 points).
+          [none, frame, language].every((r) =>
+            tool === 'eraser'
+              ? r.width === 0 && r.drawing === null
+              : r.drawing === 'in-scene' && r.width > 90 && (tool !== 'freedraw' || r.points >= 22),
+          ) &&
+          [none, frame, language].every((r) => r.more === 0) &&
+          frame.tutor === 2 * none.tutor &&
+          language.tutor === none.tutor,
+      ),
+      uncut,
+    );
+
     // 11o. Answers without a pen (BOARD-16): text alone and arrow alone enable «Перевір» and
     //      appear as non-background pixels in the snapshot PNG.
     for (const markKind of ['text', 'arrow']) {

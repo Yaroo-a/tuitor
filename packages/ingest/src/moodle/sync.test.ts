@@ -9,6 +9,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import type * as Fs from 'node:fs';
 import type * as FsPromises from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -17,14 +18,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { capSyncReport, CourseConfig, courseSources, SyncReport } from '@tutor/contracts';
 import {
   Library,
+  LocalIndexRepository,
   MaterialFileRepository,
   MaterialRepository,
+  MaterialSearch,
   MaterialSourceRepository,
   openDatabase,
   syncCoursesFromConfig,
   SyncStateRepository,
   type Db,
 } from '@tutor/storage';
+import { DocumentError } from '../documents/errors.js';
+import type * as Process from '../documents/process.js';
+import type { ProcessDocumentOptions } from '../documents/types.js';
+import { makePdf } from '../documents/test-fixtures.js';
 import { LibraryWriter } from './library-writer.js';
 import { courseItems } from './sync-items.js';
 import { createMoodleSource, MoodleSyncError, type MoodleSyncContext } from './sync.js';
@@ -39,8 +46,23 @@ import {
   type FakeMoodle,
 } from './test-server.js';
 
-/** Bytes the disk still takes; the write after that fails as a full disk does. */
-const disk = vi.hoisted(() => ({ left: Infinity }));
+/**
+ * `left`: bytes the disk still takes; the write after that fails as a full disk does. `rename`: the
+ * error code of every rename. `renamed`: called after one that went well.
+ */
+const disk = vi.hoisted(() => ({ left: Infinity, rename: '', renamed: () => {} }));
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof Fs>();
+  return {
+    ...fs,
+    renameSync: (from: string, to: string) => {
+      const { rename: code } = disk;
+      if (code) throw Object.assign(new Error('no'), { code, syscall: 'rename' });
+      fs.renameSync(from, to);
+      disk.renamed();
+    },
+  };
+});
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof FsPromises>();
   return {
@@ -57,6 +79,22 @@ vi.mock('node:fs/promises', async (original) => {
       };
       return handle;
     },
+  };
+});
+
+/** Files of a few words get the answer of the real reader without its worker thread (~1 s busy). */
+vi.mock('../documents/process.js', async (original) => {
+  const real = await original<typeof Process>();
+  return {
+    ...real,
+    processDocument: (path: string, options?: ProcessDocumentOptions) =>
+      readFileSync(path, 'latin1').startsWith('%PDF-')
+        ? real.processDocument(path, options)
+        : Promise.reject(
+            readFileSync(path, 'latin1') === 'slow'
+              ? new DocumentError('timeout', 'too slow')
+              : new DocumentError('corrupted', 'not a PDF'),
+          ),
   };
 });
 
@@ -140,7 +178,7 @@ const courses = [
 ];
 
 beforeEach(async () => {
-  disk.left = Infinity;
+  Object.assign(disk, { left: Infinity, rename: '', renamed: () => {} });
   token = TOKEN;
   Object.assign(remote, { modules: [], files: [], site: SITE, contents: undefined });
   tmp = mkdtempSync(join(tmpdir(), 'tutor-moodle-sync-'));
@@ -178,7 +216,12 @@ function context(change: Partial<MoodleSyncContext> = {}): MoodleSyncContext {
   const { signal } = new AbortController();
   return { courseId: 'trade', source, library, db, moodleUrl: BASE, signal, ...change };
 }
-const run = (change?: Partial<MoodleSyncContext>) => sync(context(change));
+const runWithText = (change?: Partial<MoodleSyncContext>) => sync(context(change));
+/** Most files here are a few words with a `.pdf` name; that they cannot be read is left out. */
+const run = async (change?: Partial<MoodleSyncContext>) => {
+  const changes = await runWithText(change);
+  return { ...changes, skipped: changes.skipped.filter((s) => s.reason !== 'unreadable') };
+};
 const failureOf = async (change?: Partial<MoodleSyncContext>): Promise<MoodleSyncError> => {
   const error: unknown = await run(change).then(
     () => undefined,
@@ -202,9 +245,10 @@ const tree = (dir = join(root, 'trade')): string[] =>
     )
     .sort();
 const states = () =>
-  new SyncStateRepository(db)
-    .list('trade', 'src1', 'moodle_file')
-    .map((row) => [row.external_key, row.status]);
+  db
+    .prepare("SELECT external_key, status FROM sync_state WHERE source_kind = 'moodle_file'")
+    .raw()
+    .all() as [string, string][];
 
 function twoFilesAndVideo(): void {
   remote.modules = [
@@ -307,6 +351,37 @@ describe('a Moodle source', () => {
     expect(local('slides/l.pdf')).toBe('two');
   });
 
+  it('lets the rest of the app run while it goes through a large course', async () => {
+    remote.modules = Array.from({ length: 200 }, (_, i) => ({
+      id: i + 1,
+      name: `Link ${i}`,
+      type: 'url',
+      link: `https://example.test/${i}`,
+    }));
+    await run();
+    const looks = [
+      vi.spyOn(SyncStateRepository.prototype, 'get'),
+      vi.spyOn(MaterialFileRepository.prototype, 'get'),
+    ];
+    let seen = 0;
+    let most = 0;
+    let timer: NodeJS.Immediate;
+    const turn = (): void => {
+      const now = looks.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
+      most = Math.max(most, now - seen);
+      seen = now;
+      timer = setImmediate(turn);
+    };
+    turn();
+    await run();
+    turn();
+    clearImmediate(timer!);
+    looks.forEach((spy) => spy.mockRestore());
+    // Every item is looked at twice: what is new, and what is not read yet.
+    expect(seen).toBeGreaterThanOrEqual(400);
+    expect(most).toBeLessThanOrEqual(100);
+  }, 30_000);
+
   it('reports progress', async () => {
     twoFilesAndVideo();
     const progress = vi.fn();
@@ -381,6 +456,144 @@ describe('what Moodle no longer has', () => {
     remote.modules = [];
     await run();
     expect(tree()).toEqual(before);
+  });
+});
+
+describe('a new name in Moodle', () => {
+  it('is the same file: neither gone nor a duplicate, and its next version replaces it', async () => {
+    remote.modules = [{ id: 11, name: 'L', type: 'resource' }];
+    remote.files = [{ module: 11, name: 'a.pdf', body: 'one' }];
+    await run();
+    remote.files[0]!.name = 'b.pdf';
+    expect(await run()).toEqual({ added: [], updated: [], removed: [], skipped: [] });
+    expect(tree()).toEqual(['slides/a.pdf']);
+    remote.files[0]!.body = 'one, new';
+    expect((await run()).updated.map((i) => i.path)).toEqual(['slides/a.pdf']);
+    expect(local('slides/a.pdf')).toBe('one, new');
+    expect(tree()).toHaveLength(1);
+  });
+});
+
+describe('files of the student', () => {
+  beforeEach(() => {
+    remote.modules = [{ id: 1, name: 'M', type: 'resource' }];
+    remote.files = [{ module: 1, name: 'a.pdf', body: 'v1' }];
+  });
+  const files = () => new MaterialFileRepository(db).list('trade').map((f) => f.rel_path);
+
+  it('a copy with the very content of Moodle stays when Moodle changes', async () => {
+    writeFileSync(join(root, 'trade/slides/a.pdf'), 'v1');
+    const [first] = (await run()).added;
+    remote.files[0]!.body = 'version 2';
+    expect((await run()).updated.map((i) => i.path)).toEqual([first!.path]);
+    expect(local('slides/a.pdf')).toBe('v1');
+    expect(local(first!.path)).toBe('version 2');
+    expect(files()).toEqual([first!.path]);
+  });
+
+  it('a link in place of a brought file is kept, and not downloaded over', async () => {
+    await run();
+    writeFileSync(join(root, 'trade/notes/mine.pdf'), 'mine');
+    rmSync(join(root, 'trade/slides/a.pdf'));
+    symlinkSync(join(root, 'trade/notes/mine.pdf'), join(root, 'trade/slides/a.pdf'));
+    moodle.seen.length = 0;
+    await run();
+    expect(downloads()).toEqual([]);
+    remote.files[0]!.body = 'version 2';
+    const [next] = (await run()).updated;
+    expect(lstatSync(join(root, 'trade/slides/a.pdf')).isSymbolicLink()).toBe(true);
+    expect(local('notes/mine.pdf')).toBe('mine');
+    expect(local(next!.path)).toBe('version 2');
+  });
+
+  it('an old version that comes back is not mistaken for the copy with notes', async () => {
+    await run();
+    writeFileSync(join(root, 'trade/slides/a.pdf'), 'v1 with my notes');
+    remote.files[0]!.body = 'version 2';
+    const [second] = (await run()).updated;
+    // The old version is the student's now, and search is not to show it for the new one.
+    expect(files()).toEqual([second!.path]);
+    remote.files[0]!.body = 'v1';
+    expect((await run()).updated.map((i) => i.path)).toEqual([second!.path]);
+    expect(local(second!.path)).toBe('v1');
+    expect(local('slides/a.pdf')).toBe('v1 with my notes');
+  });
+
+  it('a changed copy does not stand for the same content of another module', async () => {
+    await run();
+    writeFileSync(join(root, 'trade/slides/a.pdf'), 'v1 with my notes');
+    remote.modules.push({ id: 2, name: 'N', type: 'resource' });
+    remote.files.push({ module: 2, name: 'b.pdf', body: 'v1' });
+    expect((await run()).added.map((i) => i.path)).toEqual(['slides/b.pdf']);
+    expect(local('slides/b.pdf')).toBe('v1');
+  });
+});
+
+describe('text for search', () => {
+  const pdf = (...lines: string[]) => makePdf(lines.map((line) => [line])).toString('latin1');
+  const find = (word: string) =>
+    new MaterialSearch(db, { isArchived: () => false })
+      .search('trade', word)
+      .results.map((hit) => [hit.path, hit.page]);
+
+  beforeEach(() => {
+    remote.modules = [{ id: 1, name: 'M', type: 'folder' }];
+    remote.files = [
+      { module: 1, name: 'a.pdf', body: pdf('tariff', 'quota') },
+      { module: 1, name: 'b.pdf', body: 'not a PDF' },
+    ];
+  });
+
+  it('new files are found by page; an unreadable one stays, with the reason', async () => {
+    expect((await runWithText()).skipped).toEqual([{ name: 'M/b.pdf', reason: 'unreadable' }]);
+    expect(find('quota')).toEqual([['slides/M/a.pdf', 2]]);
+    expect(tree()).toEqual(['slides/M/a.pdf', 'slides/M/b.pdf']);
+    const index = new LocalIndexRepository(db);
+    expect(index.problem('trade', 'slides/M/b.pdf')).toBe('corrupted');
+    // Neither is read again.
+    expect((await runWithText()).skipped).toEqual([]);
+  });
+
+  it('a new version leaves nothing of the old text', async () => {
+    await run();
+    remote.files[0]!.body = pdf('subsidy');
+    await run();
+    expect(find('subsidy')).toEqual([['slides/M/a.pdf', 1]]);
+    expect(find('tariff')).toEqual([]);
+    remote.files[0]!.body = 'broken now';
+    await run();
+    expect(find('subsidy')).toEqual([]);
+  });
+
+  it('a sync cut off right after a new version came does not leave the old text', async () => {
+    await run();
+    remote.files[0]!.body = pdf('subsidy');
+    const controller = new AbortController();
+    disk.renamed = () => controller.abort();
+    await expect(run({ signal: controller.signal })).rejects.toThrow();
+    expect(local('slides/M/a.pdf')).toBe(remote.files[0]!.body);
+    expect(find('tariff')).toEqual([]);
+    disk.renamed = () => {};
+    await run();
+    expect(find('subsidy')).toEqual([['slides/M/a.pdf', 1]]);
+  });
+
+  it('a file that may be read the next time is reported once in every sync', async () => {
+    remote.files = [{ module: 1, name: 'a.pdf', body: 'slow' }];
+    const report = [{ name: 'M/a.pdf', reason: 'unreadable' }];
+    expect((await runWithText()).skipped).toEqual(report);
+    expect((await runWithText()).skipped).toEqual(report);
+  });
+
+  it('files left unread by an interrupted sync are read by the next one', async () => {
+    const controller = new AbortController();
+    remote.files.push({ module: 1, name: 'c.pdf', body: 'x' });
+    const progress = ({ done }: { done: number }) => done === 1 && controller.abort();
+    await expect(run({ progress, signal: controller.signal })).rejects.toThrow();
+    db.exec("DELETE FROM materials; DELETE FROM sync_state WHERE source_kind = 'local_index'");
+    remote.files = [remote.files[0]!];
+    await run();
+    expect(find('tariff')).toEqual([['slides/M/a.pdf', 1]]);
   });
 });
 
@@ -505,7 +718,7 @@ describe('names', () => {
     expect(readdirSync(elsewhere)).toEqual([]);
   });
 
-  it('makes keys that tell apart names that look the same as paths', () => {
+  it('makes keys that tell apart names that look the same as paths', async () => {
     const file = (key: string) => ({
       key,
       url: BASE,
@@ -524,9 +737,10 @@ describe('names', () => {
       links: [],
       files: [file('/?/a.pdf'), file('/*/a.pdf'), file('/*/a.pdf'), file(`/${'x'.repeat(5000)}`)],
     };
-    const { items } = courseItems([
-      { id: 1, name: '', summaryHtml: '', available: true, modules: [module] },
-    ]);
+    const { items } = await courseItems(
+      [{ id: 1, name: '', summaryHtml: '', available: true, modules: [module] }],
+      () => Promise.resolve(),
+    );
     expect(items.slice(0, 3).map((i) => i.key)).toEqual(['1/?/a.pdf', '1/*/a.pdf', '1/*/a.pdf#2']);
     expect(items[3]!.key).toMatch(/^1\/sha256:[0-9a-f]{64}$/);
   });
@@ -612,18 +826,28 @@ describe('interruptions', () => {
   it('does not put a finished file in place after an abort', async () => {
     const controller = new AbortController();
     const { signal } = controller;
-    const writer = new LibraryWriter({ courseId: 'trade', sourceId: 'src1', library, db, signal });
+    const writer = new LibraryWriter({
+      courseId: 'trade',
+      sourceId: 'src1',
+      library,
+      db,
+      signal,
+      dropText: () => Promise.resolve(),
+    });
     const module = { id: 1, name: 'M', type: 'url', descriptionHtml: '', available: true };
     const link = { url: 'https://example.test/', name: 'Link', timeModified: null };
-    const { items } = courseItems([
-      {
-        id: 1,
-        name: '',
-        summaryHtml: '',
-        available: true,
-        modules: [{ ...module, files: [], links: [link] }],
-      },
-    ]);
+    const { items } = await courseItems(
+      [
+        {
+          id: 1,
+          name: '',
+          summaryHtml: '',
+          available: true,
+          modules: [{ ...module, files: [], links: [link] }],
+        },
+      ],
+      () => Promise.resolve(),
+    );
     const staged = await writer.stageText('done');
     controller.abort();
     await expect(writer.save(items[0]!, staged)).rejects.toMatchObject({ code: 'cancelled' });
@@ -651,11 +875,31 @@ describe('interruptions', () => {
     expect(downloads()).toHaveLength(2);
   });
 
-  it('clears what a crash left and adopts a file that came without its record', async () => {
+  it.each([
+    ['ENOSPC', 1],
+    ['EACCES', 2],
+  ])('%s while a file goes in: %i downloads', async (code, count) => {
+    remote.modules = [{ id: 11, name: 'F', type: 'folder' }];
+    remote.files = ['a', 'b'].map((n) => ({ module: 11, name: `${n}.pdf`, body: n }));
+    disk.rename = code;
+    if (code === 'ENOSPC')
+      expect(await failureOf()).toMatchObject({ code: 'failed', detail: code });
+    else expect((await run()).skipped).toHaveLength(2);
+    expect(downloads()).toHaveLength(count);
+    expect(tree()).toEqual([]);
+  });
+
+  it('clears what a crash left and knows a file that came without its record', async () => {
     twoFilesAndVideo();
     mkdirSync(join(root, 'trade/.moodle-sync-old'));
     writeFileSync(join(root, 'trade/.moodle-sync-old/.x.part'), 'half');
-    writeFileSync(join(root, 'trade/slides/l1.pdf'), 'lecture one');
+    // The file goes in, its record does not.
+    db.exec(`CREATE TRIGGER crash BEFORE INSERT ON material_files WHEN new.rel_path LIKE '%l1.pdf'
+      BEGIN SELECT RAISE(ABORT, 'crash'); END`);
+    expect(await failureOf()).toMatchObject({ code: 'failed' });
+    expect(tree()).toContain('slides/l1.pdf');
+    expect(new MaterialFileRepository(db).get('trade', 'slides/l1.pdf')).toBeUndefined();
+    db.exec('DROP TRIGGER crash');
     await run();
     expect(tree()).toEqual([
       'slides/Lecture video.url',
@@ -709,6 +953,24 @@ describe('the site', () => {
     moodle.seen.length = 0;
     expect((await run()).added).toHaveLength(1);
     expect(moodle.seen[0]!.body.get('wstoken')).toBe(token);
+  });
+
+  it('stops at once under maintenance', async () => {
+    twoFilesAndVideo();
+    remote.files[0]!.respond = (response) => void response.writeHead(503).end();
+    expect(await failureOf()).toMatchObject({ code: 'unreachable', detail: 'maintenance' });
+    // Three attempts for the first file, none for the second.
+    expect(downloads()).toHaveLength(3);
+  });
+
+  it('counts only failures in a row', async () => {
+    remote.modules = [{ id: 11, name: 'F', type: 'folder' }];
+    remote.files = [...'abcdef'].map((n) => ({ module: 11, name: `${n}.pdf`, body: n }));
+    for (const index of [0, 1, 3, 4]) {
+      remote.files[index]!.respond = (response) => void response.writeHead(500).end();
+    }
+    expect((await run()).skipped).toHaveLength(4);
+    expect(tree()).toEqual(['slides/F/c.pdf', 'slides/F/f.pdf']);
   });
 
   it('sends one request at a time', async () => {

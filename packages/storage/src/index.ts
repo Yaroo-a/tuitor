@@ -29,6 +29,7 @@ export {
   type MaterialInput,
   type ReplaceResult,
 } from './repositories/materials.js';
+export { LocalIndexRepository, type IndexedDocument } from './repositories/local-index.js';
 export { MaterialFileRepository, type MaterialFileInput } from './repositories/material-files.js';
 export {
   MaterialSourceRepository,

@@ -95,8 +95,8 @@ export const en: Messages = {
     stop: 'Stop answering',
     activity: {
       working: 'The tutor is working…',
-      board: 'The tutor is drawing on the board…',
-      materials: 'The tutor is searching the materials…',
+      board: 'Drawing on the board…',
+      materials: 'Searching the materials…',
     },
     footnotes: 'Footnotes',
     backToText: 'Back to the text',

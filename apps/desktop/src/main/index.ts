@@ -21,6 +21,11 @@ import { ExternalTools } from './external-tools.js';
 import { createAppHandlers, lessonHostDeps, serviceHostAgentDeps } from './handlers.js';
 import { registerDropGrantHandler, registerIpcHandlers, sendPush } from './ipc.js';
 import { LessonHost } from './lesson-host.js';
+import { BoardFlush } from './lessons/board-flush.js';
+import { createLessonBoardHandlers } from './lessons/handlers.js';
+import { LastSave } from './lessons/last-save.js';
+import { LessonBoards } from './lessons/lesson-boards.js';
+import { createLessonRows } from './lessons/lesson-rows.js';
 import { errorSummary, FileLogger } from './logger.js';
 import { chromiumSwitches } from './platform-switches.js';
 import { createDevCspNonceSource, devServerOrigin } from './security.js';
@@ -119,6 +124,15 @@ const host: ServiceHost = new ServiceHost({
   pushAgentTurn: createAgentTurnPusher(rendererTarget),
 });
 
+const lessonBoards = new LessonBoards({
+  userDataDir,
+  getConfig: () => configStore.getConfig(),
+  rows: () => (storage?.db.open ? createLessonRows(storage.db) : null),
+  logger,
+});
+const boardFlush = new BoardFlush(logger);
+const lastSave = new LastSave({ boards: lessonBoards, flush: boardFlush, getPage: rendererTarget });
+
 const lessons = new LessonHost({
   host,
   getConfig: () => configStore.getConfig(),
@@ -127,6 +141,8 @@ const lessons = new LessonHost({
   promptsDir: join(__dirname, 'lesson', 'prompts'),
   drawOnBoard: createBrokerCommandHandler(boardCommands, rendererTarget, logger),
   emitEvent: (event) => void eventBus.emit(event),
+  onStarted: (lesson) => lessonBoards.lessonStarted(lesson),
+  onEnded: (lessonId) => lessonBoards.lessonEnded(lessonId),
   logger,
 });
 
@@ -194,6 +210,9 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.focus();
   });
 
+  let quitState: 'running' | 'stopping' | 'done' = 'running';
+  let signalled = false;
+
   const open = (): void => {
     const startedAt = Date.now();
     textScale.startMeasuring();
@@ -216,13 +235,19 @@ if (!app.requestSingleInstanceLock()) {
     };
     // A committed page load: a reload (navigation elsewhere is blocked before the commit). The
     // first load of the window finds no lesson.
-    win.webContents.on('did-navigate', endLesson);
-    win.webContents.on('render-process-gone', (_e, details) => {
-      logger.error('window', `renderer gone: ${details.reason}`);
+    win.webContents.on('did-navigate', () => {
+      lastSave.pageChanged();
       endLesson();
     });
+    win.webContents.on('render-process-gone', (_e, details) => {
+      logger.error('window', `renderer gone: ${details.reason}`);
+      lastSave.pageChanged();
+      endLesson();
+    });
+    lastSave.guardClose(win, () => quitState !== 'running');
     win.on('closed', () => {
       detachBus();
+      lastSave.pageChanged();
       devCspNonces.delete(webContentsId);
       if (mainWindow === win) mainWindow = null;
       endLesson();
@@ -252,6 +277,7 @@ if (!app.requestSingleInstanceLock()) {
         boardCommands,
         ...serviceHostAgentDeps(host, lessons),
         ...lessonHostDeps(lessons),
+        lessonBoards: createLessonBoardHandlers(lessonBoards, boardFlush),
         courses: createCourseHandlers(courses, (courseId) => lessons.hasLesson(courseId)),
         tools: createToolsHandlers(externalTools),
         window: createWindowHandlers(textScale),
@@ -265,6 +291,7 @@ if (!app.requestSingleInstanceLock()) {
       (event) => isTrustedIpcSender(event, paths, policy),
     );
     await host.start();
+    lessonBoards.appStarted();
     courses.start();
     open();
     app.on('activate', () => {
@@ -272,14 +299,21 @@ if (!app.requestSingleInstanceLock()) {
     });
   });
 
-  // Graceful shutdown: hold the quit until the CLI tree is gone and the DB is closed
-  // (bounded by SHUTDOWN_TIMEOUT_MS), then quit for real.
-  let quitState: 'running' | 'stopping' | 'done' = 'running';
+  // Graceful shutdown: hold the quit until the page has saved its board (bounded by the flush),
+  // the CLI tree is gone and the DB is closed (bounded by SHUTDOWN_TIMEOUT_MS), then quit for real.
   app.on('before-quit', (event) => {
     if (quitState === 'done') return;
     event.preventDefault();
     if (quitState === 'stopping') return;
     quitState = 'stopping';
+    void lastSave.run().then((result) => {
+      // The system does not ask twice, so a signal is not held.
+      if (!signalled && lastSave.holds(result)) quitState = 'running';
+      else shutDown();
+    });
+  });
+
+  const shutDown = (): void => {
     boardCommands.dispose();
     externalTools.stop();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -293,6 +327,7 @@ if (!app.requestSingleInstanceLock()) {
       // The sync stops first: nothing may write when the database closes.
       courses
         .stop()
+        .then(() => lessons.stop())
         .then(() => host.shutdown())
         .catch((error: unknown) => {
           logger.error('main', `shutdown failed: ${errorSummary(error)}`);
@@ -304,10 +339,13 @@ if (!app.requestSingleInstanceLock()) {
       logger.info('main', 'exit');
       app.quit();
     });
-  });
+  };
 
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-    process.once(signal, () => app.quit());
+    process.once(signal, () => {
+      signalled = true;
+      app.quit();
+    });
   }
 
   app.on('window-all-closed', () => {

@@ -332,6 +332,20 @@ export async function runSmoke(
     }),
   );
   checks.push(
+    await check('an unknown lesson has no board and no place in the list', async () => {
+      const answers = await js<unknown>(
+        `Promise.all([
+          window.tutor.invoke('lesson:board-load', { lessonId: 'lesson-1' }),
+          window.tutor.invoke('lesson:board-save', { lessonId: 'lesson-1', json: '{}', skippedCount: 0 }),
+          window.tutor.invoke('lesson:list', { courseId: 'course-1' }),
+        ]).then(JSON.stringify)`,
+      );
+      return (
+        answers ===
+          '[{"state":"unknown_lesson"},{"saved":false,"reason":"unknown_lesson"},{"lessons":[]}]' ||
+        String(answers)
+      );
+    }),
     await check('window.open denied', async () => {
       const opened = await js<boolean>(`window.open('https://example.invalid/') !== null`);
       return !opened || 'window.open returned a window';

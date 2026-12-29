@@ -16,6 +16,7 @@ import { CourseId, IsoDate, SafeMaterialPath } from './mcp.js';
 import { AbsolutePath } from './provider.js';
 import {
   CourseColor,
+  CoursePlant,
   MaterialPath,
   MoodleCourseId,
   SourceFileName,
@@ -129,6 +130,21 @@ const syncStateShape = {
   errorCode: SourceErrorCode.optional(),
   report: SyncReport.optional(),
   progress: SourceSyncProgress.optional(),
+  downloadedCount: z
+    .int()
+    .min(0)
+    .optional()
+    .describe(
+      'Only with status "error": files the stopped sync had already put into the library. `report` stays that of the last finished sync.',
+    ),
+};
+
+/** `downloadedCount` goes with status "error" only. */
+const countFits = (s: { status: SourceStatus; downloadedCount?: number | undefined }): boolean =>
+  s.downloadedCount === undefined || s.status === 'error';
+const countIssue = {
+  message: 'downloadedCount goes with status "error" only',
+  path: ['downloadedCount'],
 };
 
 // ---------------------------------------------------------------------------
@@ -154,7 +170,8 @@ export const SourceView = z
   .refine((s) => (s.status === 'error') === (s.errorCode !== undefined), {
     message: 'errorCode goes with status "error" only',
     path: ['errorCode'],
-  });
+  })
+  .refine(countFits, countIssue);
 export type SourceView = z.infer<typeof SourceView>;
 
 export const CourseDeadlineView = z.strictObject({
@@ -170,6 +187,7 @@ export const CourseView = z.strictObject({
   id: CourseId,
   title: CourseTitle,
   color: CourseColor.optional(),
+  plant: CoursePlant.optional(),
   archived: z.boolean(),
   syllabusPath: SafeMaterialPath.optional(),
   deadlines: z.array(CourseDeadlineView).max(200),
@@ -207,6 +225,7 @@ export type CourseResponse = z.infer<typeof CourseResponse>;
 export const CourseCreateRequest = z.strictObject({
   title: CourseTitle,
   color: CourseColor.optional(),
+  plant: CoursePlant.optional(),
 });
 export type CourseCreateRequest = z.infer<typeof CourseCreateRequest>;
 
@@ -215,6 +234,7 @@ export const CourseUpdateRequest = z.strictObject({
   courseId: CourseId,
   title: CourseTitle.optional(),
   color: CourseColor.optional(),
+  plant: CoursePlant.nullable().optional().describe('null: back to the automatic one.'),
   syllabusPath: MaterialPath.nullable().optional(),
   manualDeadlines: z.array(ManualDeadlineConfig).max(100).optional(),
 });
@@ -316,7 +336,8 @@ export const SourceStatePayload = z
   .refine((s) => (s.status === 'error') === (s.errorCode !== undefined), {
     message: 'errorCode goes with status "error" only',
     path: ['errorCode'],
-  });
+  })
+  .refine(countFits, countIssue);
 export type SourceStatePayload = z.infer<typeof SourceStatePayload>;
 
 // ---------------------------------------------------------------------------

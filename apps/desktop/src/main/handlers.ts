@@ -13,11 +13,13 @@ import { ConfigError, toConfigLoadErrorState, type ConfigStore } from './config-
 import { unimplementedHintHandlers } from './hint-handlers.js';
 import { unimplementedChatHandlers } from './chat-handlers.js';
 import type { CourseHandlers } from './course-handlers.js';
+import { unimplementedDataHandlers } from './data-handlers.js';
 import { IpcError, type InvokeHandlers } from './ipc.js';
 import { LessonHostError } from './lesson-errors.js';
 import { unimplementedLessonControlHandlers } from './lesson-control-handlers.js';
 import { unimplementedLessonHistoryHandlers } from './lesson-history-handlers.js';
 import type { LessonHost } from './lesson-host.js';
+import { unimplementedMoodleHandlers } from './moodle-handlers.js';
 import { ServiceHostError, type ServiceHost } from './service-host.js';
 import { TurnNotStartedError } from './session-turns.js';
 import type { ToolsHandlers } from './tools-handlers.js';
@@ -100,6 +102,8 @@ export function createAppHandlers(deps: AppHandlerDeps): InvokeHandlers {
     ...unimplementedLessonControlHandlers(),
     ...unimplementedLessonHistoryHandlers(),
     ...unimplementedBoardSaveHandlers(),
+    ...unimplementedMoodleHandlers(),
+    ...unimplementedDataHandlers(),
     ...deps.tools,
     ...deps.window,
     ...deps.courses,

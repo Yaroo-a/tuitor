@@ -192,26 +192,29 @@ export class CourseService {
 
   create(request: CourseCreateRequest): CourseView {
     let id = newId('course');
-    const { title, color } = request;
+    const { title, color, plant } = request;
     this.#deps.config.updateCourses((courses) => {
       if (courses.length >= MAX_COURSES) throw new CourseError('course_limit');
       while (courses.some((course) => course.id === id)) id = newId('course');
-      return [...courses, { id, title, manualDeadlines: [], ...(color ? { color } : {}) }];
+      const look = { ...(color && { color }), ...(plant && { plant }) };
+      return [...courses, { id, title, manualDeadlines: [], ...look }];
     });
     return this.#viewOf(id);
   }
 
   update(request: CourseUpdateRequest): CourseView {
-    const { courseId, title, color, syllabusPath, manualDeadlines } = request;
+    const { courseId, title, color, plant, syllabusPath, manualDeadlines } = request;
     this.#changeCourse(courseId, (course) => {
       const next: CourseConfig = {
         ...course,
         ...(title === undefined ? {} : { title }),
         ...(color === undefined ? {} : { color }),
+        ...(plant ? { plant } : {}),
         ...(manualDeadlines === undefined ? {} : { manualDeadlines }),
         ...(typeof syllabusPath === 'string' ? { syllabusPath } : {}),
       };
       if (syllabusPath === null) delete next.syllabusPath;
+      if (plant === null) delete next.plant;
       return next;
     });
     return this.#viewOf(courseId);
@@ -572,6 +575,7 @@ export class CourseService {
       id: course.id,
       title: course.title,
       ...(course.color === undefined ? {} : { color: course.color }),
+      ...(course.plant === undefined ? {} : { plant: course.plant }),
       archived: course.archived ?? false,
       ...(course.syllabusPath === undefined ? {} : { syllabusPath: course.syllabusPath }),
       deadlines: [...this.#moodleDeadlines(course.id), ...manual].slice(0, 200),

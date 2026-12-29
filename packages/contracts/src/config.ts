@@ -16,7 +16,7 @@
 import { z } from 'zod';
 import { HOTKEY_ACTIONS, hotkeysOverlap, parseHotkey } from './hotkey.js';
 import { EntityId } from './ids.js';
-import { CourseColor, CourseSource } from './source.js';
+import { CourseColor, CoursePlant, CourseSource } from './source.js';
 import { EffectiveLanguages, Language, resolveLanguages } from './language.js';
 import { PlanDeadlineKind } from './learning.js';
 import { CourseId, IsoDate, SafeMaterialPath } from './mcp.js';
@@ -49,13 +49,20 @@ function hasControlChar(value: string): boolean {
 
 const HTTPS_URL_SCHEME_RE = /^https:\/\//i;
 const URL_EMBEDDED_CREDS_RE = /^https:\/\/[^/?#]*@/i;
+/** The address a browser would open: `https:///user:pass@host` hides its login from the raw text. */
+const NormalizedUrl = z.url({ normalize: true });
+
+function embedsCredentials(raw: string): boolean {
+  const normalized = NormalizedUrl.safeParse(raw);
+  return URL_EMBEDDED_CREDS_RE.test(raw) || URL_EMBEDDED_CREDS_RE.test(normalized.data ?? '');
+}
 
 /** Base URL of the student's Moodle instance (https only, no embedded credentials or fragments, no default). */
 export const MoodleUrl = z
   .url()
   .max(2048)
   .refine((raw) => HTTPS_URL_SCHEME_RE.test(raw), 'moodleUrl must use https')
-  .refine((raw) => !URL_EMBEDDED_CREDS_RE.test(raw), 'moodleUrl must not embed credentials')
+  .refine((raw) => !embedsCredentials(raw), 'moodleUrl must not embed credentials')
   .refine((raw) => !raw.includes('#'), 'moodleUrl must not contain a fragment')
   .describe(
     'Base HTTPS URL of the student Moodle instance (path allowed, no credentials or fragments, no default, never hardcoded).',
@@ -159,6 +166,7 @@ const courseShape = {
   syllabusPath: SafeMaterialPath.optional(),
   manualDeadlines: z.array(ManualDeadlineConfig).max(100).default([]),
   color: CourseColor.optional(),
+  plant: CoursePlant.optional(),
   archived: z.boolean().optional().describe('Hidden from the course list; data stays.'),
 };
 

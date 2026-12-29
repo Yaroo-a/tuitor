@@ -895,6 +895,10 @@ describe('Prompt blocks, stop reasons, and session events', () => {
 
   it('validates AgentSessionEvent discriminated union', () => {
     expect(AgentSessionEvent.safeParse({ type: 'text_delta', text: 'hi' }).success).toBe(true);
+    for (const extra of [{ usage: {} }, { messageId: 'm1' }, { raw: 'hi' }]) {
+      const event = { type: 'text_delta', text: 'hi', ...extra };
+      expect(AgentSessionEvent.safeParse(event).success).toBe(false);
+    }
     expect(
       AgentSessionEvent.safeParse({
         type: 'tool_call',

@@ -26,8 +26,10 @@ import {
   CourseSource,
   MaterialPath,
   placeMaterial,
+  SourceFileName,
   SourceLinkUrl,
   toMaterialPath,
+  toSourceFileName,
   type LibraryFile,
 } from './source.js';
 
@@ -140,6 +142,13 @@ describe('two sources, one library', () => {
     expect(placeMaterial(folder, [moodle, occupied])).toBe('notes/notes~bbbbbbbb-2.pdf');
   });
 
+  it('compares with the case of the library side ignored too', () => {
+    const upper = { ...moodle, path: 'Notes/NOTES.pdf' };
+    expect(placeMaterial(folder, [upper])).toBe('notes/notes~bbbbbbbb.pdf');
+    const occupied = { ...moodle, path: 'Notes/Notes~BBBBBBBB.PDF', sha256: 'c'.repeat(64) };
+    expect(placeMaterial(folder, [upper, occupied])).toBe('notes/notes~bbbbbbbb-2.pdf');
+  });
+
   it('is stable on resync and shares one path for the same content', () => {
     const own: LibraryFile = {
       path: 'notes/notes~bbbbbbbb.pdf',
@@ -193,6 +202,57 @@ describe('sync report', () => {
       'home/student/x.key',
       'a:b/' + 'я'.repeat(16),
     ]);
+  });
+});
+
+describe('names inside a source', () => {
+  it.each([
+    ['/C:/x', 'C_/x'],
+    ['//C:\\x', 'C_/x'],
+    ['../C:/x', 'C_/x'],
+    ['C:\\x', 'C_/x'],
+    ['\\\\srv\\a', 'srv/a'],
+    ['\0/C:/x', 'C_/x'],
+    ['/', '_'],
+    ['a:b.pdf', 'a:b.pdf'],
+  ])('makes %j valid', (raw, name) => {
+    expect(toSourceFileName(raw)).toBe(name);
+    expect(SourceFileName.safeParse(name).success).toBe(true);
+  });
+});
+
+describe('plant of a course', () => {
+  it('is optional everywhere, and null gives it back to the app', () => {
+    const config = AppConfig.parse({ courses: [{ id: 'c', title: 'T', plant: 'fern' }] });
+    expect(config.courses[0]!.plant).toBe('fern');
+    expect(redactConfigSecrets(config).courses[0]!.plant).toBe('fern');
+    expect(AppConfig.parse(oldFile).courses[0]).not.toHaveProperty('plant');
+    expect(CourseView.parse({ ...sampleCourseView, plant: 'fern' }).plant).toBe('fern');
+    expect(parseIpcRequest('course:create', { title: 'T', plant: 'fern' }).ok).toBe(true);
+    expect(parseIpcRequest('course:create', { title: 'T', plant: null }).ok).toBe(false);
+    expect(parseIpcRequest('course:update', { courseId: 'c', plant: null }).ok).toBe(true);
+    expect(parseIpcRequest('course:update', { courseId: 'c', plant: 'oak' }).ok).toBe(false);
+  });
+});
+
+describe('a sync stopped by an error', () => {
+  it('tells how many files are already here, and only then', () => {
+    const base = { courseId: 'c', sourceId: 'f', downloadedCount: 12 };
+    const failed = { ...base, status: 'error', errorCode: 'unreachable' };
+    expect(parseIpcRequest('source:state', failed)).toEqual({ ok: true, data: failed });
+    expect(SourceStatePayload.safeParse({ ...base, status: 'ok' }).success).toBe(false);
+    const source = sampleCourseView.sources[0]!;
+    expect(
+      SourceView.safeParse({
+        ...source,
+        status: 'error',
+        errorCode: 'unreachable',
+        downloadedCount: 0,
+      }).success,
+    ).toBe(true);
+    expect(SourceView.safeParse({ ...source, status: 'ok', downloadedCount: 1 }).success).toBe(
+      false,
+    );
   });
 });
 

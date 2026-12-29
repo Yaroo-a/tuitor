@@ -94,6 +94,24 @@
               "type": "string",
               "pattern": "^#[0-9a-fA-F]{6}$"
             },
+            "plant": {
+              "type": "string",
+              "enum": [
+                "apple",
+                "pine",
+                "sunflower",
+                "daisy",
+                "tulip",
+                "lavender",
+                "cactus",
+                "fern",
+                "wheat",
+                "berry",
+                "mushroom",
+                "ginkgo"
+              ],
+              "description": "Plant the student chose. Absent: the UI gives one by itself."
+            },
             "archived": {
               "description": "Hidden from the course list; data stays.",
               "type": "boolean"
@@ -1679,6 +1697,24 @@
               "type": "string",
               "pattern": "^#[0-9a-fA-F]{6}$"
             },
+            "plant": {
+              "type": "string",
+              "enum": [
+                "apple",
+                "pine",
+                "sunflower",
+                "daisy",
+                "tulip",
+                "lavender",
+                "cactus",
+                "fern",
+                "wheat",
+                "berry",
+                "mushroom",
+                "ginkgo"
+              ],
+              "description": "Plant the student chose. Absent: the UI gives one by itself."
+            },
             "archived": {
               "description": "Hidden from the course list; data stays.",
               "type": "boolean"
@@ -2336,6 +2372,24 @@
       "color": {
         "type": "string",
         "pattern": "^#[0-9a-fA-F]{6}$"
+      },
+      "plant": {
+        "type": "string",
+        "enum": [
+          "apple",
+          "pine",
+          "sunflower",
+          "daisy",
+          "tulip",
+          "lavender",
+          "cactus",
+          "fern",
+          "wheat",
+          "berry",
+          "mushroom",
+          "ginkgo"
+        ],
+        "description": "Plant the student chose. Absent: the UI gives one by itself."
       },
       "archived": {
         "description": "Hidden from the course list; data stays.",

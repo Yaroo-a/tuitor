@@ -101,6 +101,24 @@
                 "type": "string",
                 "pattern": "^#[0-9a-fA-F]{6}$"
               },
+              "plant": {
+                "type": "string",
+                "enum": [
+                  "apple",
+                  "pine",
+                  "sunflower",
+                  "daisy",
+                  "tulip",
+                  "lavender",
+                  "cactus",
+                  "fern",
+                  "wheat",
+                  "berry",
+                  "mushroom",
+                  "ginkgo"
+                ],
+                "description": "Plant the student chose. Absent: the UI gives one by itself."
+              },
               "archived": {
                 "description": "Hidden from the course list; data stays.",
                 "type": "boolean"
@@ -1197,6 +1215,24 @@
               "color": {
                 "type": "string",
                 "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "plant": {
+                "type": "string",
+                "enum": [
+                  "apple",
+                  "pine",
+                  "sunflower",
+                  "daisy",
+                  "tulip",
+                  "lavender",
+                  "cactus",
+                  "fern",
+                  "wheat",
+                  "berry",
+                  "mushroom",
+                  "ginkgo"
+                ],
+                "description": "Plant the student chose. Absent: the UI gives one by itself."
               },
               "archived": {
                 "description": "Hidden from the course list; data stays.",
@@ -6698,6 +6734,24 @@
                 "type": "string",
                 "pattern": "^#[0-9a-fA-F]{6}$"
               },
+              "plant": {
+                "type": "string",
+                "enum": [
+                  "apple",
+                  "pine",
+                  "sunflower",
+                  "daisy",
+                  "tulip",
+                  "lavender",
+                  "cactus",
+                  "fern",
+                  "wheat",
+                  "berry",
+                  "mushroom",
+                  "ginkgo"
+                ],
+                "description": "Plant the student chose. Absent: the UI gives one by itself."
+              },
               "archived": {
                 "type": "boolean"
               },
@@ -7003,6 +7057,12 @@
                         "total"
                       ],
                       "additionalProperties": false
+                    },
+                    "downloadedCount": {
+                      "description": "Only with status \"error\": files the stopped sync had already put into the library. `report` stays that of the last finished sync.",
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -7048,6 +7108,24 @@
         "color": {
           "type": "string",
           "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "plant": {
+          "type": "string",
+          "enum": [
+            "apple",
+            "pine",
+            "sunflower",
+            "daisy",
+            "tulip",
+            "lavender",
+            "cactus",
+            "fern",
+            "wheat",
+            "berry",
+            "mushroom",
+            "ginkgo"
+          ],
+          "description": "Plant the student chose. Absent: the UI gives one by itself."
         }
       },
       "required": [
@@ -7075,6 +7153,24 @@
             "color": {
               "type": "string",
               "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "plant": {
+              "type": "string",
+              "enum": [
+                "apple",
+                "pine",
+                "sunflower",
+                "daisy",
+                "tulip",
+                "lavender",
+                "cactus",
+                "fern",
+                "wheat",
+                "berry",
+                "mushroom",
+                "ginkgo"
+              ],
+              "description": "Plant the student chose. Absent: the UI gives one by itself."
             },
             "archived": {
               "type": "boolean"
@@ -7381,6 +7477,12 @@
                       "total"
                     ],
                     "additionalProperties": false
+                  },
+                  "downloadedCount": {
+                    "description": "Only with status \"error\": files the stopped sync had already put into the library. `report` stays that of the last finished sync.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -7412,7 +7514,7 @@
   },
   "course:update": {
     "kind": "invoke",
-    "description": "Change title, colour, syllabus or manual deadlines of a course.",
+    "description": "Change title, colour, plant, syllabus or manual deadlines of a course.",
     "request": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -7430,6 +7532,32 @@
         "color": {
           "type": "string",
           "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "plant": {
+          "description": "null: back to the automatic one.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "apple",
+                "pine",
+                "sunflower",
+                "daisy",
+                "tulip",
+                "lavender",
+                "cactus",
+                "fern",
+                "wheat",
+                "berry",
+                "mushroom",
+                "ginkgo"
+              ],
+              "description": "Plant the student chose. Absent: the UI gives one by itself."
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "syllabusPath": {
           "anyOf": [
@@ -7511,6 +7639,24 @@
               "type": "string",
               "pattern": "^#[0-9a-fA-F]{6}$"
             },
+            "plant": {
+              "type": "string",
+              "enum": [
+                "apple",
+                "pine",
+                "sunflower",
+                "daisy",
+                "tulip",
+                "lavender",
+                "cactus",
+                "fern",
+                "wheat",
+                "berry",
+                "mushroom",
+                "ginkgo"
+              ],
+              "description": "Plant the student chose. Absent: the UI gives one by itself."
+            },
             "archived": {
               "type": "boolean"
             },
@@ -7816,6 +7962,12 @@
                       "total"
                     ],
                     "additionalProperties": false
+                  },
+                  "downloadedCount": {
+                    "description": "Only with status \"error\": files the stopped sync had already put into the library. `report` stays that of the last finished sync.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -7888,6 +8040,24 @@
               "type": "string",
               "pattern": "^#[0-9a-fA-F]{6}$"
             },
+            "plant": {
+              "type": "string",
+              "enum": [
+                "apple",
+                "pine",
+                "sunflower",
+                "daisy",
+                "tulip",
+                "lavender",
+                "cactus",
+                "fern",
+                "wheat",
+                "berry",
+                "mushroom",
+                "ginkgo"
+              ],
+              "description": "Plant the student chose. Absent: the UI gives one by itself."
+            },
             "archived": {
               "type": "boolean"
             },
@@ -8193,6 +8363,12 @@
                       "total"
                     ],
                     "additionalProperties": false
+                  },
+                  "downloadedCount": {
+                    "description": "Only with status \"error\": files the stopped sync had already put into the library. `report` stays that of the last finished sync.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -8447,6 +8623,24 @@
               "type": "string",
               "pattern": "^#[0-9a-fA-F]{6}$"
             },
+            "plant": {
+              "type": "string",
+              "enum": [
+                "apple",
+                "pine",
+                "sunflower",
+                "daisy",
+                "tulip",
+                "lavender",
+                "cactus",
+                "fern",
+                "wheat",
+                "berry",
+                "mushroom",
+                "ginkgo"
+              ],
+              "description": "Plant the student chose. Absent: the UI gives one by itself."
+            },
             "archived": {
               "type": "boolean"
             },
@@ -8752,6 +8946,12 @@
                       "total"
                     ],
                     "additionalProperties": false
+                  },
+                  "downloadedCount": {
+                    "description": "Only with status \"error\": files the stopped sync had already put into the library. `report` stays that of the last finished sync.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -8830,6 +9030,24 @@
               "type": "string",
               "pattern": "^#[0-9a-fA-F]{6}$"
             },
+            "plant": {
+              "type": "string",
+              "enum": [
+                "apple",
+                "pine",
+                "sunflower",
+                "daisy",
+                "tulip",
+                "lavender",
+                "cactus",
+                "fern",
+                "wheat",
+                "berry",
+                "mushroom",
+                "ginkgo"
+              ],
+              "description": "Plant the student chose. Absent: the UI gives one by itself."
+            },
             "archived": {
               "type": "boolean"
             },
@@ -9135,6 +9353,12 @@
                       "total"
                     ],
                     "additionalProperties": false
+                  },
+                  "downloadedCount": {
+                    "description": "Only with status \"error\": files the stopped sync had already put into the library. `report` stays that of the last finished sync.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -9217,6 +9441,24 @@
               "type": "string",
               "pattern": "^#[0-9a-fA-F]{6}$"
             },
+            "plant": {
+              "type": "string",
+              "enum": [
+                "apple",
+                "pine",
+                "sunflower",
+                "daisy",
+                "tulip",
+                "lavender",
+                "cactus",
+                "fern",
+                "wheat",
+                "berry",
+                "mushroom",
+                "ginkgo"
+              ],
+              "description": "Plant the student chose. Absent: the UI gives one by itself."
+            },
             "archived": {
               "type": "boolean"
             },
@@ -9522,6 +9764,12 @@
                       "total"
                     ],
                     "additionalProperties": false
+                  },
+                  "downloadedCount": {
+                    "description": "Only with status \"error\": files the stopped sync had already put into the library. `report` stays that of the last finished sync.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -9829,6 +10077,12 @@
             "total"
           ],
           "additionalProperties": false
+        },
+        "downloadedCount": {
+          "description": "Only with status \"error\": files the stopped sync had already put into the library. `report` stays that of the last finished sync.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -10024,6 +10278,1621 @@
         "material"
       ],
       "additionalProperties": false
+    }
+  },
+  "moodle:status": {
+    "kind": "invoke",
+    "description": "Moodle account and sign-in state. Local only: the site is not asked.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "account": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "signed_out"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "needs_login"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "signed_in"
+                },
+                "siteName": {
+                  "description": "Text of the site: a label.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "signIn": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "idle"
+                },
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "no_site",
+                    "browser_failed",
+                    "timed_out",
+                    "site_unreachable",
+                    "site_unsupported",
+                    "token_rejected",
+                    "storage_failed",
+                    "failed"
+                  ]
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "waiting"
+                },
+                "expiresAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                  "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                },
+                "problem": {
+                  "type": "string",
+                  "enum": [
+                    "no_link",
+                    "wrong_link"
+                  ]
+                }
+              },
+              "required": [
+                "status",
+                "expiresAt"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "checking"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "linkHandler": {
+          "type": "string",
+          "enum": [
+            "registered",
+            "available",
+            "taken",
+            "unsupported"
+          ]
+        },
+        "tokenStorage": {
+          "type": "string",
+          "enum": [
+            "protected",
+            "unavailable"
+          ],
+          "description": "unavailable: the system has no protected storage, so the token lives until the app quits and is never written to disk. The student is told before the sign-in."
+        }
+      },
+      "required": [
+        "account",
+        "signIn",
+        "linkHandler",
+        "tokenStorage"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "moodle:sign-in": {
+    "kind": "invoke",
+    "description": "Open the Moodle sign-in page in the ordinary browser and wait for its link.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "registerLink": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "registerLink"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "account": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "signed_out"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "needs_login"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "signed_in"
+                },
+                "siteName": {
+                  "description": "Text of the site: a label.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "signIn": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "idle"
+                },
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "no_site",
+                    "browser_failed",
+                    "timed_out",
+                    "site_unreachable",
+                    "site_unsupported",
+                    "token_rejected",
+                    "storage_failed",
+                    "failed"
+                  ]
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "waiting"
+                },
+                "expiresAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                  "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                },
+                "problem": {
+                  "type": "string",
+                  "enum": [
+                    "no_link",
+                    "wrong_link"
+                  ]
+                }
+              },
+              "required": [
+                "status",
+                "expiresAt"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "checking"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "linkHandler": {
+          "type": "string",
+          "enum": [
+            "registered",
+            "available",
+            "taken",
+            "unsupported"
+          ]
+        },
+        "tokenStorage": {
+          "type": "string",
+          "enum": [
+            "protected",
+            "unavailable"
+          ],
+          "description": "unavailable: the system has no protected storage, so the token lives until the app quits and is never written to disk. The student is told before the sign-in."
+        }
+      },
+      "required": [
+        "account",
+        "signIn",
+        "linkHandler",
+        "tokenStorage"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "moodle:paste-link": {
+    "kind": "invoke",
+    "description": "Main reads the sign-in link from the system clipboard. The link never enters the page.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "account": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "signed_out"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "needs_login"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "signed_in"
+                },
+                "siteName": {
+                  "description": "Text of the site: a label.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "signIn": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "idle"
+                },
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "no_site",
+                    "browser_failed",
+                    "timed_out",
+                    "site_unreachable",
+                    "site_unsupported",
+                    "token_rejected",
+                    "storage_failed",
+                    "failed"
+                  ]
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "waiting"
+                },
+                "expiresAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                  "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                },
+                "problem": {
+                  "type": "string",
+                  "enum": [
+                    "no_link",
+                    "wrong_link"
+                  ]
+                }
+              },
+              "required": [
+                "status",
+                "expiresAt"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "checking"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "linkHandler": {
+          "type": "string",
+          "enum": [
+            "registered",
+            "available",
+            "taken",
+            "unsupported"
+          ]
+        },
+        "tokenStorage": {
+          "type": "string",
+          "enum": [
+            "protected",
+            "unavailable"
+          ],
+          "description": "unavailable: the system has no protected storage, so the token lives until the app quits and is never written to disk. The student is told before the sign-in."
+        }
+      },
+      "required": [
+        "account",
+        "signIn",
+        "linkHandler",
+        "tokenStorage"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "moodle:cancel": {
+    "kind": "invoke",
+    "description": "Stop waiting for the sign-in link.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "account": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "signed_out"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "needs_login"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "signed_in"
+                },
+                "siteName": {
+                  "description": "Text of the site: a label.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "signIn": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "idle"
+                },
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "no_site",
+                    "browser_failed",
+                    "timed_out",
+                    "site_unreachable",
+                    "site_unsupported",
+                    "token_rejected",
+                    "storage_failed",
+                    "failed"
+                  ]
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "waiting"
+                },
+                "expiresAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                  "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                },
+                "problem": {
+                  "type": "string",
+                  "enum": [
+                    "no_link",
+                    "wrong_link"
+                  ]
+                }
+              },
+              "required": [
+                "status",
+                "expiresAt"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "checking"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "linkHandler": {
+          "type": "string",
+          "enum": [
+            "registered",
+            "available",
+            "taken",
+            "unsupported"
+          ]
+        },
+        "tokenStorage": {
+          "type": "string",
+          "enum": [
+            "protected",
+            "unavailable"
+          ],
+          "description": "unavailable: the system has no protected storage, so the token lives until the app quits and is never written to disk. The student is told before the sign-in."
+        }
+      },
+      "required": [
+        "account",
+        "signIn",
+        "linkHandler",
+        "tokenStorage"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "moodle:sign-out": {
+    "kind": "invoke",
+    "description": "Disconnect Moodle: erase the token. Courses and files stay.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "account": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "signed_out"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "needs_login"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "signed_in"
+                },
+                "siteName": {
+                  "description": "Text of the site: a label.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "signIn": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "idle"
+                },
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "no_site",
+                    "browser_failed",
+                    "timed_out",
+                    "site_unreachable",
+                    "site_unsupported",
+                    "token_rejected",
+                    "storage_failed",
+                    "failed"
+                  ]
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "waiting"
+                },
+                "expiresAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                  "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                },
+                "problem": {
+                  "type": "string",
+                  "enum": [
+                    "no_link",
+                    "wrong_link"
+                  ]
+                }
+              },
+              "required": [
+                "status",
+                "expiresAt"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "checking"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "linkHandler": {
+          "type": "string",
+          "enum": [
+            "registered",
+            "available",
+            "taken",
+            "unsupported"
+          ]
+        },
+        "tokenStorage": {
+          "type": "string",
+          "enum": [
+            "protected",
+            "unavailable"
+          ],
+          "description": "unavailable: the system has no protected storage, so the token lives until the app quits and is never written to disk. The student is told before the sign-in."
+        }
+      },
+      "required": [
+        "account",
+        "signIn",
+        "linkHandler",
+        "tokenStorage"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "moodle:state": {
+    "kind": "push",
+    "description": "Moodle account and sign-in state after a change; never a token or a link.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "account": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "signed_out"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "needs_login"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "signed_in"
+                },
+                "siteName": {
+                  "description": "Text of the site: a label.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "signIn": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "idle"
+                },
+                "error": {
+                  "type": "string",
+                  "enum": [
+                    "no_site",
+                    "browser_failed",
+                    "timed_out",
+                    "site_unreachable",
+                    "site_unsupported",
+                    "token_rejected",
+                    "storage_failed",
+                    "failed"
+                  ]
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "waiting"
+                },
+                "expiresAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                  "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                },
+                "problem": {
+                  "type": "string",
+                  "enum": [
+                    "no_link",
+                    "wrong_link"
+                  ]
+                }
+              },
+              "required": [
+                "status",
+                "expiresAt"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "const": "checking"
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "linkHandler": {
+          "type": "string",
+          "enum": [
+            "registered",
+            "available",
+            "taken",
+            "unsupported"
+          ]
+        },
+        "tokenStorage": {
+          "type": "string",
+          "enum": [
+            "protected",
+            "unavailable"
+          ],
+          "description": "unavailable: the system has no protected storage, so the token lives until the app quits and is never written to disk. The student is told before the sign-in."
+        }
+      },
+      "required": [
+        "account",
+        "signIn",
+        "linkHandler",
+        "tokenStorage"
+      ],
+      "additionalProperties": false
+    },
+    "response": null
+  },
+  "moodle:courses": {
+    "kind": "invoke",
+    "description": "Ask Moodle for the courses of the student, for the course wizard.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "ok"
+            },
+            "courses": {
+              "maxItems": 1000,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "description": "Goes into `source:add` as `moodleCourseId`."
+                  },
+                  "fullName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "shortName": {
+                    "type": "string",
+                    "maxLength": 255
+                  },
+                  "startsAt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                        "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "endsAt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                        "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "fullName",
+                  "shortName",
+                  "startsAt",
+                  "endsAt"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "omitted": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "Courses over the limit or with unusable data."
+            }
+          },
+          "required": [
+            "status",
+            "courses",
+            "omitted"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "error"
+            },
+            "code": {
+              "type": "string",
+              "enum": [
+                "no_site",
+                "needs_login",
+                "unreachable",
+                "failed"
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "code"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "data:series": {
+    "kind": "invoke",
+    "description": "Real numbers of a series from World Bank, FRED or NBU; main fetches or takes a cached copy.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "series": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+          "description": "Series id from the series catalogue, e.g. \"inflation\", \"gdp\"."
+        },
+        "country": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$",
+          "description": "Two-letter region code, e.g. \"UA\", \"US\", \"EU\"."
+        },
+        "years": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "integer",
+              "minimum": 1800,
+              "maximum": 2100
+            },
+            {
+              "type": "integer",
+              "minimum": 1800,
+              "maximum": 2100
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Inclusive year range [from, to]."
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "worldbank",
+            "fred",
+            "nbu"
+          ]
+        }
+      },
+      "required": [
+        "series",
+        "country",
+        "years"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "ok"
+            },
+            "series": {
+              "type": "object",
+              "properties": {
+                "indicator": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                  "description": "Series id from the series catalogue, e.g. \"inflation\", \"gdp\"."
+                },
+                "country": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{2}$",
+                  "description": "Two-letter region code, e.g. \"UA\", \"US\", \"EU\"."
+                },
+                "years": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "integer",
+                      "minimum": 1800,
+                      "maximum": 2100
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": 1800,
+                      "maximum": 2100
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "Inclusive year range [from, to]."
+                },
+                "frequency": {
+                  "type": "string",
+                  "const": "annual"
+                },
+                "title": {
+                  "type": "object",
+                  "properties": {
+                    "uk": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "en": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    }
+                  },
+                  "required": [
+                    "uk",
+                    "en"
+                  ],
+                  "additionalProperties": false
+                },
+                "unit": {
+                  "type": "object",
+                  "properties": {
+                    "uk": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "en": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    }
+                  },
+                  "required": [
+                    "uk",
+                    "en"
+                  ],
+                  "additionalProperties": false
+                },
+                "note": {
+                  "type": "object",
+                  "properties": {
+                    "uk": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "en": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    }
+                  },
+                  "required": [
+                    "uk",
+                    "en"
+                  ],
+                  "additionalProperties": false,
+                  "description": "What exactly is measured; shown next to the chart."
+                },
+                "source": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "enum": [
+                        "worldbank",
+                        "fred",
+                        "nbu"
+                      ]
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "code": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 2048,
+                      "format": "uri"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "code",
+                    "url"
+                  ],
+                  "additionalProperties": false
+                },
+                "points": {
+                  "maxItems": 301,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "period": {
+                        "type": "string",
+                        "pattern": "^\\d{4}$",
+                        "description": "Calendar year, e.g. \"2024\"."
+                      },
+                      "value": {
+                        "description": "null is a gap: the source has no value. Never zero.",
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "partial": {
+                        "description": "The value covers only a part of the year (the current one, or the first one).",
+                        "type": "boolean",
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "period",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "One point per year of `years`, in order."
+                },
+                "fetchedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+                  "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+                },
+                "stale": {
+                  "type": "boolean",
+                  "description": "True: the source could not be reached and this is an expired copy; say so."
+                }
+              },
+              "required": [
+                "indicator",
+                "country",
+                "years",
+                "frequency",
+                "title",
+                "unit",
+                "note",
+                "source",
+                "points",
+                "fetchedAt",
+                "stale"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "status",
+            "series"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "error"
+            },
+            "code": {
+              "type": "string",
+              "enum": [
+                "unknown_series",
+                "ambiguous_series",
+                "unsupported_country",
+                "needs_api_key",
+                "invalid_api_key",
+                "no_data",
+                "rate_limited",
+                "offline",
+                "timeout",
+                "unavailable",
+                "failed"
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "code"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "data:image-search": {
+    "kind": "invoke",
+    "description": "Find freely licensed images on Wikimedia Commons.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "ok"
+            },
+            "images": {
+              "minItems": 1,
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "imageId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                    "description": "Id main gave to a found image; good until the app quits."
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "width": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "height": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "author": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "license": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "url": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 2048,
+                            "format": "uri"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "url"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "sourceUrl": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "format": "uri",
+                    "description": "The file's page on Wikimedia Commons."
+                  },
+                  "attribution": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "description": "Always shown under the image."
+                  }
+                },
+                "required": [
+                  "imageId",
+                  "title",
+                  "width",
+                  "height",
+                  "author",
+                  "license",
+                  "sourceUrl",
+                  "attribution"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "stale": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "status",
+            "images",
+            "stale"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "error"
+            },
+            "code": {
+              "type": "string",
+              "enum": [
+                "unknown_series",
+                "ambiguous_series",
+                "unsupported_country",
+                "needs_api_key",
+                "invalid_api_key",
+                "no_data",
+                "rate_limited",
+                "offline",
+                "timeout",
+                "unavailable",
+                "failed"
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "code"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "data:image": {
+    "kind": "invoke",
+    "description": "Load one found image by the id main gave it.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "imageId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+        }
+      },
+      "required": [
+        "imageId"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "ok"
+            },
+            "mimeType": {
+              "type": "string",
+              "enum": [
+                "image/png",
+                "image/jpeg",
+                "image/webp"
+              ]
+            },
+            "data": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8388608,
+              "format": "base64",
+              "contentEncoding": "base64",
+              "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+            }
+          },
+          "required": [
+            "status",
+            "mimeType",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "error"
+            },
+            "code": {
+              "type": "string",
+              "enum": [
+                "unknown_series",
+                "ambiguous_series",
+                "unsupported_country",
+                "needs_api_key",
+                "invalid_api_key",
+                "no_data",
+                "rate_limited",
+                "offline",
+                "timeout",
+                "unavailable",
+                "failed"
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "code"
+          ],
+          "additionalProperties": false
+        }
+      ]
     }
   },
   "tools:status": {

@@ -163,6 +163,17 @@ describe('courses', () => {
     expect(t.storage.db.prepare('SELECT count(*) FROM courses').pluck().get()).toBe(1);
   });
 
+  it('keeps the plant the student chose until it is given back', async () => {
+    const t = setup();
+    const { course } = await t.call('course:create', { title: 'Macro', plant: 'fern' });
+    expect(course.plant).toBe('fern');
+    await t.call('course:update', { courseId: course.id, title: 'Micro' });
+    expect(t.written().courses[0]).toMatchObject({ title: 'Micro', plant: 'fern' });
+    const back = await t.call('course:update', { courseId: course.id, plant: null });
+    expect(back.course).not.toHaveProperty('plant');
+    expect(t.written().courses[0]).not.toHaveProperty('plant');
+  });
+
   it('keeps changes made at the same time', async () => {
     const t = setup();
     const { id } = await t.createCourse();

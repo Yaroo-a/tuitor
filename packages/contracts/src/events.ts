@@ -232,8 +232,8 @@ export const PlanUpdatedEvent = z.strictObject({
 export type PlanUpdatedEvent = z.infer<typeof PlanUpdatedEvent>;
 
 /**
- * Emitted when the stored Moodle browser session expires and manual re-login is needed
- * (SPEC «Матеріали: синк і зберігання» — manual re-login on expired session; TASKS INGEST-02).
+ * Emitted when a sync finds no Moodle token or Moodle refuses it, so the student has to sign in
+ * again (QUESTIONS п.41, ADR 0027). `reason` never quotes the site or an address.
  */
 export const MoodleReloginRequiredEvent = z.strictObject({
   type: z.literal('moodle_relogin_required'),

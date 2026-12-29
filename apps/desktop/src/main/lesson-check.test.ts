@@ -195,6 +195,79 @@ describe('lesson:check by code', () => {
   });
 });
 
+// The page shows «Check» only for the task of `lesson:state`.
+describe('lesson:state has the task whenever its frame can be checked', () => {
+  const task = { task: { taskId: 'task-1', frameId: 't1' } };
+
+  it('from the moment the frame is there, while the turn still runs', async () => {
+    const { check, session, states } = await readyLesson('choice', { endStage: false });
+    expect(states.at(-1)).toMatchObject({ ...task, now: 'tutor_works', controls: [] });
+    const pending = check(choose('b'));
+    session.end();
+    await expect(pending).resolves.toMatchObject({ verdict: { status: 'wrong' } });
+    expect(states.at(-1)).toMatchObject({ ...task, now: 'fix_answer' });
+  });
+
+  it('after each failed attempt, the third too; not after the correct one', async () => {
+    const { check, states } = await readyLesson('choice');
+    expect(states.at(-1)).toMatchObject({ ...task, now: 'solve_task', controls: [] });
+    for (const controls of [[], [], ['next'], ['next']]) {
+      await check(choose('b'));
+      expect(states.at(-1)).toMatchObject({ ...task, now: 'fix_answer', controls });
+    }
+    await expect(check()).resolves.toMatchObject({ verdict: { status: 'correct' } });
+    expect(states.at(-1)).toMatchObject({ task: null, controls: ['next'] });
+  });
+
+  it('while the model checks and after «Partly», three times', async () => {
+    const { check, submit, session, states } = await readyLesson('freehand');
+    for (const [i, controls] of [[], [], ['next']].entries()) {
+      const pending = check();
+      await prompted(session, 3 + i);
+      expect(states.at(-1)).toMatchObject({ ...task, now: 'checking' });
+      await submit('partial');
+      await pending;
+      session.end();
+      expect(states.at(-1)).toMatchObject({ ...task, now: 'fix_answer', controls });
+    }
+  });
+
+  it.each<[string, PromptResult['stopReason'], string]>([
+    ['without a verdict', 'end_turn', 'no_verdict'],
+    ['after «Stop»', 'cancelled', 'check_cancelled'],
+    ['at the limit', 'limit_reached', 'limit_reached'],
+    ['after a timeout', 'timeout', 'check_timeout'],
+    ['after an error', 'error', 'check_failed'],
+  ])('after a check that ended %s', async (_name, stop, expected) => {
+    const { check, session, states } = await readyLesson('freehand');
+    const pending = expect(check()).rejects.toMatchObject(code(expected));
+    await prompted(session, 3);
+    session.end(stop);
+    await pending;
+    expect(states.at(-1)).toMatchObject({ ...task, now: 'solve_task' });
+  });
+
+  it('after refusals that never reach the model', async () => {
+    const { check, board, states } = await readyLesson('freehand');
+    board.snapshot.mockResolvedValueOnce({
+      ...{ ok: false, error: { code: 'timeout', message: 'no answer' } },
+    });
+    await expect(check()).rejects.toMatchObject(code('snapshot_timeout'));
+    expect(states.at(-1)).toMatchObject(task);
+    await expect(check({ frameId: 't9' })).rejects.toMatchObject(code('frame_mismatch'));
+    await expect(check(choose('a'))).rejects.toMatchObject(code('invalid_answer'));
+    expect(states.at(-1)).toMatchObject(task);
+  });
+
+  it('also when the agent is gone: the app still checks by code', async () => {
+    const { check, session, states } = await readyLesson('choice');
+    session.crash();
+    expect(states.at(-1)).toMatchObject(task);
+    await expect(check(choose('b'))).resolves.toMatchObject({ verdict: { status: 'wrong' } });
+    expect(states.at(-1)).toMatchObject(task);
+  });
+});
+
 describe('lesson:check by the model', () => {
   it('sends one text and one PNG of the frame; the verdict comes before the turn ends', async () => {
     const { check, submit, session, board, events, host, logger, states } =

@@ -417,6 +417,15 @@ export class LessonHost {
     }
   }
 
+  /**
+   * The task and its frame are both there, though the turn still runs: the page offers «Check» only
+   * for the task it knows, and a check may already be asked for.
+   */
+  #pushTask(runner: LessonRunner): void {
+    const lesson = this.#lesson;
+    if (lesson?.running?.runner === runner && runner.getView().task) this.#pushState(lesson);
+  }
+
   /** Follows a stage turn the runner has just started. */
   #trackTurn(
     lesson: Lesson,
@@ -523,6 +532,7 @@ export class LessonHost {
     if (report && result.ok && result.data.method === 'add' && stageTurn) {
       if (this.#stillStage(stageTurn)) {
         this.#report(runner, { ...report, output: result.data.output } as ToolResultReport);
+        if (report.toolName === 'board_add_answer_frame') this.#pushTask(runner);
       } else {
         this.#deps.logger.warn(LOG, `${report.toolName}: drawn after its turn, not reported`);
       }
@@ -555,7 +565,10 @@ export class LessonHost {
         const output = { taskId, check };
         // Nothing is drawn here, so a rejected report is an honest refusal.
         refusal = refusalOf(runner.reportToolResult({ toolName, input: parsed.data, output }));
-        if (!refusal) return { ok: true, output };
+        if (!refusal) {
+          this.#pushTask(runner);
+          return { ok: true, output };
+        }
       }
     }
     this.#logRefusal(toolName, refusal);

@@ -99,6 +99,15 @@ describe('CourseIndexer', () => {
     expect(await indexer().index('slides/a.pdf')).toEqual({ status: 'indexed' });
   });
 
+  it('tries again after a timeout, but not twice in one sync', async () => {
+    put('slides/a.pdf', makePdf([['quota']]));
+    const hurried = indexer({ limits: { timeoutMs: 1 } });
+    expect(await hurried.index('slides/a.pdf')).toEqual({ status: 'failed', code: 'timeout' });
+    expect(await hurried.index('slides/a.pdf')).toEqual({ status: 'unchanged' });
+    expect(await hurried.indexAll()).toEqual([]);
+    expect(await indexer().index('slides/a.pdf')).toEqual({ status: 'indexed' });
+  });
+
   it('removes the text of a file that is no longer on the disk', async () => {
     put('slides/a.pdf', makePdf([['quota']]));
     await indexer().indexAll();
@@ -120,6 +129,41 @@ describe('CourseIndexer', () => {
     await indexer().indexAll();
     expect(find('new')).toEqual(['slides/a.pdf#1']);
     expect(find('old')).toEqual([]);
+  });
+
+  it.each(['removed', 'replaced'])('stops writing the text of a file that was %s', async (how) => {
+    const slides = Array.from({ length: 40 }, (_, i) => ({
+      file: i + 1,
+      paragraphs: [['quota']],
+    }));
+    put('slides/a.pptx', makePptx(slides));
+    const files = new MaterialFileRepository(db);
+    const rows = () => new MaterialRepository(db).listByCourse('trade').length;
+    // Every look at the clock is 6 ms later, so a slice is a few pages on any machine.
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 6));
+    // The task of another source, as soon as the first pages are in.
+    let before = 0;
+    let done = false;
+    const other = () => {
+      if (!done) setImmediate(other);
+      if (before > 0 || rows() === 0) return;
+      before = rows();
+      if (how === 'removed') files.delete('trade', 'slides/a.pptx');
+      else
+        files.upsert({ courseId: 'trade', relPath: 'slides/a.pptx', sha256: 'v2', kind: 'slide' });
+    };
+    other();
+    try {
+      expect(await indexer().index('slides/a.pptx')).toEqual({ status: 'unchanged' });
+    } finally {
+      done = true;
+      clock.mockRestore();
+    }
+    expect(before).toBeGreaterThan(0);
+    expect(before).toBeLessThan(40);
+    expect(rows()).toBe(how === 'removed' ? 0 : before);
+    expect(find('quota')).toEqual([]);
   });
 
   it('writes nothing for a file that was removed while it was read', async () => {

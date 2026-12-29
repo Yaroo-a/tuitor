@@ -48,6 +48,19 @@ describe('LocalIndexRepository', () => {
     new MaterialRepository(db).integrityCheck();
   });
 
+  it('leaves the search index merging by itself, finished or not', () => {
+    const automerge = () =>
+      db.prepare("SELECT v FROM materials_fts_config WHERE k = 'automerge'").pluck().get();
+    slowClock();
+    const steps = index.write(document(9, 'tariff', 'v1'));
+    steps.next();
+    expect(automerge()).toBe(0);
+    steps.return();
+    expect(automerge()).toBe(4);
+    for (const _ of index.write(document(9, 'tariff', 'v1')));
+    expect(automerge()).toBe(4);
+  });
+
   it('an unfinished document is hidden and not current', () => {
     slowClock();
     index.write(document(9, 'tariff', 'v1')).next();

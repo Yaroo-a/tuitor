@@ -31,13 +31,22 @@ export type IndexOutcome =
   | { readonly status: 'failed'; readonly code: string };
 
 /** Not about the content: the same file may well be read the next time. */
-const RETRY: ReadonlySet<string> = new Set(['not_found', 'invalid_options', 'unexpected']);
+const RETRY: ReadonlySet<string> = new Set([
+  'not_found',
+  'invalid_options',
+  'unexpected',
+  // A busy machine is enough for these two.
+  'timeout',
+  'out_of_memory',
+]);
 
 export class CourseIndexer {
   readonly #options: IndexerOptions;
   readonly #files: MaterialFileRepository;
   readonly #index: LocalIndexRepository;
   readonly #pacer = new Pacer(MAX_SLICE_ITEMS);
+  /** Content that failed here, by path: the next try is up to the next sync. */
+  readonly #failed = new Map<string, string>();
 
   constructor(options: IndexerOptions) {
     this.#options = options;
@@ -52,6 +61,7 @@ export class CourseIndexer {
     const file = this.#files.get(courseId, relPath);
     if (!file || !isSupportedDocument(relPath)) return { status: 'unsupported' };
     if (this.#index.isCurrent(courseId, relPath, file.sha256)) return { status: 'unchanged' };
+    if (this.#failed.get(relPath) === file.sha256) return { status: 'unchanged' };
 
     // From here on search does not show the text of an older version.
     this.#index.begin(courseId, relPath);
@@ -70,19 +80,23 @@ export class CourseIndexer {
       else if (error instanceof LibraryPathError) code = 'not_found';
     }
     throwIfAborted(signal);
-    // Reading takes time: the file may have been replaced or removed meanwhile.
-    const now = this.#files.get(courseId, relPath);
-    if (now?.sha256 !== file.sha256) return { status: 'unchanged' };
+    // Reading and writing take time: the file may be replaced or removed meanwhile, and whoever
+    // did it has taken care of its text.
+    const isThere = () => this.#files.get(courseId, relPath)?.sha256 === file.sha256;
+    if (!isThere()) return { status: 'unchanged' };
 
     if (!document) {
       await this.drop(relPath);
+      if (!isThere()) return { status: 'unchanged' };
+      this.#failed.set(relPath, file.sha256);
       const retry = RETRY.has(code);
       this.#index.fail(courseId, relPath, { sha256: file.sha256, code, retry });
       return { status: 'failed', code };
     }
     const pages = document.pages.filter((page) => page.hasText);
     const { sha256, kind } = file;
-    await this.#run(this.#index.write({ courseId, relPath, kind, sha256, pages }));
+    const steps = this.#index.write({ courseId, relPath, kind, sha256, pages });
+    if (!(await this.#run(steps, isThere))) return { status: 'unchanged' };
     return { status: pages.length > 0 ? 'indexed' : 'no_text' };
   }
 
@@ -111,8 +125,13 @@ export class CourseIndexer {
     await this.#run(this.#index.clear(this.#options.courseId, relPath));
   }
 
-  async #run(steps: Generator<undefined, void>): Promise<void> {
-    for (const _ of steps) await this.#pause();
+  /** Stops, with `false`, as soon as `goOn` says no: nothing is written after that. */
+  async #run(steps: Generator<undefined, void>, goOn = () => true): Promise<boolean> {
+    for (const _ of steps) {
+      await this.#pause();
+      if (!goOn()) return false;
+    }
+    return true;
   }
 
   async #pause(): Promise<void> {

@@ -25,6 +25,7 @@ import {
   type AppEvent,
   type BoardCommand,
   type BoardCommandResult,
+  type Language,
   type LessonCheckRequest,
   type LessonCheckResponse,
   type LessonStartRequest,
@@ -71,6 +72,11 @@ export interface LessonHostDeps {
     | 'activeSessionId'
   >;
   readonly getConfig: () => AppConfig;
+  /**
+   * Language of the tutor with the defaults of п.37 applied. Read once per lesson, at its start: a
+   * later change of the setting reaches the next lesson.
+   */
+  readonly getTutorLanguage: () => Language;
   readonly templatesDir: string;
   readonly promptsDir: string;
   /** Draws on the board (in production: broker -> renderer). */
@@ -287,10 +293,11 @@ export class LessonHost {
     context: LessonPromptContext,
   ): Promise<LessonMaterial> {
     const templateId = request.templateId ?? DEFAULT_LESSON_TEMPLATE_ID;
+    const language = this.#deps.getTutorLanguage();
     try {
       const [template, prompts] = await Promise.all([
-        loadLessonTemplate(this.#deps.templatesDir, templateId),
-        loadTutorPrompts(this.#deps.promptsDir),
+        loadLessonTemplate(this.#deps.templatesDir, templateId, language),
+        loadTutorPrompts(this.#deps.promptsDir, language),
       ]);
       const stage = selectPracticalStage(template);
       // A broken prompt file must fail here, before the CLI starts.

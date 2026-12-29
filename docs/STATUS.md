@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **95 / 197**
+Готово: **96 / 197**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -145,7 +145,7 @@
 | AGENT-10 | Answer forms in MCP tools | agent-bridge | M2 | S | CONTRACT-23 | todo |  |
 | SHELL-19 | Check typed answers | architect | M2 | M | CONTRACT-23, LESSON-13, AGENT-10 | todo |  |
 | SHELL-20 | «Не згоден» with any verdict | architect | M2 | S | SHELL-19 | todo |  |
-| CONTRACT-25 | Student control of the lesson | architect | M2 | S | CONTRACT-13, CONTRACT-21 | review | tuitor#71, повторне ревʼю |
+| CONTRACT-25 | Student control of the lesson | architect | M2 | S | CONTRACT-13, CONTRACT-21 | done | tuitor#71 |
 | LESSON-15 | Student-led lesson flow | learning-engine | M2 | M | LESSON-02, LESSON-03, CONTRACT-25 | todo |  |
 | SHELL-23 | Lesson control in main | architect | M2 | M | LESSON-15 | todo |  |
 | SHELL-24 | Resume an interrupted lesson | architect | M2 | M | CONTRACT-25, SHELL-18, LESSON-04 | todo |  |

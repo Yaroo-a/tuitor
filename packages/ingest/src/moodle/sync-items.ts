@@ -6,7 +6,7 @@ import type { MoodleFile, MoodleLink, MoodleModule, MoodleSection } from './clie
 import { safeFileName } from './file-name.js';
 import { htmlLinks } from './html-links.js';
 import { cleanName, hasSecret } from './secrets.js';
-import { cleanUrl, isInside, pageKey } from './link-url.js';
+import { cleanLink, isInside } from './link-url.js';
 
 interface ItemBase {
   /** Stable for the same thing in Moodle, whatever its version. Unique within the course. */
@@ -39,6 +39,8 @@ export interface CourseItems {
   readonly items: readonly SyncItem[];
   /** Listed in Moodle, but not something the library keeps. Names for the report. */
   readonly unsupported: readonly string[];
+  /** Links that differed from another one only in what was cut out of them. */
+  readonly merged: readonly string[];
   /** Keys of everything listed, `unsupported` too. */
   readonly keys: ReadonlySet<string>;
   /** Modules that are listed but closed for now: their files are not gone. */
@@ -158,14 +160,21 @@ function* courseTexts(sections: readonly MoodleSection[]): Generator<CourseText,
   }
 }
 
+const textLinkName = (text: CourseText, url: string, title: string): string =>
+  cleanName(title, `${text.name} (${new URL(url).hostname})`.trim());
+
+const textLinkSegments = (text: CourseText, url: string, title: string): string[] => [
+  safeFileName(text.name),
+  safeFileName(`${textLinkName(text, url, title)}.url`),
+];
+
 function textLinkItem(text: CourseText, url: string, title: string, key: string): LinkItem {
-  const { hostname } = new URL(url);
-  const name = cleanName(title, `${text.name} (${hostname})`.trim());
+  const name = textLinkName(text, url, title);
   return {
     type: 'moodle_link',
     key,
     kind: 'other',
-    ...placed('slides', [safeFileName(text.name), safeFileName(`${name}.url`)]),
+    ...placed('slides', textLinkSegments(text, url, title)),
     fingerprint: sha256(`${url}\n${name}`),
     timeModified: null,
     url,
@@ -181,9 +190,11 @@ export async function courseItems(
 ): Promise<CourseItems> {
   const items: SyncItem[] = [];
   const unsupported: string[] = [];
+  const merged: string[] = [];
   const keys = new Set<string>();
   const closedModules = new Set<string>();
-  const pages = new Set<string>();
+  /** Pages that have a link, each with the addresses that led to it before they were cleaned. */
+  const pages = new Map<string, Set<string>>();
   for (const section of sections) {
     if (!section.available) closedModules.add(`section-${section.id}`);
     for (const raw of section.modules) {
@@ -203,10 +214,11 @@ export async function courseItems(
       module.links.forEach((link, index) => {
         const key = itemKey(module.id, `link:${index}`, keys);
         keys.add(key);
-        const url = cleanUrl(link.url);
-        if (url !== undefined) {
-          items.push(linkItem(link, url, key));
-          pages.add(pageKey(url));
+        const clean = cleanLink(link.url);
+        if (clean) {
+          items.push(linkItem(link, clean.url, key));
+          const uncut = pages.get(clean.page) ?? new Set();
+          pages.set(clean.page, uncut.add(clean.uncutPage));
         } else unsupported.push(safeFileName(cleanName(link.name, `link ${module.id}`)));
       });
     }
@@ -216,18 +228,25 @@ export async function courseItems(
   for (const text of courseTexts(sections)) {
     for (const link of htmlLinks(text.html)) {
       await pause();
-      const url = link && cleanUrl(link.href);
-      if (url === undefined || isInside(url, moodleUrl)) continue;
-      const page = pageKey(url);
-      if (pages.has(page)) continue;
-      pages.add(page);
+      const clean = link && cleanLink(link.href);
+      if (!clean || isInside(clean.url, moodleUrl)) continue;
+      const { url, page, uncutPage } = clean;
+      const uncut = pages.get(page);
+      if (uncut) {
+        if (!uncut.has(uncutPage)) {
+          uncut.add(uncutPage);
+          merged.push(textLinkSegments(text, url, link.title).join('/'));
+        }
+        continue;
+      }
+      pages.set(page, new Set([uncutPage]));
       const key = itemKey(text.owner, `text:${sha256(page).slice(0, 32)}`, keys);
       keys.add(key);
       taken += 1;
       // The key above still says that Moodle has it.
-      if (taken <= MAX_TEXT_LINKS) items.push(textLinkItem(text, url, link!.title, key));
+      if (taken <= MAX_TEXT_LINKS) items.push(textLinkItem(text, url, link.title, key));
     }
   }
   if (taken > MAX_TEXT_LINKS) unsupported.push(`+${taken - MAX_TEXT_LINKS} links`);
-  return { items, unsupported, keys, closedModules };
+  return { items, unsupported, merged, keys, closedModules };
 }

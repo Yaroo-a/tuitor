@@ -73,6 +73,12 @@ describe('htmlLinks', () => {
     expect([...htmlLinks(`<a ${'x '.repeat(size / 2)}>`)].length).toBeGreaterThan(500);
   });
 
+  it('drops an address longer than 4096 characters, in an attribute too', () => {
+    const address = (length: number) => 'https://a.test/'.padEnd(length, 'x');
+    expect(read(`<a href="${address(4096)}">a</a>`)).toHaveLength(1);
+    expect(read(`<a href="${address(4097)}">a</a> <iframe src="${address(4097)}">`)).toEqual([]);
+  });
+
   it('cuts a long title', () => {
     expect(read(`<a href="https://a.test/">${'ї'.repeat(900)}</a>`)[0]![1]).toBe('ї'.repeat(200));
   });
@@ -115,6 +121,10 @@ describe('addresses', () => {
       'https://a.test/?author=b&design=c&keyword=d&assessment=e',
     ],
     ['https://a.test/?sid=1024&pass=2&session=3', 'https://a.test/?sid=1024&pass=2&session=3'],
+    [
+      'https://a.test/redir?resid=ABC123%21105&code=ECON101',
+      'https://a.test/redir?resid=ABC123%21105&code=ECON101',
+    ],
     ['https://a.test/?sid=a1b2c3d4&pass=1234&x=1', 'https://a.test/?x=1'],
     [
       'https://a.test/?x=1&url=https%3A%2F%2Fb.test%2Fj%3Fa%3D1%26pwd%3DS',

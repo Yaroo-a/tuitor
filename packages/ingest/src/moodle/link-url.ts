@@ -28,8 +28,22 @@ function youtubeId(url: URL): string | undefined {
   return id && VIDEO_ID_RE.test(id) ? id : undefined;
 }
 
+export interface CleanLink {
+  readonly url: string;
+  /** Equal for two addresses of the same page. */
+  readonly page: string;
+  /** Differs when only the cut out part told two pages apart. May have a secret: never stored. */
+  readonly uncutPage: string;
+}
+
 /** A clean http(s) address without credentials and secrets, or `undefined`. */
-export function cleanUrl(raw: string): string | undefined {
+export const cleanUrl = (raw: string): string | undefined => cleanLink(raw)?.url;
+
+export function cleanLink(raw: string): CleanLink | undefined {
+  const whole = (address: string): CleanLink => {
+    const page = pageKey(address);
+    return { url: address, page, uncutPage: page };
+  };
   if (raw.length > MAX_RAW_CHARS) return undefined;
   const text = raw.replace(/[\t\n\r]/g, '').trim();
   // A relative address leads into Moodle itself.
@@ -39,7 +53,7 @@ export function cleanUrl(raw: string): string | undefined {
   const id = youtubeId(url);
   if (id !== undefined && /^\/(?:embed|v)\//.test(url.pathname)) {
     // The address of a player is not a page to open.
-    return `https://www.youtube.com/watch?v=${id}`;
+    return whole(`https://www.youtube.com/watch?v=${id}`);
   }
   const list = url.searchParams.get('list');
   if (
@@ -47,10 +61,10 @@ export function cleanUrl(raw: string): string | undefined {
     isYoutube(url) &&
     /^[\w-]+$/.test(list ?? '')
   ) {
-    return `https://www.youtube.com/playlist?list=${list!}`;
+    return whole(`https://www.youtube.com/playlist?list=${list!}`);
   }
   const checked = SourceLinkUrl.safeParse(withoutSecrets(url));
-  return checked.success ? checked.data : undefined;
+  return checked.success ? { ...whole(checked.data), uncutPage: pageKey(url.href) } : undefined;
 }
 
 /** Equal for two addresses of the same page. Takes a result of `cleanUrl`. */

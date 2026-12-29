@@ -10,8 +10,13 @@ import {
   DEFAULT_VERDICT_LABELS,
   MIN_VERDICT_REGION_PX,
   VERDICT_BADGE_PX,
+  VERDICT_PANEL_CLEARANCE_PX,
   VERDICT_PANEL_GAP_PX,
   VERDICT_PANEL_MAX_BOARD_SHARE,
+  VERDICT_PANEL_MIN_HEIGHT_PX,
+  verdictFoldLabels,
+  verdictPanelMaxHeight,
+  verdictSpaceBelow,
   VERDICT_PANEL_MAX_HEIGHT_PX,
   VERDICT_PANEL_MAX_WIDTH_PX,
   VERDICT_PANEL_MIN_WIDTH_PX,
@@ -278,6 +283,41 @@ describe('resolveVerdictLabels', () => {
   });
 });
 
+describe('room for the verdict panel (BOARD-29)', () => {
+  const frame = { x: 600, y: 0, w: 480, h: 300 };
+  const nextAt = (y: number, x = 600) => ({ a: frame, next: { x, y, w: 480, h: 300 } });
+
+  it('has its full height while nothing is below', () => {
+    expect(verdictPanelMaxHeight({ a: frame }, 'a', 1)).toBe(VERDICT_PANEL_MAX_HEIGHT_PX);
+    // Above, or below but beside the panel: not in the way.
+    const beside = { ...nextAt(310, 40), next: { x: 40, y: 310, w: 560, h: 300 } };
+    expect(verdictPanelMaxHeight(beside, 'a', 1)).toBe(VERDICT_PANEL_MAX_HEIGHT_PX);
+    expect(verdictPanelMaxHeight(nextAt(-400), 'a', 1)).toBe(VERDICT_PANEL_MAX_HEIGHT_PX);
+  });
+
+  it.each([0.5, 0.75, 1, 1.5, 3])('never reaches the next frame at zoom %s', (zoom) => {
+    for (const gap of [72, 164, 200, 254]) {
+      const height = verdictPanelMaxHeight(nextAt(300 + gap), 'a', zoom);
+      if (height === VERDICT_PANEL_MIN_HEIGHT_PX) continue;
+      expect(VERDICT_PANEL_GAP_PX + height + VERDICT_PANEL_CLEARANCE_PX).toBeLessThanOrEqual(
+        gap * zoom,
+      );
+    }
+  });
+
+  it.each([0.5, 0.8, 1, 2])('the space asked for a panel is enough for it at zoom %s', (zoom) => {
+    for (const height of [31, 80, 130, 220]) {
+      const space = verdictSpaceBelow(height, zoom);
+      expect(verdictPanelMaxHeight(nextAt(300 + space), 'a', zoom)).toBeGreaterThanOrEqual(height);
+    }
+  });
+
+  it('fold button texts follow the language of the board', () => {
+    expect(verdictFoldLabels('uk-UA').expand).toBe(DEFAULT_VERDICT_LABELS.expand);
+    expect(Object.values(verdictFoldLabels('en')).join()).not.toMatch(/[а-яіїє]/i);
+  });
+});
+
 describe('VerdictFrameView SSR rendering', () => {
   it('renders hostile text safely as plain text with role="status", non-color symbol, and ordered comments', () => {
     const hostileSummary = '<script>alert("xss")</script> & <b>bold</b>';
@@ -420,7 +460,9 @@ describe('VerdictFrameView SSR rendering', () => {
     for (const block of verdictBlocks) {
       const matches = [...block.body.matchAll(/pointer-events\s*:\s*([^;]+)/gi)];
       for (const match of matches) {
-        expect(match[1]!.trim().toLowerCase(), block.selector).toBe('none');
+        // Only the button of a folded verdict takes the pointer (BOARD-29).
+        const expected = block.selector === '.tutor-verdict-fold' ? 'auto' : 'none';
+        expect(match[1]!.trim().toLowerCase(), block.selector).toBe(expected);
       }
     }
 

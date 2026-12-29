@@ -107,6 +107,22 @@ const visible = (el: Element) => {
 // load left behind and restores it straight from `onReady`, while Excalidraw is still starting.
 const SAVE_KEY = 'board-selftest-save';
 const restoreMode = new URLSearchParams(location.search).has('restore');
+/** `?lang=en`: pictures for the review in English. */
+const english = new URLSearchParams(location.search).get('lang') === 'en';
+const ENGLISH = {
+  langCode: 'en',
+  labels: {
+    answerFrameAria: 'Your answer',
+    confidenceGroupLabel: 'Confidence',
+    confidence: { confident: 'Sure', unsure: 'Not quite', guessing: 'Guessing' },
+    checkButton: 'Check',
+  },
+  verdictLabels: {
+    status: { correct: 'Correct', partial: 'Partly', wrong: 'Not yet' },
+    wholeFrameLabel: 'Whole answer',
+    moreComments: (n: number) => `More comments: ${n}`,
+  },
+} as const;
 const restoreInfo = { startedWhileLoading: false, done: false, error: '' };
 
 async function setup(h: BoardHandle) {
@@ -1666,6 +1682,26 @@ const rt = {
       comments,
     };
   },
+  /** The verdict card against every other frame, plus its button (BOARD-29). */
+  verdictFold: (frameId: string) => {
+    const panel = document.querySelector<HTMLElement>(`[data-verdict-panel-for="${frameId}"]`);
+    if (!panel) return null;
+    const p = panel.getBoundingClientRect();
+    const button = panel.querySelector<HTMLElement>('.tutor-verdict-fold');
+    const over = Object.keys(H().controller.scene().frames).filter((id) => {
+      const r = rt.rect(id);
+      return r && r.x < p.right && r.x + r.w > p.left && r.y < p.bottom && r.y + r.h > p.top;
+    });
+    return {
+      height: p.height,
+      top: p.top,
+      bottom: p.bottom,
+      over,
+      open: panel.dataset.verdictOpen === 'true',
+      cut: panel.dataset.verdictCut === 'true',
+      button: button?.textContent ?? null,
+    };
+  },
   verdictPanelInBoard: (frameId: string) => {
     const board = document.querySelector<HTMLElement>('.tutor-board');
     const panel = [...document.querySelectorAll<HTMLElement>('[data-verdict-panel-for]')].find(
@@ -1744,9 +1780,9 @@ function SelfTestApp() {
   return (
     <Board
       onReady={(h) => void setup(h)}
+      {...(english ? ENGLISH : {})}
       pending={pending}
       checkControls={hostMode ? 'host' : 'frame'}
-      showMenu={!hostMode}
       renderTopLeft={
         hostMode
           ? () => (

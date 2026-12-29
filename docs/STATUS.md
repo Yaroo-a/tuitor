@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **85 / 191**
+Готово: **85 / 192**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -85,12 +85,12 @@
 | BOARD-08 | Real data series primitive | board-engine | M2 | M | BOARD-03, DATA-03, CONTRACT-14 | todo |  |
 | BOARD-09 | Slide with annotations | board-engine | M2 | M | BOARD-03, INGEST-01 | todo |  |
 | BOARD-10 | Image + Annotation primitives | board-engine | M2 | M | BOARD-03, DATA-01 | todo |  |
-| BOARD-11 | Diagram (blocks/arrows + Mermaid) | board-engine | M2 | M | BOARD-03 | review | tuitor#70 (Mermaid); блоки вже в main |
+| BOARD-11 | Diagram (blocks/arrows + Mermaid) | board-engine | M2 | M | BOARD-03 | in-progress | tuitor#70: правки після ревʼю |
 | BOARD-12 | Board persistence | board-engine | M2 | S | BOARD-01 | done | tuitor#55 |
 | BOARD-19 | Answer frame title in both languages | board-engine | M2 | S | UI-21 | in-progress |  |
 | BOARD-18 | Student pen colour | board-engine | M2 | S | CONTRACT-17 | in-progress |  |
 | BOARD-20 | Tools stay selected, thinner strokes | board-engine | M1 | M | BOARD-15 | done | tuitor#61 |
-| AGENT-06 | MCP tools (M2): board rest + materials | agent-bridge | M2 | M | AGENT-03, BOARD-08, BOARD-09, BOARD-10, BOARD-11, STORE-02 | todo |  |
+| AGENT-06 | MCP tools (M2): board rest + materials | agent-bridge | M2 | M | AGENT-03, BOARD-08, BOARD-09, BOARD-10, BOARD-11, STORE-02, UI-41 | todo |  |
 | AGENT-07 | Context economy | agent-bridge | M2 | M | AGENT-01, LESSON-02 | todo |  |
 | AGENT-08 | Usage, limits, resume, Codex | agent-bridge | M2 | M | AGENT-02, BOARD-12, LESSON-04 | todo |  |
 | STORE-02 | FTS index + search API | data-ingest | M2 | M | STORE-01, INGEST-01 | done | tuitor#43 |
@@ -128,6 +128,7 @@
 | UI-34 | Hotkeys from the config | ui-pet | M2 | S | SHELL-04, UI-22 | todo |  |
 | UI-39 | Quiet tool activity in chat | ui-pet | M2 | S | UI-22 | in-progress |  |
 | UI-40 | Past boards look | ui-pet | M2 | S | UI-22, CONTRACT-21 | todo |  |
+| UI-41 | Board errors reach the tutor | ui-pet | M2 | S | BOARD-11 | todo |  |
 | BOARD-26 | Undo from outside | board-engine | M2 | S | SHELL-04, BOARD-20 | todo |  |
 | SHELL-22 | Board diagnostics and text scale | architect | M1 | S | BOARD-20, SHELL-14 | done | tuitor#63, tuitor#66 |
 | BOARD-27 | Remaining tool resets | board-engine | M2 | S | BOARD-20 | todo |  |

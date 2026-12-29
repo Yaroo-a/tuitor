@@ -116,6 +116,7 @@ describe('reading', () => {
     const [folder, link, forum] = section!.modules;
     expect(folder!.files).toEqual([
       {
+        key: '/unit/../part: a/Лекція 1.pdf',
         url: `${BASE}/webservice/pluginfile.php/5/mod_folder/content/1/a.pdf?forcedownload=1`,
         name: 'Лекція 1.pdf',
         folders: ['unit', '_', 'part_ a'],
@@ -299,6 +300,10 @@ describe('failures', () => {
     );
     expect((await failureOf(denied.client().getCourseContents('7'))).code).toBe('access_denied');
     expect(denied.seen).toHaveLength(2);
+    await denied.close();
+
+    const off = await start((_, response) => json(response, failure('accessexception')));
+    expect((await failureOf(off.client().getCourseContents('7'))).code).toBe('services_disabled');
   });
 
   it.each([
@@ -354,8 +359,12 @@ describe('failures', () => {
     const busy = await start((_, response) =>
       response.writeHead(429, { 'retry-after': '3600' }).end(),
     );
-    const error = await failureOf(busy.client().getSite());
+    const c = busy.client();
+    const error = await failureOf(c.getSite());
     expect(error).toMatchObject({ code: 'rate_limited', retryAfterMs: 3_600_000 });
+    expect(busy.seen).toHaveLength(1);
+    // The next call does not knock on the closed door either.
+    expect((await failureOf(c.getCourseContents('7'))).code).toBe('rate_limited');
     expect(busy.seen).toHaveLength(1);
   });
 

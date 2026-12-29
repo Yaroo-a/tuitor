@@ -12,6 +12,8 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@tutor/contracts": "workspace:*",
+    "@tutor/storage": "workspace:*",
     "pdfjs-dist": "6.5.438",
     "zod": "4.6.7"
   }

@@ -35,6 +35,7 @@ import { TEXT_FONT_SIZE, wrapText } from './text';
 export const INK = '#1e1e1e';
 /** Not 0: `convertToExcalidrawElements` treats a frame at x=0/y=0 as "position unset" (ADR 0005). */
 export const ORIGIN = { x: 40, y: 40 } as const;
+/** Name of the answer frames unless the host gives its own (BOARD-19). */
 export const ANSWER_TITLE = 'Твоя відповідь';
 /** Prefix shown on plain text fallbacks when a `latex: true` formula fails to render. */
 export const LATEX_ERROR_PREFIX = '⚠ ';
@@ -62,6 +63,10 @@ export interface BuildTutorSceneOptions {
   readonly catalog?: CurveCatalog | undefined;
   /** Current animated shift parameter per curve element id. */
   readonly shifts?: ReadonlyMap<string, number> | undefined;
+  /** Name of the answer frames (default `ANSWER_TITLE`). */
+  readonly answerTitle?: string | undefined;
+  /** Answer frame id → least distance to the next thing below it, scene px (verdict card). */
+  readonly spaceBelow?: ReadonlyMap<string, number> | undefined;
 }
 
 export interface TutorSceneSpec {
@@ -198,11 +203,15 @@ export function buildTutorScene(
     return { w: t.w, h: t.h };
   };
 
-  const lay = layoutFromBoardElements(elements, {
-    origin: ORIGIN,
-    viewportWidth: options?.viewportWidth ?? DEFAULT_LAYOUT_OPTIONS.viewportWidth,
-    measure,
-  });
+  const lay = layoutFromBoardElements(
+    elements,
+    {
+      origin: ORIGIN,
+      viewportWidth: options?.viewportWidth ?? DEFAULT_LAYOUT_OPTIONS.viewportWidth,
+      measure,
+    },
+    options?.spaceBelow,
+  );
 
   const skeletons: ExcalidrawElementSkeleton[] = [];
   const files = new Map<FileId, BinaryFileData>();
@@ -290,7 +299,7 @@ export function buildTutorScene(
         ...common,
         type: 'frame',
         id: ans.id,
-        name: ANSWER_TITLE,
+        name: options?.answerTitle ?? ANSWER_TITLE,
         children: ansChildren,
         x: ar.x,
         y: ar.y,

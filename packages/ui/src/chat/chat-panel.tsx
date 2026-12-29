@@ -14,6 +14,8 @@ import { Markdown } from './markdown';
 
 /** Where the chat stands. */
 export interface ChatSlot {
+  /** Another board is on the screen: the conversation is not about it and is not shown. */
+  away?: boolean;
   /** Why nothing can be written now; the draft is kept. */
   inactiveReason?: string | undefined;
   /** Stands beside the composer: the pet, when it has no scene. */
@@ -89,6 +91,7 @@ export function ChatPanel({
   inactiveReason,
   beside,
   over,
+  away = false,
 }: ChatPanelProps) {
   const { t } = useLanguage();
   const inactive = inactiveReason !== undefined;
@@ -196,9 +199,7 @@ export function ChatPanel({
             following.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_THRESHOLD;
           }}
         >
-          {state.items.map((item) => (
-            <Item key={item.id} item={item} />
-          ))}
+          {!away && state.items.map((item) => <Item key={item.id} item={item} />)}
         </div>
       </div>
 
@@ -261,7 +262,7 @@ export function ChatPanel({
           )}
           <div className="flex items-end gap-gap">
             {beside}
-            {over && (
+            {!away && over && (
               <Button
                 ref={over.toggleRef}
                 variant="glass"

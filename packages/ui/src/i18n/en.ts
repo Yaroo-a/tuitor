@@ -80,6 +80,57 @@ export const en: Messages = {
     configFailed: 'Couldn’t load the config file.',
     verdictNotShown: 'Couldn’t show the result on the board.',
   },
+  past: {
+    title: 'Past boards',
+    untitled: (day: string) => `Lesson, ${day}`,
+    empty: 'Boards of your lessons will appear here.',
+    listFailed: 'Could not show the past boards.',
+    more: 'Show older ones',
+    locked: 'You can open a past board once you finish the lesson.',
+    mark: 'Past board',
+    chat: 'This is a past board, the tutor is not here. You can still write on it.',
+    problem: {
+      opening: 'Opening the board…',
+      back: 'Back to the course',
+      openPrevious: 'Open the previous copy',
+      again: 'Try again',
+      damagedPrevious: {
+        title: 'The latest copy of the board is damaged',
+        body: 'There is a previous one. It may lack the last changes.',
+      },
+      damaged: {
+        title: 'Could not open the board',
+        body: 'Its file is damaged and there is no previous copy. The file stays where it is, unchanged.',
+      },
+      tooLargePrevious: {
+        title: 'The board is too large to open',
+        body: 'There is a previous copy. It may lack the last changes.',
+      },
+      tooLarge: {
+        title: 'The board is too large to open',
+        body: 'The file stays where it is, unchanged.',
+      },
+      readFailed: {
+        title: 'Could not read the board',
+        body: 'The file may be fine: try again.',
+      },
+      unknown: {
+        title: 'This lesson is gone',
+        body: 'It may have been deleted.',
+      },
+    },
+    save: {
+      write_failed: 'The last changes on the board are not saved. The disk may be full.',
+      too_large: 'The board is too large, new changes are not saved. Remove a few images from it.',
+      refused: 'Changes on this board are not saved.',
+    },
+    unsaved: {
+      title: 'Changes are not saved',
+      body: 'If you close the board now, the last changes will be lost.',
+      leave: 'Close without saving',
+      stay: 'Stay',
+    },
+  },
   chat: {
     unread: 'New messages',
     log: 'Chat messages',

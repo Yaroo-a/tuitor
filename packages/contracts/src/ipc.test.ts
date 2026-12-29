@@ -38,6 +38,7 @@ describe('ipcChannels registry', () => {
       'lesson:check',
       'lesson:hint',
       'lesson:leave-task',
+      'lesson:next',
       'lesson:skip-known',
       'lesson:finish',
       'lesson:resume',

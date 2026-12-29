@@ -2,7 +2,7 @@
 
 - Статус: запропоновано
 - Задача: CONTRACT-25
-- Дата: 2026-12-28
+- Дата: 2026-12-29
 
 ## Контекст
 
@@ -23,6 +23,7 @@
 | Канал               | Запит                           | Успіх                        | Відмови                                                                                                                  |
 | ------------------- | ------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `lesson:leave-task` | `lessonId`, `taskId`, `frameId` | `left`, `taskId`, `solution` | `no_lesson`, `no_task`, `task_mismatch`, `frame_mismatch`, `no_attempt_yet`, `check_in_progress`, `task_already_correct` |
+| `lesson:next`       | `lessonId`, `stageId`, `step`   | `moved`                      | `no_lesson`, `step_mismatch`, `task_open`, `tutor_busy`                                                                  |
 | `lesson:skip-known` | `lessonId`, `stageId`, `step`   | `skipped`                    | `no_lesson`, `step_mismatch`, `task_open`, `no_task_ahead`                                                               |
 | `lesson:finish`     | `lessonId`                      | `finishing`                  | `no_lesson`, `already_finishing`                                                                                         |
 | `lesson:resume`     | `lessonId`                      | `resumed`, `lesson`          | `unknown_lesson`, `lesson_active`, `already_finished`, `not_resumable`, `session_failed`                                 |
@@ -31,10 +32,13 @@
 **`lesson:state`.** Нові поля необовʼязкові:
 
 - стан етапу `skipped` разом зі `skipReason`;
-- `now` — рядок «Зараз»; його складає код лише з того, що студент уже бачить, не з приватної задачі;
-- `controls` — доступні дії: `leave_task`, `skip_known`, `finish`;
+- `now` — код рядка «Зараз» (`tutor_works`, `checking`, `read_step`, `solve_task`, `fix_answer`, `read_solution`, `lesson_ending`). Слова бере інтерфейс своєю мовою, тож текст задачі сюди не потрапить;
+- `minutesLeft` у стані й в етапі — оцінка коду; без підстав для оцінки поля немає;
+- `controls` — доступні дії: `next`, `leave_task`, `skip_known`, `finish`;
 - `pause` — тютор чекає на `lesson:continue`: `reopened` або `connection_lost`;
 - `task.hints.waitsForAttempt` — наступна підказка відкриється після нової спроби. Запит раніше дістає наявну відмову `hint_out_of_order`.
+
+**Історія.** `LessonSummary` каже, де урок перервано (`currentStage.title`, `step`) і чи можна його продовжити (`canResume`).
 
 **Задача.** `wrongAnswers` — приватні тексти «чому ще ні». Якщо поле є, воно охоплює кожен хибний варіант чи напрямок; для числа це типові помилки й один текст для решти. Чи не підказує сам текст, схема не знає: це перевіряє LESSON-03.
 
@@ -48,7 +52,7 @@
 
 Обовʼязки споживачів:
 
-- **LESSON-15, SHELL-23:** вийти можна лише після спроби; задача лишається нездана. `lesson:finish` завершує урок (`completed`), `lesson:stop` лише перериває. Без звʼязку `lesson:finish` усе одно зараховує зроблене.
+- **LESSON-15, SHELL-23:** вийти можна лише після спроби; задача лишається нездана. «Досить на сьогодні» має два канали: `lesson:finish` веде до підсумку й завершує урок (`completed`), наявний `lesson:stop` не викликає моделі й лишає урок перерваним. Без звʼязку `lesson:finish` усе одно зараховує зроблене.
 - **SHELL-24:** `lesson:resume` не надсилає моделі нічого. Автоматичних повторів немає. Після `lesson:continue` id сесії може бути новим. Команди дошці йдуть лише після `lesson:board-load`.
 - **LESSON-03:** умови в промпті просять `wrongAnswers`; `toPublicVerdict` пропускає `whyNot`, інакше текст не дійде.
 - **BOARD-28:** до неї дошка приймає `corrected`, але позначки не ставить.

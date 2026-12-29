@@ -152,6 +152,7 @@ describe('control of the lesson (CONTRACT-25)', () => {
     const lessonId = 'lesson-1';
     const calls = [
       () => control['lesson:leave-task']({ lessonId, taskId: 'task-1', frameId: 't3' }),
+      () => control['lesson:next']({ lessonId, stageId: 'case', step: 2 }),
       () => control['lesson:skip-known']({ lessonId, stageId: 'case', step: null }),
       () => control['lesson:finish']({ lessonId }),
       () => control['lesson:resume']({ lessonId }),

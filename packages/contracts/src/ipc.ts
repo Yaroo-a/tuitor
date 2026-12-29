@@ -84,6 +84,8 @@ import {
   LessonFinishResponse,
   LessonLeaveTaskRequest,
   LessonLeaveTaskResponse,
+  LessonNextRequest,
+  LessonNextResponse,
   LessonResumeRequest,
   LessonResumeResponse,
   LessonSkipKnownRequest,
@@ -467,6 +469,12 @@ export const ipcChannels = {
     request: LessonLeaveTaskRequest,
     response: LessonLeaveTaskResponse,
   },
+  'lesson:next': {
+    kind: 'invoke',
+    description: 'The student has read the step or the solution: the tutor goes on.',
+    request: LessonNextRequest,
+    response: LessonNextResponse,
+  },
   'lesson:skip-known': {
     kind: 'invoke',
     description: 'Skip the explanation of the current step and go straight to its task.',
@@ -476,7 +484,7 @@ export const ipcChannels = {
   'lesson:finish': {
     kind: 'invoke',
     description:
-      'Finish the lesson early with a short summary; what was done is counted. lesson:stop only interrupts it.',
+      'Finish the lesson early with a short summary; what was done is counted. lesson:stop ends it without a summary or a model turn, and it can be resumed.',
     request: LessonFinishRequest,
     response: LessonFinishResponse,
   },

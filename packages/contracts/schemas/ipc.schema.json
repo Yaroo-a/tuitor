@@ -5308,6 +5308,86 @@
       ]
     }
   },
+  "lesson:next": {
+    "kind": "invoke",
+    "description": "The student has read the step or the solution: the tutor goes on.",
+    "request": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "lessonId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Id of a lesson instance."
+        },
+        "stageId": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "description": "The current stage of `lesson:state`."
+        },
+        "step": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`step.current` of `lesson:state`; null when the stage has no steps."
+        }
+      },
+      "required": [
+        "lessonId",
+        "stageId",
+        "step"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "moved": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": [
+            "moved"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "moved": {
+              "type": "boolean",
+              "const": false
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "no_lesson",
+                "step_mismatch",
+                "task_open",
+                "tutor_busy"
+              ]
+            }
+          },
+          "required": [
+            "moved",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
   "lesson:skip-known": {
     "kind": "invoke",
     "description": "Skip the explanation of the current step and go straight to its task.",
@@ -5390,7 +5470,7 @@
   },
   "lesson:finish": {
     "kind": "invoke",
-    "description": "Finish the lesson early with a short summary; what was done is counted. lesson:stop only interrupts it.",
+    "description": "Finish the lesson early with a short summary; what was done is counted. lesson:stop ends it without a summary or a model turn, and it can be resumed.",
     "request": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -5725,6 +5805,32 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 9007199254740991
+                  },
+                  "title": {
+                    "description": "Name for \"Case, step 3 of 6\".",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 24
+                  },
+                  "step": {
+                    "type": "object",
+                    "properties": {
+                      "current": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 50
+                      },
+                      "total": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 50
+                      }
+                    },
+                    "required": [
+                      "current",
+                      "total"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -5846,6 +5952,32 @@
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 9007199254740991
+                },
+                "title": {
+                  "description": "Name for \"Case, step 3 of 6\".",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 24
+                },
+                "step": {
+                  "type": "object",
+                  "properties": {
+                    "current": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 50
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 50
+                    }
+                  },
+                  "required": [
+                    "current",
+                    "total"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -6233,6 +6365,12 @@
                 "minLength": 1,
                 "maxLength": 200,
                 "description": "Shown to the student in the lesson plan."
+              },
+              "minutesLeft": {
+                "description": "Of a stage that is not over yet.",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 600
               }
             },
             "required": [
@@ -6344,17 +6482,30 @@
           ]
         },
         "now": {
-          "description": "The \"Now\" line: what happens at this moment. Built by code from what the student already sees (stage title, title of the current board step), never from the private task.",
           "type": "string",
-          "minLength": 1,
-          "maxLength": 120
+          "enum": [
+            "tutor_works",
+            "checking",
+            "read_step",
+            "solve_task",
+            "fix_answer",
+            "read_solution",
+            "lesson_ending"
+          ]
+        },
+        "minutesLeft": {
+          "description": "To the end of the lesson.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600
         },
         "controls": {
-          "maxItems": 3,
+          "maxItems": 4,
           "type": "array",
           "items": {
             "type": "string",
             "enum": [
+              "next",
               "leave_task",
               "skip_known",
               "finish"

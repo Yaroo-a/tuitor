@@ -82,10 +82,11 @@ export const LessonLeaveTaskResponse = z.discriminatedUnion('left', [
 export type LessonLeaveTaskResponse = z.infer<typeof LessonLeaveTaskResponse>;
 
 // ---------------------------------------------------------------------------
-// «Це знаю, одразу задачу»
+// «Далі» and «Це знаю, одразу задачу»
 // ---------------------------------------------------------------------------
 
-export const LessonSkipKnownRequest = z.strictObject({
+/** The step on the screen; `lesson:next` and `lesson:skip-known` act on it only. */
+const CurrentStep = z.strictObject({
   lessonId: LessonId,
   stageId: StageId.describe('The current stage of `lesson:state`.'),
   step: z
@@ -95,6 +96,30 @@ export const LessonSkipKnownRequest = z.strictObject({
     .nullable()
     .describe('`step.current` of `lesson:state`; null when the stage has no steps.'),
 });
+
+export const LessonNextRequest = CurrentStep;
+export type LessonNextRequest = z.infer<typeof LessonNextRequest>;
+
+export const NEXT_REFUSALS = [
+  'no_lesson',
+  /** The lesson has moved to another stage or step since the click. */
+  'step_mismatch',
+  /** A task is open: it is solved or left first. */
+  'task_open',
+  /** The tutor is still writing this step. */
+  'tutor_busy',
+] as const;
+export const NextRefusal = z.enum(NEXT_REFUSALS);
+export type NextRefusal = z.infer<typeof NextRefusal>;
+
+/** `moved: true`: the tutor goes on after a step the student has read, or after a solution. */
+export const LessonNextResponse = z.discriminatedUnion('moved', [
+  z.strictObject({ moved: z.literal(true) }),
+  z.strictObject({ moved: z.literal(false), reason: NextRefusal }),
+]);
+export type LessonNextResponse = z.infer<typeof LessonNextResponse>;
+
+export const LessonSkipKnownRequest = CurrentStep;
 export type LessonSkipKnownRequest = z.infer<typeof LessonSkipKnownRequest>;
 
 export const SKIP_KNOWN_REFUSALS = [
@@ -116,7 +141,8 @@ export const LessonSkipKnownResponse = z.discriminatedUnion('skipped', [
 export type LessonSkipKnownResponse = z.infer<typeof LessonSkipKnownResponse>;
 
 // ---------------------------------------------------------------------------
-// «Досить на сьогодні»
+// «Досить на сьогодні» with a summary. Without one the app calls `lesson:stop`: no model turn, and
+// the lesson stays interrupted, so it can be resumed.
 // ---------------------------------------------------------------------------
 
 export const LessonFinishRequest = z.strictObject({ lessonId: LessonId });

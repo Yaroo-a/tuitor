@@ -152,6 +152,12 @@ describe('control channels', () => {
       { left: false, reason: 'task_mismatch' },
     ],
     [
+      'lesson:next',
+      { lessonId: 'lesson-1', stageId: 'case', step: null },
+      { moved: true },
+      { moved: false, reason: 'task_open' },
+    ],
+    [
       'lesson:skip-known',
       { lessonId: 'lesson-1', stageId: 'case', step: 3 },
       { skipped: true },
@@ -204,12 +210,21 @@ describe('lesson:state', () => {
     expect(parses(withStage({ ...recap, skipReason: 'x' }))).toBe(false);
   });
 
-  it('has the "now" line, the available actions and the pause', () => {
-    const extra = { now: 'Кейс: ціна на каву', pause: 'connection_lost' };
+  it('has the "now" code, the minutes, the available actions and the pause', () => {
+    const extra = { now: 'fix_answer', minutesLeft: 17, pause: 'connection_lost' };
+    // A code, so that no text of the task can end up in this line.
+    expect(parses({ ...sampleLessonViewState, now: 'Кейс: ціна на каву' })).toBe(false);
+    const stages = (stage: object) => ({ stages: [{ ...recap!, ...stage }, ...rest] });
+    const over = stages({ minutesLeft: 3 });
+    expect(parses({ ...sampleLessonViewState, ...over })).toBe(false);
+    const ahead = stages({ status: 'upcoming', minutesLeft: 3 });
+    expect(parses({ ...sampleLessonViewState, ...ahead })).toBe(true);
     expect(parses({ ...sampleLessonViewState, ...extra, controls: ['leave_task', 'finish'] })).toBe(
       true,
     );
-    expect(parses({ ...sampleLessonViewStateIdle, controls: ['skip_known', 'finish'] })).toBe(true);
+    expect(
+      parses({ ...sampleLessonViewStateIdle, controls: ['next', 'skip_known', 'finish'] }),
+    ).toBe(true);
     expect(parses({ ...sampleLessonViewStateIdle, controls: ['leave_task'] })).toBe(false);
     expect(parses({ ...sampleLessonViewState, controls: ['skip_known'] })).toBe(false);
     expect(parses({ ...sampleLessonViewState, controls: ['finish', 'finish'] })).toBe(false);
@@ -278,6 +293,23 @@ describe('LessonResumeRecord', () => {
       lastVerdict: null,
     },
   };
+
+  it('the history can say where an interrupted lesson stopped', () => {
+    const summary = {
+      lessonId: 'lesson-1',
+      courseId: 'course-1',
+      title: 'Tax',
+      startedAt: '2026-12-29T10:00:00.000Z',
+      endedAt: null,
+      state: 'unfinished',
+      currentStage: { id: 'case', title: 'Кейс', step: { current: 3, total: 6 } },
+      canResume: true,
+    };
+    expect(LessonSummary.parse(summary)).toEqual(summary);
+    expect(
+      LessonSummary.safeParse({ ...summary, state: 'finished', currentStage: undefined }).success,
+    ).toBe(false);
+  });
 
   it('keeps the task, its hints and attempts', () => {
     expect(LessonResumeRecord.parse(record)).toEqual(record);

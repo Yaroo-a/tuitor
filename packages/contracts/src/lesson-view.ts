@@ -16,6 +16,10 @@ export const LESSON_STAGE_STATUSES = ['done', 'current', 'upcoming', 'skipped'] 
 export const LessonStageStatus = z.enum(LESSON_STAGE_STATUSES);
 export type LessonStageStatus = z.infer<typeof LessonStageStatus>;
 
+/** A rough estimate made by code; absent when there is nothing to base it on. */
+export const MinutesLeft = z.int().min(1).max(600);
+export type MinutesLeft = z.infer<typeof MinutesLeft>;
+
 /** One row of the expanded lesson plan. */
 export const LessonPlanStage = z
   .strictObject({
@@ -24,11 +28,17 @@ export const LessonPlanStage = z
     shortTitle: StageShortTitle.optional(),
     status: LessonStageStatus,
     skipReason: SkippedStage.shape.reason.optional(),
+    minutesLeft: MinutesLeft.optional().describe('Of a stage that is not over yet.'),
   })
   .refine((stage) => (stage.status === 'skipped') === (stage.skipReason !== undefined), {
     message: 'skipReason belongs to a skipped stage, and only to it',
     path: ['skipReason'],
-  });
+  })
+  .refine(
+    ({ status, minutesLeft }) =>
+      minutesLeft === undefined || status === 'current' || status === 'upcoming',
+    { message: 'a stage that is over has no minutes left', path: ['minutesLeft'] },
+  );
 export type LessonPlanStage = z.infer<typeof LessonPlanStage>;
 
 /** "Step N of M" inside the current stage (`current` is 1-based). */
@@ -86,11 +96,31 @@ export const LessonCurrentTask = z.strictObject({
 export type LessonCurrentTask = z.infer<typeof LessonCurrentTask>;
 
 /**
+ * The "Now" line. A code, not a text: the renderer has the words in the language of the app. While
+ * `pause` is set the renderer says that instead.
+ */
+export const LESSON_NOW = [
+  /** The tutor explains or draws: nothing to do yet. */
+  'tutor_works',
+  /** The answer is being checked. */
+  'checking',
+  'read_step',
+  'solve_task',
+  /** After a wrong answer. */
+  'fix_answer',
+  /** After `lesson:leave-task`. */
+  'read_solution',
+  'lesson_ending',
+] as const;
+export const LessonNow = z.enum(LESSON_NOW);
+export type LessonNow = z.infer<typeof LessonNow>;
+
+/**
  * Actions the student can take right now; main decides, the renderer only shows them.
- * `leave_task` -> `lesson:leave-task`, `skip_known` -> `lesson:skip-known`, `finish` ->
+ * `next` -> `lesson:next`, `leave_task` -> `lesson:leave-task`, `skip_known` -> `lesson:skip-known`, `finish` ->
  * `lesson:finish`.
  */
-export const LESSON_CONTROLS = ['leave_task', 'skip_known', 'finish'] as const;
+export const LESSON_CONTROLS = ['next', 'leave_task', 'skip_known', 'finish'] as const;
 export const LessonControl = z.enum(LESSON_CONTROLS);
 export type LessonControl = z.infer<typeof LessonControl>;
 
@@ -112,15 +142,8 @@ export const LessonViewState = z
       'Step of the current stage; null when the stage has no steps.',
     ),
     task: LessonCurrentTask.nullable(),
-    now: z
-      .string()
-      .trim()
-      .min(1)
-      .max(120)
-      .optional()
-      .describe(
-        'The "Now" line: what happens at this moment. Built by code from what the student already sees (stage title, title of the current board step), never from the private task.',
-      ),
+    now: LessonNow.optional(),
+    minutesLeft: MinutesLeft.optional().describe('To the end of the lesson.'),
     controls: z.array(LessonControl).max(LESSON_CONTROLS.length).optional(),
     pause: LessonPause.optional(),
   })

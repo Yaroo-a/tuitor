@@ -296,6 +296,25 @@ describe('valid and invalid config fields', () => {
     expect(MoodleUrl.safeParse('not-a-url').success).toBe(false);
   });
 
+  it.each([
+    'https:///user:pass@lms.example.invalid',
+    'https:////user@lms.example.invalid/moodle',
+    'https:/\\user:pass@lms.example.invalid',
+    'https://\\user:pass@lms.example.invalid',
+    'https://\tuser:pass@lms.example.invalid',
+    'HTTPS:///User:pass@LMS.example.invalid',
+    'https:///:pass@lms.example.invalid',
+  ])('refuses a Moodle address with a login hidden as %j', (url) => {
+    expect(MoodleUrl.safeParse(url).success).toBe(false);
+    expect(AppConfigPatch.safeParse({ moodleUrl: url }).success).toBe(false);
+  });
+
+  it('keeps a Moodle address as it was written', () => {
+    for (const url of ['https://lms.example.invalid', 'https://LMS.example.invalid/moodle']) {
+      expect(MoodleUrl.parse(url)).toBe(url);
+    }
+  });
+
   it('rejects duplicate courses, duplicate manual deadlines, and traversal paths', () => {
     expect(
       AppConfig.safeParse({

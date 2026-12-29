@@ -537,8 +537,11 @@ export type SeriesCacheRow = z.infer<typeof SeriesCacheRow>;
 // Course sources and material files (ADR 0017, migration 0002).
 //
 // Rules for `materials` rows of one file: `rel_path` is the `toMaterialPath` spelling, and a new
-// version of a file replaces ALL rows of (course_id, rel_path) in one transaction, so a shorter
-// version leaves no old pages behind.
+// version of a file replaces ALL rows of (course_id, rel_path), so a shorter version leaves no old
+// pages behind. This is not one transaction (INGEST-07): the first one records the new version,
+// then the old text goes and the new text comes in several short ones. Until the last of them the
+// file is marked as pending and the search leaves it out, so read text through the search of
+// `@tutor/storage`, not from this table.
 //
 // A source file is identified by (course_id, source_id, external_key), not by its library path.
 // `rel_path` comes from `placeMaterial`: the same content from two sources shares one path, and

@@ -67,6 +67,14 @@ import {
   SourceSyncResponse,
   SourceUpdateRequest,
 } from './course.js';
+import {
+  ImageDataRequest,
+  ImageDataResponse,
+  ImageSearchRequest,
+  ImageSearchResponse,
+  SeriesDataRequest,
+  SeriesDataResponse,
+} from './data.js';
 import { AppEvent } from './events.js';
 import { LessonHintRequest, LessonHintResponse } from './hint.js';
 import {
@@ -94,6 +102,16 @@ import {
 import { IpcCorrelationId, LessonStartResponse } from './lesson-session.js';
 import { LessonViewState } from './lesson-view.js';
 import { CourseId } from './mcp.js';
+import {
+  MoodleCancelRequest,
+  MoodleCoursesRequest,
+  MoodleCoursesResponse,
+  MoodlePasteLinkRequest,
+  MoodleSignInRequest,
+  MoodleSignOutRequest,
+  MoodleState,
+  MoodleStatusRequest,
+} from './moodle.js';
 import { AgentSessionEvent, PromptResult, StopReason } from './provider.js';
 import { ToolsStatusRequest, ToolsStatusResponse } from './tools.js';
 import { WindowTextScaleRequest, WindowTextScaleResponse } from './window.js';
@@ -568,7 +586,7 @@ export const ipcChannels = {
   },
   'course:update': {
     kind: 'invoke',
-    description: 'Change title, colour, syllabus or manual deadlines of a course.',
+    description: 'Change title, colour, plant, syllabus or manual deadlines of a course.',
     request: CourseUpdateRequest,
     response: CourseResponse,
   },
@@ -632,6 +650,68 @@ export const ipcChannels = {
     description: 'Change the kind of a material or hide it.',
     request: MaterialUpdateRequest,
     response: MaterialResponse,
+  },
+  'moodle:status': {
+    kind: 'invoke',
+    description: 'Moodle account and sign-in state. Local only: the site is not asked.',
+    request: MoodleStatusRequest,
+    response: MoodleState,
+  },
+  'moodle:sign-in': {
+    kind: 'invoke',
+    description: 'Open the Moodle sign-in page in the ordinary browser and wait for its link.',
+    request: MoodleSignInRequest,
+    response: MoodleState,
+  },
+  'moodle:paste-link': {
+    kind: 'invoke',
+    description:
+      'Main reads the sign-in link from the system clipboard. The link never enters the page.',
+    request: MoodlePasteLinkRequest,
+    response: MoodleState,
+  },
+  'moodle:cancel': {
+    kind: 'invoke',
+    description: 'Stop waiting for the sign-in link.',
+    request: MoodleCancelRequest,
+    response: MoodleState,
+  },
+  'moodle:sign-out': {
+    kind: 'invoke',
+    description: 'Disconnect Moodle: erase the token. Courses and files stay.',
+    request: MoodleSignOutRequest,
+    response: MoodleState,
+  },
+  'moodle:state': {
+    kind: 'push',
+    description: 'Moodle account and sign-in state after a change; never a token or a link.',
+    request: MoodleState,
+    response: null,
+  },
+  'moodle:courses': {
+    kind: 'invoke',
+    description: 'Ask Moodle for the courses of the student, for the course wizard.',
+    request: MoodleCoursesRequest,
+    response: MoodleCoursesResponse,
+  },
+  'data:series': {
+    kind: 'invoke',
+    description:
+      'Real numbers of a series from World Bank, FRED or NBU; main fetches or takes a cached copy.',
+    request: SeriesDataRequest,
+    response: SeriesDataResponse,
+  },
+  'data:image-search': {
+    kind: 'invoke',
+    description: 'Find freely licensed images on Wikimedia Commons.',
+    request: ImageSearchRequest,
+    response: ImageSearchResponse,
+  },
+  'data:image': {
+    kind: 'invoke',
+    description: 'Load one found image by the id main gave it.',
+    request: ImageDataRequest,
+    response: ImageDataResponse,
   },
   'tools:status': {
     kind: 'invoke',

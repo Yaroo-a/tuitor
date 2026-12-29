@@ -192,26 +192,29 @@ export class CourseService {
 
   create(request: CourseCreateRequest): CourseView {
     let id = newId('course');
-    const { title, color } = request;
+    const { title, color, plant } = request;
     this.#deps.config.updateCourses((courses) => {
       if (courses.length >= MAX_COURSES) throw new CourseError('course_limit');
       while (courses.some((course) => course.id === id)) id = newId('course');
-      return [...courses, { id, title, manualDeadlines: [], ...(color ? { color } : {}) }];
+      const look = { ...(color && { color }), ...(plant && { plant }) };
+      return [...courses, { id, title, manualDeadlines: [], ...look }];
     });
     return this.#viewOf(id);
   }
 
   update(request: CourseUpdateRequest): CourseView {
-    const { courseId, title, color, syllabusPath, manualDeadlines } = request;
+    const { courseId, title, color, plant, syllabusPath, manualDeadlines } = request;
     this.#changeCourse(courseId, (course) => {
       const next: CourseConfig = {
         ...course,
         ...(title === undefined ? {} : { title }),
         ...(color === undefined ? {} : { color }),
+        ...(plant ? { plant } : {}),
         ...(manualDeadlines === undefined ? {} : { manualDeadlines }),
         ...(typeof syllabusPath === 'string' ? { syllabusPath } : {}),
       };
       if (syllabusPath === null) delete next.syllabusPath;
+      if (plant === null) delete next.plant;
       return next;
     });
     return this.#viewOf(courseId);
@@ -247,7 +250,10 @@ export class CourseService {
     let used: readonly string[] = [];
     switch (request.kind) {
       case 'moodle':
-        source = { id, autosync: false, kind: 'moodle', moodleCourseId: request.moodleCourseId };
+        source = {
+          ...{ id, autosync: false, kind: 'moodle', moodleCourseId: request.moodleCourseId },
+          ...(request.title === undefined ? {} : { title: request.title }),
+        };
         break;
       case 'link':
         source = { id, autosync: false, kind: 'link', url: request.url };
@@ -266,7 +272,15 @@ export class CourseService {
     }
     this.#changeCourse(courseId, (course) => {
       const sources = courseSources(course);
-      if (sources.some((other) => sameOrigin(other, source))) return course;
+      if (sources.some((other) => sameOrigin(other, source))) {
+        if (source.kind !== 'moodle' || source.title === undefined) return course;
+        // Added again: only its name may be newer, or missing until now.
+        const { title } = source;
+        return {
+          ...course,
+          sources: sources.map((s) => (sameOrigin(s, source) ? { ...s, title } : s)),
+        };
+      }
       if (sources.length >= MAX_SOURCES) throw new CourseError('course_limit');
       return { ...course, sources: [...sources, source] };
     });
@@ -562,6 +576,7 @@ export class CourseService {
         id: source.id,
         kind: source.kind,
         label: sourceLabel(source),
+        ...(source.kind === 'moodle' && source.title !== undefined ? { title: source.title } : {}),
         autosync: source.autosync,
         ...this.#state(job, this.#readRecord(job)),
       };
@@ -571,6 +586,7 @@ export class CourseService {
       id: course.id,
       title: course.title,
       ...(course.color === undefined ? {} : { color: course.color }),
+      ...(course.plant === undefined ? {} : { plant: course.plant }),
       archived: course.archived ?? false,
       ...(course.syllabusPath === undefined ? {} : { syllabusPath: course.syllabusPath }),
       deadlines: [...this.#moodleDeadlines(course.id), ...manual].slice(0, 200),

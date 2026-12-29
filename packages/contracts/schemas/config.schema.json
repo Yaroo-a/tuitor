@@ -94,6 +94,24 @@
               "type": "string",
               "pattern": "^#[0-9a-fA-F]{6}$"
             },
+            "plant": {
+              "type": "string",
+              "enum": [
+                "apple",
+                "pine",
+                "sunflower",
+                "daisy",
+                "tulip",
+                "lavender",
+                "cactus",
+                "fern",
+                "wheat",
+                "berry",
+                "mushroom",
+                "ginkgo"
+              ],
+              "description": "Plant the student chose. Absent: the UI gives one by itself."
+            },
             "archived": {
               "description": "Hidden from the course list; data stays.",
               "type": "boolean"
@@ -124,6 +142,12 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 128
+                      },
+                      "title": {
+                        "description": "Absent in sources added before CONTRACT-14.",
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
                       }
                     },
                     "required": [
@@ -1679,6 +1703,24 @@
               "type": "string",
               "pattern": "^#[0-9a-fA-F]{6}$"
             },
+            "plant": {
+              "type": "string",
+              "enum": [
+                "apple",
+                "pine",
+                "sunflower",
+                "daisy",
+                "tulip",
+                "lavender",
+                "cactus",
+                "fern",
+                "wheat",
+                "berry",
+                "mushroom",
+                "ginkgo"
+              ],
+              "description": "Plant the student chose. Absent: the UI gives one by itself."
+            },
             "archived": {
               "description": "Hidden from the course list; data stays.",
               "type": "boolean"
@@ -2337,6 +2379,24 @@
         "type": "string",
         "pattern": "^#[0-9a-fA-F]{6}$"
       },
+      "plant": {
+        "type": "string",
+        "enum": [
+          "apple",
+          "pine",
+          "sunflower",
+          "daisy",
+          "tulip",
+          "lavender",
+          "cactus",
+          "fern",
+          "wheat",
+          "berry",
+          "mushroom",
+          "ginkgo"
+        ],
+        "description": "Plant the student chose. Absent: the UI gives one by itself."
+      },
       "archived": {
         "description": "Hidden from the course list; data stays.",
         "type": "boolean"
@@ -2367,6 +2427,12 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 128
+                },
+                "title": {
+                  "description": "Absent in sources added before CONTRACT-14.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
                 }
               },
               "required": [
@@ -2507,6 +2573,12 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
+          },
+          "title": {
+            "description": "Absent in sources added before CONTRACT-14.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
           }
         },
         "required": [

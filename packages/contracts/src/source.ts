@@ -71,10 +71,11 @@ export type SourceFileName = z.infer<typeof SourceFileName>;
 export function toSourceFileName(raw: string): string {
   const name = raw
     .replaceAll('\0', '')
-    .replace(/^([A-Za-z]):(?=[/\\])/, '$1_')
     .split(/[/\\]/)
     .filter((segment) => segment !== '' && segment !== '..')
     .join('/')
+    // After the join: `/C:/x` starts with a drive only now.
+    .replace(/^([A-Za-z]):(?=\/)/, '$1_')
     .slice(0, MAX_NAME_CHARS);
   return name === '' ? '_' : name;
 }
@@ -159,10 +160,17 @@ const sourceBase = {
 };
 
 export const MoodleCourseId = z.string().trim().min(1).max(128);
+/** Name of a course in Moodle: text of the site, so a label only. */
+export const MoodleCourseTitle = z.string().trim().min(1).max(500);
 
 /** One stored source of a course. Folder and file paths come only from main's pick or drop. */
 export const CourseSource = z.discriminatedUnion('kind', [
-  z.strictObject({ ...sourceBase, kind: z.literal('moodle'), moodleCourseId: MoodleCourseId }),
+  z.strictObject({
+    ...sourceBase,
+    kind: z.literal('moodle'),
+    moodleCourseId: MoodleCourseId,
+    title: MoodleCourseTitle.optional().describe('Absent in sources added before CONTRACT-14.'),
+  }),
   z.strictObject({ ...sourceBase, kind: z.literal('folder'), path: AbsolutePath }),
   z.strictObject({
     ...sourceBase,
@@ -176,3 +184,23 @@ export type CourseSource = z.infer<typeof CourseSource>;
 /** Display colour of a course. The palette itself belongs to the UI. */
 export const CourseColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'expected a #rrggbb colour');
 export type CourseColor = z.infer<typeof CourseColor>;
+
+/** Plants that stand for courses (QUESTIONS п.35); the drawings belong to the UI. */
+export const COURSE_PLANTS = [
+  'apple',
+  'pine',
+  'sunflower',
+  'daisy',
+  'tulip',
+  'lavender',
+  'cactus',
+  'fern',
+  'wheat',
+  'berry',
+  'mushroom',
+  'ginkgo',
+] as const;
+export const CoursePlant = z
+  .enum(COURSE_PLANTS)
+  .describe('Plant the student chose. Absent: the UI gives one by itself.');
+export type CoursePlant = z.infer<typeof CoursePlant>;

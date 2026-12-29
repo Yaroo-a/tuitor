@@ -16,8 +16,10 @@ import { CourseId, IsoDate, SafeMaterialPath } from './mcp.js';
 import { AbsolutePath } from './provider.js';
 import {
   CourseColor,
+  CoursePlant,
   MaterialPath,
   MoodleCourseId,
+  MoodleCourseTitle,
   SourceFileName,
   SourceId,
   SourceKind,
@@ -129,6 +131,21 @@ const syncStateShape = {
   errorCode: SourceErrorCode.optional(),
   report: SyncReport.optional(),
   progress: SourceSyncProgress.optional(),
+  downloadedCount: z
+    .int()
+    .min(0)
+    .optional()
+    .describe(
+      'Only with status "error": files the stopped sync had already put into the library. `report` stays that of the last finished sync.',
+    ),
+};
+
+/** `downloadedCount` goes with status "error" only. */
+const countFits = (s: { status: SourceStatus; downloadedCount?: number | undefined }): boolean =>
+  s.downloadedCount === undefined || s.status === 'error';
+const countIssue = {
+  message: 'downloadedCount goes with status "error" only',
+  path: ['downloadedCount'],
 };
 
 // ---------------------------------------------------------------------------
@@ -144,6 +161,9 @@ export const SourceView = z
       .min(1)
       .max(2048)
       .describe('Folder or file name, link URL or Moodle course id. Never a file system path.'),
+    title: MoodleCourseTitle.optional().describe(
+      'Name of the Moodle course; show it instead of `label` when it is there.',
+    ),
     autosync: z.boolean(),
     ...syncStateShape,
   })
@@ -151,10 +171,15 @@ export const SourceView = z
     (s) => (s.kind !== 'folder' && s.kind !== 'files') || !/[/\\]/.test(s.label),
     'label of a folder or file source must be a name, not a path',
   )
+  .refine((s) => s.title === undefined || s.kind === 'moodle', {
+    message: 'only a Moodle source has a title',
+    path: ['title'],
+  })
   .refine((s) => (s.status === 'error') === (s.errorCode !== undefined), {
     message: 'errorCode goes with status "error" only',
     path: ['errorCode'],
-  });
+  })
+  .refine(countFits, countIssue);
 export type SourceView = z.infer<typeof SourceView>;
 
 export const CourseDeadlineView = z.strictObject({
@@ -170,6 +195,7 @@ export const CourseView = z.strictObject({
   id: CourseId,
   title: CourseTitle,
   color: CourseColor.optional(),
+  plant: CoursePlant.optional(),
   archived: z.boolean(),
   syllabusPath: SafeMaterialPath.optional(),
   deadlines: z.array(CourseDeadlineView).max(200),
@@ -207,6 +233,7 @@ export type CourseResponse = z.infer<typeof CourseResponse>;
 export const CourseCreateRequest = z.strictObject({
   title: CourseTitle,
   color: CourseColor.optional(),
+  plant: CoursePlant.optional(),
 });
 export type CourseCreateRequest = z.infer<typeof CourseCreateRequest>;
 
@@ -215,6 +242,7 @@ export const CourseUpdateRequest = z.strictObject({
   courseId: CourseId,
   title: CourseTitle.optional(),
   color: CourseColor.optional(),
+  plant: CoursePlant.nullable().optional().describe('null: back to the automatic one.'),
   syllabusPath: MaterialPath.nullable().optional(),
   manualDeadlines: z.array(ManualDeadlineConfig).max(100).optional(),
 });
@@ -276,7 +304,11 @@ export const DropGrantResponse = SourcePickResponse;
 // ---------------------------------------------------------------------------
 
 export const NewSource = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('moodle'), moodleCourseId: MoodleCourseId }),
+  z.strictObject({
+    kind: z.literal('moodle'),
+    moodleCourseId: MoodleCourseId,
+    title: MoodleCourseTitle.optional().describe('`fullName` from `moodle:courses`.'),
+  }),
   z.strictObject({ kind: z.literal('folder'), grantId: GrantId }),
   z.strictObject({ kind: z.literal('files'), grantIds: z.array(GrantId).min(1).max(500) }),
   z.strictObject({ kind: z.literal('link'), url: SourceLinkUrl }),
@@ -316,7 +348,8 @@ export const SourceStatePayload = z
   .refine((s) => (s.status === 'error') === (s.errorCode !== undefined), {
     message: 'errorCode goes with status "error" only',
     path: ['errorCode'],
-  });
+  })
+  .refine(countFits, countIssue);
 export type SourceStatePayload = z.infer<typeof SourceStatePayload>;
 
 // ---------------------------------------------------------------------------

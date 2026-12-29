@@ -17,6 +17,8 @@ import { unimplementedLessonControlHandlers } from './lesson-control-handlers.js
 import { LessonHostError } from './lesson-errors.js';
 import { ServiceHostError } from './service-host.js';
 import { TurnNotStartedError } from './session-turns.js';
+import { unimplementedDataHandlers } from './data-handlers.js';
+import { unimplementedMoodleHandlers } from './moodle-handlers.js';
 import { unwiredChannels } from './test-support.js';
 
 const tempDirs: string[] = [];
@@ -117,6 +119,25 @@ describe('agent:* handlers on the service host (SHELL-03)', () => {
       Promise.resolve().then(() => handlers['agent:cancel']({ sessionId: 's1' })),
     ).rejects.toThrow(/\[invalid_session\]/);
     cleanup();
+  });
+});
+
+describe('Moodle and external data (CONTRACT-14)', () => {
+  it('are refused as not implemented instead of looking signed out or empty', () => {
+    const moodle = unimplementedMoodleHandlers();
+    const data = unimplementedDataHandlers();
+    const calls = [
+      () => moodle['moodle:status']({}),
+      () => moodle['moodle:sign-in']({ registerLink: true }),
+      () => moodle['moodle:paste-link']({}),
+      () => moodle['moodle:cancel']({}),
+      () => moodle['moodle:sign-out']({}),
+      () => moodle['moodle:courses']({}),
+      () => data['data:series']({ series: 'inflation', country: 'UA', years: [2022, 2024] }),
+      () => data['data:image-search']({ query: 'market' }),
+      () => data['data:image']({ imageId: 'img-1' }),
+    ];
+    for (const call of calls) expect(call).toThrow('[not_implemented]');
   });
 });
 

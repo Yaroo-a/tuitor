@@ -163,6 +163,32 @@ describe('courses', () => {
     expect(t.storage.db.prepare('SELECT count(*) FROM courses').pluck().get()).toBe(1);
   });
 
+  it('names a Moodle source; an old one gets its name when it is added again', async () => {
+    const courses = [{ id: 'old', title: 'Old', moodleCourseId: '7' }];
+    const t = setup({ config: { libraryPath, courses } });
+    const add = async (title?: string) => {
+      const source = { kind: 'moodle' as const, moodleCourseId: '7', ...(title && { title }) };
+      return (await t.call('source:add', { courseId: 'old', source })).course.sources;
+    };
+    expect((await add())[0]).not.toHaveProperty('title');
+    expect(await add('Macro')).toMatchObject([{ id: 'moodle', label: '7', title: 'Macro' }]);
+    expect(await add()).toMatchObject([{ title: 'Macro' }]);
+    expect(t.written().courses[0]!.sources).toMatchObject([
+      { moodleCourseId: '7', title: 'Macro' },
+    ]);
+  });
+
+  it('keeps the plant the student chose until it is given back', async () => {
+    const t = setup();
+    const { course } = await t.call('course:create', { title: 'Macro', plant: 'fern' });
+    expect(course.plant).toBe('fern');
+    await t.call('course:update', { courseId: course.id, title: 'Micro' });
+    expect(t.written().courses[0]).toMatchObject({ title: 'Micro', plant: 'fern' });
+    const back = await t.call('course:update', { courseId: course.id, plant: null });
+    expect(back.course).not.toHaveProperty('plant');
+    expect(t.written().courses[0]).not.toHaveProperty('plant');
+  });
+
   it('keeps changes made at the same time', async () => {
     const t = setup();
     const { id } = await t.createCourse();

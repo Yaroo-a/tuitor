@@ -146,7 +146,7 @@ function issuePaths(issues: readonly { path: readonly PropertyKey[] }[]): string
 
 /**
  * Small mistakes of a hand-written file that must not cost the rest of the config: any mistake in
- * `hotkeys` or `externalTools`, and valid but equal times in `themeSchedule` (the only refine
+ * `moodleUrl`, `hotkeys` or `externalTools`, and valid but equal times in `themeSchedule` (the only refine
  * there). Returns the config with the defaults of those fields, or the paths of everything wrong.
  */
 function withoutSmallMistakes(
@@ -155,6 +155,7 @@ function withoutSmallMistakes(
 ): { config: AppConfig; fields: string[] } | { config: null; paths: string[] } {
   const small = issues.every(
     ({ code, path }) =>
+      path[0] === 'moodleUrl' ||
       path[0] === 'hotkeys' ||
       path[0] === 'externalTools' ||
       (code === 'custom' && path.length === 1 && path[0] === 'themeSchedule'),
@@ -169,6 +170,17 @@ function withoutSmallMistakes(
   return parsed.success
     ? { config: parsed.data, fields }
     : { config: null, paths: issuePaths([...issues, ...parsed.error.issues]) };
+}
+
+/** For the log: names the fields, never their values (`moodleUrl` may hold a password). */
+function smallMistakesText(fields: readonly string[]): string {
+  const other = fields.filter((field) => field !== 'moodleUrl');
+  return [
+    ...(fields.includes('moodleUrl')
+      ? ['moodleUrl is not used: it must be an https address without a login, password or #']
+      : []),
+    ...(other.length > 0 ? [`invalid ${other.join(', ')}, using the default`] : []),
+  ].join('; ');
 }
 
 /**
@@ -214,7 +226,7 @@ export function loadConfigFile(filePath: string): ConfigLoadResult {
       return {
         config: repaired.config,
         error: null,
-        warning: `invalid ${repaired.fields.join(', ')}, using the default`,
+        warning: smallMistakesText(repaired.fields),
       };
     }
     const { paths } = repaired;

@@ -605,6 +605,21 @@ describe('a new version next to the work of the student', () => {
     ).toEqual(['slides/b.pdf']);
   });
 
+  it("a file brought again after its record was deleted is Moodle's own", async () => {
+    writeFileSync(join(root, 'trade', copy), pdf('annotated'), 'latin1');
+    remote.files[0]!.body = pdf('subsidy');
+    await run();
+    // The student deletes the copy with notes, from the list and from the disk.
+    repository().delete('trade', copy);
+    rmSync(join(root, 'trade', copy));
+    remote.modules.push({ id: 2, name: 'N', type: 'resource' });
+    remote.files.push({ module: 2, name: 'a.pdf', body: pdf('quota') });
+    expect((await run()).added.map((i) => i.path)).toEqual([copy]);
+    remote.files[1]!.body = pdf('embargo');
+    expect((await run()).updated.map((i) => i.path)).toEqual([copy]);
+    expect(find('embargo')).toEqual([copy]);
+  });
+
   it('stays hidden and of the chosen kind, in place and at a new path', async () => {
     repository().setHidden('trade', copy, true);
     repository().setKindOverride('trade', copy, 'assignment');
@@ -1275,6 +1290,30 @@ describe('the site', () => {
     moodle.seen.length = 0;
     expect((await run()).added).toHaveLength(1);
     expect(moodle.seen[0]!.body.get('wstoken')).toBe(token);
+  });
+
+  it('says how many files came before it stopped: no links, failures or copies', async () => {
+    remote.modules = [
+      { id: 1, name: 'M', type: 'folder' },
+      { id: 2, name: 'Site', type: 'url', link: 'https://site.example.test/' },
+    ];
+    const stop = (response: ServerResponse) => json(response, failure('sitemaintenance'));
+    remote.files = [
+      { module: 1, name: 'a.pdf', body: 'one' },
+      { module: 1, name: 'b.pdf', body: 'one' },
+      { module: 1, name: 'c.pdf', body: '', respond: (r) => void r.writeHead(404).end() },
+      { module: 1, name: 'd.pdf', body: 'four' },
+      { module: 1, name: 'e.pdf', body: '', respond: stop },
+      { module: 1, name: 'f.pdf', body: 'six' },
+    ];
+    const done: number[] = [];
+    const error = await failureOf({ progress: (p) => void done.push(p.done) });
+    expect(error).toMatchObject({ code: 'unreachable', detail: 'maintenance', downloadedCount: 2 });
+    expect(done.at(-1)).toBe(5);
+    expect(tree()).toHaveLength(3);
+
+    remote.contents = stop;
+    expect(await failureOf()).toMatchObject({ downloadedCount: 0 });
   });
 
   it('stops at once under maintenance', async () => {

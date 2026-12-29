@@ -9,6 +9,8 @@ import {
   type Db,
   type Library,
 } from '@tutor/storage';
+import { CourseIndexer, type IndexDocumentOptions } from '../documents/indexer.js';
+import { Pacer } from '../pacer.js';
 import { MoodleClient } from './client.js';
 import { MoodleError, throwIfAborted } from './errors.js';
 import { LibraryWriter, type Staged } from './library-writer.js';
@@ -35,6 +37,8 @@ export interface MoodleSourceOptions {
   /** The stored token of this site; `undefined` when the student has not signed in. */
   readonly getToken: (moodleUrl: string) => string | undefined | Promise<string | undefined>;
   readonly limits?: Partial<MoodleLimits> | undefined;
+  /** How files are read for search after they came. */
+  readonly documents?: IndexDocumentOptions | undefined;
   /** For tests. */
   readonly fetch?: FetchLike | undefined;
 }
@@ -55,6 +59,9 @@ export class MoodleSyncError extends Error {
 
 /** After this many failures in a row the site is considered down. */
 const MAX_FAILURES_IN_A_ROW = 3;
+
+/** The event loop runs at least once per so many items. */
+const MAX_SLICE_ITEMS = 25;
 
 /** The network or the server, not the file. */
 const SITE_TROUBLE: ReadonlySet<string> = new Set(['offline', 'timeout', 'server_error']);
@@ -117,6 +124,9 @@ class CourseSync {
   readonly #context: MoodleSyncContext;
   readonly #client: MoodleClient;
   readonly #writer: LibraryWriter;
+  readonly #indexer: CourseIndexer;
+  readonly #pacer = new Pacer(MAX_SLICE_ITEMS);
+  readonly #duplicates: { path: string; name: string }[] = [];
   readonly #states: SyncStateRepository;
   readonly #changes = {
     added: [] as MoodleSyncChanges['added'],
@@ -126,16 +136,22 @@ class CourseSync {
   };
   #failuresInARow = 0;
 
-  constructor(context: MoodleSyncContext, client: MoodleClient) {
+  constructor(
+    context: MoodleSyncContext,
+    client: MoodleClient,
+    documents: IndexDocumentOptions | undefined,
+  ) {
     const { courseId, library, db, signal } = context;
     this.#context = context;
     this.#client = client;
+    this.#indexer = new CourseIndexer({ courseId, library, db, signal, documents });
     this.#writer = new LibraryWriter({
       courseId,
       sourceId: context.source.id,
       library,
       db,
       signal,
+      dropText: (path) => this.#indexer.drop(path),
     });
     this.#states = new SyncStateRepository(db);
   }
@@ -158,9 +174,8 @@ class CourseSync {
     for (const name of course.unsupported) {
       this.#changes.skipped.push({ name, reason: 'unsupported_format' });
     }
-    this.#markMissing(course.keys, course.closedModules);
 
-    let todo = this.#pending(course.items);
+    let todo = await this.#pending(course.items);
     const files = todo.filter((item) => item.type === 'moodle_file');
     if (files.length > 0 && !(await this.#client.getSite({ signal })).canDownloadFiles) {
       throwIfAborted(signal);
@@ -176,6 +191,8 @@ class CourseSync {
       throwIfAborted(signal);
       progress?.({ done: index + 1, total });
     }
+    await this.#markMissing(course.keys, course.closedModules);
+    for (const { path } of await this.#indexer.indexAll()) this.#unreadable(path);
     return this.#changes;
   }
 
@@ -194,22 +211,23 @@ class CourseSync {
   }
 
   /** New, changed, failed before or lost from the disk. */
-  #pending(items: readonly SyncItem[]): SyncItem[] {
+  async #pending(items: readonly SyncItem[]): Promise<SyncItem[]> {
+    const { courseId, library } = this.#context;
     const links: SyncItem[] = [];
     const files: SyncItem[] = [];
     // Last, so that a file that always fails does not keep the others from coming.
     const failedBefore: SyncItem[] = [];
     for (const item of items) {
+      await this.#pause();
       const state = this.#states.get(this.#stateKey(item));
+      if (state?.etag_or_hash === item.fingerprint && this.#writer.has(item.key)) {
+        // Back in Moodle, unchanged.
+        if (state.status !== 'ok') this.#putState(item, 'ok', null);
+        continue;
+      }
       try {
         // Not even downloaded when there is no safe place for it.
-        this.#context.library.resolveInCourse(this.#context.courseId, item.wanted);
-        const here = this.#writer.existing(item.key) !== undefined;
-        if (here && state?.etag_or_hash === item.fingerprint && state.status !== 'error') {
-          // Back in Moodle, unchanged.
-          if (state.status !== 'ok') this.#putState(item, 'ok', null);
-          continue;
-        }
+        library.resolveInCourse(courseId, item.wanted);
       } catch (error) {
         const failure = itemFailure(error);
         if (!failure) throw error;
@@ -223,6 +241,16 @@ class CourseSync {
     return [...links, ...files, ...failedBefore];
   }
 
+  async #pause(): Promise<void> {
+    await this.#pacer.pause();
+    throwIfAborted(this.#context.signal);
+  }
+
+  /** In the library, but `search_materials` will not find it by its text. */
+  #unreadable(path: string): void {
+    this.#changes.skipped.push({ name: path.slice(path.indexOf('/') + 1), reason: 'unreadable' });
+  }
+
   async #bring(item: SyncItem): Promise<void> {
     try {
       const staged =
@@ -231,10 +259,11 @@ class CourseSync {
           : await this.#writer.stageText(`[InternetShortcut]\r\nURL=${item.url}\r\n`);
       const { path, outcome } = await this.#writer.save(item, staged);
       if (outcome === 'duplicate') {
-        this.#changes.skipped.push({ name: nameOf(item), reason: 'duplicate' });
+        this.#duplicates.push({ path, name: nameOf(item) });
       } else if (outcome !== 'unchanged') {
         this.#changes[outcome].push({ path, kind: item.kind });
       }
+      if ((await this.#indexer.index(path)).status === 'failed') this.#unreadable(path);
     } catch (error) {
       throwIfAborted(this.#context.signal);
       const failure = itemFailure(error);
@@ -257,20 +286,35 @@ class CourseSync {
     return { path, sha256 };
   }
 
-  /** Files stay in the library; only the record says Moodle no longer has them. */
-  #markMissing(listed: ReadonlySet<string>, closedModules: ReadonlySet<string>): void {
+  /**
+   * Files stay in the library; only the record says Moodle no longer has them. After the rest,
+   * because a renamed file is a new item that has just found its old library file.
+   */
+  async #markMissing(
+    listed: ReadonlySet<string>,
+    closedModules: ReadonlySet<string>,
+  ): Promise<void> {
     const { courseId, source, db } = this.#context;
-    const links = new MaterialSourceRepository(db).list(courseId, source.id);
+    const sources = new MaterialSourceRepository(db);
+    const links = sources.list(courseId, source.id);
     const library = new MaterialFileRepository(db);
     const pathOf = new Map(links.map((link) => [link.external_key, link.rel_path]));
     const stillListed = new Set(
       links.filter((link) => listed.has(link.external_key)).map((link) => link.rel_path),
     );
+    const unlisted = new Set<string>();
     for (const type of ['moodle_file', 'moodle_link'] as const) {
       for (const state of this.#states.list(courseId, source.id, type)) {
+        await this.#pause();
         const key = state.external_key;
-        if (listed.has(key) || state.status === 'missing') continue;
-        if (closedModules.has(moduleOfKey(key))) continue;
+        if (listed.has(key) || closedModules.has(moduleOfKey(key))) continue;
+        const path = pathOf.get(key);
+        if (path !== undefined) {
+          unlisted.add(path);
+          // Now the file belongs to the new name alone, and its next version replaces it in place.
+          if (stillListed.has(path)) sources.unlink(courseId, source.id, key);
+        }
+        if (state.status === 'missing') continue;
         this.#states.put({
           courseId,
           sourceId: source.id,
@@ -280,13 +324,15 @@ class CourseSync {
           remoteModifiedAt: state.remote_modified_at ? new Date(state.remote_modified_at) : null,
           status: 'missing',
         });
-        const path = pathOf.get(key);
-        // A renamed file is listed under a new key and may be the same library file.
         if (path !== undefined && !stillListed.has(path)) {
           const kind = library.get(courseId, path)?.kind;
           if (kind) this.#changes.removed.push({ path, kind });
         }
       }
+    }
+    for (const { path, name } of this.#duplicates) {
+      // Not a second copy: the same file under a new name.
+      if (!unlisted.has(path)) this.#changes.skipped.push({ name, reason: 'duplicate' });
     }
   }
 
@@ -345,7 +391,7 @@ export function createMoodleSource(
       throwIfAborted(context.signal);
       const client = await clientFor(context.moodleUrl);
       throwIfAborted(context.signal);
-      return await new CourseSync(context, client).run();
+      return await new CourseSync(context, client, options.documents).run();
     } catch (error) {
       throwIfAborted(context.signal);
       throw toSyncError(error);

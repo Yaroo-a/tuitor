@@ -6,6 +6,7 @@ import {
 } from '@tutor/contracts';
 import type { Db } from '../database.js';
 import { nowIso } from '../time.js';
+import { MaterialRepository } from './materials.js';
 import { materialPath } from './path.js';
 
 export interface MaterialFileInput {
@@ -82,9 +83,7 @@ export class MaterialFileRepository {
     const path = toMaterialPath(relPath);
     return this.db
       .transaction(() => {
-        this.db
-          .prepare('DELETE FROM materials WHERE course_id = ? AND rel_path = ?')
-          .run(courseId, path);
+        new MaterialRepository(this.db).deleteByPath(courseId, relPath);
         return (
           this.db
             .prepare('DELETE FROM material_files WHERE course_id = ? AND rel_path = ?')

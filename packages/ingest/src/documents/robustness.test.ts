@@ -83,7 +83,7 @@ describe('linear time', () => {
   );
 
   it('dehyphenates a very long word', async () => {
-    await expectLinear(25_000, (n) => dehyphenate(['a'.repeat(n)]));
+    await expectLinear(25_000, (n) => dehyphenate(['a'.repeat(n)], () => Promise.resolve()));
   }, 60_000);
 
   it('cuts a flood of combining marks before normalizing', async () => {

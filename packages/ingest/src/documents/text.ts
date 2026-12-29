@@ -42,21 +42,31 @@ export function cleanText(raw: string): CleanedText {
 /**
  * Join words hyphenated at the end of a line. The hyphen stays when the document spells the
  * word with it elsewhere («соціально-економічний»).
+ * `breathe` is awaited between pages.
  */
-export function dehyphenate(pages: readonly string[]): string[] {
+export async function dehyphenate(
+  pages: readonly string[],
+  breathe: () => Promise<void>,
+): Promise<string[]> {
   const hyphenated = new Set<string>();
   for (const page of pages) {
+    await breathe();
     for (const [word] of page.matchAll(WORD)) {
       if (word.includes('-')) hyphenated.add(word.toLowerCase());
     }
   }
-  return pages.map((page) =>
-    page.replace(LINE_HYPHEN, (match, left: string, right: string | undefined) => {
-      if (right === undefined) return match;
-      const spelled = `${left}-${right}`;
-      return hyphenated.has(spelled.toLowerCase()) ? spelled : `${left}${right}`;
-    }),
-  );
+  const joined: string[] = [];
+  for (const page of pages) {
+    await breathe();
+    joined.push(
+      page.replace(LINE_HYPHEN, (match, left: string, right: string | undefined) => {
+        if (right === undefined) return match;
+        const spelled = `${left}-${right}`;
+        return hyphenated.has(spelled.toLowerCase()) ? spelled : `${left}${right}`;
+      }),
+    );
+  }
+  return joined;
 }
 
 /** A page with no letters (a scan, or just a page number) has nothing to search. */

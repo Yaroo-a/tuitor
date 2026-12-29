@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **85 / 192**
+Готово: **86 / 192**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -146,7 +146,7 @@
 | SHELL-24 | Resume an interrupted lesson | architect | M2 | M | CONTRACT-25, SHELL-18, LESSON-04 | todo |  |
 | BOARD-28 | Corrected step | board-engine | M2 | S | CONTRACT-25 | todo |  |
 | AGENT-11 | Correct a step tool | agent-bridge | M2 | S | BOARD-28, AGENT-06 | todo |  |
-| UI-35 | Design: lesson start and control | ui-pet | M2 | S | UI-22 | review | макети чекають на людину |
+| UI-35 | Design: lesson start and control | ui-pet | M2 | S | UI-22 | done | макети погоджено 2026-12-29 |
 | UI-36 | Lesson topic at start | ui-pet | M2 | S | UI-35 | todo |  |
 | UI-37 | Lesson control | ui-pet | M2 | M | UI-35, UI-03, SHELL-20, SHELL-23, SHELL-24 | todo |  |
 | UI-25 | Answer sheet | ui-pet | M2 | M | UI-24, CONTRACT-23 | todo |  |

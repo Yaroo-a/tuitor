@@ -61,17 +61,6 @@ function Item({ item }: { item: ChatItem }) {
           <Markdown text={item.text} />
         </div>
       );
-    case 'tool':
-      return (
-        <details className={QUIET} data-testid="tool-call">
-          <summary className="cursor-pointer rounded-tt-sm focus-ring">
-            {item.name ?? t.chat.tool} · {t.chat.toolStatus[item.status]}
-          </summary>
-          <div className="p-pad whitespace-pre-wrap break-words">
-            <p>{t.chat.toolNoDetails}</p>
-          </div>
-        </details>
-      );
     case 'notice':
       return <p className={QUIET}>{item.text(t)}</p>;
   }
@@ -121,6 +110,8 @@ export function ChatPanel({
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+
+  const live = !inactive && state.sessionId !== null && !state.sessionEnded;
 
   const hidden = over?.open === false;
   // What came while the conversation was closed is marked on its button: answers, errors and
@@ -252,12 +243,26 @@ export function ChatPanel({
             {inactiveReason}
           </p>
         )}
+        {/* Heard once a turn, not with every step of the tutor. */}
+        <p role="status" className="sr-only">
+          {state.busy ? t.chat.activity.working : ''}
+        </p>
         <form className="flex flex-col gap-gap px-pad-x-lg pt-pad pb-pad-x-lg" onSubmit={submit}>
-          {state.busy && (
-            <Button variant="glass" className="self-start" onClick={() => store.cancel()}>
-              <Icon name="square" size="sm" />
-              {t.chat.stop}
-            </Button>
+          {/* Its place is kept for the whole lesson: the chat must not jump with every turn. */}
+          {(live || state.busy) && (
+            <div className="flex min-h-control items-center gap-gap">
+              {state.busy && (
+                <>
+                  <p aria-hidden="true" className="min-w-0 flex-1 text-small text-scene-muted">
+                    {t.chat.activity[state.activity]}
+                  </p>
+                  <Button variant="glass" onClick={() => store.cancel()}>
+                    <Icon name="square" size="sm" />
+                    {t.chat.stop}
+                  </Button>
+                </>
+              )}
+            </div>
           )}
           <div className="flex items-end gap-gap">
             {beside}

@@ -16,6 +16,9 @@
       "packages/ui/src/board-save/",
       "packages/ui/src/board-bridge/",
       "packages/ui/src/lesson/lesson-store"
+    ],
+    "CONTRACT-25": [
+      "packages/ui/src/chat/tool-activity.ts"
     ]
   },
   "roles": {

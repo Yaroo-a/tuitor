@@ -298,7 +298,7 @@ describe('a verdict card', () => {
     const first = verdict('Перша');
     await show(first);
     expect(isOpen()).toBe('false');
-    await act(() => container.querySelector<HTMLElement>('.tutor-verdict-fold')!.click());
+    act(() => container.querySelector<HTMLElement>('.tutor-verdict-fold')!.click());
     await show(first);
     expect(isOpen()).toBe('true');
     await show(verdict('Друга'));

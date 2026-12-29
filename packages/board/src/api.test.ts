@@ -158,13 +158,18 @@ describe('BoardApi facade', () => {
       });
       const doc = new TutorDocument();
       const sync = vi.fn(() => buildTutorScene(doc.list(), { mermaid: pictures }));
+      const texts = () => doc.list().map((e) => Object.values(e.primitive).at(-1) as string);
+      const snapshots: string[][] = [];
       const { api } = engine({
         doc,
         sync,
         prepare: (p) => pictures.prepare('src' in p ? p.src : ''),
+        snapshotPng: () => {
+          snapshots.push(texts());
+          return Promise.resolve({ data: PNG });
+        },
       });
-      const texts = () => doc.list().map((e) => Object.values(e.primitive).at(-1) as string);
-      return { api, doc, sync, release, texts };
+      return { api, doc, sync, release, texts, snapshots };
     }
 
     it('is added once its picture is ready; later commands keep their order', async () => {
@@ -180,6 +185,18 @@ describe('BoardApi facade', () => {
       expect(sync.mock.results.at(-1)?.value).toMatchObject({
         files: [{ mimeType: 'image/svg+xml' }],
       });
+    });
+
+    it('a snapshot asked for meanwhile waits for the picture', async () => {
+      const { api, release, snapshots } = setup();
+      const f = await api.add({ element: { frame: 'F' } });
+      const picture = api.add({ frameId: f.id, element: mermaid('pie') });
+      const shot = api.snapshotFrame({ frameId: f.id });
+      await vi.waitFor(() => expect(release).toHaveLength(1));
+      expect(snapshots).toEqual([]);
+      release[0]!();
+      await Promise.all([picture, shot]);
+      expect(snapshots).toEqual([['F', 'pie']]);
     });
 
     it('a bad text is a typed error, the board and the next command are not harmed', async () => {

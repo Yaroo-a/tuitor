@@ -2613,6 +2613,19 @@ async function runSelfTest(win) {
       ['script', 'external', 'flowchart TD\n  A["<script>alert(1)</script>"]'],
       ['image', 'external', 'flowchart TD\n  A["<img src=x onerror=alert(1)>"]'],
       ['link', 'external', 'flowchart TD\n  A\n  click A "https://example.com"'],
+      ['no year', 'relative_date', 'gantt\n  dateFormat MM-DD\n  Крок :a, 03-02, 3d'],
+      ['quoted key', 'external', 'flowchart TD\n  A@{ "img": "/pwn.png", "label": "x" }'],
+      [
+        'brace in text',
+        'external',
+        'flowchart TD\n  A@{ label: "}", img: "//evil.example/x.png" }',
+      ],
+      [
+        'actor link',
+        'external',
+        'sequenceDiagram\n  participant A\n  link A: Dash @ /d\n  A->>A: x',
+      ],
+      ['callback', 'external', 'flowchart TD\n  A\n  click A call alert()'],
       ['formula', 'unsafe', 'flowchart TD\n  A["$$x^2$$"]'],
       [
         'wide',
@@ -2635,7 +2648,7 @@ async function runSelfTest(win) {
       M.mermaidRejected,
     );
     // Settings inside the text: the picture is the same as without them.
-    const plainText = 'flowchart TD\n  A["Попит <b>росте</b>"] --> B[Ціна]\n  click A call alert()';
+    const plainText = 'flowchart TD\n  A["Попит <b>росте</b>"] --> B[Ціна]';
     const hostileSettings =
       '%%{init: {"securityLevel": "loose", "htmlLabels": true, "flowchart": {"htmlLabels": true}, "theme": "dark", "themeCSS": "*{fill:red}"}}%%';
     const pictures = [];

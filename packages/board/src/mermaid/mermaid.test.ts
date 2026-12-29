@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 // The checks around Mermaid (BOARD-11). Mermaid itself needs a page with layout: see the self-test.
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import mermaid from 'mermaid';
 import { MermaidPictures } from './index';
+import { inspectMermaid, isFullDateFormat } from './inspect';
 import { MAX_MERMAID_CHARS, cleanMermaidSource } from './source';
 import { MAX_SVG_WIDTH, sealSvg } from './svg';
 
@@ -36,12 +38,98 @@ describe('cleanMermaidSource', () => {
     ['external', 'flowchart TD\n A["<img src=x onerror=alert(1)>"]'],
     ['external', 'flowchart TD\n style A fill:url (x)'],
     ['external', 'flowchart TD\n style A fill:u\\72l(x)'],
-    ['external', 'flowchart TD\n A@{ img: "/x.png" }'],
-    ['external', 'flowchart TD\n A@{ shape: icon, icon: "fa:user" }'],
     ['unsafe', 'flowchart TD\n A["$$x^2$$"]'],
     ['too_large', 'x'.repeat(MAX_MERMAID_CHARS + 1)],
   ])('%s: %j', (expected, src) => {
     expect(reason(() => cleanMermaidSource(src))).toBe(expected);
+  });
+});
+
+describe('inspectMermaid, with the parser of Mermaid', () => {
+  // Registers the diagram types.
+  beforeAll(() => mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' }));
+
+  const inspect = async (code: string): Promise<unknown> => {
+    try {
+      await inspectMermaid(code, mermaid.detectType(code));
+      return null;
+    } catch (e) {
+      return (e as { details?: { reason?: string } }).details?.reason ?? e;
+    }
+  };
+
+  it.each([
+    'flowchart TD\n A@{ img: "/x.png" }',
+    'flowchart TD\n A@{ "img": "/x.png", "label": "x" }',
+    'flowchart TD\n A@{ label: "}", img: "//e.example/x.png" }',
+    'flowchart TD\n A@{ "\\u0069mg": "/x.png" }',
+    'flowchart TD\n A@{ ? img\n : "/x.png" }',
+    'flowchart TD\n A@{ shape: icon, icon: "fa:user" }',
+    'graph TD\n A --> B@{ img: "/x.png" }',
+    'flowchart TD\n A\n click A "/d"',
+    'gantt\n x :a, 2026-03-02, 3d\n click a href "/d"',
+    'sequenceDiagram\n participant A\n link A: Dash @ /d\n A->>A: x',
+    'sequenceDiagram\n participant A\n links A: {"Dash": "/d"}\n A->>A: x',
+    'sequenceDiagram\n participant A\n properties A: {"icon": "/x.png"}\n A->>A: x',
+    'sequenceDiagram\n participant A\n A->>A: x; Details A: root',
+  ])('a picture or link is refused before drawing: %j', async (code) => {
+    expect(await inspect(code)).toBe('external');
+  });
+
+  it.each([
+    'flowchart TD\n A@{ shape: diam, label: "img: ні }" } --> B',
+    'sequenceDiagram\n A->>B: details: links, properties\n Note over A: link',
+  ])('the same words as plain text are fine: %j', async (code) => {
+    expect(await inspect(code)).toBeNull();
+  });
+
+  describe('Gantt dates do not depend on the day (B1)', () => {
+    const DAYS = ['2026-03-04T10:00:00Z', '2027-09-15T22:00:00Z'];
+    const onEachDay = async (code: string) => {
+      const seen: unknown[] = [];
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        for (const day of DAYS) {
+          vi.setSystemTime(new Date(day));
+          const refused = await inspect(code);
+          const { db } = await mermaid.mermaidAPI.getDiagramFromText(code);
+          const tasks = (db as unknown as { getTasks(): { startTime: Date; endTime: Date }[] })
+            .getTasks()
+            .map((t) => [t.startTime.getTime(), t.endTime.getTime()]);
+          seen.push({ refused, tasks });
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+      return seen as { refused: unknown; tasks: number[][] }[];
+    };
+
+    it.each([
+      'gantt\n dateFormat MM-DD\n x :a, 03-02, 3d\n y :02-25, 10d',
+      'gantt\n dateFormat MM-DD\n excludes weekends\n x :a, 03-02, 9d',
+      'gantt\n dateFormat HH:mm\n x :a, 10:00, 3h',
+      'gantt\n dateFormat DD\n x :a, 07, 3d',
+    ])('refused, because it does: %j', async (code) => {
+      const [one, two] = await onEachDay(code);
+      expect(one!.tasks).not.toEqual(two!.tasks);
+      expect([one!.refused, two!.refused]).toEqual(['relative_date', 'relative_date']);
+    });
+
+    it.each([
+      'gantt\n x :a, 2026-03-02, 3d\n y :after a, 2d',
+      'gantt\n dateFormat DD.MM.YYYY HH:mm\n excludes weekends\n x :a, 02.03.2026 10:00, 9d',
+      'gantt\n dateFormat YY-MM-DD\n x :a, 26-03-02, 3d',
+      'gantt\n dateFormat X\n x :a, 1772445600, 3d',
+    ])('accepted, because it does not: %j', async (code) => {
+      const [one, two] = await onEachDay(code);
+      expect(one).toEqual({ refused: null, tasks: one!.tasks });
+      expect(two).toEqual(one);
+    });
+
+    it('text in brackets is not a part of the date', () => {
+      expect(isFullDateFormat('MM-DD [YYYY]')).toBe(false);
+      expect(isFullDateFormat('YYYY-MM-DD')).toBe(true);
+    });
   });
 });
 

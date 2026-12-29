@@ -27,6 +27,7 @@ import { createPointerTracker } from './pointer-tracker';
 import { publishStrokeWidths, StrokeWidths } from './stroke-width';
 import { installToolWatch, type ToolWatch } from './tool-keys';
 import { VerdictOverlay, type PartialVerdictLabels } from './verdict';
+import { PICTURE_FAILURE, PICTURE_FAILURE_EN } from './tutor/scene';
 import { installWheelForwarder } from './wheel-forward';
 
 export { INITIAL_BOARD_DATA, STUDENT_DEFAULT_STROKE_COLOR } from './initial-data';
@@ -211,6 +212,9 @@ export function Board({
   const checkControlsRef = useRef<CheckControlsMode>(checkControls);
   checkControlsRef.current = checkControls;
 
+  const langCodeRef = useRef(langCode);
+  langCodeRef.current = langCode;
+
   const toolWatch = useRef<ToolWatch | null>(null);
   const [strokeWidths] = useState(() => new StrokeWidths());
   strokeWidths.textScale = textScale;
@@ -284,6 +288,8 @@ export function Board({
           : undefined;
       };
       const c = new BoardController(excalidraw, {
+        pictureFailure: () =>
+          langCodeRef.current.toLowerCase().startsWith('uk') ? PICTURE_FAILURE : PICTURE_FAILURE_EN,
         getContainerSize: readContainerSize,
         getInsets: () => measureInsets(containerRef.current),
         isTextEntryFocused: () => {

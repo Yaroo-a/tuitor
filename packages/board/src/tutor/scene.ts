@@ -27,6 +27,7 @@ import {
   layoutFromBoardElements,
   type MeasureFn,
   type Rect,
+  type Size,
 } from '../layout';
 import { defaultMermaidPictures, type MermaidPicture, type MermaidPictures } from '../mermaid';
 import { mathjaxSvg, svgDataUrl, type MathSvg } from './math';
@@ -39,6 +40,11 @@ export const ORIGIN = { x: 40, y: 40 } as const;
 export const ANSWER_TITLE = 'Твоя відповідь';
 /** Prefix shown on plain text fallbacks when a `latex: true` formula fails to render. */
 export const LATEX_ERROR_PREFIX = '⚠ ';
+/** Shown instead of a diagram of a saved board that does not draw any more. */
+export const PICTURE_FAILURE =
+  '⚠ Цю схему не вдалося намалювати. Її текст збережено, решта дошки на місці.';
+export const PICTURE_FAILURE_EN =
+  '⚠ This diagram could not be drawn. Its text is kept, the rest of the board is in place.';
 
 export type TutorPart =
   | 'frame'
@@ -74,6 +80,12 @@ export interface BuildTutorSceneOptions {
   readonly shifts?: ReadonlyMap<string, number> | undefined;
   /** Mermaid pictures, prepared beforehand. */
   readonly mermaid?: Pick<MermaidPictures, 'get'> | undefined;
+  /**
+   * Element id → size its picture had when the board was saved. Such an element is shown as
+   * `pictureFailure` in a place of that size if its picture could not be drawn again.
+   */
+  readonly savedPictures?: ReadonlyMap<string, Size> | undefined;
+  readonly pictureFailure?: string | undefined;
 }
 
 export interface TutorSceneSpec {
@@ -174,7 +186,14 @@ export function buildTutorScene(
     if ('diagram' in p) {
       if (p.diagram === 'mermaid') {
         const picture = (options?.mermaid ?? defaultMermaidPictures).get(p.src);
-        if (!picture) throw new BoardApiError('render_failed', 'a Mermaid picture is not ready');
+        if (!picture) {
+          const size = options?.savedPictures?.get(el.id);
+          if (!size) throw new BoardApiError('render_failed', 'a Mermaid picture is not ready');
+          const note = wrapText(options?.pictureFailure ?? PICTURE_FAILURE, maxContentWidth);
+          const place = { w: Math.max(size.w, note.w), h: Math.max(size.h, note.h) };
+          measured.set(el.id, { kind: 'text', ...place, text: note.text });
+          return place;
+        }
         measured.set(el.id, { kind: 'mermaid', picture });
         return { w: picture.width, h: picture.height };
       }

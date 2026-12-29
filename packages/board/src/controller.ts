@@ -77,6 +77,7 @@ import {
   isUnderInset,
   resolveLayoutWidth,
   type Rect,
+  type Size,
   type ScrollTarget,
   type ScrollViewport,
   type ViewInsets,
@@ -213,6 +214,8 @@ export interface BoardControllerOptions {
   readonly catalog?: CurveCatalog | undefined;
   /** Mermaid pictures (a fake in unit tests: Mermaid needs a real page). */
   readonly mermaid?: MermaidPictures | undefined;
+  /** Text in place of a saved diagram that does not draw any more, in the interface language. */
+  readonly pictureFailure?: (() => string) | undefined;
   /** Custom animation scheduler (fake rAF/clock in tests). */
   readonly scheduler?: AnimationScheduler | undefined;
   /** Default shift animation duration in ms. */
@@ -227,6 +230,16 @@ export interface BoardControllerOptions {
   readonly getInsets?: (() => Partial<ViewInsets>) | undefined;
   /** Whether the student is typing in a widget outside the canvas (the answer number field). */
   readonly isTextEntryFocused?: (() => boolean) | undefined;
+}
+
+/** Every diagram of a save has a size here: without one of its own it could not get a note. */
+function savedPicturesOf(board: SavedBoard): ReadonlyMap<string, Size> {
+  const saved = new Map(Object.entries(board.tutor.pictures ?? {}));
+  return new Map(
+    board.tutor.elements
+      .filter((e) => mermaidSource(e.primitive) !== null)
+      .map(({ id }) => [id, saved.get(id) ?? { w: 480, h: 120 }]),
+  );
 }
 
 interface FrameTarget {
@@ -340,6 +353,9 @@ export class BoardController {
   readonly doc = new TutorDocument();
   readonly catalog: CurveCatalog;
   private readonly mermaid: MermaidPictures;
+  private readonly pictureFailure: (() => string) | undefined;
+  /** Sizes from the restored save, for diagrams that could not be drawn again. */
+  private savedPictures: ReadonlyMap<string, Size> = new Map();
   readonly guardStats: GuardStats = { restores: 0, adopted: 0 };
   private readonly animator: CurveAnimator;
   private readonly animationDurationMs: number;
@@ -447,6 +463,7 @@ export class BoardController {
   ) {
     this.catalog = options?.catalog ?? defaultCurveCatalog;
     this.mermaid = options?.mermaid ?? defaultMermaidPictures;
+    this.pictureFailure = options?.pictureFailure;
     this.animationDurationMs = options?.animationDurationMs ?? DEFAULT_CURVE_ANIMATION_MS;
     this.getContainerSize = options?.getContainerSize;
     this.getInsets = options?.getInsets;
@@ -518,6 +535,8 @@ export class BoardController {
     const spec = buildTutorScene(docList, {
       catalog: this.catalog,
       mermaid: this.mermaid,
+      savedPictures: this.savedPictures,
+      pictureFailure: this.pictureFailure?.(),
       shifts: nextShifts,
       ...(layoutWidth !== null ? { viewportWidth: layoutWidth } : {}),
     });
@@ -1903,6 +1922,13 @@ export class BoardController {
       this.host.getFiles(),
       new Set(this.canonical.keys()),
     );
+    const pictures = this.doc.list().flatMap(({ id, primitive }): [string, Size][] => {
+      const src = mermaidSource(primitive);
+      if (src === null) return [];
+      const drawn = this.mermaid.get(src);
+      const size = drawn ? { w: drawn.width, h: drawn.height } : this.savedPictures.get(id);
+      return size ? [[id, size]] : [];
+    });
     const rest: Omit<SavedBoard, 'student'> = {
       format: SAVED_BOARD_FORMAT,
       version: SAVED_BOARD_VERSION,
@@ -1910,6 +1936,7 @@ export class BoardController {
         elements: [...this.doc.list()],
         seq: this.doc.lastSeq,
         layoutWidth: this.frozenLayoutWidth,
+        ...(pictures.length > 0 ? { pictures: Object.fromEntries(pictures) } : {}),
       },
       order,
       answers: this.savedAnswers().flatMap(({ excluded, ...answer }) => {
@@ -1983,7 +2010,14 @@ export class BoardController {
     pending: PendingRestore,
   ): Promise<void> {
     try {
-      for (const src of sources) await this.mermaid.prepare(src);
+      for (const src of sources) {
+        // One diagram that does not draw any more must not lock the student out of the lesson: its
+        // text stays in the document, a note takes its place, the next restore tries again.
+        await this.mermaid.prepare(src).catch((error: unknown) => {
+          const why = isBoardApiError(error) ? error.message : 'an unexpected error';
+          console.warn(`[board] a saved diagram is shown as a note: ${why}`);
+        });
+      }
       // Rejected meanwhile: the board was removed.
       if (this.pendingRestore !== pending) return;
       pending.prepared = this.prepareRestore(board);
@@ -2117,6 +2151,8 @@ export class BoardController {
       const spec = buildTutorScene(board.tutor.elements, {
         catalog: this.catalog,
         mermaid: this.mermaid,
+        savedPictures: savedPicturesOf(board),
+        pictureFailure: this.pictureFailure?.(),
         shifts,
         ...(board.tutor.layoutWidth !== null ? { viewportWidth: board.tutor.layoutWidth } : {}),
       });
@@ -2165,6 +2201,7 @@ export class BoardController {
       if (shift) this.animator.register(id, shift.from, shift.to, this.animationDurationMs);
     }
     this.frozenLayoutWidth = board.tutor.elements.length > 0 ? board.tutor.layoutWidth : null;
+    this.savedPictures = savedPicturesOf(board);
     this.last = spec;
 
     this.pendingScroll = null;

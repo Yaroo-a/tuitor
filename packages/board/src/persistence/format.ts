@@ -159,6 +159,13 @@ export const SavedBoard = z
       seq: z.int().min(0).max(MAX_SEQ),
       /** Width the layout was frozen at: the same width gives the same places. */
       layoutWidth: Size.positive().nullable(),
+      /**
+       * Sizes of the Mermaid pictures by element id. If one cannot be drawn again, a note of this
+       * size takes its place and the ink further down stays on its frames.
+       */
+      pictures: z
+        .record(BoardElementId, z.strictObject({ w: Size.positive(), h: Size.positive() }))
+        .optional(),
     }),
     student: z.strictObject({
       elements: z.array(StudentElement).max(MAX_STUDENT_ELEMENTS),

@@ -1,7 +1,8 @@
 // What of a Mermaid text from the model may reach Mermaid (BOARD-11). Pure, loaded with the board.
 //
 // The text is untrusted. Settings are ours alone, so configuration blocks are cut out; anything
-// that names an outside resource is refused before Mermaid puts it into the page.
+// that plainly names an outside resource is refused here. Pictures and links that take a parser to
+// find are refused by `inspect.ts`, also before Mermaid puts anything into the page.
 import { BoardApiError } from '../errors';
 
 /** Mermaid lays out on the drawing thread and cannot be interrupted: size is the real limit. */
@@ -35,8 +36,6 @@ const FRONTMATTER = /^\s*---[^\S\n]*\n[\s\S]*?\n[^\S\n]*---[^\S\n]*(?:\n|$)/;
 const DIRECTIVE = /%%\{[\s\S]*?\}%%/g;
 const EXTERNAL =
   /[a-z][a-z0-9+.-]*:\/\/|url\s*\(|\b(?:javascript|vbscript|data)\s*:\s*\S*[,(]|@import|<\s*(?:script|img|image|iframe|object|embed|link|style|svg)\b/i;
-/** Pictures and icon packs in node metadata: `A@{ img: "…" }`. */
-const NODE_PICTURE = /@\{[^}]*\b(?:img|icon)\s*:/i;
 /** An escape could hide `url(` from the check above. */
 const ESCAPED_STYLE = /^\s*(?:style|classDef|linkStyle|cssClass|todayMarker)\b.*\\/im;
 
@@ -55,7 +54,7 @@ export function cleanMermaidSource(src: string): string {
   if (code.includes('%%{') || /^\s*---/.test(code)) {
     throw mermaidError('syntax', 'an unfinished configuration block; send the diagram only.');
   }
-  if (EXTERNAL.test(code) || NODE_PICTURE.test(code) || ESCAPED_STYLE.test(code)) {
+  if (EXTERNAL.test(code) || ESCAPED_STYLE.test(code)) {
     throw mermaidError('external', 'links, pictures, icons and HTML are not allowed.');
   }
   if (/\$\$[\s\S]*\$\$/.test(code)) {

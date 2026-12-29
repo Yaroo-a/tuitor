@@ -679,12 +679,48 @@ describe('unusable saves', () => {
     await restored;
     expect(JSON.parse(toDisk(b))).toEqual(JSON.parse(save));
     expect(b.controller.tutorElements().some((e) => e.id === id)).toBe(true);
+  });
 
-    const c = mount(new MermaidPictures(() => Promise.reject(mermaidError('syntax', 'no.'))));
-    await c.api.add({ element: { frame: 'Попередній урок' } });
-    const before = toDisk(c);
-    expect(await rejection(c.controller.restore(save))).toBe('unsupported_content');
-    expect(toDisk(c)).toBe(before);
+  describe('a saved diagram that does not draw any more', () => {
+    const src = 'pie\n"а": 1';
+    const drawing = () => Promise.resolve({ svg: '<svg/>', width: 300, height: 700 });
+    const failing = () =>
+      new MermaidPictures(() => Promise.reject(mermaidError('relative_date', 'no.')));
+    async function saved() {
+      const b = mount(new MermaidPictures(drawing));
+      const f = await b.api.add({ element: { frame: 'Схема' } });
+      const diagram = await b.api.add({ frameId: f.id, element: { diagram: 'mermaid', src } });
+      const next = await b.api.add({ element: { frame: 'Далі' } });
+      const answer = await b.api.add({
+        frameId: next.id,
+        element: { answer: 'mt-1', check: 'freehand' },
+      });
+      const rect = b.controller.scene().frames[answer.id]!;
+      b.draw(stroke('ink', { x: rect.x + 20, y: rect.y + 80, frameId: answer.id }));
+      return { b, save: toDisk(b), id: diagram.id, answer: answer.id };
+    }
+
+    it('becomes a note; ink, frames and the text of the diagram stay', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { b, save, id, answer } = await saved();
+      const c = mount(failing());
+      await c.controller.restore(save);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]![0]).not.toContain(src);
+      warn.mockRestore();
+
+      expect(c.scene().find((e) => e.id === id)).toMatchObject({ type: 'text' });
+      expect(c.controller.scene().frames).toEqual(b.controller.scene().frames);
+      expect(c.controller.countStudentAnswerMarksInFrame(answer)).toBe(1);
+      // Neither this save nor one after the lesson went on loses the diagram.
+      expect(JSON.parse(toDisk(c))).toEqual(JSON.parse(save));
+      await c.api.add({ element: { frame: 'Ще крок' } });
+      const later = toDisk(c);
+      const d = mount(new MermaidPictures(drawing));
+      await d.controller.restore(later);
+      expect(d.scene().find((e) => e.id === id)).toMatchObject({ type: 'image' });
+      expect(d.controller.scene().frames).toMatchObject(b.controller.scene().frames);
+    });
   });
 
   it('one unreadable student element is left out instead of spoiling the whole save', async () => {
@@ -799,6 +835,37 @@ describe('a board React takes away and gives back', () => {
     b.setAppState({ isLoading: false, scrollX: 0, scrollY: 0, zoom: { value: 1 } });
     b.setScene([]);
   };
+
+  it('a board removed while its diagrams are drawn is not restored later', async () => {
+    const drawing = () => Promise.resolve({ svg: '<svg/>', width: 300, height: 700 });
+    const source = mount(new MermaidPictures(drawing));
+    const f = await source.api.add({ element: { frame: 'Схема' } });
+    const element = { diagram: 'mermaid' as const, src: 'pie\n"а": 1' };
+    await source.api.add({ frameId: f.id, element });
+    const save = toDisk(source);
+    let release: (() => void) | undefined;
+    const c = mount(
+      new MermaidPictures(async () => {
+        await new Promise<void>((resolve) => (release = resolve));
+        return drawing();
+      }),
+    );
+    await c.api.add({ element: { frame: 'Мій урок' } });
+    c.draw(stroke('mine'));
+    const before = toDisk(c);
+    const result = rejection(c.controller.restore(save));
+    await vi.waitFor(() => expect(release).toBeDefined());
+    c.controller.detach();
+    expect(await result).toBe('not_ready');
+    // The drawing ends when Excalidraw has started again but has not got its scene back yet.
+    wipe(c);
+    c.controller.attach();
+    start(c);
+    release!();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    while (c.controller.flushPendingRestore());
+    expect(toDisk(c)).toBe(before);
+  });
 
   it('a remount at once does not give up the waiting restore', async () => {
     const json = toDisk(await lesson());

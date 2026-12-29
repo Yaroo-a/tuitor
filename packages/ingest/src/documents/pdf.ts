@@ -9,6 +9,7 @@ import type { DocumentLimits } from './types.js';
 const MEMORY_SAMPLE_MS = 10;
 
 type WorkerReply =
+  | { type: 'ready' }
   | { type: 'page'; text: string | null }
   | { type: 'done' }
   | { type: 'error'; code: DocumentErrorCode };
@@ -16,6 +17,7 @@ type WorkerReply =
 const MESSAGES: Partial<Record<DocumentErrorCode, string>> = {
   encrypted: 'the PDF is password protected',
   corrupted: 'the PDF is damaged or is not a PDF',
+  unavailable: 'the PDF or its reader could not be opened',
   too_many_pages: 'the PDF has too many pages',
   text_too_large: 'the PDF holds too much text',
 };
@@ -66,6 +68,8 @@ export function extractPdfPages(
       }
     }, MEMORY_SAMPLE_MS);
     let settled = false;
+    let ready = false;
+    const broken = (): DocumentErrorCode => (ready ? 'corrupted' : 'unavailable');
 
     const finish = (error?: DocumentError): void => {
       if (settled) return;
@@ -88,7 +92,8 @@ export function extractPdfPages(
     signal?.addEventListener('abort', onAbort, { once: true });
 
     worker.on('message', (reply: WorkerReply) => {
-      if (reply.type === 'page') pages.push(reply.text);
+      if (reply.type === 'ready') ready = true;
+      else if (reply.type === 'page') pages.push(reply.text);
       else if (reply.type === 'done') finish();
       else fail(reply.code);
     });
@@ -96,9 +101,9 @@ export function extractPdfPages(
       if (error.code === 'ERR_WORKER_OUT_OF_MEMORY') {
         fail('out_of_memory', 'the PDF needs too much memory', error);
       } else {
-        fail('corrupted', MESSAGES.corrupted, error);
+        fail(broken(), undefined, error);
       }
     });
-    worker.on('exit', () => fail('corrupted'));
+    worker.on('exit', () => fail(broken()));
   });
 }

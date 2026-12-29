@@ -52,6 +52,8 @@ export class MoodleSyncError extends Error {
   constructor(
     readonly code: SourceErrorCode,
     readonly detail: string,
+    /** Files this sync had put into the library before it stopped: neither links nor failures. */
+    readonly downloadedCount = 0,
   ) {
     super(`Moodle sync stopped: ${code} (${detail})`);
   }
@@ -95,11 +97,13 @@ function codeOf(error: unknown): string {
   return typeof code === 'string' && /^\w{1,64}$/.test(code) ? code : 'unexpected';
 }
 
-function toSyncError(error: unknown): MoodleSyncError {
+function toSyncError(error: unknown, downloaded = 0): MoodleSyncError {
   if (error instanceof MoodleSyncError) return error;
-  if (error instanceof MoodleError) return new MoodleSyncError(sourceCode(error), error.code);
-  if (error instanceof LibraryPathError) return new MoodleSyncError('failed', 'library_path');
-  return new MoodleSyncError('failed', codeOf(error));
+  if (error instanceof MoodleError) {
+    return new MoodleSyncError(sourceCode(error), error.code, downloaded);
+  }
+  const detail = error instanceof LibraryPathError ? 'library_path' : codeOf(error);
+  return new MoodleSyncError('failed', detail, downloaded);
 }
 
 /** A failure of one item; the rest goes on. `undefined`: the sync has to stop. */
@@ -132,6 +136,7 @@ class CourseSync {
     skipped: [] as MoodleSyncChanges['skipped'],
   };
   #failuresInARow = 0;
+  #downloaded = 0;
 
   constructor(
     context: MoodleSyncContext,
@@ -157,6 +162,9 @@ class CourseSync {
     try {
       await this.#writer.prepare();
       return await this.#sync();
+    } catch (error) {
+      throwIfAborted(this.#context.signal);
+      throw toSyncError(error, this.#downloaded);
     } finally {
       // What stays after a failure here is cleared by the next sync.
       await this.#writer.cleanUp().catch(() => {});
@@ -167,10 +175,11 @@ class CourseSync {
     const { signal, progress } = this.#context;
     const sections = await this.#contents();
     throwIfAborted(signal);
-    const course = await courseItems(sections, () => this.#pause());
+    const course = await courseItems(sections, this.#context.moodleUrl!, () => this.#pause());
     for (const name of course.unsupported) {
       this.#changes.skipped.push({ name, reason: 'unsupported_format' });
     }
+    for (const name of course.merged) this.#changes.skipped.push({ name, reason: 'duplicate' });
 
     let todo = await this.#pending(course.items);
     const files = todo.filter((item) => item.type === 'moodle_file');
@@ -259,6 +268,7 @@ class CourseSync {
         this.#duplicates.push({ path, name: nameOf(item) });
       } else if (outcome !== 'unchanged') {
         this.#changes[outcome].push({ path, kind: item.kind });
+        if (item.type === 'moodle_file') this.#downloaded += 1;
       }
       if ((await this.#indexer.index(path)).status === 'failed') this.#unreadable(path);
     } catch (error) {

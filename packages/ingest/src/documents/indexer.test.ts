@@ -108,6 +108,32 @@ describe('CourseIndexer', () => {
     expect(await indexer().index('slides/a.pdf')).toEqual({ status: 'indexed' });
   });
 
+  it.each([
+    ['timeout', { timeoutMs: 1 }],
+    ['out_of_memory', { maxMemoryMb: 1 }],
+  ])(
+    'gives up after three syncs that ended in %s, until the file changes',
+    async (code, limits) => {
+      put('slides/a.pdf', makePdf([['quota']]));
+      for (let sync = 1; sync <= 3; sync += 1) {
+        expect(await indexer({ limits }).index('slides/a.pdf')).toEqual({ status: 'failed', code });
+      }
+      expect(await indexer().index('slides/a.pdf')).toEqual({ status: 'unchanged' });
+      put('slides/a.pdf', makePdf([['quota']]), 'v2');
+      expect(await indexer({ limits }).index('slides/a.pdf')).toEqual({ status: 'failed', code });
+      expect(await indexer().index('slides/a.pdf')).toEqual({ status: 'indexed' });
+    },
+  );
+
+  it('does not blame the document when the reader cannot be opened', async () => {
+    put('slides/a.pdf', makePdf([['quota']]));
+    expect(await indexer({ pdfjsRoot: join(tmp, 'nowhere') }).index('slides/a.pdf')).toEqual({
+      status: 'failed',
+      code: 'unavailable',
+    });
+    expect(await indexer().index('slides/a.pdf')).toEqual({ status: 'indexed' });
+  });
+
   it('removes the text of a file that is no longer on the disk', async () => {
     put('slides/a.pdf', makePdf([['quota']]));
     await indexer().indexAll();

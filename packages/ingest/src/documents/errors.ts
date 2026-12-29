@@ -8,6 +8,8 @@ export type DocumentErrorCode =
   | 'text_too_large'
   | 'encrypted'
   | 'corrupted'
+  /** The reader or the file could not be opened: says nothing about the content. */
+  | 'unavailable'
   | 'timeout'
   | 'cancelled'
   | 'out_of_memory'

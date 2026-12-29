@@ -25,6 +25,7 @@ import {
   SyncStateRepository,
   type Db,
 } from '@tutor/storage';
+import { LibraryWriter } from './library-writer.js';
 import { courseItems } from './sync-items.js';
 import { createMoodleSource, MoodleSyncError, type MoodleSyncContext } from './sync.js';
 import {
@@ -602,6 +603,29 @@ describe('interruptions', () => {
       db.exec('DELETE FROM material_files; DELETE FROM sync_state');
       rmSync(join(root, 'trade'), { recursive: true });
     }
+  });
+
+  it('does not put a finished file in place after an abort', async () => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const writer = new LibraryWriter({ courseId: 'trade', sourceId: 'src1', library, db, signal });
+    const module = { id: 1, name: 'M', type: 'url', descriptionHtml: '', available: true };
+    const link = { url: 'https://example.test/', name: 'Link', timeModified: null };
+    const { items } = courseItems([
+      {
+        id: 1,
+        name: '',
+        summaryHtml: '',
+        available: true,
+        modules: [{ ...module, files: [], links: [link] }],
+      },
+    ]);
+    const staged = await writer.stageText('done');
+    controller.abort();
+    await expect(writer.save(items[0]!, staged)).rejects.toMatchObject({ code: 'cancelled' });
+    await writer.cleanUp();
+    expect(tree()).toEqual([]);
+    expect(new MaterialFileRepository(db).list('trade')).toEqual([]);
   });
 
   it('a full disk stops the sync, keeps what is there and is not hidden as success', async () => {

@@ -33,6 +33,7 @@ export type IndexOutcome =
 /** Not about the content: the same file may well be read the next time. */
 const RETRY: ReadonlySet<string> = new Set([
   'not_found',
+  'unavailable',
   'invalid_options',
   'unexpected',
   // A busy machine is enough for these two.

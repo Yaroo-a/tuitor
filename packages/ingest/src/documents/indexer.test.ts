@@ -108,6 +108,15 @@ describe('CourseIndexer', () => {
     expect(await indexer().index('slides/a.pdf')).toEqual({ status: 'indexed' });
   });
 
+  it('does not blame the document when the reader cannot be opened', async () => {
+    put('slides/a.pdf', makePdf([['quota']]));
+    expect(await indexer({ pdfjsRoot: join(tmp, 'nowhere') }).index('slides/a.pdf')).toEqual({
+      status: 'failed',
+      code: 'unavailable',
+    });
+    expect(await indexer().index('slides/a.pdf')).toEqual({ status: 'indexed' });
+  });
+
   it('removes the text of a file that is no longer on the disk', async () => {
     put('slides/a.pdf', makePdf([['quota']]));
     await indexer().indexAll();

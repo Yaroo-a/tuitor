@@ -152,7 +152,7 @@
 | BOARD-28 | Corrected step | board-engine | M2 | S | CONTRACT-25 | todo |  |
 | AGENT-11 | Correct a step tool | agent-bridge | M2 | S | BOARD-28, AGENT-06 | todo |  |
 | UI-35 | Design: lesson start and control | ui-pet | M2 | S | UI-22 | done | макети погоджено 2026-12-29 |
-| UI-36 | Lesson topic at start | ui-pet | M2 | S | UI-35 | review | tuitor#78 |
+| UI-36 | Lesson topic at start | ui-pet | M2 | S | UI-35 | in-progress | tuitor#78: одна правка після ревʼю |
 | UI-37 | Lesson control | ui-pet | M2 | M | UI-35, UI-03, SHELL-20, SHELL-23, SHELL-24 | todo |  |
 | UI-25 | Answer sheet | ui-pet | M2 | M | UI-24, CONTRACT-23 | todo |  |
 | UI-26 | Formula lines | ui-pet | M2 | M | UI-25, LESSON-13 | todo |  |

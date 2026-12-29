@@ -1,19 +1,16 @@
 // Just enough of the zip format for OOXML packages, on top of `node:zlib`. Entry names are only
 // ever used as map keys, never as file system paths.
-import { promisify } from 'node:util';
-import { crc32, inflateRaw } from 'node:zlib';
+import { crc32, createInflateRaw } from 'node:zlib';
 import type { Budget } from './budget.js';
 import { DocumentError } from './errors.js';
-
-const inflate = promisify(inflateRaw);
 
 const EOCD = 0x06054b50;
 const CENTRAL = 0x02014b50;
 const LOCAL = 0x04034b50;
 const STORED = 0;
 const DEFLATED = 8;
-/** One step of a checksum: well under a millisecond, while a whole video takes 100 ms. */
-const CRC_STEP = 256 * 1024;
+/** Unpacked and checked at a time: well under a millisecond, while a whole video takes 100 ms. */
+const STEP_BYTES = 256 * 1024;
 
 export interface ZipEntry {
   name: string;
@@ -71,43 +68,58 @@ export function readZip(data: Buffer, maxEntries: number): Map<string, ZipEntry>
   return entries;
 }
 
-async function checksum(data: Buffer, budget: Budget): Promise<number> {
-  let crc = 0;
-  for (let at = 0; at < data.length; at += CRC_STEP) {
-    await budget.breathe();
-    crc = crc32(data.subarray(at, at + CRC_STEP), crc);
+async function* rawParts(entry: ZipEntry): AsyncGenerator<Buffer, void> {
+  if (entry.method === STORED) {
+    for (let at = 0; at < entry.body.length; at += STEP_BYTES) {
+      yield entry.body.subarray(at, at + STEP_BYTES);
+    }
+    return;
   }
-  return crc;
+  const inflate = createInflateRaw({ chunkSize: STEP_BYTES });
+  inflate.end(entry.body);
+  try {
+    for await (const part of inflate) yield part as Buffer;
+  } catch (error) {
+    throw corrupted('bad compressed data', error);
+  }
 }
 
-/** Unpack one entry, refusing to produce more than `maxBytes` whatever the header claims. */
+/**
+ * The content of an entry in small parts, refusing to produce more than `maxBytes` whatever the
+ * header claims. Size and checksum are known to be right only after the last part.
+ */
+async function* unpackedParts(
+  entry: ZipEntry,
+  maxBytes: number,
+  budget: Budget,
+): AsyncGenerator<Buffer, void> {
+  const tooLarge = () =>
+    new DocumentError('unpacked_too_large', 'the presentation unpacks to too much data');
+  if (entry.size > maxBytes) throw tooLarge();
+  let size = 0;
+  let crc = 0;
+  for await (const part of rawParts(entry)) {
+    size += part.length;
+    if (size > maxBytes) throw tooLarge();
+    await budget.breathe();
+    crc = crc32(part, crc);
+    yield part;
+  }
+  if (size !== entry.size || crc !== entry.crc) throw corrupted('checksum mismatch');
+}
+
+/** Unpack one entry. For parts of a modest size: joining a very large one takes long. */
 export async function unpackEntry(
   entry: ZipEntry,
   maxBytes: number,
   budget: Budget,
 ): Promise<Buffer> {
-  const tooLarge = () =>
-    new DocumentError('unpacked_too_large', 'the presentation unpacks to too much data');
-  if (entry.size > maxBytes) throw tooLarge();
-  let out: Buffer;
-  if (entry.method === STORED) {
-    out = entry.body;
-  } else {
-    try {
-      out = await inflate(entry.body, { maxOutputLength: Math.max(1, maxBytes) });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') throw tooLarge();
-      throw corrupted('bad compressed data', error);
-    }
-  }
-  if (out.length > maxBytes) throw tooLarge();
-  if (out.length !== entry.size || (await checksum(out, budget)) !== entry.crc) {
-    throw corrupted('checksum mismatch');
-  }
-  return out;
+  const parts: Buffer[] = [];
+  for await (const part of unpackedParts(entry, maxBytes, budget)) parts.push(part);
+  return Buffer.concat(parts);
 }
 
-/** Check every entry against one shared size budget. */
+/** Check every entry against one shared size budget. Nothing unpacked is kept. */
 export async function verifyZip(
   entries: ReadonlyMap<string, ZipEntry>,
   maxBytes: number,
@@ -116,7 +128,7 @@ export async function verifyZip(
   let left = maxBytes;
   for (const entry of entries.values()) {
     await budget.breathe();
-    left -= (await unpackEntry(entry, left, budget)).length;
+    for await (const part of unpackedParts(entry, left, budget)) left -= part.length;
   }
 }
 

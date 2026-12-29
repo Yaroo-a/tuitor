@@ -2,7 +2,7 @@ import type * as Zlib from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import type { Budget } from './budget.js';
 import { deflatedEntry } from './test-fixtures.js';
-import { storedEntry, unpackEntry } from './zip.js';
+import { storedEntry, unpackEntry, verifyZip } from './zip.js';
 
 /** What happens on the main thread, in order: bytes per checksum step, `null` for a pause. */
 const steps = vi.hoisted((): (number | null)[] => []);
@@ -43,5 +43,15 @@ describe('unpackEntry', () => {
     damaged[SIZE - 1]! ^= 1;
     const entry = { ...storedEntry('a', media), body: damaged };
     await expect(unpackEntry(entry, SIZE, budget)).rejects.toMatchObject({ code: 'corrupted' });
+  });
+});
+
+describe('verifyZip', () => {
+  it('counts all parts against one limit', async () => {
+    const parts = ['a', 'b'].map((name) => [name, deflatedEntry(name, media)] as const);
+    await verifyZip(new Map(parts), 2 * SIZE, budget);
+    await expect(verifyZip(new Map(parts), 2 * SIZE - 1, budget)).rejects.toMatchObject({
+      code: 'unpacked_too_large',
+    });
   });
 });

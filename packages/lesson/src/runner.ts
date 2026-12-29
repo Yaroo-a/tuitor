@@ -66,7 +66,7 @@ import {
   MAX_THEORY_LINE_CHARS,
   MAX_THEORY_LINES,
 } from './prompts.js';
-import type { LessonPromptContext, TutorPromptTexts } from './prompts.js';
+import type { LessonPromptContext, PreviousTask, TutorPromptTexts } from './prompts.js';
 
 export type LessonPhase =
   | 'idle'
@@ -279,6 +279,9 @@ const HINT_RANK: Readonly<Record<HintLevel, number>> = {
 const STAGE_TASK_ALREADY_SET_MESSAGE =
   'This stage already has a registered micro-task and answer frame. Stop now and wait for the student to answer; do not register another task or add another answer frame.';
 
+/** After so many failed attempts "Next" opens. Belongs to the template once its contract has a field. */
+export const FAILED_ATTEMPTS_BEFORE_NEXT = 3;
+
 const NO_TASK_IN_TURN_MESSAGE =
   'This turn has no micro-task. Finish the actions of the turn and stop; the student opens the next step.';
 
@@ -472,8 +475,8 @@ export class LessonRunner {
   #turnIndex = -1;
   /** The current turn has put content on the board; a frame alone is only an empty box. */
   #explained = false;
-  /** The task solved right before the current turn; the tutor is told about it. */
-  #solved: { readonly taskId: MicroTaskId; readonly attempts: number } | null = null;
+  /** The task right before the current turn; the tutor is told how it ended. */
+  #previous: PreviousTask | null = null;
   /** Private tasks for the current stage (keeps expectedAnswer, tolerance, hints, rubric private). */
   readonly #stageTasks = new Map<string, MicroTask>();
   /** Task ids whose answer has already been submitted in this lesson (cannot be re-registered). */
@@ -586,16 +589,25 @@ export class LessonRunner {
     );
   }
 
+  /**
+   * The task stays open and can still be solved, but the student may go on without it. `attempt`
+   * counts verdicts only, and while the task is not solved each of them was `wrong` or `partial`;
+   * a cancelled or failed check never gets there.
+   */
+  #canGiveUp(): boolean {
+    return this.#state.attempt >= FAILED_ATTEMPTS_BEFORE_NEXT;
+  }
+
   /** Why the lesson cannot go on from where it is; `null` when it can. */
   #nextRefusal(): 'step_mismatch' | 'task_open' | 'tutor_busy' | null {
     switch (this.#state.phase) {
       case 'agent_turn':
         return 'tutor_busy';
-      case 'awaiting_answer':
       case 'needs_model':
         return 'task_open';
+      case 'awaiting_answer':
       case 'checked':
-        return this.#isSolved() ? null : 'task_open';
+        return this.#isSolved() || this.#canGiveUp() ? null : 'task_open';
       case 'read_step':
       case 'stalled':
       case 'failed':
@@ -956,8 +968,11 @@ export class LessonRunner {
       this.#patch({ phase: 'finished' });
       return { moved: true, turn: Promise.resolve(this.#state) };
     }
-    const solvedId = this.#isSolved() ? state.activeTask?.id : undefined;
-    this.#solved = solvedId === undefined ? null : { taskId: solvedId, attempts: state.attempt };
+    const { activeTask, attempt, lastCheck } = state;
+    this.#previous =
+      activeTask && lastCheck?.kind === 'verdict'
+        ? { taskId: activeTask.id, attempts: attempt, status: lastCheck.verdict.status }
+        : null;
     return { moved: true, turn: this.#runTurn(index) };
   }
 
@@ -970,7 +985,7 @@ export class LessonRunner {
     const stage = this.#findStage(stageId);
     const index = this.#flow.turns.findIndex((turn) => turn.stageId === stage.id);
     if (index === -1) throw new Error(`Stage "${stage.id}" has nothing to do.`);
-    this.#solved = null;
+    this.#previous = null;
     return this.#runTurn(index);
   }
 
@@ -1016,7 +1031,7 @@ export class LessonRunner {
     try {
       const stageText = buildStagePrompt(this.#opts.prompts, this.#opts.template, stage, {
         turn,
-        solved: this.#solved,
+        previous: this.#previous,
         // A turn the agent never received is not a repeated one.
         retry: retry && this.#systemSent,
       });

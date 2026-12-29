@@ -6,7 +6,7 @@ import type { ScenarioInput, StepInput } from '@tutor/testkit';
 import { describe, expect, it } from 'vitest';
 import { buildLessonFlow, DEFAULT_TUTOR_TOOLS, isOptionalStage, nextTurnIndex } from './flow.js';
 import { buildSystemPrompt, loadTutorPrompts, MAX_THEORY_LINE_CHARS } from './prompts.js';
-import { LessonRunner } from './runner.js';
+import { FAILED_ATTEMPTS_BEFORE_NEXT, LessonRunner } from './runner.js';
 import type { LessonRunnerState } from './runner.js';
 import { DEFAULT_TEMPLATES_DIR, loadLessonTemplate } from './template-loader.js';
 
@@ -53,7 +53,10 @@ async function lesson(turns: ScenarioInput['turns'], custom: LessonTemplate = te
       onTool: ({ name, input }) => {
         const output =
           name === 'lesson_set_micro_task'
-            ? { taskId: (input['task'] as MicroTask).id, check: 'number' }
+            ? {
+                taskId: (input['task'] as MicroTask).id,
+                check: (input['task'] as MicroTask).check,
+              }
             : { id: name === 'board_add_frame' ? 'f' : 'a' };
         const report = { toolName: name, input, output } as ToolResultReport;
         const outcome = ref.runner!.reportToolResult(report);
@@ -216,6 +219,96 @@ describe('a whole lesson', () => {
     expect(text).toContain('Крок 2 з 4');
     expect(text).toContain('(`t1`) розвʼязано правильно, спроб: 2');
     expect(text).not.toMatch(/SECRET|731948/);
+  });
+
+  describe('a task the student cannot solve', () => {
+    async function onTask(second: StepInput[] = pair('t2')) {
+      const h = await lesson([{ steps: theory }, { steps: pair('t1') }, { steps: second }]);
+      await h.runner.start();
+      await h.next();
+      return h;
+    }
+    const fail = (h: Awaited<ReturnType<typeof onTask>>, times: number): void => {
+      for (let i = 0; i < times; i += 1) h.runner.submitAnswer(WRONG);
+    };
+
+    it('opens "Next" after the third failed attempt, not after the second', async () => {
+      const h = await onTask();
+      fail(h, FAILED_ATTEMPTS_BEFORE_NEXT - 1);
+      expect(valid(h.runner).controls).toEqual([]);
+      expect(h.refusal()).toBe('task_open');
+      fail(h, 1);
+      expect(valid(h.runner)).toMatchObject({
+        controls: ['next'],
+        now: 'fix_answer',
+        task: { taskId: 't1' },
+      });
+      // No turn without a click.
+      expect(h.session.prompts).toHaveLength(2);
+    });
+
+    it('still takes a right answer after that', async () => {
+      const h = await onTask();
+      fail(h, 3);
+      h.runner.submitAnswer(RIGHT);
+      expect(valid(h.runner)).toMatchObject({ controls: ['next'], task: null });
+      await h.next();
+      expect(h.session.promptTexts[2]).toContain('(`t1`) розвʼязано правильно, спроб: 4');
+    });
+
+    it('"Next" leaves it unsolved, tells the tutor and counts anew on the next task', async () => {
+      const h = await onTask();
+      fail(h, 3);
+      expect(await h.next()).toMatchObject({ step: { current: 2 }, attempt: 0, lastCheck: null });
+      const text = h.session.promptTexts[2]!;
+      expect(text).toContain('(`t1`) студент не розвʼязав');
+      expect(text).toContain('спроб 3, останній вердикт — `wrong`');
+      expect(text).not.toContain('розвʼязано правильно');
+      expect(text).not.toMatch(/SECRET|731948/);
+      fail(h, 2);
+      expect(h.refusal()).toBe('task_open');
+    });
+
+    it('counts "partial", but not a check that failed or was cancelled', async () => {
+      const free: MicroTask = {
+        ...{ id: 't1', conceptId: 'concept-a', check: 'freehand', prompt: 'Поясни.' },
+      };
+      const h = await lesson([
+        { steps: theory },
+        {
+          steps: [
+            frame,
+            tool('lesson_set_micro_task', { task: free }),
+            tool('board_add_answer_frame', {
+              frameId: 'f',
+              element: { answer: 't1', check: 'freehand' },
+            }),
+          ],
+        },
+        { steps: pair('t2') },
+      ]);
+      await h.runner.start();
+      await h.next();
+      const partial = (): void => {
+        h.runner.submitAnswer();
+        h.runner.acceptVerdict({ taskId: 't1', status: 'partial', summary: 'Майже.' });
+      };
+      partial();
+      partial();
+      h.runner.submitAnswer();
+      h.runner.failActiveCheck();
+      h.runner.submitAnswer();
+      h.runner.cancelActiveCheck();
+      expect(h.refusal()).toBe('task_open');
+      partial();
+      expect(valid(h.runner).controls).toEqual(['next']);
+      h.runner.submitAnswer();
+      expect(h.refusal()).toBe('task_open');
+      h.runner.cancelActiveCheck();
+      expect(valid(h.runner)).toMatchObject({ controls: ['next'], now: 'fix_answer' });
+      await h.next();
+      expect(h.session.promptTexts[2]).toContain('останній вердикт — `partial`');
+    });
   });
 
   it('refuses a click on an older step and a second click while the tutor works', async () => {

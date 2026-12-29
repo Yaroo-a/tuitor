@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DocumentErrorCode } from './errors.js';
+import { Budget } from './budget.js';
 import { findLibreOffice } from './libreoffice.js';
 import { processDocument } from './process.js';
 import { deflatedEntry, makePdf, makePptx, type SlideFixture } from './test-fixtures.js';
@@ -141,7 +142,8 @@ describe('presentation through LibreOffice', () => {
       'external_links_removed',
     ]);
     const copy = readZip(Buffer.from((await readLog(log)).input, 'base64'), 100);
-    const part = async (name: string) => (await unpackEntry(copy.get(name)!, 10_000)).toString();
+    const part = async (name: string) =>
+      (await unpackEntry(copy.get(name)!, 10_000, new Budget(undefined, 60_000))).toString();
     const written = await part('ppt/slides/_rels/slide1.xml.rels');
     expect(written).not.toContain('passwd');
     expect(written).not.toContain('a.png');

@@ -116,15 +116,15 @@ export class SyncStateRepository {
     return raw === undefined ? undefined : SyncStateRow.parse(raw);
   }
 
-  /** Everything a source has on record, of one kind. */
-  list(courseId: string, sourceId: string, kind: SyncItemKey['kind']): SyncStateRow[] {
+  /** External keys of everything a source has on record, of one kind. */
+  keys(courseId: string, sourceId: string, kind: SyncItemKey['kind']): string[] {
     return this.db
       .prepare(
-        `SELECT * FROM sync_state WHERE course_id = ? AND source_id = ? AND source_kind = ?
-         ORDER BY external_key`,
+        `SELECT external_key FROM sync_state
+         WHERE course_id = ? AND source_id = ? AND source_kind = ? ORDER BY external_key`,
       )
-      .all(courseId, sourceId, kind)
-      .map((row) => SyncStateRow.parse(row));
+      .pluck()
+      .all(courseId, sourceId, kind) as string[];
   }
 
   deleteSource(courseId: string, sourceId: string): number {

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
+import { Budget } from './budget.js';
 import { findLibreOffice } from './libreoffice.js';
 import { processDocument } from './process.js';
 import { readZip, unpackEntry } from './zip.js';
@@ -55,7 +56,9 @@ describe.skipIf(!process.env['TUTOR_LIVE'])('real LibreOffice @live', () => {
       const rels = await Promise.all(
         [...parts.values()]
           .filter((entry) => entry.name.endsWith('.rels'))
-          .map(async (entry) => String(await unpackEntry(entry, 1_000_000))),
+          .map(async (entry) =>
+            String(await unpackEntry(entry, 1_000_000, new Budget(undefined, 60_000))),
+          ),
       );
       const linked = rels.join('').includes(`127.0.0.1:${port}`);
 

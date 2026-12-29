@@ -1,12 +1,10 @@
 // Time limit and cancellation for work that runs on the caller's thread.
-import { setImmediate } from 'node:timers/promises';
+import { Pacer } from '../pacer.js';
 import { DocumentError, throwIfAborted } from './errors.js';
-
-const SLICE_MS = 15;
 
 export class Budget {
   readonly #deadline: number;
-  #yieldedAt = performance.now();
+  readonly #pacer = new Pacer();
 
   constructor(
     private readonly signal: AbortSignal | undefined,
@@ -24,10 +22,7 @@ export class Budget {
 
   /** `check`, and let the event loop run if this slice has been long enough. */
   async breathe(): Promise<void> {
-    if (performance.now() - this.#yieldedAt > SLICE_MS) {
-      await setImmediate();
-      this.#yieldedAt = performance.now();
-    }
+    await this.#pacer.pause();
     this.check();
   }
 }

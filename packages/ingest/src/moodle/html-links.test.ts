@@ -32,6 +32,7 @@ describe('htmlLinks', () => {
   it.each([
     '<!-- <a href="https://a.test/">x</a> -->',
     '<!-- https://a.test/',
+    '<!-- <b> https://a.test/ -->',
     '<script>var a = "<a href=https://a.test/>";</script>',
     '<STYLE>/* https://a.test/ */</STYLE >',
     '<script>https://a.test/',

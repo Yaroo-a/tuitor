@@ -627,6 +627,14 @@ describe('links inside texts', () => {
     }
   });
 
+  it('keeps no secrets of a link module either', async () => {
+    remote.modules = [
+      { id: 8, name: 'Module', type: 'url', link: `https://c.test/?a=1&token=${TOKEN}` },
+    ];
+    await run();
+    expect(local('slides/Module.url')).toContain('URL=https://c.test/?a=1\r\n');
+  });
+
   it('are reported once when gone, not when the text is closed or the link moved', async () => {
     remote.modules = [label(5, `<a href="${video}">v</a>`), label(6, 'x')];
     await run();

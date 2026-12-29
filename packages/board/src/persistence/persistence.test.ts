@@ -755,6 +755,19 @@ describe('unusable saves', () => {
     });
   });
 
+  it('a stroke still being drawn on the board that is replaced does not get into the restored one', async () => {
+    const json = toDisk(await lesson());
+    const b = mount();
+    const drawn = stroke('drawn');
+    b.draw(drawn);
+    b.setAppState({ newElement: drawn });
+    b.controller.setPointerDown(true);
+    await b.controller.restore(json);
+    b.setAppState({ newElement: null });
+    b.controller.setPointerDown(false);
+    expect(JSON.parse(toDisk(b))).toEqual(JSON.parse(json));
+  });
+
   it('one unreadable student element is left out instead of spoiling the whole save', async () => {
     const b = await lesson();
     b.draw(

@@ -16,6 +16,8 @@ import type { Screen } from './screen';
 
 /** Narrower than this there is no column beside the board. */
 export const NARROW_WIDTH = 700;
+/** Lower than this the course page has no plant: the start of a lesson needs its place. */
+export const NO_PLANT_HEIGHT = 440;
 /** The first run has no conversation yet: one wide scene. */
 export type SceneKind = Screen['name'] | 'first';
 

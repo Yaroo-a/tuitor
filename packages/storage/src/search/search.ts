@@ -57,7 +57,7 @@ export class MaterialSearch {
   /**
    * Search one course. All words must be on the page; when no page has them all, pages with any
    * of them are returned, best first. Files the student hid are left out, and `kind` is the one
-   * the student chose, if any.
+   * the student chose, if any. A document that is being indexed is left out until it is whole.
    */
   search(courseId: string, query: string, options: SearchOptions = {}): SearchResult {
     const limit = Math.min(Math.max(Math.trunc(options.limit ?? 10) || 1, 1), 50);
@@ -94,6 +94,10 @@ export class MaterialSearch {
          FROM materials_fts JOIN materials m ON m.id = materials_fts.rowid
          LEFT JOIN material_files f ON f.course_id = m.course_id AND f.rel_path = m.rel_path
          WHERE materials_fts MATCH ? AND m.course_id = ? AND coalesce(f.hidden, 0) = 0
+           AND NOT EXISTS (
+             SELECT 1 FROM sync_state s
+             WHERE s.course_id = m.course_id AND s.source_id = '' AND s.source_kind = 'local_index'
+               AND s.external_key = m.rel_path AND s.status = 'pending')
          ORDER BY rank, m.rel_path, m.page_number`,
       )
       .all(match, courseId) as Match[];

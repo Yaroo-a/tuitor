@@ -588,13 +588,15 @@ export class BoardController {
     for (const e of this.host.getSceneElementsIncludingDeleted()) {
       const t = fresh.get(e.id);
       if (t) {
-        merged.push({ ...t, version: e.version + 1 });
+        merged.push({ ...t, version: e.version + 1, index: null });
         fresh.delete(e.id);
       } else if (!isTutor(e)) merged.push(e);
     }
-    // New tutor elements go *below* student ink (start of the list) so ink stays on top.
-    // Indices are reassigned by Excalidraw (index: null) to keep the fractional order valid.
-    const elements = [...fresh.values(), ...merged].map((e) => ({ ...e, index: null }));
+    // New tutor elements go *below* student ink (start of the list) so ink stays on top. Excalidraw
+    // gives them an index that fits (index: null). The student's elements must stay the same
+    // objects: the one being drawn grows in place, and a copy would keep only the points it has
+    // now (BOARD-31).
+    const elements = [...[...fresh.values()].map((e) => ({ ...e, index: null })), ...merged];
     // Capture previous frame rects before overwriting `this.last` so reset captures old free-canvas
     // strokes even if the new question moved or resized the answer frame.
     const prevFrames = this.last?.frames;

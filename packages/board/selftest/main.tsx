@@ -109,7 +109,8 @@ const visible = (el: Element) => {
 const SAVE_KEY = 'board-selftest-save';
 const restoreMode = new URLSearchParams(location.search).has('restore');
 /** `?lang=en`: pictures for the review in English. */
-const english = new URLSearchParams(location.search).get('lang') === 'en';
+const startInEnglish = new URLSearchParams(location.search).get('lang') === 'en';
+let setEnglishFn: (v: boolean) => void = () => {};
 const ENGLISH = {
   langCode: 'en',
   labels: {
@@ -1774,6 +1775,35 @@ const rt = {
       comments,
     };
   },
+  setEnglish: (v: boolean) => setEnglishFn(v),
+  /** The student's elements with what a cut stroke loses (BOARD-31). */
+  studentInk: () =>
+    H()
+      .excalidraw.getSceneElements()
+      .filter((e) => !e.locked && e.type !== 'frame')
+      .map((e) => ({
+        id: e.id,
+        type: e.type,
+        x: Math.round(e.x),
+        y: Math.round(e.y),
+        width: Math.round(e.width),
+        text: e.type === 'text' ? e.text : '',
+        points: 'points' in e ? e.points.length : 0,
+      })),
+  tutorCount: () =>
+    H()
+      .excalidraw.getSceneElements()
+      .filter((e) => e.locked).length,
+  /** Whether Excalidraw still draws an element, and whether that one is the one in the scene. */
+  drawing: () => {
+    const drawn = H().excalidraw.getAppState().newElement;
+    if (!drawn) return null;
+    return H()
+      .excalidraw.getSceneElements()
+      .includes(drawn as never)
+      ? 'in-scene'
+      : 'lost';
+  },
   /** The verdict card against every other frame, plus its button (BOARD-29). */
   verdictFold: (frameId: string) => {
     const panel = document.querySelector<HTMLElement>(`[data-verdict-panel-for="${frameId}"]`);
@@ -1869,6 +1899,8 @@ function SelfTestApp() {
   const [hostMode, setHostMode] = useState(false);
   setPendingFn = setPending;
   setHostModeFn = setHostMode;
+  const [english, setEnglish] = useState(startInEnglish);
+  setEnglishFn = setEnglish;
   const [penColor, setPenColor] = useState<PenColor>('blue');
   setPenColorFn = setPenColor;
   return (

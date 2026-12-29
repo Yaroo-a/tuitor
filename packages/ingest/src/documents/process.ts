@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { copyFile, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
+import { Budget } from './budget.js';
 import { DocumentError, throwIfAborted } from './errors.js';
 import { convertToPdf, findLibreOffice } from './libreoffice.js';
 import { extractPdfPages } from './pdf.js';
 import { readPresentation } from './pptx.js';
-import { cleanText, dehyphenate, hasSearchableText } from './text.js';
+import { cleanText, dehyphenate, hasSearchableText, type CleanedText } from './text.js';
 import {
   DEFAULT_LIMITS,
   type DocumentLimits,
@@ -37,14 +38,23 @@ function resolveLimits(overrides: Partial<DocumentLimits> | undefined): Document
 }
 
 /** Clean the raw page texts and describe what is missing from them. */
-function buildResult(
+async function buildResult(
   format: ProcessedDocument['format'],
   source: ProcessedDocument['source'],
   raw: readonly (string | null)[],
   warnings: DocumentWarning[],
-): ProcessedDocument {
-  const cleaned = raw.map((text) => cleanText(text ?? ''));
-  const pages = dehyphenate(cleaned.map((page) => page.text)).map((text, index) => ({
+  budget: Budget,
+): Promise<ProcessedDocument> {
+  const cleaned: CleanedText[] = [];
+  for (const text of raw) {
+    await budget.breathe();
+    cleaned.push(cleanText(text ?? ''));
+  }
+  const texts = await dehyphenate(
+    cleaned.map((page) => page.text),
+    () => budget.breathe(),
+  );
+  const pages = texts.map((text, index) => ({
     number: index + 1,
     text,
     hasText: hasSearchableText(text),
@@ -112,7 +122,13 @@ async function processPresentation(
     warnings.push({ code: 'macros_ignored', message: 'macros are never run' });
   }
   const textOnly = (warning: DocumentWarning) =>
-    buildResult('pptx', 'slides-xml', presentation.slides, [...warnings, warning]);
+    buildResult(
+      'pptx',
+      'slides-xml',
+      presentation.slides,
+      [...warnings, warning],
+      new Budget(signal, limits.timeoutMs),
+    );
 
   const office = await findLibreOffice(options.libreOffice);
   if (!office) {
@@ -139,7 +155,8 @@ async function processPresentation(
       });
     }
     const raw = await readPdf(converted.pdf, limits, options);
-    const result = buildResult('pptx', 'libreoffice', raw, warnings);
+    const budget = new Budget(signal, limits.timeoutMs);
+    const result = await buildResult('pptx', 'libreoffice', raw, warnings, budget);
     if (pdfOutputPath !== undefined) {
       await publish(converted.pdf, pdfOutputPath, signal);
       result.pdfPath = pdfOutputPath;
@@ -195,5 +212,6 @@ async function processFile(
   }
 
   if (format === 'pptx') return processPresentation(path, limits, options);
-  return buildResult('pdf', 'pdf', await readPdf(path, limits, options), []);
+  const raw = await readPdf(path, limits, options);
+  return buildResult('pdf', 'pdf', raw, [], new Budget(options.signal, limits.timeoutMs));
 }

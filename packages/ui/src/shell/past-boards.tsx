@@ -33,6 +33,11 @@ export interface PastBoardsView {
   } | null;
   /** Of the board on the screen, also of the one of a running lesson. */
   trouble: SaveTrouble;
+  /**
+   * A check was asked for on the past board («Перевір» or its hotkey): the board says why there is
+   * none. The owner sets it, and clears it when a board opens or closes.
+   */
+  checkAsked: boolean;
   /** The board was asked to close, but its last changes are not saved. */
   unsaved: boolean;
   /** The page of a course is shown, also after a lesson or a past board: fill `list` for it. */
@@ -208,9 +213,12 @@ export function BoardProblem({
 /** Under the board, so that the sheet does not move under the pen when the line appears. */
 export function SaveTroubleLine({
   trouble,
+  inLesson,
   onRetry,
 }: {
   trouble: SaveTrouble;
+  /** The board of a running lesson cannot be closed and opened again. */
+  inLesson: boolean;
   onRetry: () => void;
 }) {
   const { t } = useLanguage();
@@ -219,13 +227,30 @@ export function SaveTroubleLine({
       {trouble !== null && (
         <div className="flex items-center gap-pad-x bg-warn-soft px-pad-x-lg py-pad text-small text-fg">
           <Icon name="triangle-alert" className="text-warn" />
-          <p className="min-w-0 flex-1">{t.past.save[trouble]}</p>
+          <p className="min-w-0 flex-1">
+            {t.past.save[trouble === 'refused' && inLesson ? 'refusedInLesson' : trouble]}
+          </p>
           {trouble === 'write_failed' && (
             <Button size="sm" onClick={onRetry}>
               {t.chat.retry}
             </Button>
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** At the place of the save troubles, once a check was asked for on a past board. */
+export function NoCheckLine({ shown }: { shown: boolean }) {
+  const { t } = useLanguage();
+  return (
+    <div role="status" className="flex-none">
+      {shown && (
+        <p className="flex items-center gap-pad-x bg-leaf px-pad-x-lg py-pad text-small text-leaf-fg">
+          <Icon name="info" />
+          {t.past.noCheck}
+        </p>
       )}
     </div>
   );

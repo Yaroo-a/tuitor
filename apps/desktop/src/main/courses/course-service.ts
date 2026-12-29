@@ -32,8 +32,7 @@ import {
   type SourceUpdateRequest,
   type SourceView,
 } from '@tutor/contracts';
-import type { Library} from '@tutor/storage';
-import { type Db } from '@tutor/storage';
+import type { Db, Library } from '@tutor/storage';
 import type { ConfigStore } from '../config-store.js';
 import type { AppEventInput } from '../event-bus.js';
 import { errorSummary, type Logger } from '../logger.js';

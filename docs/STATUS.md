@@ -108,7 +108,7 @@
 | LESSON-11 | Tutor language | learning-engine | M2 | S | LESSON-07, CONTRACT-15 | done | tuitor#51 |
 | LESSON-12 | Pet character and teaching approaches | learning-engine | M2 | M | LESSON-11, CONTRACT-19 | todo |  |
 | INGEST-06 | Folder, file and link sources | data-ingest | M2 | M | INGEST-01, CONTRACT-11, SHELL-13 | todo |  |
-| INGEST-07 | Text of synced files | data-ingest | M2 | S | INGEST-01, INGEST-03 | in-progress |  |
+| INGEST-07 | Text of synced files | data-ingest | M2 | S | INGEST-01, INGEST-03 | review | tuitor#79 |
 | INGEST-08 | Links inside Moodle texts | data-ingest | M2 | S | INGEST-03 | in-progress | після INGEST-07 |
 | DATA-01 | External data: World Bank, FRED, NBU, Wikimedia | data-ingest | M2 | M | STORE-01 | done | tuitor#46 |
 | DATA-02 | External data follow-ups | data-ingest | M2 | S | DATA-01 | done | tuitor#52 |
@@ -140,7 +140,7 @@
 | BOARD-27 | Remaining tool resets | board-engine | M2 | S | BOARD-20 | todo |  |
 | BOARD-29 | Verdict does not cover the next step | board-engine | M2 | S | BOARD-11 | done | tuitor#74 |
 | BOARD-30 | Curve names in the lesson language | board-engine | M2 | S | BOARD-29 | todo |  |
-| BOARD-31 | Tutor drawing does not cut a stroke | board-engine | M2 | S | BOARD-29 | in-progress | після #77 |
+| BOARD-31 | Tutor drawing does not cut a stroke | board-engine | M2 | S | BOARD-29 | in-progress | tuitor#80: CI |
 | CONTRACT-22 | Input mode and new hotkeys | architect | M2 | S | SHELL-04 | todo |  |
 | CONTRACT-23 | Answer forms | architect | M2 | M | CONTRACT-17 | todo |  |
 | LESSON-13 | Typed formulas | learning-engine | M2 | S | CONTRACT-23 | todo |  |

@@ -130,7 +130,7 @@
 | UI-24 | Design: answers without a pen | ui-pet | M2 | M | UI-22 | todo |  |
 | UI-34 | Hotkeys from the config | ui-pet | M2 | S | SHELL-04, UI-22 | todo |  |
 | UI-39 | Quiet tool activity in chat | ui-pet | M2 | S | UI-22 | done | tuitor#72 |
-| UI-40 | Past boards look | ui-pet | M2 | S | UI-22, CONTRACT-21 | in-progress | tuitor#76: правки після ревʼю |
+| UI-40 | Past boards look | ui-pet | M2 | S | UI-22, CONTRACT-21 | review | tuitor#76, повторне ревʼю |
 | UI-41 | Board errors reach the tutor | ui-pet | M2 | S | BOARD-11 | todo |  |
 | BOARD-26 | Undo from outside | board-engine | M2 | S | SHELL-04, BOARD-20 | todo |  |
 | SHELL-22 | Board diagnostics and text scale | architect | M1 | S | BOARD-20, SHELL-14 | done | tuitor#63, tuitor#66 |

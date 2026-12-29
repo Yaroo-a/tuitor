@@ -171,6 +171,7 @@ class CourseSync {
     for (const name of course.unsupported) {
       this.#changes.skipped.push({ name, reason: 'unsupported_format' });
     }
+    for (const name of course.merged) this.#changes.skipped.push({ name, reason: 'duplicate' });
 
     let todo = await this.#pending(course.items);
     const files = todo.filter((item) => item.type === 'moodle_file');

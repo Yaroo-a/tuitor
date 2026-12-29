@@ -742,6 +742,22 @@ describe('links inside texts', () => {
     for (const path of tree()) expect(path + local(path)).not.toContain(mark);
   }, 60_000);
 
+  it('are told apart by ids, and one lost with its secret is in the report', async () => {
+    const page = 'https://drive.test/redir';
+    remote.summary =
+      `<a href="${page}?resid=A%21105">a</a> <a href="${page}?resid=A%21999">b</a> ` +
+      `<a href="${page}?key=${TOKEN}1">c</a> <a href="${page}?key=${TOKEN}1">c again</a> ` +
+      `<a href="${page}?key=${TOKEN}2">d</a> <a href="${page}?key=${TOKEN}2">d again</a> ` +
+      '<iframe src="https://www.youtube.com/embed/videoseries?list=PL1"></iframe>' +
+      '<a href="https://www.youtube.com/playlist?list=PL1">list</a>';
+    const report = await run();
+    expect(report.added).toHaveLength(4);
+    expect(report.skipped).toEqual([{ name: 'Week 1/d.url', reason: 'duplicate' }]);
+    expect(JSON.stringify(report)).not.toContain(TOKEN);
+    remote.modules = [{ id: 8, name: 'M', type: 'url', link: `${page}?key=${TOKEN}3` }];
+    expect((await run()).skipped.map((i) => i.name)).toEqual(['Week 1/c.url', 'Week 1/d.url']);
+  });
+
   it('are at most a thousand, and the rest is not taken for gone', async () => {
     remote.summary = Array.from({ length: 1005 }, (_, i) => `https://a.test/${i}`).join(' ');
     let pauses = 0;

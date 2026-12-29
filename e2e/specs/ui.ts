@@ -25,6 +25,8 @@ export async function useDefaultWindowSize(t: TutorApp): Promise<void> {
 }
 
 export const startButton = (t: TutorApp) => t.page.getByRole('button', { name: 'Почати урок' });
+export const nextButton = (t: TutorApp) =>
+  t.page.getByRole('button', { name: 'Далі', exact: true });
 export const stopButton = (t: TutorApp) =>
   t.page.getByRole('button', { name: 'Стоп', exact: true });
 export const answerFrames = (t: TutorApp) => t.page.locator('[data-answer-frame-id]');

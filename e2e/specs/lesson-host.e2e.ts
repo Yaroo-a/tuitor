@@ -10,8 +10,10 @@ import {
   courseConfig,
   descendants,
   invoke,
+  overviewTurn,
   recordPushes,
   rendererState,
+  startCase,
   startLesson,
   waitGone,
 } from './helpers.js';
@@ -41,10 +43,9 @@ const setTask = tool('lesson_set_micro_task', {
     hints: [{ level: 'hint', text: HINT }],
   },
 });
-/** The board numbers its elements: the first frame of a fresh board is `t1`. */
 const answerFrame = (options: typeof OPTIONS) =>
   tool('board_add_answer_frame', {
-    frameId: 't1',
+    frameId: { $from: 'board_add_frame.id' },
     element: { answer: 'task-1', check: 'choice', options },
   });
 const otherOptions = [OPTIONS[0]!, { id: 'same', label: 'Не зміниться' }];
@@ -60,38 +61,52 @@ describe('lesson host (SHELL-08)', () => {
     for (const file of extraFiles.splice(0)) rmSync(file, { force: true });
   });
 
-  const launch = (steps: Step[]): Promise<TutorApp> =>
-    launchTutorApp({ config: courseConfig, scenario: { turns: [{ steps }] } });
+  const launch = (steps: Step[], withOverview = false): Promise<TutorApp> =>
+    launchTutorApp({
+      config: courseConfig,
+      scenario: { turns: withOverview ? [overviewTurn, { steps }] : [{ steps }] },
+    });
   const answerFrames = () => tutor!.page.locator('[data-answer-frame-id]');
   const mcpCalls = () =>
     tutor!
       .agent!.log()
       .filter((e) => e.event === 'mcp_call')
       .map((e) => `${String(e.tool)}:${e.isError ? 'error' : 'ok'}`);
-  const stageEnd = async () => {
+  const stageEnd = async (count = 1) => {
     await expect
-      .poll(async () => (await rendererState(tutor!)).turns.at(-1)?.state, { timeout: 20_000 })
-      .toBe('finished');
+      .poll(
+        async () =>
+          (await rendererState(tutor!)).turns.filter(
+            (t) => t.kind === 'stage' && t.state === 'finished',
+          ).length,
+        { timeout: 20_000 },
+      )
+      .toBe(count);
     return (await rendererState(tutor!)).turns.at(-1)!;
   };
   const mainLog = () => readFileSync(join(tutor!.userData, 'logs', 'main.log'), 'utf8');
 
   it('the stage sets a task and an answer frame; lesson:stop leaves no processes', async () => {
-    tutor = await launch([
-      addFrame,
-      setTask,
-      tool('board_annotate', { annotate: 't1', kind: 'highlight' }), // outside the M1 list
-      answerFrame(otherOptions),
-      answerFrame(OPTIONS),
-    ]);
+    tutor = await launch(
+      [
+        addFrame,
+        setTask,
+        tool('board_annotate', { annotate: 't1', kind: 'highlight' }), // outside the M1 list
+        answerFrame(otherOptions),
+        answerFrame(OPTIONS),
+      ],
+      true,
+    );
     await recordPushes(tutor);
-    const lesson = await startLesson(tutor);
+    const lesson = await startCase(tutor);
     expect(lesson).toMatchObject({ courseId: courseConfig.courses[0]!.id, templateId: 'default' });
     await expect(startLesson(tutor)).rejects.toThrow('[lesson_active]');
 
-    expect(await stageEnd()).toMatchObject({ kind: 'stage', taskReady: true });
+    expect(await stageEnd(2)).toMatchObject({ kind: 'stage', taskReady: true });
     await expect.poll(mainLog).toContain('stage ended as awaiting_answer');
     expect(mcpCalls()).toEqual([
+      'board_add_frame:ok', // overview
+      'board_add_text:ok',
       'board_add_frame:ok',
       'lesson_set_micro_task:ok',
       'board_add_answer_frame:error',
@@ -101,12 +116,15 @@ describe('lesson host (SHELL-08)', () => {
       .agent!.log()
       .filter((e) => e.event === 'permission')
       .map((e) => (e.outcome as { optionId?: string }).optionId);
-    expect(permissions).toEqual(['allow', 'allow', 'reject', 'allow', 'allow']);
+    expect(permissions).toEqual([
+      ...['allow', 'allow'], // overview
+      ...['allow', 'allow', 'reject', 'allow', 'allow'],
+    ]);
 
     await expect.poll(() => answerFrames().count()).toBe(1);
     expect(await answerFrames().first().getAttribute('data-check-type')).toBe('choice');
     const pushes = await rendererState(tutor);
-    expect(pushes.board).toHaveLength(2);
+    expect(pushes.board).toHaveLength(4);
     for (const text of [JSON.stringify(pushes), mainLog()]) {
       expect(text).not.toContain(HINT);
       expect(text).not.toContain('expectedAnswer');
@@ -123,13 +141,13 @@ describe('lesson host (SHELL-08)', () => {
   });
 
   it('options that differ from the task are refused before drawing: no answer frame', async () => {
-    tutor = await launch([addFrame, setTask, answerFrame(otherOptions)]);
+    tutor = await launch([addFrame, setTask, answerFrame(otherOptions)], true);
     await recordPushes(tutor);
-    await startLesson(tutor);
-    expect(await stageEnd()).toMatchObject({ kind: 'stage', taskReady: false });
+    await startCase(tutor);
+    expect(await stageEnd(2)).toMatchObject({ kind: 'stage', taskReady: false });
     expect(mcpCalls().at(-1)).toBe('board_add_answer_frame:error');
-    // Only the tutor frame was ever sent to the board.
-    expect((await rendererState(tutor)).board.map((p) => p.command)).toEqual([
+    // After the overview only the tutor frame was ever sent to the board.
+    expect((await rendererState(tutor)).board.slice(2).map((p) => p.command)).toEqual([
       { method: 'add', input: { element: { frame: 'Крок 1: попит' } } },
     ]);
     expect(await answerFrames().count()).toBe(0);

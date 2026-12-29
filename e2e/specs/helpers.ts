@@ -9,8 +9,10 @@ import type {
   IpcInvokeChannelName,
   IpcRequest,
   IpcResponse,
+  LessonViewState,
   PromptResult,
 } from '@tutor/contracts';
+import type { ScenarioInput } from '@tutor/testkit';
 import type { TutorApp } from '@tutor/testkit/electron';
 
 type Proc = { pid: number; ppid: number; args: string };
@@ -117,7 +119,10 @@ export async function recordPushes(tutor: TutorApp, answerBoard = false): Promis
       __events: unknown[];
       __turns: unknown[];
       __app: unknown[];
+      __lessons: unknown[];
     };
+    w.__lessons = [];
+    w.tutor.on('lesson:state', (payload) => w.__lessons.push(payload));
     w.__app = [];
     w.tutor.on('app:event', (payload) => w.__app.push(payload));
     w.__board = [];
@@ -144,11 +149,56 @@ export const rendererState = (tutor: TutorApp) =>
       __events: unknown[];
       __turns: unknown[];
       __app: unknown[];
+      __lessons: unknown[];
     };
-    return { board: w.__board, events: w.__events, turns: w.__turns, app: w.__app };
+    return {
+      board: w.__board,
+      events: w.__events,
+      turns: w.__turns,
+      app: w.__app,
+      lessons: w.__lessons,
+    };
   }) as Promise<{
     board: BoardCommandPushPayload[];
     events: AgentEventPayload[];
     turns: AgentTurnPayload[];
     app: AppEvent[];
+    lessons: LessonViewState[];
   }>;
+
+/**
+ * The first turn of a lesson: the overview, without a task. It has to put text on the board, or the
+ * lesson does not go on. Its frame is `t1` of a fresh board.
+ */
+export const overviewTurn: NonNullable<ScenarioInput['turns']>[number] = {
+  steps: [
+    {
+      ...{ do: 'tool', server: 'tutor', name: 'board_add_frame' },
+      input: { element: { frame: 'Загальна картина' } },
+    },
+    {
+      ...{ do: 'tool', server: 'tutor', name: 'board_add_text' },
+      input: {
+        frameId: { $from: 'board_add_frame.id' },
+        element: { text: 'Попит залежить від ціни' },
+      },
+    },
+  ],
+};
+
+/** Starts a lesson and goes on to its first task; needs `recordPushes` and `overviewTurn`. */
+export async function startCase(tutor: TutorApp) {
+  const lesson = await startLesson(tutor);
+  if (lesson.stageId !== 'overview') throw new Error('Expected the overview at lesson start');
+  await tutor.page.waitForFunction((lessonId) => {
+    const state = (window as unknown as { __lessons: LessonViewState[] }).__lessons.at(-1);
+    return state?.lessonId === lessonId && state.controls?.includes('next');
+  }, lesson.lessonId);
+  const result = await invoke(tutor, 'lesson:next', {
+    lessonId: lesson.lessonId,
+    stageId: lesson.stageId,
+    step: null,
+  });
+  if (!result.moved) throw new Error(`Cannot enter the case: ${result.reason}`);
+  return lesson;
+}

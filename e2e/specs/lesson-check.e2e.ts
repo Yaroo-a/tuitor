@@ -15,9 +15,10 @@ import {
   courseConfig,
   descendants,
   invoke,
+  overviewTurn,
   recordPushes,
   rendererState,
-  startLesson,
+  startCase,
   waitGone,
 } from './helpers.js';
 
@@ -61,7 +62,7 @@ describe('lesson:check (SHELL-09)', () => {
 
   /** Launches the app, runs the stage and returns a `lesson:check` for its task and frame. */
   async function ready(turns: Turn[]) {
-    agent = createFakeAgent({ turns });
+    agent = createFakeAgent({ turns: [overviewTurn, ...turns] });
     const { command, args } = agent.command;
     const tee = join(REPO_ROOT, 'e2e/specs/tee-stdin.mjs');
     tutor = await launchTutorApp({
@@ -78,7 +79,7 @@ describe('lesson:check (SHELL-09)', () => {
     });
     const app = tutor;
     await recordPushes(app);
-    const { lessonId } = await startLesson(app);
+    const { lessonId } = await startCase(app);
     await expect
       .poll(async () => (await rendererState(app)).turns.at(-1), { timeout: 20_000 })
       .toMatchObject({ kind: 'stage', state: 'finished', taskReady: true });
@@ -144,11 +145,11 @@ describe('lesson:check (SHELL-09)', () => {
     await expect(check(choose('up'))).resolves.toMatchObject({ verdict: { status: 'correct' } });
 
     const state = await rendererState(app);
-    expect(state.app).toMatchObject([
+    expect(state.app.filter((e) => e.type !== 'lesson_stage_changed')).toMatchObject([
       { type: 'task_wrong', checkedBy: 'code', attempt: 1 },
       { type: 'task_correct', checkedBy: 'code', attempt: 2 },
     ]);
-    expect(sentPrompts()).toHaveLength(1);
+    expect(sentPrompts()).toHaveLength(2);
     expect(state.turns.every((turn) => turn.kind === 'stage')).toBe(true);
     for (const text of [JSON.stringify(state), mainLog()]) expect(text).not.toContain(HINT);
   });
@@ -190,7 +191,7 @@ describe('lesson:check (SHELL-09)', () => {
 
     // No `submit_verdict` in this turn: no retry, no attempt.
     await expect(check({})).rejects.toThrow('[no_verdict]');
-    expect(sentPrompts()).toHaveLength(2);
+    expect(sentPrompts()).toHaveLength(3);
 
     // The student's stroke: the answer frame has to be inside the window, with the pen chosen.
     await app.app.evaluate(({ BrowserWindow }) => {
@@ -213,17 +214,20 @@ describe('lesson:check (SHELL-09)', () => {
     // The verdict is here while the model still talks.
     const state = await rendererState(app);
     expect(state.turns.at(-1)).toMatchObject({ kind: 'check', state: 'started' });
-    expect(state.app).toMatchObject([
+    expect(state.app.filter((e) => e.type !== 'lesson_stage_changed')).toMatchObject([
       { type: 'task_correct', checkedBy: 'model', confidence: 'unsure', attempt: 1 },
     ]);
 
     const taken = await snapshots();
     expect(taken.map((s) => s.frameId)).toEqual([frameId, frameId]);
     const prompts = sentPrompts();
-    expect(prompts).toHaveLength(3);
-    expect(prompts[0]!.map((block) => block.type)).toEqual(['text']);
+    expect(prompts).toHaveLength(4);
+    expect(prompts.slice(0, 2).map((prompt) => prompt.map((block) => block.type))).toEqual([
+      ['text'],
+      ['text'],
+    ]);
     for (const [index, { image }] of taken.entries()) {
-      const blocks = prompts[index + 1]!;
+      const blocks = prompts[index + 2]!;
       expect(blocks.map((block) => block.type)).toEqual(['text', 'image']);
       expect(blocks[1]!.mimeType).toBe('image/png');
       expect(blocks[1]!.data === image.data).toBe(true);

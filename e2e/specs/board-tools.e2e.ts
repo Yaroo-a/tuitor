@@ -3,8 +3,15 @@
 import { launchTutorApp, type TutorApp } from '@tutor/testkit/electron';
 import { logEntries, type ScenarioInput } from '@tutor/testkit';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { courseConfig } from './helpers.js';
-import { answerFrames, inWindow, newFrameId, startButton, useDefaultWindowSize } from './ui.js';
+import { courseConfig, overviewTurn } from './helpers.js';
+import {
+  answerFrames,
+  inWindow,
+  newFrameId,
+  nextButton,
+  startButton,
+  useDefaultWindowSize,
+} from './ui.js';
 
 type Step = NonNullable<ScenarioInput['turns']>[number]['steps'][number];
 
@@ -17,6 +24,7 @@ const tool = (name: string, input: Record<string, unknown>): Step => ({
 const frameId = { $from: 'board_add_frame.id' };
 const scenario: ScenarioInput = {
   turns: [
+    overviewTurn,
     {
       steps: [
         tool('board_add_frame', { element: { frame: 'Крок 1: попит' } }),
@@ -164,9 +172,10 @@ describe('board tools seen in the window (AGENT-04)', () => {
       }, 40);
     })()`);
     await startButton(tutor).click();
+    await nextButton(tutor).click();
     await newFrameId(tutor);
     // Every tool call has returned and the curve has stopped moving.
-    await vi.waitFor(() => expect(logEntries(tutor.agent!.log(), 'mcp_call')).toHaveLength(5), {
+    await vi.waitFor(() => expect(logEntries(tutor.agent!.log(), 'mcp_call')).toHaveLength(7), {
       timeout: 30_000,
       interval: 100,
     });
@@ -187,6 +196,8 @@ describe('board tools seen in the window (AGENT-04)', () => {
   it('every tool call of the agent succeeded', () => {
     expect(logEntries(tutor.agent!.log(), 'mcp_call').map((e) => `${e.tool}:${e.isError}`)).toEqual(
       [
+        'board_add_frame:false', // overview
+        'board_add_text:false',
         'board_add_frame:false',
         'board_add_text:false',
         'board_add_curve:false',
@@ -242,14 +253,14 @@ describe('board tools seen in the window (AGENT-04)', () => {
       ).toBeGreaterThan(100);
     }
     expect(of('formula')[0]!.type).toBe('image'); // typeset, not the "⚠" text fallback
-    expect(of('text')).toEqual([]);
-    const [formula, answer, frame] = [of('formula')[0]!, of('answer')[0]!, of('frame')[0]!];
+    expect(of('text')).toHaveLength(1); // the line of the overview
+    const [formula, answer] = [of('formula')[0]!, of('answer')[0]!];
     for (const curve of [...of('axes'), ...of('curve')]) {
       expect(overlaps(curve.rect, formula.rect)).toBe(false);
       expect(overlaps(curve.rect, answer.rect)).toBe(false);
     }
     expect(overlaps(formula.rect, answer.rect)).toBe(false);
-    expect(overlaps(frame.rect, answer.rect)).toBe(false);
+    for (const frame of of('frame')) expect(overlaps(frame.rect, answer.rect)).toBe(false);
   });
 
   it('the shift of the curve was animated', () => {

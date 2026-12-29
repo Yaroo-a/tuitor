@@ -6,7 +6,14 @@ import { createFakeAgent, loggedPrompts, logEntries } from '@tutor/testkit';
 import type { FakeAgent, ScenarioInput } from '@tutor/testkit';
 import { launchTutorApp, REPO_ROOT, type TutorApp } from '@tutor/testkit/electron';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { courseConfig, descendants, recordPushes, rendererState, waitGone } from './helpers.js';
+import {
+  courseConfig,
+  descendants,
+  overviewTurn,
+  recordPushes,
+  rendererState,
+  waitGone,
+} from './helpers.js';
 import {
   answerFrame,
   answerFrames,
@@ -16,6 +23,7 @@ import {
   frameIds,
   inWindow,
   newFrameId,
+  nextButton,
   startButton,
   stopButton,
   useDefaultWindowSize,
@@ -39,12 +47,16 @@ const tool = (name: string, input: Record<string, unknown>): Step => ({
   name,
   input,
 });
-const stage = (task: Record<string, unknown>, element: Record<string, unknown>): Turn => ({
+const stage = (
+  task: Record<string, unknown>,
+  element: Record<string, unknown>,
+  taskId = 'task-1',
+): Turn => ({
   steps: [
     tool('board_add_frame', { element: { frame: 'Крок 1: попит' } }),
     tool('lesson_set_micro_task', {
       task: {
-        id: 'task-1',
+        id: taskId,
         conceptId: 'demand',
         prompt: 'Що станеться з попитом?',
         hints: [{ level: 'hint', text: HINT }],
@@ -53,7 +65,7 @@ const stage = (task: Record<string, unknown>, element: Record<string, unknown>):
     }),
     tool('board_add_answer_frame', {
       frameId: { $from: 'board_add_frame.id' },
-      element: { answer: 'task-1', ...element },
+      element: { answer: taskId, ...element },
     }),
   ],
 });
@@ -81,7 +93,7 @@ interface WirePrompt {
   readonly prompt: { type: string; text?: string; data?: string; mimeType?: string }[];
 }
 
-describe('lesson flow through the window (M1)', () => {
+describe('lesson flow through the window', () => {
   let tutor: TutorApp | undefined;
   let agent: FakeAgent | undefined;
   const cleanup = async () => {
@@ -110,7 +122,7 @@ describe('lesson flow through the window (M1)', () => {
     });
     await startButton(tutor).waitFor();
     await useDefaultWindowSize(tutor);
-    // Only to read `sessionId`s of the turns; nothing is sent from here.
+    // Passive observation only. All interactions in these scenarios go through the UI.
     await recordPushes(tutor);
     return tutor;
   }
@@ -185,7 +197,7 @@ describe('lesson flow through the window (M1)', () => {
   }
 
   it('start, task, stroke, verdict on the board, chat, stop, then a second lesson', async () => {
-    const app = await launch({ turns: [freehandStage, checkTurn, chatTurn] });
+    const app = await launch({ turns: [overviewTurn, freehandStage, checkTurn, chatTurn] });
     // The pen is the active tool right after start.
     await expect
       .poll(() => app.page.locator('[data-testid="toolbar-freedraw"]').isChecked())
@@ -196,10 +208,11 @@ describe('lesson flow through the window (M1)', () => {
     expect(wirePrompts()).toEqual([]);
 
     await startButton(app).click();
+    await nextButton(app).click();
     const first = await newFrameId(app);
     await stageFinished(1);
     await idle();
-    expect(blockTypes()).toEqual(['text']);
+    expect(blockTypes()).toEqual(['text', 'text']);
     await expectNoLeak();
 
     await checkDrawing(first, 'button');
@@ -220,7 +233,7 @@ describe('lesson flow through the window (M1)', () => {
 
     await ask(app, QUESTION);
     await expect.poll(() => chatText(app)).toContain(ANSWER);
-    expect(blockTypes()).toEqual(['text', 'text+image', 'text']);
+    expect(blockTypes()).toEqual(['text', 'text', 'text+image', 'text']);
 
     const tree = agentTree();
     expect(tree.length).toBeGreaterThanOrEqual(2);
@@ -228,10 +241,11 @@ describe('lesson flow through the window (M1)', () => {
     await expect.poll(() => chatText(app)).toContain('Урок зупинено.');
     expect(await waitGone(tree)).toEqual([]);
     await idle();
-    expect(wirePrompts()).toHaveLength(3);
+    expect(wirePrompts()).toHaveLength(4);
 
     const before = await frameIds(app);
     await startButton(app).click();
+    await nextButton(app).click();
     const second = await newFrameId(app, before);
     await stageFinished(2);
     expect(sessions()).toHaveLength(2);
@@ -245,10 +259,19 @@ describe('lesson flow through the window (M1)', () => {
     await expect.poll(() => chatText(app)).toContain(ANSWER);
     expect(await chatText(app)).not.toContain('Урок зупинено. Почни новий урок');
     expect(wirePrompts().map((p) => p.sessionId)).toEqual(
-      [0, 0, 0, 1, 1, 1].map((lesson) => sessions()[lesson]),
+      [0, 0, 0, 0, 1, 1, 1, 1].map((lesson) => sessions()[lesson]),
     );
-    expect(blockTypes()).toEqual(['text', 'text+image', 'text', 'text', 'text+image', 'text']);
-    expect(loggedPrompts(agent!.log()).map((p) => p.images)).toEqual([0, 1, 0, 0, 1, 0]);
+    expect(blockTypes()).toEqual([
+      'text',
+      'text',
+      'text+image',
+      'text',
+      'text',
+      'text',
+      'text+image',
+      'text',
+    ]);
+    expect(loggedPrompts(agent!.log()).map((p) => p.images)).toEqual([0, 0, 1, 0, 0, 0, 1, 0]);
     expect(logEntries(agent!.log(), 'turn_mismatch')).toEqual([]);
     expect(logEntries(agent!.log(), 'no_turn')).toEqual([]);
     await expectNoLeak();
@@ -257,6 +280,7 @@ describe('lesson flow through the window (M1)', () => {
   it('a number is checked by code, by button and by hotkey: no model call', async () => {
     const app = await launch({
       turns: [
+        overviewTurn,
         stage(
           { check: 'number', expectedAnswer: { check: 'number', value: EXPECTED } },
           { check: 'number' },
@@ -264,6 +288,7 @@ describe('lesson flow through the window (M1)', () => {
       ],
     });
     await startButton(app).click();
+    await nextButton(app).click();
     const id = await newFrameId(app);
     await stageFinished(1);
     const frame = answerFrame(app, id);
@@ -284,7 +309,7 @@ describe('lesson flow through the window (M1)', () => {
     await expect.poll(() => verdict(app, id).getAttribute('data-verdict-status')).toBe('correct');
     await expect.poll(() => inWindow(app, verdictPanel(id))).toBe(true);
     await idle();
-    expect(blockTypes()).toEqual(['text']);
+    expect(blockTypes()).toEqual(['text', 'text']);
     expect((await rendererState(app)).turns.every((t) => t.kind === 'stage')).toBe(true);
     expect(await answerFrames(app).count()).toBe(1);
   });
@@ -293,6 +318,7 @@ describe('lesson flow through the window (M1)', () => {
     const app = await launch({
       session: { grandchild: true },
       turns: [
+        overviewTurn,
         freehandStage,
         chatTurn,
         {
@@ -304,6 +330,7 @@ describe('lesson flow through the window (M1)', () => {
       ],
     });
     await startButton(app).click();
+    await nextButton(app).click();
     const first = await newFrameId(app);
     await stageFinished(1);
     await ask(app, QUESTION);
@@ -323,12 +350,13 @@ describe('lesson flow through the window (M1)', () => {
     await expect.poll(() => chatText(app)).toContain('Сесію тютора завершено.');
     await idle();
     expect(sessions()).toHaveLength(1);
-    expect(blockTypes()).toEqual(['text', 'text', 'text']);
+    expect(blockTypes()).toEqual(['text', 'text', 'text', 'text']);
 
     await stopButton(app).click();
     await expect.poll(() => chatText(app)).toContain('Урок зупинено.');
     const before = await frameIds(app);
     await startButton(app).click();
+    await nextButton(app).click();
     await newFrameId(app, before);
     await stageFinished(2);
     await ask(app, QUESTION);
@@ -343,14 +371,180 @@ describe('lesson flow through the window (M1)', () => {
     expect(await waitGone(second)).toEqual([]);
   });
 
+  it('advances from overview to summary with eight stage turns, plus a student question', async () => {
+    const frameId = { $from: 'board_add_frame.id' };
+    const title = (frame: string) => tool('board_add_frame', { element: { frame } });
+    const line = (text: string) => tool('board_add_text', { frameId, element: { text } });
+    const tasks = Array.from({ length: 5 }, (_, i) =>
+      stage(
+        { check: 'number', tolerance: 0, expectedAnswer: { check: 'number', value: EXPECTED } },
+        { check: 'number' },
+        `task-${i + 1}`,
+      ),
+    );
+    const app = await launch({
+      turns: [
+        {
+          steps: [
+            title('Загальна картина'),
+            line('Попит'),
+            line('Ціна'),
+            line('Дохід'),
+            line('Зайвий рядок'),
+          ],
+        },
+        tasks[0]!,
+        chatTurn,
+        ...tasks.slice(1),
+        {
+          steps: [
+            title('Зсув'),
+            tool('board_add_curve', {
+              frameId,
+              element: { curve: 'demand', shift: { from: 0, to: 20 } },
+            }),
+          ],
+        },
+        {
+          steps: [title('Підсумок'), line('Вища ціна зменшує обсяг попиту за інших рівних умов.')],
+        },
+      ],
+    });
+    const next = nextButton(app);
+    const latest = async () => (await rendererState(app)).lessons.at(-1);
+    await startButton(app).click();
+    await next.waitFor();
+    expect(await latest()).toMatchObject({ now: 'read_step', task: null });
+    expect((await latest())!.stages.slice(0, 2)).toMatchObject([
+      { id: 'recap', status: 'skipped', skipReason: expect.any(String) as string },
+      { id: 'overview', status: 'current' },
+    ]);
+    expect(wirePrompts()).toHaveLength(1);
+    expect(
+      logEntries(agent!.log(), 'mcp_call')
+        .filter((e) => e.tool === 'board_add_text')
+        .map((e) => e.isError),
+    ).toEqual([false, false, false, true]);
+    expect(JSON.stringify((await rendererState(app)).board)).not.toContain('Зайвий рядок');
+    await expectNoLeak();
+    for (let i = 1; i <= 5; i++) {
+      const before = await frameIds(app);
+      if (i === 1) await next.press('Enter');
+      else await next.click();
+      const id = await newFrameId(app, before);
+      await stageFinished(i);
+      await expect.poll(latest).toMatchObject({
+        now: 'solve_task',
+        task: { taskId: `task-${i}`, frameId: id },
+        step: i <= 4 ? { current: i, total: 4 } : { current: 1, total: 2 },
+      });
+      expect((await latest())!.stages.find((stage) => stage.status === 'current')?.id).toBe(
+        i <= 4 ? 'case' : 'live_graphs',
+      );
+      expect(await next.count()).toBe(0);
+      if (i === 1) {
+        await ask(app, QUESTION);
+        await expect.poll(() => chatText(app)).toContain(ANSWER);
+        expect((await latest())!.task?.frameId).toBe(id);
+      }
+      const answer = answerFrame(app, id);
+      await answer.getByRole('textbox', { name: 'Відповідь' }).fill(String(EXPECTED));
+      await answer.getByRole('radio', { name: 'Впевнено' }).check();
+      await answer.getByRole('button', { name: 'Перевір' }).click();
+      await expect.poll(() => verdict(app, id).getAttribute('data-verdict-status')).toBe('correct');
+      await next.waitFor();
+      expect(wirePrompts()).toHaveLength(i + 2); // overview, question and i tasks
+    }
+    await next.click();
+    await expect
+      .poll(latest, { timeout: 20_000 })
+      .toMatchObject({ now: 'read_step', task: null, controls: ['next'] });
+    expect(wirePrompts()).toHaveLength(8);
+    await next.click();
+    await app.page.getByText('урок добігає кінця', { exact: true }).waitFor();
+    expect(await next.count()).toBe(0);
+    await idle();
+    const state = await rendererState(app);
+    expect(state.lessons.at(-1)!.stages.map((s) => s.status)).toEqual([
+      'skipped',
+      'done',
+      'done',
+      'done',
+      'done',
+    ]);
+    expect(
+      state.app.filter((e) => e.type === 'lesson_stage_changed').map((e) => e.stageId),
+    ).toEqual(['overview', 'case', 'live_graphs', 'summary']);
+    expect(
+      state.turns.flatMap((t) =>
+        t.kind === 'stage' && t.state === 'finished' ? [t.taskReady] : [],
+      ),
+    ).toEqual([undefined, true, true, true, true, true, undefined, undefined]);
+    expect(await chatText(app)).not.toContain('Тютор не дав задачі.');
+    expect(blockTypes()).toEqual(Array<string>(9).fill('text'));
+    expect(logEntries(agent!.log(), 'turn_mismatch')).toEqual([]);
+    expect(logEntries(agent!.log(), 'no_turn')).toEqual([]);
+  });
+
+  it('three failed attempts open «Далі»; the lesson goes on with an unsolved task', async () => {
+    const number = (taskId: string) =>
+      stage(
+        { check: 'number', tolerance: 0, expectedAnswer: { check: 'number', value: EXPECTED } },
+        { check: 'number' },
+        taskId,
+      );
+    const app = await launch({ turns: [overviewTurn, number('task-1'), number('task-2')] });
+    const next = nextButton(app);
+    const latest = async () => (await rendererState(app)).lessons.at(-1);
+    await startButton(app).click();
+    await next.click();
+    const first = await newFrameId(app);
+    await stageFinished(1);
+
+    const frame = answerFrame(app, first);
+    await frame.getByRole('radio', { name: 'Впевнено' }).check();
+    for (const attempt of [1, 2, 3]) {
+      await expect.poll(latest).toMatchObject({ task: { taskId: 'task-1' }, controls: [] });
+      expect(await next.count()).toBe(0);
+      await frame.getByRole('textbox', { name: 'Відповідь' }).fill(String(attempt));
+      await frame.getByRole('button', { name: 'Перевір' }).click();
+      await expect
+        .poll(async () => (await rendererState(app)).app.filter((e) => e.type === 'task_wrong'))
+        .toHaveLength(attempt);
+      expect(await verdict(app, first).getAttribute('data-verdict-status')).toBe('wrong');
+    }
+    await next.waitFor();
+    expect(await latest()).toMatchObject({
+      ...{ now: 'fix_answer', controls: ['next'], step: { current: 1, total: 4 } },
+      task: { taskId: 'task-1', frameId: first },
+    });
+    await idle();
+    expect(wirePrompts()).toHaveLength(2); // failing asks the model nothing
+    await expectNoLeak();
+
+    await next.click();
+    const second = await newFrameId(app, [first]);
+    await stageFinished(2);
+    await expect.poll(latest).toMatchObject({
+      ...{ now: 'solve_task', controls: [], step: { current: 2, total: 4 } },
+      task: { taskId: 'task-2', frameId: second },
+    });
+    expect(blockTypes()).toEqual(['text', 'text', 'text']);
+    // The tutor is told that the task stayed unsolved.
+    expect(wirePrompts()[2]!.prompt[0]!.text).toContain('(`task-1`) студент не розвʼязав');
+    expect((await rendererState(app)).app.filter((e) => e.type === 'task_correct')).toEqual([]);
+    expect(logEntries(agent!.log(), 'no_turn')).toEqual([]);
+  });
+
   // The same check on its own, at exactly 1280x800 (BOARD-17).
   describe.skipIf(process.platform === 'darwin')('the verdict at the default window size', () => {
     let frameId: string;
     afterAll(cleanup); // also when the setup fails
     // Setup outside the test, so that only the check below is allowed to fail.
     beforeAll(async () => {
-      const app = await launch({ turns: [freehandStage, checkTurn] });
+      const app = await launch({ turns: [overviewTurn, freehandStage, checkTurn] });
       await startButton(app).click();
+      await nextButton(app).click();
       frameId = await newFrameId(app);
       await stageFinished(1);
       await drawStroke(app, frameId);

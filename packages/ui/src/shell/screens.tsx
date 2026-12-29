@@ -75,35 +75,46 @@ function StartForm({
         onStart(courseId);
       }}
     >
-      <div className="grid items-center justify-items-start gap-x-gap gap-y-pad-xs wide:grid-cols-[minmax(0,1fr)_auto]">
-        <div className="flex w-full min-w-0 items-center rounded-dialog bg-surface p-pad-xs shadow-field has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-ring">
-          <input
-            ref={topicRef}
-            type="text"
-            aria-label={t.lesson.topic}
-            aria-describedby={failed ? noteId : undefined}
-            placeholder={t.lesson.topicPlaceholder}
-            maxLength={MAX_TOPIC}
-            autoComplete="off"
-            value={topic}
-            onChange={(event) => onTopic(courseId, event.target.value)}
-            className="h-control min-w-0 flex-1 scroll-mb-field bg-transparent px-pad-x text-chat text-fg outline-none placeholder:text-fg-muted"
-          />
-          <Button type="submit" variant="primary" className="rounded-card">
-            {t.lesson.start}
-          </Button>
+      {/* By the width of the column: the other button leaves the row before the hint is cut. */}
+      <div className="flex flex-wrap items-start gap-gap">
+        <div className="flex max-w-full min-w-0 flex-auto flex-col items-start gap-pad-xs">
+          <div className="flex w-full min-w-0 items-center rounded-dialog bg-surface p-pad-xs shadow-field has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-ring">
+            {/* As wide as its hint in any language and size of text, whatever is typed. */}
+            <div
+              data-hint={t.lesson.topicPlaceholder}
+              className="grid h-control min-w-0 flex-auto items-center text-chat *:col-start-1 *:row-start-1 before:invisible before:min-w-0 before:col-start-1 before:row-start-1 before:overflow-hidden before:px-pad-x before:whitespace-nowrap before:content-[attr(data-hint)]"
+            >
+              <input
+                ref={topicRef}
+                type="text"
+                aria-label={t.lesson.topic}
+                aria-describedby={failed ? noteId : undefined}
+                placeholder={t.lesson.topicPlaceholder}
+                maxLength={MAX_TOPIC}
+                autoComplete="off"
+                value={topic}
+                onChange={(event) => onTopic(courseId, event.target.value)}
+                className="h-full w-0 min-w-full scroll-mb-field bg-transparent px-pad-x text-fg outline-none placeholder:text-fg-muted"
+              />
+            </div>
+            <Button type="submit" variant="primary" className="rounded-card">
+              {t.lesson.start}
+            </Button>
+          </div>
+          {/* Right under the field; it does not widen the column. */}
+          {failed && (
+            <div className="w-0 min-w-full">
+              <p
+                id={noteId}
+                role="alert"
+                className="flex w-fit items-center gap-gap rounded-tt bg-warn-soft px-pad-x py-pad-xs text-small text-fg"
+              >
+                <Icon name="triangle-alert" size="sm" className="text-warn" />
+                {topic.trim() === '' ? t.lesson.startFailed : t.lesson.startFailedTopic}
+              </p>
+            </div>
+          )}
         </div>
-        {/* Right under the field, also where the other button is on a row of its own. */}
-        {failed && (
-          <p
-            id={noteId}
-            role="alert"
-            className="flex items-center gap-gap rounded-tt bg-warn-soft px-pad-x py-pad-xs text-small text-fg wide:order-1 wide:col-span-2"
-          >
-            <Icon name="triangle-alert" size="sm" className="text-warn" />
-            {topic.trim() === '' ? t.lesson.startFailed : t.lesson.startFailedTopic}
-          </p>
-        )}
         {children}
       </div>
     </form>

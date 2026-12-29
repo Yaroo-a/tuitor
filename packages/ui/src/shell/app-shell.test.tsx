@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {
   DEFAULT_APP_CONFIG,
+  parseIpcRequest,
   type IpcInvokeChannelName,
   type RedactedAppConfig,
 } from '@tutor/contracts';
@@ -32,7 +33,7 @@ const COURSES = [
 
 function createApi(
   courses: RedactedAppConfig['courses'] = COURSES,
-  startError?: string,
+  startError?: string | Promise<never>,
   config: Partial<RedactedAppConfig> = {},
 ) {
   const calls: { channel: string; request: unknown }[] = [];
@@ -55,6 +56,7 @@ function createApi(
         });
       }
       if (channel === 'lesson:start') {
+        if (startError instanceof Promise) return startError;
         if (startError !== undefined) return Promise.reject(new Error(startError));
         return Promise.resolve({ lessonId: 'l1', sessionId: 's1' });
       }
@@ -89,7 +91,8 @@ async function setup(
   options: {
     courses?: RedactedAppConfig['courses'];
     props?: Partial<AppShellProps>;
-    startError?: string;
+    /** A promise fails when the test wants it to. */
+    startError?: string | Promise<never>;
     config?: Partial<RedactedAppConfig>;
   } = {},
 ) {
@@ -238,6 +241,34 @@ describe('AppShell', () => {
       expect(field().getAttribute('aria-describedby')).toBe(note.id);
       await user.type(field(), '!');
       expect(screen.queryByText(/Не вдалося почати урок/)).toBeNull();
+    });
+
+    it('is no longer than `lesson:start` takes', async () => {
+      const { user, calls } = await setup();
+      await goHome(user);
+      await user.click(field());
+      await user.paste('я'.repeat(500));
+      expect(field().value).toHaveLength(300);
+      await user.keyboard('{Enter}');
+      expect(starts(calls)).toEqual([{ courseId: 'c1', title: 'я'.repeat(300) }]);
+      expect(parseIpcRequest('lesson:start', starts(calls)[0]).ok).toBe(true);
+    });
+
+    it('a start that fails late does not take back a student who has left the board', async () => {
+      let fail = (_: Error) => {};
+      const startError = new Promise<never>((_, reject) => (fail = reject));
+      const { user } = await setup({ startError });
+      await goHome(user);
+      await user.type(field(), 'Попит{Enter}');
+      await user.click(button('Я'));
+      await user.click(screen.getByRole('menuitem', { name: 'Налаштування' }));
+      await act(() => {
+        fail(new Error('Error: [session_failed] no session'));
+        return Promise.resolve();
+      });
+      expect(screen.getByTestId('settings-screen')).toBeTruthy();
+      await user.click(button('Головна'));
+      expect(field().value).toBe('Попит');
     });
 
     it('without a topic the note does not speak of one', async () => {

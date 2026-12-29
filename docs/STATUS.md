@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **96 / 208**
+Готово: **97 / 208**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -63,7 +63,7 @@
 | CONTRACT-11 | Courses and sources | architect | M2 | M | CONTRACT-09 | done | tuitor#36 |
 | CONTRACT-12 | Chat outside a lesson | architect | M2 | S | CONTRACT-10 | done | tuitor#37 |
 | CONTRACT-13 | Hint request | architect | M2 | S | CONTRACT-10 | done | tuitor#38 |
-| CONTRACT-14 | Moodle connection channels | architect | M2 | S | CONTRACT-11, INGEST-02 | todo |  |
+| CONTRACT-14 | Moodle connection channels | architect | M2 | S | CONTRACT-11, INGEST-02 | in-progress |  |
 | CONTRACT-21 | Board save channels | architect | M2 | S | BOARD-12, CONTRACT-17 | done | tuitor#67 |
 | CONTRACT-15 | Language settings | architect | M2 | S | CONTRACT-10 | done | tuitor#44 |
 | CONTRACT-16 | Tool identity of agy 1.6 | architect | M1 | S | CONTRACT-15 | done | tuitor#53 |
@@ -76,9 +76,9 @@
 | CONTRACT-19 | Pet character, approach and voice | architect | M2 | S | CONTRACT-17 | todo |  |
 | SHELL-16 | Delete a course | architect | M2 | S | CONTRACT-17 | todo |  |
 | SHELL-17 | Moodle sign-in | architect | M2 | M | INGEST-02, CONTRACT-14 | todo |  |
-| SHELL-18 | Save and reopen the board | architect | M2 | M | CONTRACT-21, SHELL-14, UI-40, CONTRACT-25 | in-progress |  |
+| SHELL-18 | Save and reopen the board | architect | M2 | M | CONTRACT-21, SHELL-14, UI-40, CONTRACT-25 | review | tuitor#83 |
 | SHELL-27 | Restore boards in the window | architect | M2 | M | SHELL-18, UI-42 | todo |  |
-| UI-42 | Texts for past boards in a lesson | ui-pet | M2 | S | UI-40 | review | tuitor#82 |
+| UI-42 | Texts for past boards in a lesson | ui-pet | M2 | S | UI-40 | done | tuitor#82 |
 | QA-08 | E2E: boards survive a restart | qa | M2 | S | SHELL-27 | todo |  |
 | SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | done | tuitor#62 |
 | SHELL-10 | Course and source service | architect | M2 | M | CONTRACT-11, SHELL-03 | done | tuitor#42 |

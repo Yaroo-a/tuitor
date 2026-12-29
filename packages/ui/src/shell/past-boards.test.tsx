@@ -100,7 +100,15 @@ async function setup(initial: Partial<PastBoardsView> | null, language: 'uk' | '
     onLeave: vi.fn(),
   };
   let view: PastBoardsView | undefined = initial
-    ? { list: null, open: null, trouble: null, unsaved: false, ...calls, ...initial }
+    ? {
+        list: null,
+        open: null,
+        trouble: null,
+        checkAsked: false,
+        unsaved: false,
+        ...calls,
+        ...initial,
+      }
     : undefined;
   let changed = () => {};
   const set = (patch: Partial<PastBoardsView>) =>
@@ -380,6 +388,33 @@ describe('what the owner of the board is told', () => {
   });
 });
 
+describe('a check on a past board', () => {
+  const open = { lesson: lesson('l1'), problem: null };
+  const told = () => screen.queryByText('Перевірити відповідь можна лише під час уроку.');
+
+  it('the chat says that there is none; asking for it says why under the board', async () => {
+    const { set } = await setup({ open });
+    expect(screen.getByText(/перевірити відповідь — ні/)).toBeTruthy();
+    expect(told()).toBeNull();
+    set({ checkAsked: true });
+    expect(screen.getByTestId('board-area').contains(told())).toBe(true);
+    expect(told()!.closest('[role=status]')).toBeTruthy();
+    set({ checkAsked: false });
+    expect(told()).toBeNull();
+  });
+
+  it('is not spoken of without a board, nor in a lesson', async () => {
+    const { set, lessonStore } = await setup({
+      checkAsked: true,
+      open: { ...open, problem: { kind: 'damaged', hasPrevious: false } },
+    });
+    expect(told()).toBeNull();
+    set({ open: null });
+    await act(() => lessonStore.start());
+    expect(told()).toBeNull();
+  });
+});
+
 describe('the keyboard', () => {
   const past = lesson('l1');
   it.each(['opening', 'damaged'] as const)(
@@ -472,6 +507,17 @@ describe('saving', () => {
     expect(retry !== null).toBe(again);
     if (retry) await user.click(retry);
     expect(onRetrySave).toHaveBeenCalledTimes(again ? 1 : 0);
+  });
+
+  it('`refused` offers what can be done: closing a past board, not the one of a lesson', async () => {
+    const { set, lessonStore } = await setup({ trouble: 'refused' });
+    await act(() => lessonStore.start());
+    const line = () => within(screen.getByTestId('board-area')).getByRole('alert').textContent;
+    expect(line()).toMatch(/зникне після уроку.*знімком екрана/);
+    expect(line()).not.toMatch(/Закрий/);
+    await act(() => lessonStore.stop());
+    set({ open: { lesson: lesson('l1'), problem: null } });
+    expect(line()).toMatch(/Закрий її й відкрий ще раз/);
   });
 
   it('asks before the last changes are lost; Escape stays', async () => {

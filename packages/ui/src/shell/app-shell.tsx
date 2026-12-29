@@ -29,6 +29,7 @@ import { useTheme } from '../theme/use-theme';
 import type { ConnectionStore } from './connection-store';
 import {
   BoardProblem,
+  NoCheckLine,
   PastBoardMark,
   PastBoards,
   SaveTroubleLine,
@@ -372,7 +373,14 @@ export function AppShell({
               <div className="isolate min-h-0 flex-1" inert={problem !== null}>
                 {board}
               </div>
-              {past && <SaveTroubleLine trouble={past.trouble} onRetry={past.onRetrySave} />}
+              {past && (
+                <SaveTroubleLine
+                  trouble={past.trouble}
+                  inLesson={lesson.phase !== 'idle'}
+                  onRetry={past.onRetrySave}
+                />
+              )}
+              {onPast && <NoCheckLine shown={past!.checkAsked && !problem} />}
               {past && problem && (
                 <BoardProblem
                   {...problem}

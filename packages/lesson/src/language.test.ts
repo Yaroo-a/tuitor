@@ -270,7 +270,7 @@ describe('the language is fixed for the lesson', () => {
     setting = 'en';
     const second = await startLesson(setting);
     await second.runner.runStage('case');
-    await first.runner.runStage('summary');
+    await first.runner.runStage('live_graphs');
 
     expect(first.session.promptTexts).toHaveLength(2);
     for (const text of first.session.promptTexts) {

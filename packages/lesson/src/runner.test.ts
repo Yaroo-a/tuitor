@@ -1115,7 +1115,8 @@ describe('prompts are driven by template data and contract constants', () => {
     expect(first).toContain('Драбина підказок');
     expect(first).toContain('\n\nПереходь на наступний рівень');
     expect(second).not.toContain('Драбина підказок');
-    expect(second).toContain('lesson_set_micro_task');
+    // The summary has no moment with a task, so its turn asks for none.
+    expect(second).not.toContain('lesson_set_micro_task');
     expect(second).toContain('Підсумок');
   });
 

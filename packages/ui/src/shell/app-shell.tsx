@@ -380,7 +380,10 @@ export function AppShell({
                   onRetry={past.onRetrySave}
                 />
               )}
-              {onPast && <NoCheckLine shown={past!.checkAsked && !problem} />}
+              {/* One line at a time: two would leave no board in a low window. */}
+              {onPast && (
+                <NoCheckLine shown={past!.checkAsked && !problem && past!.trouble === null} />
+              )}
               {past && problem && (
                 <BoardProblem
                   {...problem}

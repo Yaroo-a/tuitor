@@ -399,7 +399,10 @@ describe('a check on a past board', () => {
     set({ checkAsked: true });
     expect(screen.getByTestId('board-area').contains(told())).toBe(true);
     expect(told()!.closest('[role=status]')).toBeTruthy();
-    set({ checkAsked: false });
+    // Unsaved work is the more important news; both would cover a small board.
+    set({ trouble: 'write_failed' });
+    expect(told()).toBeNull();
+    set({ trouble: null, checkAsked: false });
     expect(told()).toBeNull();
   });
 
@@ -515,6 +518,10 @@ describe('saving', () => {
     const line = () => within(screen.getByTestId('board-area')).getByRole('alert').textContent;
     expect(line()).toMatch(/зникне після уроку.*знімком екрана/);
     expect(line()).not.toMatch(/Закрий/);
+    set({ trouble: 'write_failed' });
+    expect(line()).toMatch(/Останні зміни на дошці не збережено/);
+    expect(line()).not.toMatch(/знімком екрана/);
+    set({ trouble: 'refused' });
     await act(() => lessonStore.stop());
     set({ open: { lesson: lesson('l1'), problem: null } });
     expect(line()).toMatch(/Закрий її й відкрий ще раз/);

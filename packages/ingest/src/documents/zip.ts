@@ -12,6 +12,8 @@ const CENTRAL = 0x02014b50;
 const LOCAL = 0x04034b50;
 const STORED = 0;
 const DEFLATED = 8;
+/** One step of a checksum: well under a millisecond, while a whole video takes 100 ms. */
+const CRC_STEP = 256 * 1024;
 
 export interface ZipEntry {
   name: string;
@@ -69,8 +71,21 @@ export function readZip(data: Buffer, maxEntries: number): Map<string, ZipEntry>
   return entries;
 }
 
+async function checksum(data: Buffer, budget: Budget): Promise<number> {
+  let crc = 0;
+  for (let at = 0; at < data.length; at += CRC_STEP) {
+    await budget.breathe();
+    crc = crc32(data.subarray(at, at + CRC_STEP), crc);
+  }
+  return crc;
+}
+
 /** Unpack one entry, refusing to produce more than `maxBytes` whatever the header claims. */
-export async function unpackEntry(entry: ZipEntry, maxBytes: number): Promise<Buffer> {
+export async function unpackEntry(
+  entry: ZipEntry,
+  maxBytes: number,
+  budget: Budget,
+): Promise<Buffer> {
   const tooLarge = () =>
     new DocumentError('unpacked_too_large', 'the presentation unpacks to too much data');
   if (entry.size > maxBytes) throw tooLarge();
@@ -86,7 +101,9 @@ export async function unpackEntry(entry: ZipEntry, maxBytes: number): Promise<Bu
     }
   }
   if (out.length > maxBytes) throw tooLarge();
-  if (out.length !== entry.size || crc32(out) !== entry.crc) throw corrupted('checksum mismatch');
+  if (out.length !== entry.size || (await checksum(out, budget)) !== entry.crc) {
+    throw corrupted('checksum mismatch');
+  }
   return out;
 }
 
@@ -99,7 +116,7 @@ export async function verifyZip(
   let left = maxBytes;
   for (const entry of entries.values()) {
     await budget.breathe();
-    left -= (await unpackEntry(entry, left)).length;
+    left -= (await unpackEntry(entry, left, budget)).length;
   }
 }
 

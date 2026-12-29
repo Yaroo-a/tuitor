@@ -10,6 +10,7 @@
 // - In a `repeatable` stage the first action with `repeat` gives the number of steps (`repeat.min`),
 //   and all turns of the stage run once per step.
 // - An action whose tool the model does not have is left out; a stage with nothing left is skipped.
+import { SkippedStage } from '@tutor/contracts';
 import type {
   Language,
   LessonStepProgress,
@@ -17,7 +18,6 @@ import type {
   LessonTemplateStage,
   McpToolName,
   QuestionMoment,
-  SkippedStage,
   StageId,
   TutorAction,
   TutorActionKind,
@@ -67,10 +67,19 @@ export function buildLessonFlow(
   template: LessonTemplate,
   language: Language,
   tools: readonly string[] = DEFAULT_TUTOR_TOOLS,
+  skippedStages: readonly SkippedStage[] = [],
 ): LessonFlow {
-  const skipped: SkippedStage[] = [];
+  const skipped = skippedStages.map((entry) => SkippedStage.parse(entry));
+  const ids = new Set(skipped.map((entry) => entry.stageId));
+  if (
+    ids.size !== skipped.length ||
+    skipped.some((entry) => !template.stages.some((stage) => stage.id === entry.stageId))
+  ) {
+    throw new Error('Expected unique skipped stages from the lesson template.');
+  }
   const turns = template.stages.flatMap((stage) => {
     const stageTurns = buildStageTurns(stage, tools);
+    if (ids.has(stage.id)) return stageTurns;
     if (stageTurns.length === 0) {
       skipped.push({ stageId: stage.id, reason: SKIP_REASONS.tools[language] });
     } else if (stage.actions.some((action) => action.kind === 'recap_tasks')) {

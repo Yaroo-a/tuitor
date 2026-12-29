@@ -60,7 +60,7 @@ import type {
 } from '@tutor/contracts';
 import { buildLessonFlow, nextTurnIndex } from './flow.js';
 import type { LessonFlow, LessonTurn } from './flow.js';
-import { buildStagePrompt, buildSystemPrompt } from './prompts.js';
+import { buildStagePrompt, buildSystemPrompt, MAX_THEORY_LINES } from './prompts.js';
 import type { LessonPromptContext, TutorPromptTexts } from './prompts.js';
 
 export type LessonPhase =
@@ -78,12 +78,14 @@ export type LessonPhase =
 
 export type StallReason = 'no_answer_frame' | 'task_not_registered' | 'task_frame_mismatch';
 
-/** Tools checked by `preflightToolCall()` before main registers a task or draws an answer frame. */
-export type PreflightToolName = 'lesson_set_micro_task' | 'board_add_answer_frame';
+/** Main checks these tools before committing the change. */
+export type PreflightToolName =
+  'lesson_set_micro_task' | 'board_add_answer_frame' | 'board_add_text' | 'lesson_set_stage';
 
 /** Typed refusal codes returned by `preflightToolCall()` without mutating runner state. */
 export type ToolPreflightRejectionCode =
   | 'invalid_input'
+  | 'theory_too_long'
   | 'no_active_turn'
   | 'lesson_mismatch'
   | 'task_already_submitted'
@@ -452,7 +454,9 @@ export function toPublicCheckResult(result: CheckResult): PublicCheckResult {
 
 export class LessonRunner {
   readonly #opts: LessonRunnerOptions;
-  readonly #flow: LessonFlow;
+  #flow: LessonFlow;
+  /** Count successful writes only. A retry may keep drawing into the same frame. */
+  readonly #linesByFrame = new Map<BoardElementId, number>();
   /** Index of the current turn in the flow; -1 before the lesson starts. */
   #turnIndex = -1;
   /** The task solved right before the current turn; the tutor is told about it. */
@@ -495,6 +499,7 @@ export class LessonRunner {
       options.template,
       options.prompts.language,
       options.context.availableTools,
+      options.context.skippedStages,
     );
   }
 
@@ -622,9 +627,55 @@ export class LessonRunner {
     input: McpToolInput<'board_add_answer_frame'>,
   ): ToolPreflightOutcome;
   preflightToolCall(
+    toolName: 'board_add_text',
+    input: McpToolInput<'board_add_text'>,
+  ): ToolPreflightOutcome;
+  preflightToolCall(
+    toolName: 'lesson_set_stage',
+    input: McpToolInput<'lesson_set_stage'>,
+  ): ToolPreflightOutcome;
+  preflightToolCall(
     toolName: PreflightToolName,
-    input: McpToolInput<'lesson_set_micro_task'> | McpToolInput<'board_add_answer_frame'>,
+    input: McpToolInput<PreflightToolName>,
   ): ToolPreflightOutcome {
+    if (toolName === 'board_add_text') {
+      const parsed = parseToolInput(toolName, input);
+      if (!parsed.ok) return preflightReject('invalid_input', 'Invalid input for board_add_text.');
+      if (this.#state.phase !== 'agent_turn') return PREFLIGHT_ACCEPTED;
+      if (this.#lineCount(parsed.data) > MAX_THEORY_LINES) {
+        return preflightReject(
+          'theory_too_long',
+          `Use at most ${MAX_THEORY_LINES} short lines per frame. Split the explanation across new frames with board_add_frame.`,
+        );
+      }
+      return PREFLIGHT_ACCEPTED;
+    }
+    if (toolName === 'lesson_set_stage') {
+      const parsed = parseToolInput(toolName, input);
+      if (!parsed.ok)
+        return preflightReject('invalid_input', 'Invalid input for lesson_set_stage.');
+      const { lessonId, stageId, skipped = [] } = parsed.data;
+      if (this.#state.phase !== 'agent_turn')
+        return preflightReject('no_active_turn', 'No stage turn is active.');
+      if (this.#opts.lessonId !== undefined && lessonId !== this.#opts.lessonId) {
+        return preflightReject('lesson_mismatch', 'Stage targets a different lesson.');
+      }
+      // Record a plan only. A tool call may never advance the current turn or skip an open task.
+      const stages = this.getView().stages.filter((stage) => stage.status === 'upcoming');
+      const target = stages.findIndex((stage) => stage.id === stageId);
+      if (
+        target !== skipped.length ||
+        skipped.some(
+          (entry) => !stages.slice(0, target).some((stage) => stage.id === entry.stageId),
+        )
+      ) {
+        return preflightReject(
+          'invalid_input',
+          'Give a reason for each stage between the current and the next applicable stage.',
+        );
+      }
+      return PREFLIGHT_ACCEPTED;
+    }
     if (toolName === SET_MICRO_TASK) {
       const parsed = parseToolInput(SET_MICRO_TASK, input);
       if (!parsed.ok) {
@@ -696,6 +747,11 @@ export class LessonRunner {
     return PREFLIGHT_ACCEPTED;
   }
 
+  #lineCount({ frameId, element }: McpToolInput<'board_add_text'>): number {
+    const lines = element.text.split(/\r\n|[\r\n\u0085\u2028\u2029]/u);
+    return (this.#linesByFrame.get(frameId) ?? 0) + lines.length;
+  }
+
   /**
    * Records a validated result from our own MCP server and returns a typed outcome.
    *
@@ -710,7 +766,7 @@ export class LessonRunner {
    *   rejected with `lesson_mismatch`.
    * - Re-registering a task id whose answer was already submitted is rejected with
    *   `task_already_submitted`.
-   * - Only `lesson_set_micro_task`, `board_add_frame`, and `board_add_answer_frame` are tracked.
+   * - The runner tracks task registration, stage plans, frames, text and answer frames.
    *   Reports for all other valid catalog tools (e.g. `submit_verdict`, chat, other board tools)
    *   are accepted as a no-op in every phase.
    * - `lesson_set_micro_task` and `board_add_answer_frame` outside an active stage turn
@@ -732,6 +788,34 @@ export class LessonRunner {
     }
 
     const report = parsed.data;
+    if (report.toolName === 'board_add_text') {
+      if (this.#state.phase === 'agent_turn') {
+        this.#linesByFrame.set(report.input.frameId, this.#lineCount(report.input));
+      }
+      return ACCEPTED;
+    }
+    if (report.toolName === 'lesson_set_stage') {
+      const { input, output } = report;
+      const check = this.preflightToolCall(report.toolName, input);
+      if (!check.accepted)
+        return reject(
+          check.code === 'lesson_mismatch' || check.code === 'no_active_turn'
+            ? check.code
+            : 'invalid_report',
+          check.message,
+        );
+      if (
+        output.lessonId !== input.lessonId ||
+        output.previousStage !== this.#state.stageId ||
+        output.currentStage !== input.stageId ||
+        output.status !== 'active'
+      ) {
+        return reject('invalid_report', 'Invalid stage transition report.');
+      }
+      if (input.skipped)
+        this.#flow = { ...this.#flow, skipped: [...this.#flow.skipped, ...input.skipped] };
+      return ACCEPTED;
+    }
     if (report.toolName === SET_MICRO_TASK) {
       if (
         report.output.taskId !== report.input.task.id ||

@@ -22,9 +22,12 @@ import type {
   LessonTemplateStage,
   McpToolName,
   MicroTaskId,
+  SkippedStage,
 } from '@tutor/contracts';
 import { buildStageTurns, DEFAULT_TUTOR_TOOLS } from './flow.js';
 import type { LessonTurn } from './flow.js';
+
+export const MAX_THEORY_LINES = 3;
 
 export interface TutorPromptTexts {
   /** Tutor language of the lesson: of every prompt built from these texts and of code verdicts. */
@@ -41,6 +44,8 @@ export interface LessonPromptContext {
   readonly extraContext?: readonly string[];
   /** Names of the tools the model really has. Prompts and turns mention no others. */
   readonly availableTools?: readonly string[];
+  /** Stages already ruled out for the topic when preparing this lesson. */
+  readonly skippedStages?: readonly SkippedStage[];
 }
 
 /** One turn inside a stage, for `buildStagePrompt`. */
@@ -178,6 +183,7 @@ export function buildSystemPrompt(
       .map((tool) => `\`${tool}\``)
       .join(', '),
     stageList: template.stages.map((s) => `${s.id} («${s.title}»)`).join(' → '),
+    maxTheoryLines: String(MAX_THEORY_LINES),
     maxRelativeTolerancePercent: String(MAX_MODEL_RELATIVE_TOLERANCE * 100),
     maxZeroTolerance: String(MAX_MODEL_ZERO_TOLERANCE),
     ...LANGUAGE_VALUES[texts.language],

@@ -29,9 +29,18 @@ const REPO_TEMPLATES = fileURLToPath(new URL('../../../templates/lessons/', impo
 const SERVER = 'tutor';
 const LESSON_ID = 'lesson-1';
 
-// Testkit gap: `FakeToolCall` from `@tutor/testkit` provides `{ callId, server, name, input }`
-// without `output` (even when `step.output` is set in the scenario). This helper stands in for
-// the MCP host and builds contract `ToolResultReport` objects before forwarding them to the runner.
+// FakeSession exposes the call but not its result. Our simulated host uses the matching
+// fixture output when given, otherwise a successful response for the tool.
+function scenarioOutput(scenario: ScenarioInput, call: FakeToolCall): unknown {
+  // fakeSession counts all tool calls, even denied/emulated ones. Turns start at 0, tools at 1.
+  const match = /^call-(\d+)-(\d+)$/.exec(call.callId);
+  if (!match) throw new Error('Unknown testkit call id');
+  const step = scenario.turns?.[Number(match[1])]?.steps.filter((s) => s.do === 'tool')[
+    Number(match[2]) - 1
+  ];
+  return step && 'output' in step ? step.output : defaultOutputForTool(call);
+}
+
 function defaultOutputForTool(call: FakeToolCall): unknown {
   switch (call.name) {
     case 'board_add_frame':
@@ -146,7 +155,7 @@ async function makeHarness(
       const report = {
         toolName: call.name,
         input: call.input,
-        output: options?.outputFor ? options.outputFor(call) : defaultOutputForTool(call),
+        output: options?.outputFor ? options.outputFor(call) : scenarioOutput(scenario, call),
       } as ToolResultReport;
       outcomes.push(runnerRef.current.reportToolResult(report));
       states.push(runnerRef.current.getState());
@@ -2457,4 +2466,40 @@ describe('LESSON-09 one pair per stage, stop reasons, normalizeUnit, invalid_ans
     expect(prompts.stage).toContain('рівно один фрейм відповіді');
     expect(prompts.stage).toContain('зупинись');
   });
+});
+
+it('uses the fixture output of the matching call across turns, including emulated calls', async () => {
+  const h = await makeHarness({
+    turns: [
+      {
+        steps: [
+          {
+            do: 'tool',
+            name: 'board_add_frame',
+            input: { element: { frame: 'A' } },
+            output: { id: 'first' },
+          },
+        ],
+      },
+      {
+        steps: [
+          {
+            do: 'tool',
+            name: 'board_add_frame',
+            call: 'emulate',
+            input: { element: { frame: 'B' } },
+            output: { id: 'emulated' },
+          },
+          {
+            do: 'tool',
+            name: 'board_add_frame',
+            input: { element: { frame: 'C' } },
+            output: { id: 'second' },
+          },
+        ],
+      },
+    ],
+  });
+  expect((await h.runner.runStage('overview')).activeFrameId).toBe('first');
+  expect((await h.runner.runStage('overview')).activeFrameId).toBe('second');
 });

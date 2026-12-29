@@ -339,7 +339,7 @@ describe('tools in the system prompt', () => {
       return [...new Set(text.match(TOOL))].sort();
     };
     expect(named()).toEqual([...DEFAULT_TUTOR_TOOLS].sort());
-    const more = [...DEFAULT_TUTOR_TOOLS, 'board_add_series', 'read_material'];
+    const more = [...DEFAULT_TUTOR_TOOLS, 'board_add_series', 'read_material', 'lesson_set_stage'];
     expect(named(more)).toEqual([...more].sort());
   });
 
@@ -349,4 +349,106 @@ describe('tools in the system prompt', () => {
     });
     expect(text).toContain('- Тема: [[board_add_series]] X');
   });
+});
+
+describe('a plan adapted to the topic', () => {
+  const omitted = { stageId: 'live_graphs', reason: 'У цьому кейсі немає числових залежностей.' };
+  const input = { lessonId: 'l', stageId: 'summary', skipped: [omitted] };
+  const output = {
+    lessonId: 'l',
+    previousStage: 'case',
+    currentStage: 'summary',
+    status: 'active',
+  } as const;
+
+  it('honours a reason from the course plan without scheduling an extra model turn', async () => {
+    const session = fakeSession({ turns: [{ steps: [frame] }] });
+    const runner = new LessonRunner({
+      session,
+      template,
+      prompts: await loadTutorPrompts(),
+      context: { topic: 'Кейс', skippedStages: [omitted] },
+      mcpServerName: SERVER,
+    });
+    expect(valid(runner).stages[3]).toMatchObject({
+      status: 'skipped',
+      skipReason: omitted.reason,
+    });
+    await runner.start();
+    expect(session.prompts).toHaveLength(1);
+    expect(() =>
+      buildLessonFlow(template, 'uk', DEFAULT_TUTOR_TOOLS, [omitted, omitted]),
+    ).toThrow();
+    expect(() =>
+      buildLessonFlow(template, 'uk', DEFAULT_TUTOR_TOOLS, [{ ...omitted, stageId: 'unknown' }]),
+    ).toThrow();
+  });
+
+  it('skips a future stage only after a validated report, without skipping the current question', async () => {
+    const h = await lesson([
+      { steps: pair('t1') },
+      ...['t2', 't3', 't4'].map((id) => ({ steps: pair(id) })),
+      { steps: [frame] },
+    ]);
+    const first = h.runner.runStage('case');
+    expect(h.runner.preflightToolCall('lesson_set_stage', input)).toEqual({ accepted: true });
+    expect(valid(h.runner).stages[3]?.status).toBe('upcoming');
+    expect(
+      h.runner.preflightToolCall('lesson_set_stage', {
+        ...input,
+        skipped: [{ ...omitted, stageId: 'overview' }],
+      }),
+    ).toMatchObject({ accepted: false });
+    expect(
+      h.runner.reportToolResult({
+        toolName: 'lesson_set_stage',
+        input,
+        output: { ...output, previousStage: 'overview' },
+      }),
+    ).toMatchObject({ accepted: false });
+    expect(valid(h.runner).stages[3]?.status).toBe('upcoming');
+    expect(h.runner.reportToolResult({ toolName: 'lesson_set_stage', input, output })).toEqual({
+      accepted: true,
+    });
+    await first;
+    expect(h.refusal()).toBe('task_open');
+    expect(
+      h.runner.reportToolResult({ toolName: 'lesson_set_stage', input, output }),
+    ).toMatchObject({ code: 'no_active_turn' });
+    expect(valid(h.runner).stages[3]).toMatchObject({
+      status: 'skipped',
+      skipReason: omitted.reason,
+    });
+    for (let i = 1; i <= 4; i++) {
+      expect(h.runner.getState().step?.current).toBe(i);
+      h.runner.submitAnswer(RIGHT);
+      await h.next();
+    }
+    expect(h.runner.getState()).toMatchObject({ stageId: 'summary', phase: 'finished' });
+    expect(h.session.prompts).toHaveLength(5);
+  });
+});
+
+it('counts short lines per frame across tool calls without charging failed writes or previews', async () => {
+  const h = await lesson([{ steps: [] }]);
+  const turn = h.runner.start();
+  const text = (value: string, frameId = 'f') => ({ frameId, element: { text: value } });
+  const preview = (value: string, frameId = 'f') =>
+    h.runner.preflightToolCall('board_add_text', text(value, frameId));
+  expect(preview('1\r\n2\n3').accepted).toBe(true);
+  expect(preview('1\r\n2\n3\u20284')).toMatchObject({ code: 'theory_too_long' });
+  expect(preview('1\n2\n3').accepted).toBe(true);
+  expect(
+    h.runner.reportToolResult({
+      toolName: 'board_add_text',
+      input: text('1\r\n2'),
+      output: { id: 'text1' },
+    }),
+  ).toEqual({ accepted: true });
+  expect(preview('3').accepted).toBe(true);
+  expect(preview('3\n4')).toMatchObject({ code: 'theory_too_long' });
+  expect(preview('1\n2\n3', 'other').accepted).toBe(true);
+  await turn;
+  expect(h.session.promptTexts[0]).toContain('не більше 3 коротких рядків');
+  expect(h.session.promptTexts[0]).toContain('Теорію пояснюй на дошці');
 });

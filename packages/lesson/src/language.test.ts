@@ -94,7 +94,8 @@ describe('prompts for every pair of material and tutor language', () => {
     const rules = system.slice(system.indexOf('## Мова'));
     for (const rule of [
       'мовою оригіналу',
-      'термін при першому вживанні',
+      'термін при першому вживанні в кожному новому кроці',
+      'знову додай оригінал у дужках',
       'на дошці',
       'підказки',
       '`summary`',

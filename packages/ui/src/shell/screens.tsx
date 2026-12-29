@@ -373,28 +373,31 @@ export function ArchiveScreen({
             ? (note.failed ? t.courses.restoreFailed : t.courses.restored)(note.title)
             : courses.length === 0 && t.courses.archiveEmpty}
         </p>
-        <ul aria-label={t.courses.list} data-size="rows" className="tt-tiles">
+        <ul aria-label={t.courses.list} data-size="actions" className="tt-tiles">
           {courses.map((course) => (
             <li
               key={course.id}
-              className="flex h-row min-w-0 items-center overflow-hidden rounded-card bg-surface text-fg shadow-sheet"
+              className="flex min-h-row min-w-0 items-center overflow-hidden rounded-card bg-surface text-fg shadow-sheet"
             >
-              <PlantCard name={plants.get(course.id)!} className="size-row" />
-              <span
-                title={course.title}
-                className="mx-pad-x-lg line-clamp-2 min-w-0 flex-1 font-title text-body break-words"
-              >
-                {course.title}
-              </span>
-              <Button
-                size="sm"
-                aria-label={t.courses.restoreCourse(course.title)}
-                onClick={() => void restore(course)}
-                className="mr-pad-x"
-              >
-                <Icon name="archive-restore" size="sm" />
-                {t.courses.restore}
-              </Button>
+              <PlantCard name={plants.get(course.id)!} className="size-row self-start" />
+              {/* Large text or a long name: the button goes under it. */}
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-pad-xs py-pad pr-pad-x pl-pad-x-lg">
+                <span
+                  title={course.title}
+                  className="line-clamp-2 max-w-full min-w-0 flex-auto font-title text-body break-words"
+                >
+                  {course.title}
+                </span>
+                <Button
+                  size="sm"
+                  aria-label={t.courses.restoreCourse(course.title)}
+                  onClick={() => void restore(course)}
+                  className="ml-auto"
+                >
+                  <Icon name="archive-restore" size="sm" />
+                  {t.courses.restore}
+                </Button>
+              </div>
             </li>
           ))}
         </ul>

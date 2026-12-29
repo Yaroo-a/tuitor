@@ -228,7 +228,7 @@ async function open(language, courses, hold = false) {
   await page.addInitScript(fakeMain, { language, courses, hold });
   await page.goto(url);
   await page.getByRole('button', { name: WORDS[language].openBoard, exact: true }).waitFor();
-  await page.locator('.excalidraw canvas').first().waitFor();
+  await page.locator('.excalidraw canvas').first().waitFor({ state: 'attached' });
   await page.waitForTimeout(800);
   return page;
 }

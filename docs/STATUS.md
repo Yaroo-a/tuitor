@@ -89,7 +89,7 @@
 | BOARD-11 | Diagram (blocks/arrows + Mermaid) | board-engine | M2 | M | BOARD-03 | review | tuitor#70: повторне ревʼю після мерджу #74 |
 | BOARD-12 | Board persistence | board-engine | M2 | S | BOARD-01 | done | tuitor#55 |
 | BOARD-19 | Answer frame title in both languages | board-engine | M2 | S | UI-21 | done | tuitor#74 |
-| BOARD-18 | Student pen colour | board-engine | M2 | S | CONTRACT-17 | in-progress | tuitor#77 схвалено; злиття з main і дрібні правки |
+| BOARD-18 | Student pen colour | board-engine | M2 | S | CONTRACT-17 | review | tuitor#77, коротка перевірка правок |
 | BOARD-20 | Tools stay selected, thinner strokes | board-engine | M1 | M | BOARD-15 | done | tuitor#61 |
 | AGENT-06 | MCP tools (M2): board rest + materials | agent-bridge | M2 | M | AGENT-03, BOARD-08, BOARD-09, BOARD-10, BOARD-11, STORE-02, UI-41 | todo |  |
 | AGENT-07 | Context economy | agent-bridge | M2 | M | AGENT-01, LESSON-02 | todo |  |

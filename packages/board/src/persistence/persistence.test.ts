@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFiles } from '@excalidraw/excalidraw/types';
 import type { BoardElement, Verdict } from '@tutor/contracts';
+import { LessonBoardLoadResponse, LessonBoardSaveRequest } from '@tutor/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 let seed = 1;
@@ -436,6 +437,31 @@ describe('board save and restore', () => {
     await c.controller.restore(text);
     expect(JSON.parse(toDisk(c))).toEqual(now);
   });
+
+  it.each([1, 2, 3, 4])(
+    'a version %i save passes the IPC of the app as it is, and reopens as version 4',
+    async (version) => {
+      const text = readFileSync(
+        new URL(`./fixtures/board-v${version}.json`, import.meta.url),
+        'utf8',
+      );
+      const save = { lessonId: 'lesson-1', json: text, skippedCount: 0 };
+      expect(LessonBoardSaveRequest.parse(save).json).toBe(text);
+      const answer = { state: 'loaded', json: text, hasPrevious: false };
+      const loaded = LessonBoardLoadResponse.parse(answer);
+      if (loaded.state !== 'loaded') throw new Error(loaded.state);
+      expect(loaded.json).toBe(text);
+
+      const pictures = new MermaidPictures(() =>
+        Promise.resolve({ svg: '<svg/>', width: 300, height: 180 }),
+      );
+      const board = mount(pictures);
+      await board.controller.restore(loaded.json);
+      const again = toDisk(board);
+      expect(JSON.parse(again)).toMatchObject({ version: 4, tutor: { language: 'uk' } });
+      expect(LessonBoardSaveRequest.safeParse({ ...save, json: again }).success).toBe(true);
+    },
+  );
 
   it('does not store what is rebuilt: no tutor scene elements or formula files', async () => {
     const { json, skipped } = (await lesson()).controller.serialize();

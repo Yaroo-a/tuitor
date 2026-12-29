@@ -405,7 +405,7 @@ const rt = {
       root.render(
         <StrictMode>
           <Activity mode={mode}>
-            <Board onReady={onReady} />
+            <Board langCode="uk-UA" onReady={onReady} />
           </Activity>
         </StrictMode>,
       );
@@ -1906,6 +1906,7 @@ function SelfTestApp() {
   return (
     <Board
       onReady={(h) => void setup(h)}
+      langCode="uk-UA"
       {...(english ? ENGLISH : {})}
       pending={pending}
       penColor={penColor}

@@ -6,7 +6,7 @@ import '@excalidraw/excalidraw/index.css';
 import './board.css';
 import { CaptureUpdateAction, Excalidraw, MainMenu } from '@excalidraw/excalidraw';
 import type { AppState, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
-import type { PenColor, Verdict } from '@tutor/contracts';
+import { systemLanguage, type Language, type PenColor, type Verdict } from '@tutor/contracts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AnswerFramesOverlay,
@@ -93,8 +93,13 @@ export interface BoardProps {
   onReady?: (handle: BoardHandle) => void;
   /** Fixed theme; by default the board follows `prefers-color-scheme`. */
   theme?: BoardTheme;
-  /** Excalidraw UI language; Ukrainian by default. */
-  langCode?: string;
+  /** Interface language: Excalidraw and the board's own words. The board has no default. */
+  langCode: string;
+  /**
+   * Language of the lesson, for the names the board itself writes, e.g. of curves; the interface
+   * language if not given. A lesson keeps the one it was started in, also when it is reopened.
+   */
+  lessonLanguage?: Language | undefined;
   className?: string;
   /** Extra UI rendered top-right (lesson controls). */
   renderTopRightUI?: () => ReactNode;
@@ -177,7 +182,8 @@ export function BoardMainMenu() {
 export function Board({
   onReady,
   theme,
-  langCode = 'uk-UA',
+  langCode,
+  lessonLanguage = systemLanguage(langCode),
   className,
   renderTopRightUI,
   renderTopLeft,
@@ -214,6 +220,9 @@ export function Board({
   const answerTitleRef = useRef(answerTitle);
   answerTitleRef.current = answerTitle;
   useEffect(() => controller.current?.setAnswerTitle(answerTitle), [answerTitle]);
+  const lessonLanguageRef = useRef(lessonLanguage);
+  lessonLanguageRef.current = lessonLanguage;
+  useEffect(() => controller.current?.setLanguage(lessonLanguage), [lessonLanguage]);
   const allVerdictLabels = useMemo(
     () => ({ ...verdictFoldLabels(langCode), ...verdictLabels }),
     [langCode, verdictLabels],
@@ -317,6 +326,7 @@ export function Board({
         pictureFailure: () =>
           langCodeRef.current.toLowerCase().startsWith('uk') ? PICTURE_FAILURE : PICTURE_FAILURE_EN,
         answerTitle: answerTitleRef.current,
+        language: lessonLanguageRef.current,
         getContainerSize: readContainerSize,
         getInsets: () => measureInsets(containerRef.current),
         isTextEntryFocused: () => {

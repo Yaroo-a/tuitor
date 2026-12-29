@@ -4,14 +4,21 @@
 // curves, formula SVGs) is rebuilt on restore. The student layer has no other source, so its
 // Excalidraw elements are stored as they are. `parseSavedBoard` is the only way in: whatever
 // passes it can be handed to Excalidraw without further checks.
-import { AnswerValue, BoardElementId, BoardElements, Confidence, Verdict } from '@tutor/contracts';
+import {
+  AnswerValue,
+  BoardElementId,
+  BoardElements,
+  Confidence,
+  Language,
+  Verdict,
+} from '@tutor/contracts';
 import { z } from 'zod';
 import { isTutor } from '../tutor/guard';
 import { BoardSaveError } from './errors';
 
 export const SAVED_BOARD_FORMAT = 'tutor-board';
 /** Bump on any incompatible change and add the step to `MIGRATIONS`. */
-export const SAVED_BOARD_VERSION = 3;
+export const SAVED_BOARD_VERSION = 4;
 
 // Limits. They only stop damaged or made-up files: a long lesson is about 12 MB, and what
 // `serialize` writes always stays within them (it refuses with `too_large` rather than write a
@@ -156,6 +163,8 @@ export const SavedBoard = z
     version: z.literal(SAVED_BOARD_VERSION),
     tutor: z.strictObject({
       elements: BoardElements,
+      /** Language the lesson was started in: names on the board stay in it (BOARD-30). */
+      language: Language,
       /** Last assigned id number, so ids of removed elements are never given out again. */
       seq: z.int().min(0).max(MAX_SEQ),
       /** Width the layout was frozen at: the same width gives the same places. */
@@ -252,6 +261,11 @@ const MIGRATIONS: Readonly<Record<number, (save: unknown) => unknown>> = {
   1: (save) => ({ ...(save as object), version: 2 }),
   // 3 adds Mermaid diagrams and `tutor.pictures`. Neither can be in an older save.
   2: (save) => ({ ...(save as object), version: 3 }),
+  // 4 adds `tutor.language`. Until then every curve had a Ukrainian name.
+  3: (save) => {
+    const { tutor, ...rest } = save as { tutor?: object };
+    return { ...rest, version: 4, tutor: { ...tutor, language: 'uk' } };
+  },
 };
 
 const Header = z.looseObject({ format: z.literal(SAVED_BOARD_FORMAT), version: z.int().min(1) });

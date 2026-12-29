@@ -35,7 +35,11 @@ describe('curve catalog', () => {
     const plot = plotArea({ x: 0, y: 0, w: 480, h: 280 });
     for (const def of BUILTIN_CURVES) {
       expect(validateCurveDef(def), `invalid entry "${def.id}"`).toEqual([]);
-      expect(def.title.trim().length).toBeGreaterThan(0);
+      expect(def.title.uk).toMatch(/[а-яіїєґ]/i);
+      // Nothing on an English plot is Ukrainian, axes and labels included (BOARD-30).
+      const english = [def.title.en, def.axes.x, def.axes.y, ...def.series.map((s) => s.label)];
+      expect(english.join(' ')).not.toMatch(/\p{Script=Cyrillic}/u);
+      expect(def.title.en.trim().length).toBeGreaterThan(0);
       expect(def.axes.x.trim().length).toBeGreaterThan(0);
       expect(def.axes.y.trim().length).toBeGreaterThan(0);
       expect(def.domain[0]).toBeLessThan(def.domain[1]);
@@ -90,7 +94,7 @@ describe('curve catalog', () => {
     const reg = createCurveRegistry([]);
     const bad: CurveDef = {
       id: 'Bad Id With Spaces',
-      title: '',
+      title: { uk: '', en: '' },
       axes: { x: '', y: 'P' },
       shiftMode: 'horizontal',
       domain: [10, 0],
@@ -106,7 +110,7 @@ describe('curve catalog', () => {
     const reg = createCurveRegistry();
     const custom: CurveDef = {
       id: 'test-parabola',
-      title: 'Тестова парабола',
+      title: { uk: 'Тестова парабола', en: 'Test parabola' },
       axes: { x: 'x', y: 'y' },
       shiftMode: 'vertical',
       domain: [0, 10],

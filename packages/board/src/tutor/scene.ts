@@ -12,7 +12,7 @@
 import type { ExcalidrawElementSkeleton } from '@excalidraw/excalidraw/data/transform';
 import type { FileId } from '@excalidraw/excalidraw/element/types';
 import type { BinaryFileData, DataURL } from '@excalidraw/excalidraw/types';
-import type { BoardElement } from '@tutor/contracts';
+import type { BoardElement, Language } from '@tutor/contracts';
 import {
   DEFAULT_CURVE_SIZE,
   buildCurveSkeletons,
@@ -87,6 +87,8 @@ export interface BuildTutorSceneOptions {
    */
   readonly savedPictures?: ReadonlyMap<string, Size> | undefined;
   readonly pictureFailure?: string | undefined;
+  /** Language of the names on the board, e.g. of curves (BOARD-30). `<Board>` always gives it. */
+  readonly language?: Language | undefined;
   /** Name of the answer frames (default `ANSWER_TITLE`). */
   readonly answerTitle?: string | undefined;
   /** Answer frame id → least distance to the next thing below it, scene px (verdict card). */
@@ -166,6 +168,7 @@ export function buildTutorScene(
 ): TutorSceneSpec {
   const catalog = options?.catalog ?? defaultCurveCatalog;
   const shifts = options?.shifts;
+  const language = options?.language ?? 'uk';
   const measured = new Map<string, Measured>();
   const warnings: SceneWarning[] = [];
 
@@ -288,6 +291,7 @@ export function buildTutorScene(
       return buildCurveSkeletons(skeletons, {
         id: itemId,
         def: m.def,
+        language,
         rect: r,
         shift: m.shift,
         ink: INK,

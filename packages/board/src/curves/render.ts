@@ -1,6 +1,7 @@
 // Pure curve skeleton builder for Excalidraw (BOARD-05).
 // Reads strictly from the injected `CurveCatalog` — zero per-curve logic or hardcoded curve ids.
 import type { ExcalidrawElementSkeleton } from '@excalidraw/excalidraw/data/transform';
+import type { Language } from '@tutor/contracts';
 import type { Rect, Size } from '../layout';
 import {
   axesArrowheads,
@@ -28,6 +29,8 @@ export interface BuildCurveSkeletonsOptions {
   readonly id: string;
   /** Validated curve catalogue entry. */
   readonly def: CurveDef;
+  /** Language of the title. */
+  readonly language: Language;
   /** Layout rectangle assigned by the layout engine (scene px). */
   readonly rect: Rect;
   /** Current shift parameter value. */
@@ -44,7 +47,7 @@ export function buildCurveSkeletons(
   out: ExcalidrawElementSkeleton[],
   opts: BuildCurveSkeletonsOptions,
 ): string[] {
-  const { id, def, rect, shift, ink } = opts;
+  const { id, def, language, rect, shift, ink } = opts;
   const childIds: string[] = [];
   const plot = plotArea({ x: 0, y: 0, w: rect.w, h: rect.h });
   const custom = (part: CurveTutorPart) => ({ author: 'tutor' as const, boardId: id, part });
@@ -87,7 +90,7 @@ export function buildCurveSkeletons(
     id: titleId,
     x: rect.x + plot.x,
     y: rect.y + 2,
-    text: def.title,
+    text: def.title[language],
     fontSize: CURVE_TITLE_FONT_SIZE,
     strokeColor: ink,
     customData: custom('label'),

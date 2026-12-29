@@ -1,5 +1,6 @@
 // Pure data types for the curve catalogue (QUESTIONS.md п.9, BOARD-05).
 // Curves are described strictly as data — no renderer changes are needed to add a curve type.
+import type { Language } from '@tutor/contracts';
 
 /** How the primitive's `shift` parameter moves the curve. */
 export type ShiftMode = 'horizontal' | 'vertical' | 'parameter';
@@ -109,12 +110,12 @@ export interface CurveSeriesDef {
 export interface CurveDef {
   /** Catalogue slug id matching `@tutor/contracts` `CatalogId` (e.g. `'demand'`, `'is-lm'`). */
   readonly id: string;
-  /** Human-readable Ukrainian title shown on the plot. */
-  readonly title: string;
+  /** Human-readable title shown on the plot, in every language of the application. */
+  readonly title: Readonly<Record<Language, string>>;
   /**
    * Axis labels rendered verbatim from the catalogue (no hardcoded strings in the renderer).
    * Built-in entries use concise standard economic symbols (`P`, `Q`, `Y`, `i`, `u`, `π`, `X`,
-   * `L`, `w`, `C`) to fit the plot margins; custom entries may provide short Ukrainian labels.
+   * `L`, `w`, `C`) to fit the plot margins; custom entries may provide short labels.
    */
   readonly axes: {
     readonly x: string;

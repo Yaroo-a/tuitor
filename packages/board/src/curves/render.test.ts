@@ -90,7 +90,7 @@ describe('curve rendering via buildTutorScene', () => {
   it('renders every built-in catalogue entry without errors', () => {
     for (const def of defaultCurveCatalog.list()) {
       const doc = new TutorDocument();
-      const f = doc.add({ element: { frame: def.title } }).id;
+      const f = doc.add({ element: { frame: def.title.uk } }).id;
       const c = doc.add({ frameId: f, element: { curve: def.id } }).id;
       const scene = buildTutorScene(doc.list());
       for (const series of def.series) {
@@ -122,7 +122,7 @@ describe('curve rendering via buildTutorScene', () => {
     const catalog = createCurveRegistry();
     const testCurve: CurveDef = {
       id: 'test-only-cubic',
-      title: 'Тестова кубічна',
+      title: { uk: 'Тестова кубічна', en: 'Test cubic' },
       axes: { x: 't', y: 'z' },
       shiftMode: 'vertical',
       domain: [0, 10],

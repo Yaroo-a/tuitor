@@ -27,6 +27,7 @@ import {
   type BoardPrimitive,
   type Confidence,
   type CurveShift,
+  type Language,
   type ShiftDirection,
   type Verdict,
 } from '@tutor/contracts';
@@ -234,6 +235,11 @@ export interface BoardControllerOptions {
   readonly isTextEntryFocused?: (() => boolean) | undefined;
   /** Name of the answer frames, see `setAnswerTitle`. */
   readonly answerTitle?: string | undefined;
+  /**
+   * Language of the names on the board in a new lesson; `setLanguage` changes it. `<Board>`
+   * always gives it.
+   */
+  readonly language?: Language | undefined;
 }
 
 /** Answer frames with another answer of the same tutor frame or a later tutor frame below them. */
@@ -423,6 +429,10 @@ export class BoardController {
    */
   private spaceBelow: ReadonlyMap<string, number> = new Map();
   private answerTitle: string | undefined;
+  /** For the next lesson. */
+  private language: Language;
+  /** Of the lesson on the board: stays as it was started (BOARD-30). `null`: nothing there. */
+  private lessonLanguage: Language | null = null;
   /**
    * Answer frame id → ids of student elements (strokes, text, shapes, arrows, etc., plus any
    * unfinished `appState.newElement`) present when the frame's question was reset. Excluded from
@@ -506,6 +516,7 @@ export class BoardController {
     this.getInsets = options?.getInsets;
     this.isTextEntryFocused = options?.isTextEntryFocused;
     this.answerTitle = options?.answerTitle;
+    this.language = options?.language ?? 'uk';
     this.animator = new CurveAnimator(
       { onFrame: (curveId, shift) => this.setCurveShift(curveId, shift) },
       options?.scheduler,
@@ -531,6 +542,7 @@ export class BoardController {
 
   private syncScene(): TutorSceneSpec {
     const docList = this.doc.list();
+    const language = this.lessonLanguage ?? this.language;
     const currentCurves = new Map<string, CurveShift | null>();
     for (const el of docList) {
       if ('curve' in el.primitive) {
@@ -572,6 +584,7 @@ export class BoardController {
     // and frozen layout width intact.
     const spaceBelow = this.planSpaceBelow(docList);
     const spec = buildTutorScene(docList, {
+      language,
       catalog: this.catalog,
       mermaid: this.mermaid,
       savedPictures: this.savedPictures,
@@ -604,6 +617,7 @@ export class BoardController {
     this.last = spec;
     this.spaceBelow = spaceBelow;
 
+    this.lessonLanguage = docList.length === 0 ? null : language;
     if (docList.length === 0) {
       this.frozenLayoutWidth = null;
       this.pendingScroll = null;
@@ -678,6 +692,11 @@ export class BoardController {
       );
     }
     return next;
+  }
+
+  /** Language of the next lesson. What is on the board keeps the language it was started in. */
+  setLanguage(language: Language): void {
+    this.language = language;
   }
 
   /** Rename the answer frames, e.g. when the interface language changes. Nothing moves. */
@@ -2012,6 +2031,7 @@ export class BoardController {
       version: SAVED_BOARD_VERSION,
       tutor: {
         elements: [...this.doc.list()],
+        language: this.lessonLanguage ?? this.language,
         seq: this.doc.lastSeq,
         layoutWidth: this.frozenLayoutWidth,
         ...(pictures.length > 0 ? { pictures: Object.fromEntries(pictures) } : {}),
@@ -2234,6 +2254,7 @@ export class BoardController {
         pictureFailure: this.pictureFailure?.(),
         shifts,
         answerTitle: this.answerTitle,
+        language: board.tutor.language,
         spaceBelow: savedSpaceBelow(board),
         ...(board.tutor.layoutWidth !== null ? { viewportWidth: board.tutor.layoutWidth } : {}),
       });
@@ -2282,6 +2303,7 @@ export class BoardController {
       if (shift) this.animator.register(id, shift.from, shift.to, this.animationDurationMs);
     }
     this.frozenLayoutWidth = board.tutor.elements.length > 0 ? board.tutor.layoutWidth : null;
+    this.lessonLanguage = board.tutor.elements.length > 0 ? board.tutor.language : null;
     this.savedPictures = savedPicturesOf(board);
     this.last = spec;
 

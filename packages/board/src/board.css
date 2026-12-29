@@ -213,6 +213,16 @@
   display: none;
 }
 
+/* Six colours in a row made for five. */
+.tutor-board .panelColumn .color-picker-container {
+  grid-template-columns: 1fr 10px 1.625rem;
+}
+
+.tutor-board .panelColumn .color-picker__top-picks .color-picker__button {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
 /*
  * Optional top-left host slot (BOARD-15, e.g. compact «Кейс 3/6 ▾» button ~44 px high).
  * The outer wrapper lets pointer events pass straight through to the canvas; only the inner

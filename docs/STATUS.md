@@ -103,13 +103,13 @@
 | INGEST-01 | PDF & pptx processing | data-ingest | M2 | M | STORE-01 | done | tuitor#34 |
 | INGEST-02 | Moodle API client | data-ingest | M2 | M | STORE-01, SHELL-04 | done | tuitor#69 |
 | INGEST-03 | Moodle incremental sync: files & links | data-ingest | M2 | M | INGEST-02, SHELL-13 | done | tuitor#73; підключення в main — SHELL-26 |
-| INGEST-04 | Moodle assignments & exam dates | data-ingest | M2 | S | INGEST-03 | todo |  |
+| INGEST-04 | Moodle assignments & exam dates | data-ingest | M2 | S | INGEST-03 | in-progress | Claude · task/INGEST-04-deadlines · in04 |
 | INGEST-05 | YouTube subtitles + term reconciliation | data-ingest | M2 | M | INGEST-03, INGEST-01 | todo |  |
 | BOARD-16 | Answers without a pen | board-engine | M2 | S | BOARD-14 | done | tuitor#31 |
 | LESSON-10 | Answer form per task | learning-engine | M2 | M | LESSON-02, CONTRACT-23, AGENT-10 | todo |  |
 | LESSON-11 | Tutor language | learning-engine | M2 | S | LESSON-07, CONTRACT-15 | done | tuitor#51 |
 | LESSON-12 | Pet character and teaching approaches | learning-engine | M2 | M | LESSON-11, CONTRACT-19 | todo |  |
-| INGEST-06 | Folder, file and link sources | data-ingest | M2 | M | INGEST-01, CONTRACT-11, SHELL-13 | todo |  |
+| INGEST-06 | Folder, file and link sources | data-ingest | M2 | M | INGEST-01, CONTRACT-11, SHELL-13 | in-progress | Claude · у черзі агента даних після INGEST-04 |
 | INGEST-07 | Text of synced files | data-ingest | M2 | S | INGEST-01, INGEST-03 | done | tuitor#79 |
 | INGEST-08 | Links inside Moodle texts | data-ingest | M2 | S | INGEST-03 | review | Claude · tuitor#81, повторне ревʼю |
 | INGEST-09 | Student copies and hidden files survive a sync | data-ingest | M2 | S | INGEST-07 | review | Claude · tuitor#90, після #81 |

@@ -75,6 +75,20 @@ describe('Library', () => {
     expect(() => lib.resolveInCourse('course-a', 'notes/secret.md')).toThrow(LibraryPathError);
   });
 
+  it('rejects symlinks into another course, also in place of the course directory', () => {
+    const lib = new Library({ libraryPath: root, courses });
+    lib.ensureAll();
+    rmSync(join(root, 'course-a', 'notes'), { recursive: true });
+    symlinkSync(join(root, 'course-b', 'notes'), join(root, 'course-a', 'notes'), 'junction');
+    expect(() => lib.resolveInCourse('course-a', 'notes/x.md')).toThrow(LibraryPathError);
+    rmSync(join(root, 'course-a'), { recursive: true });
+    symlinkSync(join(root, 'course-b'), join(root, 'course-a'), 'junction');
+    expect(() => lib.resolveInCourse('course-a', 'slides/x.pdf')).toThrow(LibraryPathError);
+    expect(lib.resolveInCourse('course-b', 'slides/x.pdf')).toBe(
+      join(root, 'course-b', 'slides', 'x.pdf'),
+    );
+  });
+
   it('computes course-relative POSIX paths', () => {
     const lib = new Library({ libraryPath: root, courses });
     const abs = join(root, 'course-a', 'slides', 'l1.pdf');

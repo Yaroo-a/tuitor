@@ -16,20 +16,11 @@ import type {
 import { formatCancelError, formatPromptError, PROMPT_SESSION_ENDED } from '../i18n/errors';
 import type { Text } from '../i18n/messages';
 import type { TutorApi } from '../theme/bridge';
-
-export type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed';
+import { TurnTools, type Activity, type Loss } from './tool-activity';
 
 export type ChatItem =
   | { kind: 'user'; id: number; text: string }
   | { kind: 'assistant'; id: number; text: string; closed: boolean }
-  | {
-      kind: 'tool';
-      id: number;
-      callId: string;
-      /** `null` when the agent did not say which tool it is. */
-      name: string | null;
-      status: ToolStatus;
-    }
   | { kind: 'notice'; id: number; text: Text };
 
 export interface QueuedMessage {
@@ -44,6 +35,8 @@ export interface ChatState {
   queue: readonly QueuedMessage[];
   /** Any turn of the current session (stage, chat or check) or a chat prompt is running. */
   busy: boolean;
+  /** What the tutor does while `busy`; it stays until the tutor does something else. */
+  activity: Activity;
   sessionId: string | null;
   /** Why the head of the queue could not be sent (or is held after a session change). */
   sendError: Text | null;
@@ -71,11 +64,18 @@ const STOP_NOTICES: Partial<Record<PromptResult['stopReason'], Text>> = {
   error: (t) => t.turn.error,
 };
 
+const LOSS_NOTICES: Record<Loss, Text> = {
+  board: (t) => t.turn.boardIncomplete,
+  materials: (t) => t.turn.materialsUnread,
+  saving: (t) => t.turn.notSaved,
+};
+
 export class ChatStore {
   #state: ChatState = {
     items: [],
     queue: [],
     busy: false,
+    activity: 'working',
     sessionId: null,
     sendError: null,
     sessionEnded: false,
@@ -85,6 +85,7 @@ export class ChatStore {
   readonly #activeTurns = new Map<string, AgentTurnKind>();
   readonly #handledChatTurns = new Set<string>();
   readonly #finishedTurns = new Set<string>();
+  readonly #tools = new TurnTools();
   readonly #api: TutorApi | undefined;
   #explicitSession: string | undefined;
   #inFlightPrompt: InFlightPrompt | null = null;
@@ -151,6 +152,7 @@ export class ChatStore {
     this.#activeTurns.clear();
     this.#handledChatTurns.clear();
     this.#finishedTurns.clear();
+    this.#tools.clear();
     this.#inFlightPrompt = null;
     this.#unclaimedResults = 0;
     this.#held = false;
@@ -241,6 +243,17 @@ export class ChatStore {
     return id;
   }
 
+  /** What the turn ended without. A turn that was cut off says so itself. */
+  #lossNotices(stopReason: PromptResult['stopReason']): ChatItem[] {
+    const losses = this.#tools.takeLosses();
+    if (stopReason !== 'end_turn') return [];
+    return losses.map((loss) => ({
+      kind: 'notice',
+      id: this.#nextId++,
+      text: LOSS_NOTICES[loss],
+    }));
+  }
+
   #closeAssistantItems(items: readonly ChatItem[]): readonly ChatItem[] {
     if (!items.some((item) => item.kind === 'assistant' && !item.closed)) return items;
     return items.map((item) =>
@@ -262,6 +275,7 @@ export class ChatStore {
     this.#activeTurns.clear();
     this.#handledChatTurns.clear();
     this.#finishedTurns.clear();
+    this.#tools.clear();
     this.#inFlightPrompt = null;
     this.#unclaimedResults = 0;
     this.#held = false;
@@ -335,6 +349,7 @@ export class ChatStore {
       }
       this.#set({
         busy: this.#isBusy(),
+        activity: 'working',
         items: this.#closeAssistantItems(this.#state.items),
       });
       return;
@@ -360,7 +375,7 @@ export class ChatStore {
       }
     }
 
-    const notices: ChatItem[] = [];
+    const notices = this.#lossNotices(payload.stopReason);
     if (!suppressStopNotice) {
       const stopNotice = STOP_NOTICES[payload.stopReason];
       if (stopNotice) {
@@ -400,31 +415,17 @@ export class ChatStore {
         break;
       }
       case 'tool_call':
-        this.#append({
-          kind: 'tool',
-          callId: event.callId,
-          name: event.identity ? `${event.identity.serverName}/${event.identity.toolName}` : null,
-          status: 'pending',
+        // The words after a tool are a new message.
+        this.#set({
+          activity: this.#tools.started(event.callId, event.identity),
+          items: this.#closeAssistantItems(items),
         });
         break;
-      case 'tool_call_update': {
-        const index = items.findLastIndex((i) => i.kind === 'tool' && i.callId === event.callId);
-        if (index < 0) {
-          this.#append({
-            kind: 'tool',
-            callId: event.callId,
-            name: null,
-            status: event.status,
-          });
-        } else {
-          this.#set({
-            items: items.map((item, i) =>
-              i === index && item.kind === 'tool' ? { ...item, status: event.status } : item,
-            ),
-          });
+      case 'tool_call_update':
+        if (event.status === 'completed' || event.status === 'failed') {
+          this.#tools.finished(event.callId, event.status === 'completed');
         }
         break;
-      }
       case 'auth_required':
         this.#append({ kind: 'notice', text: (t) => t.turn.loginNeeded });
         break;
@@ -463,7 +464,7 @@ export class ChatStore {
     const items = this.#state.items.some((item) => item.id === message.id)
       ? this.#state.items
       : [...this.#state.items, { kind: 'user' as const, id: message.id, text: message.text }];
-    this.#set({ busy: true, queue: queue.slice(1), items });
+    this.#set({ busy: true, activity: 'working', queue: queue.slice(1), items });
     this.#api
       .invoke('agent:prompt', { sessionId, blocks: [{ type: 'text', text: message.text }] })
       .then(
@@ -493,9 +494,11 @@ export class ChatStore {
     }
     const closedItems = this.#closeAssistantItems(this.#state.items);
     const notice = STOP_NOTICES[stopReason];
-    const nextItems = notice
-      ? [...closedItems, { kind: 'notice' as const, id: this.#nextId++, text: notice }]
-      : closedItems;
+    const nextItems = [
+      ...closedItems,
+      ...this.#lossNotices(stopReason),
+      ...(notice ? [{ kind: 'notice' as const, id: this.#nextId++, text: notice }] : []),
+    ];
     this.#set({
       busy: this.#isBusy(),
       items: nextItems,

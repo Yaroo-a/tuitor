@@ -42,6 +42,11 @@ export interface MoodleCourse {
 }
 
 export interface MoodleFile {
+  /**
+   * Folder and name as in Moodle. Together with the module id it stays the same when the file
+   * changes. Untrusted: a key, never a path.
+   */
+  readonly key: string;
   /** Changes with every revision of the file: do not use it as a key. Never has a token. */
   readonly url: string;
   /** As in Moodle, not safe as a path. `downloadFile` returns the name on disk. */
@@ -117,6 +122,7 @@ function toFile(content: Content): MoodleFile | undefined {
   url.searchParams.delete('token');
   const { filesize } = content;
   return {
+    key: `${content.filepath ?? '/'}${content.filename ?? ''}`,
     url: url.href,
     name: content.filename ?? '',
     folders: (content.filepath ?? '')
@@ -253,7 +259,8 @@ export class MoodleClient {
 
   /**
    * An expired token first gives `accessexception`, the same as "no rights"; Moodle deletes it at
-   * that moment, and the next call gives `invalidtoken`. So one more call tells the two apart.
+   * that moment, and the next call gives `invalidtoken`. So one more call tells the two apart. When
+   * even the site info is denied, the mobile service itself is switched off.
    */
   async #orDeadToken<T>(signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T> {
     try {
@@ -268,6 +275,9 @@ export class MoodleClient {
           (probe.code === 'invalid_token' || probe.code === 'cancelled')
         ) {
           throw probe;
+        }
+        if (probe instanceof MoodleError && probe.serverCode === 'accessexception') {
+          throw new MoodleError('services_disabled', { serverCode: probe.serverCode });
         }
       }
       throw error;

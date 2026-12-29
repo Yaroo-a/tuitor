@@ -1,0 +1,144 @@
+// What a Moodle course holds, as a flat list of things to keep in the library. Pure: no network,
+// no disk. Every name here comes from Moodle and is untrusted.
+import { createHash } from 'node:crypto';
+import { SourceLinkUrl, toMaterialPath, type MaterialKind } from '@tutor/contracts';
+import type { MoodleFile, MoodleLink, MoodleModule, MoodleSection } from './client.js';
+import { safeFileName } from './file-name.js';
+
+interface ItemBase {
+  /** Stable for the same thing in Moodle, whatever its version. Unique within the course. */
+  readonly key: string;
+  readonly kind: MaterialKind;
+  /** Library path it asks for. */
+  readonly wanted: string;
+  /** The same without folders, for when a folder cannot be made. */
+  readonly flat: string;
+  /** Changes when the thing changes. */
+  readonly fingerprint: string;
+  /** Unix seconds. */
+  readonly timeModified: number | null;
+}
+
+export interface FileItem extends ItemBase {
+  readonly type: 'moodle_file';
+  readonly file: MoodleFile;
+}
+
+export interface LinkItem extends ItemBase {
+  readonly type: 'moodle_link';
+  readonly url: string;
+  readonly title: string;
+}
+
+export type SyncItem = FileItem | LinkItem;
+
+export interface CourseItems {
+  readonly items: readonly SyncItem[];
+  /** Listed in Moodle, but not something the library keeps. Names for the report. */
+  readonly unsupported: readonly string[];
+  /** Keys of everything listed, `unsupported` too. */
+  readonly keys: ReadonlySet<string>;
+  /** Modules that are listed but closed for now: their files are not gone. */
+  readonly closedModules: ReadonlySet<string>;
+}
+
+const MAX_KEY_CHARS = 1000;
+const SLIDES_RE = /\.(?:pdf|pptx?|pptm|ppsx?|odp)$/i;
+// The app reads subtitles, never sound or picture, and these are the largest files of a course.
+const MEDIA_RE = /\.(?:mp4|m4v|mov|avi|mkv|webm|wmv|mpe?g|mp3|m4a|wav|ogg|oga|ogv|flac|aac)$/i;
+
+const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
+
+/** The module part of a key: module ids are unique in a Moodle site. */
+export const moduleOfKey = (key: string): string => key.slice(0, key.indexOf('/'));
+
+function itemKey(moduleId: number, rest: string, taken: ReadonlySet<string>): string {
+  // As SQLite gives it back: no NUL, no broken characters.
+  const clean = `${moduleId}/${rest}`
+    .replaceAll('\0', '')
+    .replace(/\p{Cs}/gu, '\ufffd')
+    .normalize('NFC');
+  const base = clean.length > MAX_KEY_CHARS ? `${moduleId}/sha256:${sha256(clean)}` : clean;
+  let key = base;
+  for (let n = 2; taken.has(key); n += 1) key = `${base}#${n}`;
+  return key;
+}
+
+function fileFingerprint(file: MoodleFile): string {
+  const version = `${file.timeModified ?? '?'}-${file.size ?? '?'}`;
+  // Without a date only the revision inside the address tells the versions apart.
+  return file.timeModified === null ? `${version}-${sha256(file.url).slice(0, 16)}` : version;
+}
+
+/** Library folders and name of a file, before they are checked as a path. */
+function fileSegments(module: MoodleModule, file: MoodleFile): string[] {
+  const name = safeFileName(file.name);
+  if (module.type === 'page' && file.folders.length === 0 && /^index\.html?$/i.test(name)) {
+    // Every page of Moodle is an `index.html`.
+    return [safeFileName(`${module.name}.html`)];
+  }
+  const alone = module.type === 'resource' && module.files.length === 1;
+  return alone ? [name] : [safeFileName(module.name), ...file.folders, name];
+}
+
+function placed(section: string, segments: readonly string[]): { wanted: string; flat: string } {
+  // `safeFileName` leaves at most 200 bytes, so the flat path always fits.
+  const flat = toMaterialPath(`${section}/${segments.at(-1)!}`)!;
+  return { wanted: toMaterialPath([section, ...segments].join('/')) ?? flat, flat };
+}
+
+function fileItem(module: MoodleModule, file: MoodleFile, key: string): FileItem {
+  const assignment = module.type === 'assign';
+  const slides = SLIDES_RE.test(file.name);
+  return {
+    type: 'moodle_file',
+    key,
+    kind: assignment ? 'assignment' : slides ? 'slide' : 'other',
+    ...placed(assignment ? 'assignments' : 'slides', fileSegments(module, file)),
+    fingerprint: fileFingerprint(file),
+    timeModified: file.timeModified,
+    file,
+  };
+}
+
+function linkItem(link: MoodleLink, url: string, key: string): LinkItem {
+  return {
+    type: 'moodle_link',
+    key,
+    kind: 'other',
+    ...placed('slides', [safeFileName(`${link.name}.url`)]),
+    fingerprint: sha256(`${url}\n${link.name}`),
+    timeModified: link.timeModified,
+    url,
+    title: link.name,
+  };
+}
+
+export function courseItems(sections: readonly MoodleSection[]): CourseItems {
+  const items: SyncItem[] = [];
+  const unsupported: string[] = [];
+  const keys = new Set<string>();
+  const closedModules = new Set<string>();
+  for (const section of sections) {
+    for (const module of section.modules) {
+      if (!section.available || !module.available) closedModules.add(String(module.id));
+      for (const file of module.files) {
+        const key = itemKey(module.id, file.key.replace(/^\/+/, ''), keys);
+        keys.add(key);
+        if (/^(?:audio|video)\//i.test(file.mimeType ?? '') || MEDIA_RE.test(file.name)) {
+          unsupported.push(fileSegments(module, file).join('/'));
+        } else {
+          items.push(fileItem(module, file, key));
+        }
+      }
+      module.links.forEach((link, index) => {
+        const key = itemKey(module.id, `link:${index}`, keys);
+        keys.add(key);
+        const url = SourceLinkUrl.safeParse(link.url);
+        if (url.success) items.push(linkItem(link, url.data, key));
+        else unsupported.push(safeFileName(link.name));
+      });
+    }
+  }
+  return { items, unsupported, keys, closedModules };
+}

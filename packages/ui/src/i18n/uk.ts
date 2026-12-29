@@ -103,13 +103,10 @@ export const uk = {
     notSent: 'Не надіслано:',
     retry: 'Повторити',
     stop: 'Зупинити',
-    tool: 'інструмент',
-    toolNoDetails: 'Без подробиць.',
-    toolStatus: {
-      pending: 'очікує',
-      in_progress: 'виконується',
-      completed: 'готово',
-      failed: 'помилка',
+    activity: {
+      working: 'Тютор працює…',
+      board: 'Тютор малює на дошці…',
+      materials: 'Тютор шукає в матеріалах…',
     },
     footnotes: 'Примітки',
     backToText: 'Назад до тексту',
@@ -122,6 +119,10 @@ export const uk = {
     timeout: 'Агент не відповів вчасно.',
     killed: 'Сесію агента завершено.',
     error: 'Помилка агента.',
+    /** The turn ended, but a tool of the tutor did not do its work. */
+    boardIncomplete: 'Не все вдалося намалювати на дошці. Якщо чогось бракує, напиши тютору.',
+    materialsUnread: 'Тютор не зміг прочитати матеріали курсу, тому міг відповісти без них.',
+    notSaved: 'Частину результатів уроку не вдалося зберегти.',
     noTask: 'Тютор не дав задачі.',
     loginNeeded: 'Агент потребує повторного входу.',
     processExited: 'Процес агента завершився.',

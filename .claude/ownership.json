@@ -40,6 +40,7 @@
       "scripts/",
       "docs/adr/",
       "CLAUDE.md",
+      "AGENTS.md",
       "README.md",
       ".gitignore"
     ],

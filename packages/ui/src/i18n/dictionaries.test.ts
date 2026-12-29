@@ -53,7 +53,12 @@ const SAME = new Set([
   'English',
   'Enter',
   '… (Enter)',
-  '… (Ctrl+\\)',
+  'Ctrl',
+  'Alt',
+  'Shift',
+  'Option',
+  'Cmd',
+  'Super',
 ]);
 
 const sources = [ui, renderer].flatMap((root) =>

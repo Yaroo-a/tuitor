@@ -80,12 +80,15 @@ const SECRET_OPTION_ID = 'secret-opt-7f3';
 const HINT_SECRET = 'Hint boundary secret 7f3: shift the demand curve left.';
 const RUBRIC_SECRET = 'Rubric boundary secret 7f3: student must explain the price effect.';
 
+const WHY_NOT_SECRET = 'Why-not boundary secret 7f3: the sign is lost.';
+
 const FORBIDDEN_SUBSTRINGS = [
   String(SECRET_NUMBER),
   String(SECRET_TOLERANCE_CAP),
   SECRET_OPTION_ID,
   HINT_SECRET,
   RUBRIC_SECRET,
+  WHY_NOT_SECRET,
 ] as const;
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB';
@@ -1001,12 +1004,15 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
       ],
       expectedAnswer: { check: 'choice', optionId: SECRET_OPTION_ID },
       hints: [{ level: 'hint', text: HINT_SECRET }],
+      wrongAnswers: [{ optionId: 'other', text: WHY_NOT_SECRET }],
     };
     const numberTask = {
       ...{ id: 'task-num-1', conceptId: 'supply-demand', prompt: 'Compute it.' },
       ...{ check: 'number', unit: 'UAH', tolerance: 0.5 },
       expectedAnswer: { check: 'number', value: SECRET_NUMBER },
       hints: [{ level: 'hint', text: HINT_SECRET }],
+      // Never given below, so its text must never leave main.
+      wrongAnswers: [{ value: -1, text: WHY_NOT_SECRET }, { text: 'Not yet.' }],
     };
     const numberFrame = (unit: string) => ({
       frameId: 'elem-1',

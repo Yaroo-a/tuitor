@@ -7,6 +7,7 @@
 //   out of Excalidraw's code at build time (and in the dev pre-bundle), so no remote font load
 //   is ever attempted. If a new Excalidraw version changes that code, the build fails loudly
 //   instead of silently shipping the fallback again.
+// - Excalidraw's five stroke colours give way to ours (BOARD-18, `patchStrokePicks`).
 // - Excalidraw's three stroke widths come from the board (BOARD-20, `patchStrokeWidths`).
 // - `process.env.IS_PREACT` is defined, as Excalidraw's build expects.
 // Plain ESM (no TypeScript) so a Vite config can import it without a loader.
@@ -29,6 +30,9 @@ const excluded = (rel) =>
 
 /** Remote origin Excalidraw falls back to for fonts. */
 export const REMOTE_FONT_ORIGIN = 'https://esm.sh/';
+
+/** The pen colours, shared with `src/pen-colors.ts`. */
+const PEN_PALETTE = require('../src/pen-palette.json');
 
 const EXCALIDRAW_DIST = /[\\/]@excalidraw[\\/]excalidraw[\\/]dist[\\/]/;
 // `urls.push(new URL(assetUrl, X.ASSETS_FALLBACK_URL))` (dev) and its minified form (prod).
@@ -77,6 +81,38 @@ export function patchStrokeWidths(code) {
   return patched === code ? null : patched;
 }
 
+// `[P.black, P.red[I], P.green[I], P.blue[I], P.yellow[I]]`: the stroke colours in the panel.
+const STROKE_PICKS =
+  /\[\s*([\w$]+)\.black(?:,\s*\1\.(?:red|green|blue|yellow)\[[\w$]+\]){4},?\s*\]/g;
+const PEN_PICKS = JSON.stringify(Object.values(PEN_PALETTE));
+
+/**
+ * Excalidraw has no option for the colours it offers (BOARD-18).
+ * @param {string} code
+ * @returns {string | null}
+ */
+export function patchStrokePicks(code) {
+  const patched = code.replace(STROKE_PICKS, () => PEN_PICKS);
+  return patched === code ? null : patched;
+}
+
+// `title: C, onClick: …, "data-testid": `color-top-pick-${C}``: a colour button of the panel.
+const COLOR_TITLE = /title:\s*([\w$]+)(?=,\s*onClick:[^"]{1,60}"data-testid":\s*`color-top-pick-)/g;
+const COLOR_NAME_GLOBAL = '__tutorColorName';
+
+/**
+ * Colour buttons are called by their hex value; the board knows names (`src/pen-colors.ts`).
+ * @param {string} code
+ * @returns {string | null}
+ */
+export function patchColorNames(code) {
+  const patched = code.replace(
+    COLOR_TITLE,
+    (_, color) => `title:globalThis.${COLOR_NAME_GLOBAL}?.(${color})??${color}`,
+  );
+  return patched === code ? null : patched;
+}
+
 /** Rolldown/Vite transform shared by the build and the dev dependency pre-bundle. */
 const offlineFontsTransform = {
   name: 'tutor-board-excalidraw-offline-fonts',
@@ -84,7 +120,9 @@ const offlineFontsTransform = {
   transform(code, id) {
     if (!EXCALIDRAW_DIST.test(id)) return null;
     const offline = stripRemoteFontFallback(code, id) ?? code;
-    const patched = patchStrokeWidths(offline) ?? offline;
+    const widths = patchStrokeWidths(offline) ?? offline;
+    const picks = patchStrokePicks(widths) ?? widths;
+    const patched = patchColorNames(picks) ?? picks;
     return patched === code ? null : { code: patched, map: null };
   },
 };
@@ -106,13 +144,22 @@ export function excalidrawAssets() {
     transform: offlineFontsTransform.transform,
     generateBundle(_options, bundle) {
       const chunks = Object.values(bundle).filter((out) => out.type === 'chunk');
-      if (
-        chunks.some((c) => Object.keys(c.modules).some((id) => EXCALIDRAW_DIST.test(id))) &&
-        !chunks.some((c) => c.code.includes(STROKE_WIDTH_GLOBAL + '?.'))
-      ) {
-        this.error(
-          '@tutor/board/vite: Excalidraw stroke widths not found; update patchStrokeWidths',
-        );
+      if (chunks.some((c) => Object.keys(c.modules).some((id) => EXCALIDRAW_DIST.test(id)))) {
+        if (!chunks.some((c) => c.code.includes(STROKE_WIDTH_GLOBAL + '?.'))) {
+          this.error(
+            '@tutor/board/vite: Excalidraw stroke widths not found; update patchStrokeWidths',
+          );
+        }
+        if (!chunks.some((c) => c.code.includes(COLOR_NAME_GLOBAL + '?.'))) {
+          this.error(
+            '@tutor/board/vite: Excalidraw colour buttons not found; update patchColorNames',
+          );
+        }
+        // Minifiers choose the quotes; a list of all colours in this order is only in the panel.
+        const picks = new RegExp(Object.values(PEN_PALETTE).join('["\'`],\\s*["\'`]'));
+        if (!chunks.some((c) => picks.test(c.code))) {
+          this.error('@tutor/board/vite: Excalidraw colours not found; update patchStrokePicks');
+        }
       }
       for (const [name, out] of Object.entries(bundle)) {
         if (out.type === 'chunk' && out.code.includes(REMOTE_FONT_ORIGIN)) {

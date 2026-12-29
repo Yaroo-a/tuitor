@@ -879,6 +879,324 @@
       "additionalProperties": false
     }
   },
+  "board_correct_step": {
+    "description": "Correct your own mistake on the board: replaces one of your elements in place and marks it as corrected. Use it whenever something you put on the board is wrong; an apology in chat alone is not enough. The id must be of an element you added in this lesson; answer frames, annotations and student drawings cannot be corrected, and the kind of the element cannot change.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Id of your own element, returned when you added it in this lesson."
+        },
+        "element": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "frame": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "Frame title, e.g. \"Крок 2: зсув попиту\"."
+                }
+              },
+              "required": [
+                "frame"
+              ],
+              "additionalProperties": false,
+              "description": "Frame: a block for one lesson step; other primitives are placed inside it."
+            },
+            {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 10000,
+                      "description": "Plain text, or a KaTeX formula when latex is true."
+                    },
+                    "latex": {
+                      "description": "Render text as a KaTeX formula. Default false.",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Text or a KaTeX formula."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "curve": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                      "description": "Curve id from the curve catalogue, e.g. \"demand\", \"supply\", \"ad\"."
+                    },
+                    "shift": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "number"
+                        },
+                        "to": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Animate the curve shift parameter from → to."
+                    }
+                  },
+                  "required": [
+                    "curve"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Function curve from the catalogue with an optional animated shift."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "series": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                      "description": "Series id from the series catalogue, e.g. \"inflation\", \"gdp\"."
+                    },
+                    "country": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{2}$",
+                      "description": "Two-letter region code, e.g. \"UA\", \"US\", \"EU\"."
+                    },
+                    "years": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "integer",
+                          "minimum": 1800,
+                          "maximum": 2100
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 1800,
+                          "maximum": 2100
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "description": "Inclusive year range [from, to]."
+                    }
+                  },
+                  "required": [
+                    "series",
+                    "country",
+                    "years"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Real data series; the app fetches the numbers (World Bank, FRED, NBU), not the model."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "slide": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 260,
+                      "description": "Slide deck path relative to the course directory, e.g. \"slides/lecture5.pdf\"."
+                    },
+                    "page": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991,
+                      "description": "1-based page number."
+                    }
+                  },
+                  "required": [
+                    "slide",
+                    "page"
+                  ],
+                  "additionalProperties": false,
+                  "description": "A page of a course presentation; annotations can be drawn over it."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "image": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "Search query for a freely licensed image."
+                    },
+                    "license": {
+                      "type": "string",
+                      "const": "free",
+                      "description": "Only freely licensed images are allowed."
+                    }
+                  },
+                  "required": [
+                    "image",
+                    "license"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Freely licensed image (Wikimedia Commons) found by the app from a search query."
+                },
+                {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "diagram": {
+                          "type": "string",
+                          "const": "mermaid"
+                        },
+                        "src": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 20000,
+                          "description": "Mermaid source."
+                        }
+                      },
+                      "required": [
+                        "diagram",
+                        "src"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "diagram": {
+                          "type": "string",
+                          "const": "blocks"
+                        },
+                        "blocks": {
+                          "minItems": 1,
+                          "maxItems": 50,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "arrows": {
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "from": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                              },
+                              "to": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              }
+                            },
+                            "required": [
+                              "from",
+                              "to"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "diagram",
+                        "blocks"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ],
+                  "description": "Diagram: blocks and arrows, or Mermaid source."
+                }
+              ]
+            }
+          ],
+          "description": "The whole corrected element, of the same kind as the old one."
+        },
+        "affectedTaskId": {
+          "description": "The current task, if the mistake could have misled the student in it: wrong answers given so far then cost no attempt.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+        }
+      },
+      "required": [
+        "id",
+        "element"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "description": "Id of a board element, as returned by the board when it was added."
+        },
+        "warning": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "latex_invalid"
+              ],
+              "description": "Machine-readable warning code, e.g. \"latex_invalid\"."
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Short explanation of the degraded rendering (max 500 chars)."
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": false,
+          "description": "Non-fatal warning emitted when an element was rendered with a fallback."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
   "submit_verdict": {
     "description": "Submit the grading verdict for a student micro-task answer. Use only for freehand answers (explanations or graphs); code checks number, direction, and choice locally without calling you. Optional comment region is a normalized [0..1] rectangle covering the exact answer-frame rectangle without padding on the snapshot image you received (allowed only for verdict comments; never used to place board elements). Omit region to apply the comment to the whole frame.",
     "inputSchema": {
@@ -1333,6 +1651,11 @@
               },
               "completed": {
                 "type": "boolean"
+              },
+              "skipped": {
+                "description": "Left out with a reason; do not go back to it.",
+                "type": "boolean",
+                "const": true
               }
             },
             "required": [
@@ -1395,7 +1718,7 @@
     }
   },
   "lesson_set_stage": {
-    "description": "Move the active lesson to the given stage. Optionally pass a short compressed summary of the stage you just finished to keep context small.",
+    "description": "Move the active lesson to the given stage. Optionally pass a short compressed summary of the stage you just finished to keep context small. A stage that does not fit the topic is listed in skipped with a short reason for the student.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -1404,6 +1727,33 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
           "description": "Id of a lesson instance."
+        },
+        "skipped": {
+          "description": "Stages between the current one and stageId that do not fit the topic, with reasons.",
+          "minItems": 1,
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "stageId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                "description": "Stage id from the active lesson template, e.g. \"recap\", \"overview\", \"case\"."
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Shown to the student in the lesson plan."
+              }
+            },
+            "required": [
+              "stageId",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
         },
         "stageId": {
           "type": "string",
@@ -1628,6 +1978,30 @@
                     "value"
                   ],
                   "additionalProperties": false
+                },
+                "wrongAnswers": {
+                  "description": "Private: a short \"why not yet\" text for every wrong answer; it must not reveal the right one. The app shows only the text for the answer the student gave. Leave out unless your instructions ask for it.",
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "description": "A typical wrong number; exactly one entry has none: any other number.",
+                        "type": "number"
+                      },
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      }
+                    },
+                    "required": [
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  }
                 }
               },
               "required": [
@@ -1728,6 +2102,37 @@
                     "value"
                   ],
                   "additionalProperties": false
+                },
+                "wrongAnswers": {
+                  "description": "Private: a short \"why not yet\" text for every wrong answer; it must not reveal the right one. The app shows only the text for the answer the student gave. Leave out unless your instructions ask for it.",
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "string",
+                        "enum": [
+                          "left",
+                          "right",
+                          "up",
+                          "down",
+                          "none"
+                        ]
+                      },
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  }
                 }
               },
               "required": [
@@ -1833,6 +2238,31 @@
                     "optionId"
                   ],
                   "additionalProperties": false
+                },
+                "wrongAnswers": {
+                  "description": "Private: a short \"why not yet\" text for every wrong answer; it must not reveal the right one. The app shows only the text for the answer the student gave. Leave out unless your instructions ask for it.",
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "optionId": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                      },
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      }
+                    },
+                    "required": [
+                      "optionId",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  }
                 }
               },
               "required": [

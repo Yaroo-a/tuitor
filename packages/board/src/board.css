@@ -197,6 +197,25 @@
 }
 
 /*
+ * The panel shows what the tool needs (BOARD-18): for the pen colour, width and opacity. A
+ * background is for shapes, layers are for something selected. `data-panel` is set by `Board`.
+ */
+.tutor-board[data-panel='pen'] .panelColumn > div:has([data-testid='color-top-pick-transparent']),
+.tutor-board:not([data-panel='selection']) .panelColumn > fieldset:has(.zIndexButton) {
+  display: none;
+}
+
+/* Six colours in a row made for five. */
+.tutor-board .panelColumn .color-picker-container {
+  grid-template-columns: 1fr 10px 1.625rem;
+}
+
+.tutor-board .panelColumn .color-picker__top-picks .color-picker__button {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/*
  * Optional top-left host slot (BOARD-15, e.g. compact «Кейс 3/6 ▾» button ~44 px high).
  * The outer wrapper lets pointer events pass straight through to the canvas; only the inner
  * button box opts into `pointer-events: auto`. Expanded lists/popovers rendered by the host

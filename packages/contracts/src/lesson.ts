@@ -55,6 +55,13 @@ export type LessonTemplateId = z.infer<typeof LessonTemplateId>;
 export const StageShortTitle = z.string().trim().min(1).max(24);
 export type StageShortTitle = z.infer<typeof StageShortTitle>;
 
+/** A stage left out because it does not fit the topic, and why, for the student. */
+export const SkippedStage = z.strictObject({
+  stageId: StageId,
+  reason: z.string().trim().min(1).max(200).describe('Shown to the student in the lesson plan.'),
+});
+export type SkippedStage = z.infer<typeof SkippedStage>;
+
 export const LESSON_MODES = ['standard', 'exam_prep'] as const;
 export const LessonMode = z.enum(LESSON_MODES);
 export type LessonMode = z.infer<typeof LessonMode>;
@@ -116,6 +123,10 @@ export const VerdictRegion = z
   );
 export type VerdictRegion = z.infer<typeof VerdictRegion>;
 
+/** Short "why not yet" explanation of a wrong answer. It must not name the right one. */
+export const WhyNotText = z.string().trim().min(1).max(300);
+export type WhyNotText = z.infer<typeof WhyNotText>;
+
 /** Feedback comment anchored either to a normalized snapshot region or to the whole frame. */
 export const VerdictComment = z.strictObject({
   text: z.string().trim().min(1).max(1000).describe('Short feedback comment.'),
@@ -127,15 +138,23 @@ export const VerdictComment = z.strictObject({
 export type VerdictComment = z.infer<typeof VerdictComment>;
 
 /** Full grading verdict consumed by the board overlay and learning model. */
-export const Verdict = z.strictObject({
-  taskId: MicroTaskId,
-  frameId: BoardElementId.optional().describe('Answer frame id being graded, if present.'),
-  status: VerdictStatus,
-  summary: z.string().trim().min(1).max(1000).describe('Short feedback shown to the student.'),
-  comments: z.array(VerdictComment).max(20).optional(),
-  checkedBy: z.enum(['code', 'model']),
-  nextHintAvailable: z.boolean().optional(),
-});
+export const Verdict = z
+  .strictObject({
+    taskId: MicroTaskId,
+    frameId: BoardElementId.optional().describe('Answer frame id being graded, if present.'),
+    status: VerdictStatus,
+    summary: z.string().trim().min(1).max(1000).describe('Short feedback shown to the student.'),
+    comments: z.array(VerdictComment).max(20).optional(),
+    checkedBy: z.enum(['code', 'model']),
+    nextHintAvailable: z.boolean().optional(),
+    whyNot: WhyNotText.optional().describe(
+      'Why the answer the student gave is not right yet: the one text of the task written for it. Never the texts for other answers.',
+    ),
+  })
+  .refine((verdict) => verdict.whyNot === undefined || verdict.status !== 'correct', {
+    message: 'whyNot is allowed only when the answer is not correct',
+    path: ['whyNot'],
+  });
 export type Verdict = z.infer<typeof Verdict>;
 
 // ---------------------------------------------------------------------------
@@ -153,6 +172,9 @@ const microTaskBase = {
     .describe('Optional ordered hint ladder (hint -> direction -> solved_step).'),
 };
 
+const WRONG_ANSWERS_DESCRIPTION =
+  'Private: a short "why not yet" text for every wrong answer; it must not reveal the right one. The app shows only the text for the answer the student gave. Leave out unless your instructions ask for it.';
+
 export const NumberMicroTask = z.strictObject({
   ...microTaskBase,
   check: z.literal('number'),
@@ -163,6 +185,20 @@ export const NumberMicroTask = z.strictObject({
     check: z.literal('number'),
     value: z.number(),
   }),
+  wrongAnswers: z
+    .array(
+      z.strictObject({
+        value: z
+          .number()
+          .optional()
+          .describe('A typical wrong number; exactly one entry has none: any other number.'),
+        text: WhyNotText,
+      }),
+    )
+    .min(1)
+    .max(8)
+    .optional()
+    .describe(WRONG_ANSWERS_DESCRIPTION),
 });
 export type NumberMicroTask = z.infer<typeof NumberMicroTask>;
 
@@ -174,6 +210,12 @@ export const DirectionMicroTask = z.strictObject({
     check: z.literal('direction'),
     value: ShiftDirection,
   }),
+  wrongAnswers: z
+    .array(z.strictObject({ value: ShiftDirection, text: WhyNotText }))
+    .min(1)
+    .max(8)
+    .optional()
+    .describe(WRONG_ANSWERS_DESCRIPTION),
 });
 export type DirectionMicroTask = z.infer<typeof DirectionMicroTask>;
 
@@ -185,6 +227,12 @@ export const ChoiceMicroTask = z.strictObject({
     check: z.literal('choice'),
     optionId: LocalId,
   }),
+  wrongAnswers: z
+    .array(z.strictObject({ optionId: LocalId, text: WhyNotText }))
+    .min(1)
+    .max(8)
+    .optional()
+    .describe(WRONG_ANSWERS_DESCRIPTION),
 });
 export type ChoiceMicroTask = z.infer<typeof ChoiceMicroTask>;
 
@@ -200,6 +248,34 @@ export const FreehandMicroTask = z.strictObject({
     .describe('Optional grading guidance used by the model when checking the snapshot.'),
 });
 export type FreehandMicroTask = z.infer<typeof FreehandMicroTask>;
+
+/** What is wrong with `wrongAnswers` of a task; the message never names an answer. */
+function wrongAnswersProblem(
+  task: NumberMicroTask | DirectionMicroTask | ChoiceMicroTask | FreehandMicroTask,
+): string | null {
+  if (task.check === 'freehand' || !task.wrongAnswers) return null;
+  if (task.check === 'number') {
+    const values = task.wrongAnswers.map((wrong) => wrong.value);
+    if (new Set(values).size !== values.length) return 'wrongAnswers must be unique';
+    if (values.includes(task.expectedAnswer.value)) return 'wrongAnswers must all be wrong';
+    return values.includes(undefined) ? null : 'wrongAnswers need one entry without value';
+  }
+  const [right, all, given] =
+    task.check === 'direction'
+      ? [task.expectedAnswer.value, task.directions, task.wrongAnswers.map((w) => w.value)]
+      : [
+          task.expectedAnswer.optionId,
+          task.options.map((option) => option.id),
+          task.wrongAnswers.map((w) => w.optionId),
+        ];
+  const ids = new Set<string>(given);
+  if (ids.size !== given.length) return 'wrongAnswers must be unique';
+  if (ids.has(right)) return 'wrongAnswers must all be wrong';
+  const wrong = all.filter((id) => id !== right);
+  return ids.size === wrong.length && wrong.every((id) => ids.has(id))
+    ? null
+    : 'wrongAnswers must cover every wrong answer of the task and nothing else';
+}
 
 /**
  * Practice micro-task embedded inside a lesson step. Code-checked variants (`number`,
@@ -259,6 +335,8 @@ export const MicroTask = z
         });
       }
     }
+    const problem = wrongAnswersProblem(task);
+    if (problem) ctx.addIssue({ code: 'custom', message: problem, path: ['wrongAnswers'] });
   });
 export type MicroTask = z.infer<typeof MicroTask>;
 
@@ -301,7 +379,7 @@ export type PublicFreehandMicroTask = z.infer<typeof PublicFreehandMicroTask>;
 
 /**
  * Student-safe micro-task projection derived from `MicroTask` via strict `.pick()` allowlists.
- * Excludes `expectedAnswer`, `tolerance`, `hints`, and `rubric` (plus any future field added
+ * Excludes `expectedAnswer`, `tolerance`, `hints`, `wrongAnswers`, and `rubric` (plus any future field added
  * to `MicroTask`). This is the ONLY micro-task shape allowed over IPC and in the renderer.
  */
 export const PublicMicroTask = z

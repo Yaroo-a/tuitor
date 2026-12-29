@@ -1984,6 +1984,58 @@ async function runSelfTest(win) {
       room,
     );
 
+    // 11n3. A tutor command in the middle of a stroke does not cut it (BOARD-31).
+    const uncut = {};
+    const midway = {
+      none: null,
+      frame: () => B(`addAnswerDemoFrame('freehand')`),
+      language: () => B('setEnglish(true)'),
+    };
+    for (const tool of ['freedraw', 'arrow', 'line', 'eraser']) {
+      for (const [name, change] of Object.entries(midway)) {
+        await B('setEnglish(false)');
+        await B('resetTutorDoc()');
+        await B('clearStudentLayer()');
+        await B('setScroll(0, 0)');
+        const demo = await B(`addAnswerDemoFrame('freehand')`);
+        await frames(wc, 5);
+        const area = await B(`freeArea(${JSON.stringify(demo.answerId)})`);
+        const at = { x: area.x, y: area.y - 20, w: Math.min(160, area.w), h: 24 };
+        await B("setTool('freedraw')");
+        if (tool === 'eraser') await penStroke(wc, wave(at, 12), () => 0.5);
+        await click(wc, await B(`center('[data-testid="toolbar-${tool}"]')`));
+        await frames(wc, 3);
+        let done = false;
+        await penStroke(wc, wave(at, 25), () => 0.5, {
+          between: async (i) => {
+            if (done || i < 9 || !change) return;
+            done = true;
+            await change();
+          },
+        });
+        const [ink, ...more] = await B('studentInk()');
+        (uncut[tool] ??= {})[name] = {
+          ink: ink ? `${ink.points} points, ${ink.width} px` : 'none',
+          more: more.length,
+          tutor: await B('tutorCount()'),
+        };
+      }
+    }
+    await B('setEnglish(false)');
+    await B("setTool('freedraw')");
+    M.board31 = uncut;
+    check(
+      'BOARD-31: a tutor command or another language in the middle of a stroke does not cut it',
+      Object.entries(uncut).every(
+        ([tool, { none, frame, language }]) =>
+          (none.ink === 'none') === (tool === 'eraser') &&
+          [none, frame, language].every((r) => r.ink === none.ink && r.more === 0) &&
+          frame.tutor === 2 * none.tutor &&
+          language.tutor === none.tutor,
+      ),
+      uncut,
+    );
+
     // 11o. Answers without a pen (BOARD-16): text alone and arrow alone enable «Перевір» and
     //      appear as non-background pixels in the snapshot PNG.
     for (const markKind of ['text', 'arrow']) {
@@ -2426,6 +2478,84 @@ async function runSelfTest(win) {
       b15StrokeColor?.toLowerCase() === '#2b568f' && kept === '#e03131',
       M.board15Colour,
     );
+
+    // BOARD-18: our six colours, the pen colour of the settings, a panel with only what is needed.
+    const b18 = { pen: await B('penPanel()') };
+    const b18Stroke = async (dy) => {
+      await penStroke(
+        wc,
+        wave({ x: b15Area.x, y: b15Area.y + dy, w: Math.min(120, b15Area.w), h: 12 }, 16),
+        () => 0.5,
+      );
+      await frames(wc, 4);
+      return await B('lastStudentStrokeColor()');
+    };
+    b18.before = await B('studentColors()');
+    await B("setPenColor('purple')");
+    await frames(wc, 4);
+    b18.afterSetting = await b18Stroke(20);
+    b18.active = (await B('penPanel()')).active;
+    await click(wc, await B(`center('[data-testid="color-top-pick-#b01515"]')`));
+    await frames(wc, 4);
+    b18.afterClick = await b18Stroke(36);
+    b18.after = await B('studentColors()');
+    await B("setTool('rectangle')");
+    await frames(wc, 4);
+    b18.rectangle = await B('penPanel()');
+    // A background chosen for shapes must not fill a closed stroke of the pen.
+    await click(wc, await B(`center('[data-testid="color-top-pick-#a5d8ff"]')`));
+    await B("setTool('freedraw')");
+    await frames(wc, 4);
+    const ring = { x: b15Area.x + 40, y: b15Area.y - 30 };
+    await penStroke(
+      wc,
+      Array.from({ length: 33 }, (_, i) => ({
+        x: ring.x + 14 * Math.cos((i / 32) * 2 * Math.PI),
+        y: ring.y + 14 * Math.sin((i / 32) * 2 * Math.PI),
+      })),
+      () => 0.5,
+    );
+    await frames(wc, 4);
+    b18.ring = (await B('studentBackgrounds()')).at(-1);
+    await B("setTool('rectangle')");
+    await frames(wc, 4);
+    b18.shapeBackground = (await B('penPanel()')).active;
+    await click(wc, await B(`center('[data-testid="color-top-pick-transparent"]')`));
+    check(
+      'BOARD-18: the pen has six colours, width and opacity; background only for shapes',
+      b18.pen.picks.length === 6 &&
+        b18.pen.active.length === 1 &&
+        !b18.pen.background &&
+        !b18.pen.layers &&
+        b18.pen.opacity &&
+        !b18.pen.scrolls &&
+        !b18.pen.cut &&
+        b18.rectangle.background &&
+        !b18.rectangle.layers,
+      b18,
+    );
+    check(
+      'BOARD-18: the setting and a click colour new strokes at once, old ones keep theirs',
+      b18.afterSetting === '#8a2fc9' &&
+        b18.active[0] === '#8a2fc9' &&
+        b18.afterClick === '#b01515' &&
+        b18.before.length > 0 &&
+        b18.after.length === b18.before.length + 2 &&
+        b18.before.every((c, i) => b18.after[i] === c),
+      b18,
+    );
+    check(
+      'BOARD-18: a closed pen stroke is not filled, shapes keep their background; colours have names',
+      b18.ring?.[0] === 'freedraw' &&
+        b18.ring[1] === 'transparent' &&
+        b18.shapeBackground.includes('#a5d8ff') &&
+        b18.pen.names.join() === 'Чорний,Червоний,Зелений,Синій,Помаранчевий,Фіолетовий',
+      b18,
+    );
+    M.board18 = b18;
+    await B("setPenColor('blue')");
+    await B("setTool('freedraw')");
+    await frames(wc, 4);
 
     // The model's PNG does not depend on the theme (the «Твоя відповідь» label is HTML).
     const snapExpr = `window.boardTest.snapshot(${JSON.stringify(b15Demo.answerId)})`;

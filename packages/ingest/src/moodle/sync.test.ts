@@ -12,7 +12,7 @@ import {
 import type * as FsPromises from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { capSyncReport, CourseConfig, courseSources, SyncReport } from '@tutor/contracts';
 import {
@@ -191,11 +191,15 @@ const failureOf = async (change?: Partial<MoodleSyncContext>): Promise<MoodleSyn
 const downloads = (): string[] =>
   moodle.seen.filter((r) => r.path !== REST).map((r) => decodeURIComponent(r.path));
 const local = (path: string): string => readFileSync(join(root, 'trade', path), 'utf8');
-/** Every file under a folder, relative to it. */
+/** Every file under a folder, relative to it, with `/` on every system. */
 const tree = (dir = join(root, 'trade')): string[] =>
   readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((entry) => !entry.isDirectory())
-    .map((entry) => join(entry.parentPath, entry.name).slice(dir.length + 1))
+    .map((entry) =>
+      join(entry.parentPath, entry.name)
+        .slice(dir.length + 1)
+        .replaceAll(sep, '/'),
+    )
     .sort();
 const states = () =>
   new SyncStateRepository(db)

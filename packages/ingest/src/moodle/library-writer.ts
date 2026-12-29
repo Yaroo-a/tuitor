@@ -2,7 +2,7 @@
 // its rows with one transaction, in one synchronous step: an abort falls before or after it. A
 // crash between the two leaves a complete file that the next sync recognizes by its content.
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, lstatSync, mkdirSync, renameSync } from 'node:fs';
+import { createReadStream, lstatSync, mkdirSync, renameSync, type Stats } from 'node:fs';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -42,15 +42,28 @@ const STAGING_PREFIX = '.moodle-sync-';
 
 type OnDisk = 'missing' | 'file' | 'other' | 'no_folder';
 
-function onDisk(path: string): OnDisk {
+/** `undefined` when there is nothing. Below a file Windows says ENOENT, the others ENOTDIR. */
+function statOf(path: string): Stats | undefined {
   try {
-    return lstatSync(path).isFile() ? 'file' : 'other';
+    return lstatSync(path);
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException;
-    if (code === 'ENOENT') return 'missing';
-    if (code === 'ENOTDIR') return 'no_folder';
+    if (code === 'ENOENT' || code === 'ENOTDIR') return undefined;
     throw error;
   }
+}
+
+function onDisk(path: string): OnDisk {
+  const stat = statOf(path);
+  if (stat) return stat.isFile() ? 'file' : 'other';
+  // The nearest thing above that exists; the disk root always does.
+  let folder = dirname(path);
+  let above = statOf(folder);
+  while (!above && dirname(folder) !== folder) {
+    folder = dirname(folder);
+    above = statOf(folder);
+  }
+  return above?.isFile() ? 'no_folder' : 'missing';
 }
 
 async function hashFile(path: string, signal: AbortSignal): Promise<string> {

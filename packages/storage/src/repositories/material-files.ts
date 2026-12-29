@@ -8,6 +8,7 @@ import type { Db } from '../database.js';
 import { nowIso } from '../time.js';
 import { MaterialRepository } from './materials.js';
 import { materialPath } from './path.js';
+import { SyncStateRepository } from './sync.js';
 
 export interface MaterialFileInput {
   courseId: string;
@@ -16,6 +17,17 @@ export interface MaterialFileInput {
   /** Detected kind. The student's own choice (`kind_override`) is kept. */
   kind: MaterialKind;
 }
+
+type FileLink = LibraryFile['links'][number];
+
+/** No library path has a colon, so this never meets the index state of a file. */
+const protectionKey = (relPath: string): string => `protected:${relPath}`;
+
+const CHANGED = 'changed';
+
+/** The link that stands for the student in `libraryFiles`. No source has an empty id. */
+export const protection = (relPath: string): FileLink => ({ sourceId: '', externalKey: relPath });
+export const isProtection = (link: FileLink): boolean => link.sourceId === '';
 
 /** `material_files`: one row per file of a course, with what the student changed about it. */
 export class MaterialFileRepository {
@@ -74,6 +86,16 @@ export class MaterialFileRepository {
       if (known) known.push({ sourceId, externalKey });
       else byPath.set(rel_path, [{ sourceId, externalKey }]);
     }
+    const prefix = protectionKey('');
+    const guarded = this.db
+      .prepare(
+        `SELECT substr(external_key, @from) FROM sync_state
+         WHERE course_id = @courseId AND source_id = '' AND source_kind = 'local_index'
+           AND substr(external_key, 1, @length) = @prefix`,
+      )
+      .pluck()
+      .all({ courseId, prefix, length: prefix.length, from: prefix.length + 1 }) as string[];
+    for (const path of guarded) byPath.set(path, [...(byPath.get(path) ?? []), protection(path)]);
     const files = this.db
       .prepare(
         'SELECT rel_path AS path, sha256 FROM material_files WHERE course_id = ? ORDER BY rel_path',
@@ -92,12 +114,49 @@ export class MaterialFileRepository {
     return this.set('hidden', courseId, relPath, hidden ? 1 : 0);
   }
 
+  /**
+   * The file may be the student's own: `libraryFiles` gives it one more link, so that
+   * `placeMaterial` never puts another version in its place. `changed`: it surely is, with changes
+   * of the student in it.
+   */
+  protect(courseId: string, relPath: string, changed = false): void {
+    const externalKey = protectionKey(materialPath(relPath));
+    new SyncStateRepository(this.db).put({
+      courseId,
+      sourceId: '',
+      kind: 'local_index',
+      externalKey,
+      etagOrHash: changed ? CHANGED : null,
+    });
+  }
+
+  /** The file was protected as `changed`. */
+  isChangedCopy(courseId: string, relPath: string): boolean {
+    const externalKey = protectionKey(materialPath(relPath));
+    const key = { courseId, sourceId: '', kind: 'local_index', externalKey } as const;
+    return new SyncStateRepository(this.db).get(key)?.etag_or_hash === CHANGED;
+  }
+
+  /** What the student chose for one file holds for another too: hidden, and the kind. */
+  copyChoices(courseId: string, from: string, to: string): void {
+    const file = this.get(courseId, from);
+    if (!file) return;
+    if (file.hidden === 1) this.setHidden(courseId, to, true);
+    if (file.kind_override !== null) this.setKindOverride(courseId, to, file.kind_override);
+  }
+
   /** Forget a file: its source links, its indexed pages and the file row, together. */
   delete(courseId: string, relPath: string): boolean {
     const path = toMaterialPath(relPath);
     return this.db
       .transaction(() => {
         new MaterialRepository(this.db).deleteByPath(courseId, relPath);
+        this.db
+          .prepare(
+            `DELETE FROM sync_state WHERE course_id = ? AND source_id = ''
+               AND source_kind = 'local_index' AND external_key = ?`,
+          )
+          .run(courseId, protectionKey(path ?? ''));
         return (
           this.db
             .prepare('DELETE FROM material_files WHERE course_id = ? AND rel_path = ?')

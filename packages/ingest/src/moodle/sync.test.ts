@@ -487,12 +487,17 @@ describe('files of the student', () => {
 
   it('a copy with the very content of Moodle stays when Moodle changes', async () => {
     writeFileSync(join(root, 'trade/slides/a.pdf'), 'v1');
-    const [first] = (await run()).added;
+    expect((await run()).added.map((i) => i.path)).toEqual(['slides/a.pdf']);
+    expect(tree()).toEqual(['slides/a.pdf']);
     remote.files[0]!.body = 'version 2';
-    expect((await run()).updated.map((i) => i.path)).toEqual([first!.path]);
+    const [next] = (await run()).updated;
     expect(local('slides/a.pdf')).toBe('v1');
-    expect(local(first!.path)).toBe('version 2');
-    expect(files()).toEqual([first!.path]);
+    expect(local(next!.path)).toBe('version 2');
+    expect(files()).toEqual([next!.path]);
+    // From then on Moodle's own copy is replaced in place.
+    remote.files[0]!.body = 'version 3!';
+    expect((await run()).updated.map((i) => i.path)).toEqual([next!.path]);
+    expect(tree()).toHaveLength(2);
   });
 
   it('a link in place of a brought file is kept, and not downloaded over', async () => {
@@ -515,8 +520,7 @@ describe('files of the student', () => {
     writeFileSync(join(root, 'trade/slides/a.pdf'), 'v1 with my notes');
     remote.files[0]!.body = 'version 2';
     const [second] = (await run()).updated;
-    // The old version is the student's now, and search is not to show it for the new one.
-    expect(files()).toEqual([second!.path]);
+    expect(files()).toEqual(['slides/a.pdf', second!.path]);
     remote.files[0]!.body = 'v1';
     expect((await run()).updated.map((i) => i.path)).toEqual([second!.path]);
     expect(local(second!.path)).toBe('v1');
@@ -530,6 +534,125 @@ describe('files of the student', () => {
     remote.files.push({ module: 2, name: 'b.pdf', body: 'v1' });
     expect((await run()).added.map((i) => i.path)).toEqual(['slides/b.pdf']);
     expect(local('slides/b.pdf')).toBe('v1');
+  });
+});
+
+describe('a new version next to the work of the student', () => {
+  const pdf = (line: string) => makePdf([[line]]).toString('latin1');
+  const find = (word: string) =>
+    new MaterialSearch(db, { isArchived: () => false })
+      .search('trade', word)
+      .results.map((hit) => hit.path);
+  const repository = () => new MaterialFileRepository(db);
+  const file = (path: string) => repository().get('trade', path)!;
+  const copy = 'slides/a.pdf';
+
+  beforeEach(async () => {
+    remote.modules = [{ id: 1, name: 'M', type: 'resource' }];
+    remote.files = [{ module: 1, name: 'a.pdf', body: pdf('tariff') }];
+    await run();
+  });
+
+  it('both are listed and found, each by its own text', async () => {
+    writeFileSync(join(root, 'trade', copy), pdf('tariff annotated'), 'latin1');
+    remote.files[0]!.body = pdf('subsidy');
+    const [next] = (await run()).updated;
+    expect(
+      repository()
+        .list('trade')
+        .map((f) => f.rel_path),
+    ).toEqual([copy, next!.path]);
+    expect(find('annotated')).toEqual([copy]);
+    expect(find('subsidy')).toEqual([next!.path]);
+
+    // Later versions leave the copy alone, even one with its very content.
+    for (const body of [pdf('tariff annotated'), pdf('quota')]) {
+      remote.files[0]!.body = body;
+      expect((await run()).removed).toEqual([]);
+      expect(find('annotated')).toContain(copy);
+    }
+    expect(readFileSync(join(root, 'trade', copy), 'latin1')).toBe(pdf('tariff annotated'));
+    expect(await run()).toEqual({ added: [], updated: [], removed: [], skipped: [] });
+  });
+
+  it('an old version without changes is not left in the list', async () => {
+    remote.modules.push({ id: 2, name: 'N', type: 'resource' });
+    remote.files.push({ module: 2, name: 'b.pdf', body: pdf('quota') });
+    await run();
+    // The first one now has the content of the second.
+    remote.files[0]!.body = pdf('quota');
+    await run();
+    expect(find('tariff')).toEqual([]);
+    expect(
+      repository()
+        .list('trade')
+        .map((f) => f.rel_path),
+    ).toEqual(['slides/b.pdf']);
+  });
+
+  it('stays hidden and of the chosen kind, in place and at a new path', async () => {
+    repository().setHidden('trade', copy, true);
+    repository().setKindOverride('trade', copy, 'assignment');
+    remote.files[0]!.body = pdf('subsidy');
+    await run();
+    expect(file(copy)).toMatchObject({ hidden: 1, kind_override: 'assignment' });
+
+    writeFileSync(join(root, 'trade', copy), pdf('subsidy annotated'), 'latin1');
+    remote.files[0]!.body = pdf('quota');
+    const [next] = (await run()).updated;
+    expect(next!.path).not.toBe(copy);
+    for (const path of [copy, next!.path]) {
+      expect(file(path)).toMatchObject({ hidden: 1, kind_override: 'assignment' });
+    }
+    expect(find('quota')).toEqual([]);
+    expect(find('annotated')).toEqual([]);
+  });
+});
+
+describe('a new database over the same library', () => {
+  const lose = () => {
+    db.close();
+    ({ db } = openDatabase({ path: ':memory:' }));
+    syncCoursesFromConfig(db, library, courses);
+  };
+
+  it('takes the files that are there, whatever their names became', async () => {
+    remote.modules = [
+      { id: 1, name: 'M', type: 'folder' },
+      { id: 2, name: 'Video', type: 'url', link: 'https://video.example.test/1' },
+      { id: 3, name: 'Task', type: 'assign' },
+    ];
+    remote.files = [
+      { module: 1, name: 'a.pdf', body: 'a, one' },
+      { module: 1, name: 'A.pdf', body: 'A, two' },
+      { module: 1, name: 'old name.pdf', body: 'renamed' },
+      { module: 3, name: 'task.pdf', body: 'task' },
+    ];
+    await run();
+    remote.files[1]!.body = 'A, changed in place';
+    remote.files[2]!.name = 'new name.pdf';
+    await run();
+    const before = tree();
+    lose();
+    const changes = await run();
+    expect(tree()).toEqual(before);
+    expect(changes.added).toHaveLength(5);
+    expect(changes.skipped).toEqual([]);
+    expect(await run()).toEqual({ added: [], updated: [], removed: [], skipped: [] });
+    expect(tree()).toEqual(before);
+  });
+
+  it('does not take a copy with notes, a link or a file outside its folders', async () => {
+    remote.modules = [{ id: 1, name: 'M', type: 'resource' }];
+    remote.files = [{ module: 1, name: 'a.pdf', body: 'v1' }];
+    await run();
+    writeFileSync(join(root, 'trade/slides/a.pdf'), 'v1 with my notes');
+    writeFileSync(join(root, 'trade/notes/mine.pdf'), 'v1');
+    symlinkSync(join(root, 'trade/notes/mine.pdf'), join(root, 'trade/slides/link.pdf'));
+    lose();
+    const [added] = (await run()).added;
+    expect(added!.path).toMatch(/^slides\/a~[\da-f]{8}\.pdf$/);
+    expect(local('slides/a.pdf')).toBe('v1 with my notes');
   });
 });
 

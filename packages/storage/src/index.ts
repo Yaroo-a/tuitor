@@ -30,7 +30,12 @@ export {
   type ReplaceResult,
 } from './repositories/materials.js';
 export { LocalIndexRepository, type IndexedDocument } from './repositories/local-index.js';
-export { MaterialFileRepository, type MaterialFileInput } from './repositories/material-files.js';
+export {
+  isProtection,
+  MaterialFileRepository,
+  protection,
+  type MaterialFileInput,
+} from './repositories/material-files.js';
 export {
   MaterialSourceRepository,
   type MaterialSourceInput,

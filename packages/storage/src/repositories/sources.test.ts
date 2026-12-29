@@ -3,6 +3,7 @@ import { CourseConfig, placeMaterial } from '@tutor/contracts';
 import { openDatabase, type Db } from '../database.js';
 import { MaterialSearch } from '../search/search.js';
 import { CourseRepository } from './courses.js';
+import { DeadlineRepository } from './deadlines.js';
 import { MaterialFileRepository } from './material-files.js';
 import { MaterialSourceRepository } from './material-sources.js';
 import { MaterialRepository } from './materials.js';
@@ -135,5 +136,30 @@ describe('sync state', () => {
     expect(items.get({ ...key, sourceId: 'm1' })?.etag_or_hash).toBe('c');
     expect(items.get({ ...key, sourceId: 'm2' })?.etag_or_hash).toBe('b');
     expect(items.deleteSource('c1', 'm1')).toBe(1);
+  });
+});
+
+describe('deadlines of Moodle', () => {
+  const day = (date: string) => new Date(`2027-02-${date}T10:00:00.000Z`);
+  const essay = { key: '7', title: 'Essay', kind: 'assignment' as const, dueAt: day('10') };
+
+  it('are replaced under one prefix, keep their id and change only when they differ', () => {
+    const repo = new DeadlineRepository(db);
+    repo.replaceMoodle('c1', 's1/assign/', [essay], day('01'));
+    repo.replaceMoodle('c1', 's1/quiz/', [{ ...essay, kind: 'quiz', dueAt: day('11') }], day('01'));
+    repo.replaceMoodle('c1', 's10/assign/', [{ ...essay, dueAt: day('12') }], day('01'));
+    const first = repo.list('c1');
+    expect(new Set(first.map((d) => d.id)).size).toBe(3);
+
+    repo.replaceMoodle('c1', 's1/assign/', [essay], day('02'));
+    expect(repo.list('c1')).toEqual(first);
+    repo.replaceMoodle('c1', 's1/assign/', [{ ...essay, dueAt: day('20') }], day('03'));
+    expect(repo.list('c1').at(-1)).toEqual({
+      ...first[0],
+      due_at: '2027-02-20T10:00:00.000Z',
+      updated_at: '2027-02-03T10:00:00.000Z',
+    });
+    repo.replaceMoodle('c1', 's1/assign/', []);
+    expect(repo.list('c1')).toEqual(first.slice(1));
   });
 });

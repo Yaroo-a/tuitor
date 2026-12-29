@@ -29,6 +29,7 @@ export {
   type MaterialInput,
   type ReplaceResult,
 } from './repositories/materials.js';
+export { DeadlineRepository, type MoodleDeadlineInput } from './repositories/deadlines.js';
 export { LocalIndexRepository, type IndexedDocument } from './repositories/local-index.js';
 export {
   isProtection,

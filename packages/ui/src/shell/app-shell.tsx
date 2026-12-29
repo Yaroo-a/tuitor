@@ -27,7 +27,14 @@ import { plantsForCourses } from '../pixel/plants';
 import { useTheme } from '../theme/use-theme';
 import type { ConnectionStore } from './connection-store';
 import { BackLink, Header, Path } from './header';
-import { NARROW_WIDTH, PET_SINK, seedlingPlace, shellLayout, useWindowSize } from './layout';
+import {
+  NO_PLANT_HEIGHT,
+  NARROW_WIDTH,
+  PET_SINK,
+  seedlingPlace,
+  shellLayout,
+  useWindowSize,
+} from './layout';
 import { APP_TITLE, type Screen } from './screen';
 import { CourseScreen, FirstScreen, HomeScreen, SettingsScreen } from './screens';
 import { CHROME_ATTRIBUTE, useBoardKeys } from './use-board-keys';
@@ -122,7 +129,8 @@ export function AppShell({
     if (shown.current === screen) return;
     shown.current = screen;
     if (screen.name === 'lesson') lessonLayer.current?.focus();
-    else heading.current?.focus();
+    // The start of a lesson stands above the heading of the home screen.
+    else heading.current?.focus({ preventScroll: true });
   }, [screen]);
 
   const go = (next: Screen) => {
@@ -137,9 +145,14 @@ export function AppShell({
   const startLesson = (courseId: string) => {
     lessonStore.selectCourse(courseId);
     openBoard();
-    void lessonStore.start();
+    void lessonStore.start().then(() => {
+      if (lessonStore.getState().startFailedFor !== courseId) return;
+      // Back to the field with the topic, unless the student has already gone elsewhere.
+      setScreen((now) => (now.name === 'lesson' ? screen : now));
+    });
   };
-  const actions = { lesson, onStart: startLesson, onOpenBoard: openBoard };
+  const onTopic = (courseId: string, topic: string) => lessonStore.setTopic(courseId, topic);
+  const actions = { lesson, onTopic, onStart: startLesson, onOpenBoard: openBoard };
   const plants = useMemo(
     () => plantsForCourses(lesson.courses.map((course) => course.id)),
     [lesson.courses],
@@ -288,7 +301,7 @@ export function AppShell({
                   <CourseScreen
                     headingRef={heading}
                     course={course}
-                    plant={plants.get(course.id)!}
+                    plant={height < NO_PLANT_HEIGHT ? null : plants.get(course.id)!}
                     heroHeight={heroHeight}
                     {...actions}
                     onOpenBoard={() => {

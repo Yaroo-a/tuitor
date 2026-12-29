@@ -5,9 +5,12 @@
 import type { AnswerCheckPayload, BoardHandle } from '@tutor/board';
 import {
   DEFAULT_HOTKEYS,
+  type HotkeysConfig,
   ipcErrorCodeOf,
   type CourseConfig,
   type IpcErrorCode,
+  type LessonViewState,
+  type NextRefusal,
 } from '@tutor/contracts';
 import {
   formatLessonCheckError,
@@ -24,10 +27,14 @@ export interface LessonState {
   courses: readonly CourseConfig[];
   selectedCourseId: string | null;
   coursesLoaded: boolean;
-  checkHotkey: string;
+  hotkeys: HotkeysConfig;
   lessonId: string | null;
   sessionId: string | null;
   checkPending: boolean;
+  /** The last `lesson:state` of this lesson; null until main sends one. */
+  view: LessonViewState | null;
+  /** The last «Next»: on its way, accepted until the next snapshot, or why not. */
+  nextStatus: 'pending' | 'moved' | NextRefusal | 'failed' | null;
   /** What the student wrote about the next lesson, by course; kept until a lesson starts with it. */
   topics: Readonly<Record<string, string>>;
   /** The course whose last start failed; forgotten with the next word or start. */
@@ -57,10 +64,12 @@ export class LessonStore {
     courses: [],
     selectedCourseId: null,
     coursesLoaded: false,
-    checkHotkey: DEFAULT_HOTKEYS.check,
+    hotkeys: DEFAULT_HOTKEYS,
     lessonId: null,
     sessionId: null,
     checkPending: false,
+    view: null,
+    nextStatus: null,
     topics: {},
     startFailedFor: null,
   };
@@ -73,6 +82,8 @@ export class LessonStore {
   /** Bumped on start/stop so results from an older lesson are ignored. */
   #lessonToken = 0;
   #noCoursesNoticeShown = false;
+  /** Only while starting, until main tells us which lesson the pushes belong to. */
+  readonly #earlyViews = new Map<string, LessonViewState>();
 
   constructor(api: TutorApi | undefined, options: LessonStoreOptions = {}) {
     this.#api = api;
@@ -95,8 +106,20 @@ export class LessonStore {
   /** Connects the store to IPC on mount and loads config; returns an unmount disposer. */
   connect(): () => void {
     const token = ++this.#mountToken;
+    const off = this.#api?.on('lesson:state', (view) => {
+      if (this.#mountToken !== token) return;
+      const { phase, lessonId, nextStatus } = this.#state;
+      // The first push can reach the renderer before lesson:start resolves.
+      if (phase === 'starting') {
+        this.#earlyViews.set(view.lessonId, view);
+        return;
+      }
+      if (lessonId !== view.lessonId) return;
+      this.#set({ view, nextStatus: nextStatus === 'pending' ? 'pending' : null });
+    });
     void this.loadConfig();
     return () => {
+      off?.();
       if (this.#mountToken === token) {
         this.#mountToken += 1;
       }
@@ -118,7 +141,7 @@ export class LessonStore {
         courses,
         selectedCourseId,
         coursesLoaded: true,
-        checkHotkey: config.hotkeys.check,
+        hotkeys: config.hotkeys,
       });
       if (courses.length === 0 && !this.#noCoursesNoticeShown) {
         this.#noCoursesNoticeShown = true;
@@ -164,6 +187,7 @@ export class LessonStore {
           this.#set({
             phase: 'active',
             lessonId: response.lessonId,
+            view: this.#earlyViews.get(response.lessonId) ?? null,
             sessionId: response.sessionId,
             checkPending: false,
             topics: { ...this.#state.topics, [targetCourseId]: '' },
@@ -183,6 +207,43 @@ export class LessonStore {
           this.#options.onNotice?.(formatLessonStartError(error));
         },
       );
+  }
+
+  /** Use exactly the snapshot the student saw, even if a push has just arrived. */
+  async next(view: LessonViewState): Promise<void> {
+    const { phase, nextStatus } = this.#state;
+    if (
+      !this.#api ||
+      phase !== 'active' ||
+      this.#state.view !== view ||
+      nextStatus === 'pending' ||
+      nextStatus === 'moved' ||
+      !view.controls?.includes('next')
+    )
+      return;
+    const stage = view.stages.find((item) => item.status === 'current');
+    if (!stage) return;
+
+    const mount = this.#mountToken;
+    const lesson = this.#lessonToken;
+    this.#set({ nextStatus: 'pending' });
+    let result: LessonState['nextStatus'];
+    try {
+      const reply = await this.#api.invoke('lesson:next', {
+        lessonId: view.lessonId,
+        stageId: stage.id,
+        step: view.step?.current ?? null,
+      });
+      result = reply.moved ? 'moved' : reply.reason;
+    } catch {
+      result = 'failed';
+    }
+    if (this.#isStale(mount, lesson)) return;
+    // After success the button waits for the next snapshot, which can arrive before the reply. A
+    // refusal is about the step, so it is said while that step can still be left.
+    const now = this.#state.view;
+    const applies = now === view || (result !== 'moved' && now !== null && isSameStep(now, view));
+    this.#set({ nextStatus: applies ? result : null });
   }
 
   stop(): Promise<void> {
@@ -240,6 +301,15 @@ export class LessonStore {
     }
     if (!this.#api || checkPending) return Promise.resolve();
 
+    // Frames of former tasks stay on the board: only the current one is sent. Without a
+    // `lesson:state` main alone decides.
+    const task = this.#state.view?.task;
+    if (task === null) return Promise.resolve();
+    if (task && (task.taskId !== payload.taskId || task.frameId !== payload.frameId)) {
+      this.#options.onNotice?.((t) => t.errors.codes.task_mismatch);
+      return Promise.resolve();
+    }
+
     const mountToken = this.#mountToken;
     const lessonToken = this.#lessonToken;
     const submittedBoard = board;
@@ -282,7 +352,19 @@ export class LessonStore {
   }
 
   #set(patch: Partial<LessonState>): void {
+    if (this.#state.phase === 'starting' && patch.phase) this.#earlyViews.clear();
+    if (patch.phase === 'idle') patch = { ...patch, view: null, nextStatus: null };
     this.#state = { ...this.#state, ...patch };
     for (const listener of this.#listeners) listener();
   }
+}
+
+/** Both offer to leave the same step of the same stage. */
+function isSameStep(a: LessonViewState, b: LessonViewState): boolean {
+  const stage = ({ stages }: LessonViewState) => stages.find((s) => s.status === 'current')?.id;
+  return (
+    Boolean(a.controls?.includes('next')) &&
+    stage(a) === stage(b) &&
+    a.step?.current === b.step?.current
+  );
 }

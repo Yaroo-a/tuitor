@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   existsSync,
   lstatSync,
@@ -118,6 +119,7 @@ interface RemoteModule {
   name: string;
   type: string;
   link?: string;
+  html?: string;
   open?: boolean;
 }
 
@@ -126,6 +128,8 @@ const remote = {
   modules: [] as RemoteModule[],
   files: [] as RemoteFile[],
   site: SITE as object,
+  /** Text of the only section. */
+  summary: '',
   /** Instead of the course contents. */
   contents: undefined as ((response: ServerResponse) => void) | undefined,
 };
@@ -139,6 +143,7 @@ function contents(): object[] {
     id: module.id,
     name: module.name,
     modname: module.type,
+    description: module.html ?? '',
     uservisible: module.open ?? true,
     contents: [
       ...remote.files
@@ -157,7 +162,7 @@ function contents(): object[] {
         : [{ type: 'url', filename: module.name, fileurl: module.link, timemodified: 5 }]),
     ],
   }));
-  return [{ id: 1, name: 'Week 1', modules }];
+  return [{ id: 1, name: 'Week 1', summary: remote.summary, modules }];
 }
 
 let moodle: FakeMoodle;
@@ -180,7 +185,7 @@ const courses = [
 beforeEach(async () => {
   Object.assign(disk, { left: Infinity, rename: '', renamed: () => {} });
   token = TOKEN;
-  Object.assign(remote, { modules: [], files: [], site: SITE, contents: undefined });
+  Object.assign(remote, { modules: [], files: [], site: SITE, summary: '', contents: undefined });
   tmp = mkdtempSync(join(tmpdir(), 'tutor-moodle-sync-'));
   root = join(tmp, 'library');
   library = new Library({ libraryPath: root, courses });
@@ -597,6 +602,200 @@ describe('text for search', () => {
   });
 });
 
+describe('links inside texts', () => {
+  const video = 'https://www.youtube.com/watch?v=abcdefghijk';
+  const label = (id: number, html: string, open = true) =>
+    ({ id, name: 'Start of the text', type: 'label', html, open }) as const;
+
+  it('come from a section, a label and a description, each page once', async () => {
+    remote.summary = `<p>Watch <a href="${video}&amp;t=5">the lecture</a></p>`;
+    remote.modules = [
+      label(5, `<iframe src="//www.youtube.com/embed/abcdefghijk"></iframe> https://a.test/data.`),
+      { id: 6, name: 'Task', type: 'assign', html: '<a href="http://a.test/data/">data</a>' },
+      { id: 7, name: 'Task 2', type: 'assign', html: '<a href="https://b.test/x"><b>B</b></a>' },
+      { id: 8, name: 'Module', type: 'url', link: 'https://c.test/' },
+      label(9, '<a href="https://c.test">same as the module</a>'),
+    ];
+    const changes = await run();
+    expect(changes.skipped).toEqual([]);
+    expect(changes.added.map((entry) => entry.path).sort()).toEqual([
+      'slides/Module.url',
+      'slides/Task 2/B.url',
+      'slides/Week 1/Week 1 (a.test).url',
+      'slides/Week 1/the lecture.url',
+    ]);
+    expect(local('slides/Week 1/the lecture.url')).toBe(
+      `[InternetShortcut]\r\nURL=${video}&t=5\r\n`,
+    );
+    expect(downloads()).toEqual([]);
+
+    expect(await run()).toEqual({ added: [], updated: [], removed: [], skipped: [] });
+  });
+
+  it('leave out Moodle itself, other schemes, code and secrets', async () => {
+    remote.modules = [
+      label(
+        5,
+        `<a href="${BASE}/mod/quiz/view.php?id=1">quiz</a> <a href="/learn/user/">me</a>
+         <a href="${BASE}/pluginfile.php/1/a.pdf?token=${TOKEN}">file</a>
+         <a href="javascript:alert(1)">js</a> <a href="mailto:a@b.test">mail</a>
+         <script>"<a href='https://evil.test/1'>x</a>"</script><!-- https://evil.test/2 -->
+         <a href="https://a.test/?id=1&token=${TOKEN}">&lt;img onerror=x&gt; https://a.test/?token=${TOKEN}</a>`,
+      ),
+    ];
+    const { added, skipped } = await run();
+    expect(added).toEqual([{ path: 'slides/Week 1/Week 1 (a.test).url', kind: 'other' }]);
+    expect(skipped).toEqual([]);
+    const stored = db.serialize().toString('latin1') + local(added[0]!.path);
+    expect(stored).toContain('https://a.test/?id=1');
+    for (const no of [TOKEN, 'onerror', 'evil.test', 'javascript']) {
+      expect(stored).not.toContain(no);
+    }
+  });
+
+  it('keeps no secrets of a link module either', async () => {
+    remote.modules = [
+      { id: 8, name: 'Module', type: 'url', link: `https://c.test/?a=1&token=${TOKEN}` },
+    ];
+    await run();
+    expect(local('slides/Module.url')).toContain('URL=https://c.test/?a=1\r\n');
+  });
+
+  it('a secret in any place and disguise reaches neither the disk nor the report', async () => {
+    const names = [
+      ...['token', 'pwd', 'apitoken', 'apiToken', 'sessiontoken', 'oauthToken', 'authkey'],
+      ...['auth_key', 'ticket', 'access_token', 'sesskey', 'client_secret', 'X-Amz-Signature'],
+      ...['sig', 'password', 'pass', 'sid', 'user[token]', 'Authorization', 'пароль'],
+    ];
+    const encode = encodeURIComponent;
+    const shapes: ((name: string, secret: string) => string)[] = [
+      (n, s) => `https://h.test/p?x=1&${n}=${s}`,
+      (n, s) => `h.test/p?${n}=${s}`,
+      (n, s) => encode(`https://h.test/p?${n}=${s}`),
+      (n, s) => `https://h.test/p?${n}%3D${s}`,
+      (n, s) => `https://h.test/p?${n}&equals;${s}`,
+      (n, s) => `https://h.test/p#${n}=${s}?x`,
+      (n, s) => `https://h.test/p#${n}%3D${s}`,
+      (n, s) => `https://h.test/p#/r?${n}=${s}`,
+      (n, s) => `https://h.test/p;${n}=${s}`,
+      (n, s) => `https://r.test/?url=${encode(`https://h.test/p?${n}=${s}`)}&z=1`,
+      (n, s) => `https://r.test/?url=${encode(encode(encode(`https://h.test/p?${n}=${s}`)))}`,
+      (n, s) => `https://r.test/?next=${encode(`/p?${n}=${s}`)}`,
+      (n, s) => `https://r.test/go/${encode(`https://h.test/p?${n}=${s}`)}`,
+      (n, s) => `https://${n}:${s}@h.test/p`,
+      (n, s) => `join: https://h.test/p?${n}=${s} (${n}=${s})`,
+    ];
+    let id = 100;
+    const mark = `Zq7${randomBytes(4).toString('hex')}`;
+    for (const name of names) {
+      for (const shape of shapes) {
+        const text = shape(name, `${mark}${randomBytes(6).toString('hex')}`);
+        const page = `https://ok.test/${(id += 1)}`;
+        remote.modules.push(
+          { id: (id += 1), name: text, type: 'url', link: text },
+          { id: (id += 1), name: text, type: 'url', link: page },
+          {
+            id: (id += 1),
+            name: text,
+            type: 'assign',
+            html:
+              `<a href="${text}">open</a> <a href="${page}/a">${text}</a> ${text} ` +
+              `<iframe src="${text}"></iframe><iframe src="${page}/b" title="${text}"></iframe>` +
+              `<a href="${page}/c"></a>`,
+          },
+        );
+      }
+    }
+    remote.modules.push({ id: 1, name: `pwd=${mark}`, type: 'folder' });
+    remote.files = [{ module: 1, name: `token=${mark}.pdf`, folder: `/key=${mark}/`, body: 'x' }];
+    remote.summary = '<a href="https://ok.test/summary"></a>';
+    // More than one course may give.
+    const { items, unsupported } = await courseItems(
+      (await moodle.client().getCourseContents('7')).map((s) => ({ ...s, name: `pwd=${mark}` })),
+      BASE,
+      () => Promise.resolve(),
+    );
+    const refused = await courseItems(
+      [
+        {
+          ...{ id: 1, name: 'S', summaryHtml: '', available: true },
+          modules: [
+            {
+              ...{ id: 2, type: 'url', name: 'M', descriptionHtml: '', available: true, files: [] },
+              links: [{ url: `ftp://u:${mark}@h.test/`, name: `u:${mark}@h`, timeModified: null }],
+            },
+          ],
+        },
+      ],
+      BASE,
+      () => Promise.resolve(),
+    );
+    expect(refused.unsupported).toEqual(['link 2']);
+    const planned = items.map((item) => ({ ...item, file: undefined }));
+    expect(JSON.stringify([planned, unsupported])).not.toContain(mark);
+    expect(items.length).toBeGreaterThan(1000);
+
+    remote.modules = remote.modules.filter((_, at) => at % 7 === 0 || at > 890);
+    const report = await runWithText();
+    expect(JSON.stringify(report)).not.toContain(mark);
+    expect(db.serialize().includes(mark)).toBe(false);
+    for (const path of tree()) expect(path + local(path)).not.toContain(mark);
+  }, 60_000);
+
+  it('are told apart by ids, and one lost with its secret is in the report', async () => {
+    const page = 'https://drive.test/redir';
+    remote.summary =
+      `<a href="${page}?resid=A%21105">a</a> <a href="${page}?resid=A%21999">b</a> ` +
+      `<a href="${page}?key=${TOKEN}1">c</a> <a href="${page}?key=${TOKEN}1">c again</a> ` +
+      `<a href="${page}?key=${TOKEN}2">d</a> <a href="${page}?key=${TOKEN}2">d again</a> ` +
+      '<iframe src="https://www.youtube.com/embed/videoseries?list=PL1"></iframe>' +
+      '<a href="https://www.youtube.com/playlist?list=PL1">list</a>';
+    const report = await run();
+    expect(report.added).toHaveLength(4);
+    expect(report.skipped).toEqual([{ name: 'Week 1/d.url', reason: 'duplicate' }]);
+    expect(JSON.stringify(report)).not.toContain(TOKEN);
+    remote.modules = [{ id: 8, name: 'M', type: 'url', link: `${page}?key=${TOKEN}3` }];
+    expect((await run()).skipped.map((i) => i.name)).toEqual(['Week 1/c.url', 'Week 1/d.url']);
+  });
+
+  it('are at most a thousand, and the rest is not taken for gone', async () => {
+    remote.summary = Array.from({ length: 1005 }, (_, i) => `https://a.test/${i}`).join(' ');
+    let pauses = 0;
+    const sections = await moodle.client().getCourseContents('7');
+    const course = await courseItems(sections, BASE, () => {
+      pauses += 1;
+      return Promise.resolve();
+    });
+    expect(course.items).toHaveLength(1000);
+    expect(course.keys.size).toBe(1005);
+    expect(course.unsupported).toEqual(['+5 links']);
+    expect(pauses).toBeGreaterThan(1005);
+  });
+
+  it('are reported once when gone, not when the text is closed or the link moved', async () => {
+    remote.modules = [label(5, `<a href="${video}">v</a>`), label(6, 'x')];
+    await run();
+    remote.modules = [label(5, '', false), label(6, 'x')];
+    expect((await run()).removed).toEqual([]);
+    remote.modules = [label(5, 'x'), label(6, `<a href="${video}">v</a>`)];
+    expect(await run()).toEqual({ added: [], updated: [], removed: [], skipped: [] });
+    remote.modules = [label(5, 'x'), label(6, 'x')];
+    expect((await run()).removed).toEqual([{ path: 'slides/Week 1/v.url', kind: 'other' }]);
+    expect((await run()).removed).toEqual([]);
+  });
+
+  it('of a closed section are not gone', async () => {
+    const section = { id: 3, name: 'S', modules: [] };
+    let sent: object = { ...section, summary: 'https://a.test/x' };
+    remote.contents = (response) => json(response, [sent]);
+    expect((await run()).added).toHaveLength(1);
+    sent = { ...section, uservisible: false };
+    expect((await run()).removed).toEqual([]);
+    sent = section;
+    expect((await run()).removed).toHaveLength(1);
+  });
+});
+
 describe('names', () => {
   it('keeps two different files with one name apart, in any case', async () => {
     remote.modules = [1, 2, 3].map((id) => ({ id, name: `M${id}`, type: 'resource' }));
@@ -739,6 +938,7 @@ describe('names', () => {
     };
     const { items } = await courseItems(
       [{ id: 1, name: '', summaryHtml: '', available: true, modules: [module] }],
+      BASE,
       () => Promise.resolve(),
     );
     expect(items.slice(0, 3).map((i) => i.key)).toEqual(['1/?/a.pdf', '1/*/a.pdf', '1/*/a.pdf#2']);
@@ -846,6 +1046,7 @@ describe('interruptions', () => {
           modules: [{ ...module, files: [], links: [link] }],
         },
       ],
+      BASE,
       () => Promise.resolve(),
     );
     const staged = await writer.stageText('done');

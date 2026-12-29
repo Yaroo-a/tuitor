@@ -576,6 +576,20 @@ describe('sync', () => {
   });
 });
 
+it('a sync does not create a library folder that has disappeared', async () => {
+  const link = vi.fn(() => Promise.resolve({ added: [], updated: [], removed: [], skipped: [] }));
+  const url = 'https://example.org/a';
+  const sources = [{ id: 'on', kind: 'link', url, autosync: true }];
+  const courses = [{ id: 'c1', title: 'One', sources }];
+  const t = setup({ adapters: { link }, config: { libraryPath, courses } });
+  rmSync(libraryPath, { recursive: true });
+  t.service.start();
+  await t.idle();
+  expect(link).not.toHaveBeenCalled();
+  expect(existsSync(libraryPath)).toBe(false);
+  expect(t.service.list()[0]!.sources[0]).toMatchObject({ status: 'error', errorCode: 'failed' });
+});
+
 describe('too many files', () => {
   it('refuses a choice of more than 500 files instead of cutting it', async () => {
     const t = setup();

@@ -19,6 +19,18 @@
     ],
     "CONTRACT-25": [
       "packages/ui/src/chat/tool-activity.ts"
+    ],
+    "SHELL-33": [
+      "e2e/specs/helpers.ts",
+      "e2e/specs/ui.ts",
+      "e2e/specs/board-tools.e2e.ts",
+      "e2e/specs/lesson-check.e2e.ts",
+      "e2e/specs/lesson-host.e2e.ts",
+      "e2e/specs/lesson-flow.e2e.ts"
+    ],
+    "UI-04": [
+      "e2e/specs/lesson-check.e2e.ts",
+      "apps/desktop/src/main/smoke.ts"
     ]
   },
   "roles": {
@@ -40,6 +52,7 @@
       "scripts/",
       "docs/adr/",
       "CLAUDE.md",
+      "AGENTS.md",
       "README.md",
       ".gitignore"
     ],

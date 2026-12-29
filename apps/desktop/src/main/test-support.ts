@@ -21,6 +21,13 @@ export const unwiredChannels = {
     'material:list': unwired,
     'material:update': unwired,
   },
+  lessonBoards: {
+    'lesson:list': unwired,
+    'lesson:open': unwired,
+    'lesson:board-save': unwired,
+    'lesson:board-load': unwired,
+    'lesson:board-flushed': unwired,
+  },
   tools: { 'tools:status': unwired },
   window: { 'window:text-scale': unwired },
   getActiveSessionId: () => null,

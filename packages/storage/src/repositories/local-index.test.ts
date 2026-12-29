@@ -112,7 +112,9 @@ describe('LocalIndexRepository', () => {
     expect(index.isCurrent('c1', PATH, 'v1')).toBe(true);
     index.fail('c1', PATH, { sha256: 'v2', code: 'encrypted', retry: false });
     expect(index.isCurrent('c1', PATH, 'v2')).toBe(true);
-    index.fail('c1', PATH, { sha256: 'v2', code: 'unexpected', retry: true });
+    index.fail('c1', PATH, { sha256: 'v2', code: 'unexpected', retry: 2 });
+    expect(index.failures('c1', PATH, 'v2')).toBe(2);
+    expect(index.failures('c1', PATH, 'v3')).toBe(0);
     expect(index.isCurrent('c1', PATH, 'v2')).toBe(false);
     expect(index.problem('c1', PATH)).toBe('unexpected');
   });

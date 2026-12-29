@@ -36,10 +36,11 @@ const RETRY: ReadonlySet<string> = new Set([
   'unavailable',
   'invalid_options',
   'unexpected',
-  // A busy machine is enough for these two.
-  'timeout',
-  'out_of_memory',
 ]);
+/** A busy machine is enough for these, but a file may also be too much for any. */
+const RETRY_A_FEW_TIMES: ReadonlySet<string> = new Set(['timeout', 'out_of_memory']);
+/** One in each sync, for the same content. */
+const MAX_TRIES = 3;
 
 export class CourseIndexer {
   readonly #options: IndexerOptions;
@@ -64,6 +65,7 @@ export class CourseIndexer {
     if (this.#index.isCurrent(courseId, relPath, file.sha256)) return { status: 'unchanged' };
     if (this.#failed.get(relPath) === file.sha256) return { status: 'unchanged' };
 
+    const failures = this.#index.failures(courseId, relPath, file.sha256) + 1;
     // From here on search does not show the text of an older version.
     this.#index.begin(courseId, relPath);
     let document: ProcessedDocument | undefined;
@@ -90,7 +92,8 @@ export class CourseIndexer {
       await this.drop(relPath);
       if (!isThere()) return { status: 'unchanged' };
       this.#failed.set(relPath, file.sha256);
-      const retry = RETRY.has(code);
+      const again = RETRY.has(code) || (RETRY_A_FEW_TIMES.has(code) && failures < MAX_TRIES);
+      const retry = again && failures;
       this.#index.fail(courseId, relPath, { sha256: file.sha256, code, retry });
       return { status: 'failed', code };
     }

@@ -167,10 +167,11 @@ class CourseSync {
     const { signal, progress } = this.#context;
     const sections = await this.#contents();
     throwIfAborted(signal);
-    const course = await courseItems(sections, () => this.#pause());
+    const course = await courseItems(sections, this.#context.moodleUrl!, () => this.#pause());
     for (const name of course.unsupported) {
       this.#changes.skipped.push({ name, reason: 'unsupported_format' });
     }
+    for (const name of course.merged) this.#changes.skipped.push({ name, reason: 'duplicate' });
 
     let todo = await this.#pending(course.items);
     const files = todo.filter((item) => item.type === 'moodle_file');

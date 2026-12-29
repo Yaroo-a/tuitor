@@ -165,6 +165,7 @@ async function setup(h: BoardHandle) {
   handle = h;
 }
 
+let inkObjects: readonly unknown[] = [];
 const H = () => {
   if (!handle) throw new Error('board not ready');
   return handle;
@@ -672,6 +673,7 @@ const rt = {
           middle: at(0.5),
           to: at(1),
           strokeWidth: e.strokeWidth,
+          bound: [e.startBinding?.elementId ?? null, e.endBinding?.elementId ?? null],
         };
       });
   },
@@ -1795,6 +1797,17 @@ const rt = {
       .excalidraw.getSceneElements()
       .filter((e) => e.locked).length,
   /** Whether Excalidraw still draws an element, and whether that one is the one in the scene. */
+  /** Remembers the very objects of the ink; the next call tells whether they are still there. */
+  rememberInk: () => {
+    inkObjects = H()
+      .excalidraw.getSceneElements()
+      .filter((e) => !e.locked && e.type !== 'frame');
+    return inkObjects.length;
+  },
+  sameInk: () => {
+    const now = new Set<unknown>(H().excalidraw.getSceneElements());
+    return inkObjects.length > 0 && inkObjects.every((e) => now.has(e));
+  },
   drawing: () => {
     const drawn = H().excalidraw.getAppState().newElement;
     if (!drawn) return null;

@@ -21,6 +21,7 @@ import { Icon } from '../icons/icon';
 import { useLanguage } from '../i18n/use-language';
 import { cn } from '../lib';
 import type { LessonStore } from '../lesson/lesson-store';
+import { offersNext, StepBar } from '../lesson/step-bar';
 import { Landscape, PetStill } from '../pixel/art';
 import { placeOf } from '../pixel/palettes';
 import { usePixelRatio } from '../pixel/pixel-scale';
@@ -75,6 +76,8 @@ const NO_VIEWS: readonly CourseView[] = [];
 
 /** Growth is not counted yet: PET-02 and the mastery model (M3) replace this. */
 const PET_STAGE = 'calf';
+/** Below it the board needs every line. */
+const LOW_HEIGHT = 440;
 /** Width of the folded column. */
 const STRIP_WIDTH = 112;
 
@@ -285,7 +288,19 @@ export function AppShell({
           ? t.shell.chatOtherCourse
           : undefined;
   const toggleLabel = open ? t.shell.hideChat : t.shell.showChat;
+  const stepBar = onLesson && !onPast && lesson.phase === 'active' && lesson.view && (
+    <StepBar
+      view={lesson.view}
+      status={lesson.nextStatus}
+      store={lessonStore}
+      folded={folded}
+      over={narrow}
+      low={height < LOW_HEIGHT}
+    />
+  );
   const slot: ChatSlot = {
+    above: !folded && stepBar,
+    aboveActs: Boolean(stepBar) && offersNext(lesson.view),
     inactiveReason: chatInactive,
     away: onPast,
     beside: layout.pet === 'strip' && !folded && <PetStill stage={PET_STAGE} px={petPixel} />,
@@ -537,6 +552,7 @@ export function AppShell({
                 {t.shell.chat}
               </Button>
             )}
+            {folded && stepBar}
             <section
               id={chatId}
               aria-label={t.shell.chat}

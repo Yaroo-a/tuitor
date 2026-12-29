@@ -112,6 +112,9 @@ The human approves the design; the shell reproduces it and shows only what the a
 - The app opens on the home screen. What a course card says beside its name comes from `course:list`
   (`src/courses`): the state of its materials and what is due within two weeks. What is not known
   is not shown. Archived courses are only on the screen `archive`.
+- `lesson/step-bar.tsx` stands above the field of the chat: the line "Now" and "Next", as the last
+  `lesson:state` says. One press sends one `lesson:next`; the button then waits for the next
+  snapshot. The folded column keeps the button. Until main sends `lesson:state` nothing is shown.
 - `past-boards.tsx`: past boards of a course and the troubles of saving. A view only: everything
   comes through the prop `past` (`PastBoardsView`); without it nothing is shown. The shell goes to
   the board when `past.open` appears and to its course when it is `null` again.

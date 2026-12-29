@@ -14,6 +14,8 @@ function setup() {
   // As Excalidraw does it: on `document`, wherever the focus is.
   document.addEventListener('keydown', seen);
   watch.toolIs('freedraw');
+  // The board of the test before may have had another tool.
+  lines.length = 0;
   return watch;
 }
 afterEach(() => {
@@ -24,8 +26,10 @@ afterEach(() => {
 
 const press = (init: KeyboardEventInit, target: Element = document.body) =>
   target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }));
-const point = (tag: string, button = 0) => {
-  const el = document.body.appendChild(document.createElement(tag));
+const point = (tag: string, button = 0, parentClass = '') => {
+  const parent = document.body.appendChild(document.createElement('div'));
+  parent.className = parentClass;
+  const el = parent.appendChild(document.createElement(tag));
   el.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button }));
 };
 
@@ -73,7 +77,7 @@ describe('tool keys (BOARD-20)', () => {
 
   it('says where a change came from, unless the student used the toolbar', () => {
     const w = setup();
-    point('label');
+    point('label', 0, 'App-toolbar');
     w.toolIs('arrow');
     expect(lines).toEqual([]);
 
@@ -89,5 +93,42 @@ describe('tool keys (BOARD-20)', () => {
       '[board] tool freedraw -> eraser (pen-button)',
       '[board] tool eraser -> freedraw (unknown)',
     ]);
+  });
+
+  it.each([
+    'App-toolbar',
+    'App-toolbar-container',
+    'App-toolbar__extra-tools-dropdown',
+    'App-bottom-bar',
+  ])('a button in .%s leaves no line', (bar) => {
+    const w = setup();
+    point('button', 0, bar);
+    w.toolIs('arrow');
+    expect(lines).toEqual([]);
+  });
+
+  it('a press outside the canvas and the toolbar does not hide a change (BOARD-27)', () => {
+    const w = setup();
+    point('button', 0, 'chat');
+    time += 100;
+    w.toolIs('arrow');
+    press({ key: '7' });
+    point('label', 0, 'tutor-answer-widget');
+    w.toolIs('freedraw');
+    expect(lines).toEqual([
+      '[board] tool freedraw -> arrow (unknown)',
+      '[board] tool arrow -> freedraw (key "7")',
+    ]);
+  });
+
+  it('a board opened again tells that the tool is not the last one any more (BOARD-27)', () => {
+    const w = setup();
+    point('label', 0, 'App-toolbar');
+    w.toolIs('arrow');
+    w.dispose();
+    time += 1000;
+    watch = installToolWatch({ log: (l) => lines.push(l), now: () => time });
+    watch.toolIs('freedraw');
+    expect(lines).toEqual(['[board] tool arrow -> freedraw (unknown)']);
   });
 });

@@ -93,6 +93,8 @@ function Lesson({ api }: { api: TutorApi | undefined }) {
         <Board
           onReady={onBoardReady}
           onCheck={onCheck}
+          // A solved task keeps its frame without «Check». Before main sends `lesson:state`, as ever.
+          checkControls={lessonState.view?.task === null ? 'host' : 'frame'}
           pending={lessonState.checkPending}
           theme={resolved}
           textScale={systemTextScale}

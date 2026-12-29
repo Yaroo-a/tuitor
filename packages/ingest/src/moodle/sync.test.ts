@@ -513,6 +513,7 @@ describe('files of the student', () => {
     expect(lstatSync(join(root, 'trade/slides/a.pdf')).isSymbolicLink()).toBe(true);
     expect(local('notes/mine.pdf')).toBe('mine');
     expect(local(next!.path)).toBe('version 2');
+    expect(files()).toEqual(['slides/a.pdf', next!.path]);
   });
 
   it('an old version that comes back is not mistaken for the copy with notes', async () => {
@@ -573,6 +574,19 @@ describe('a new version next to the work of the student', () => {
     }
     expect(readFileSync(join(root, 'trade', copy), 'latin1')).toBe(pdf('tariff annotated'));
     expect(await run()).toEqual({ added: [], updated: [], removed: [], skipped: [] });
+  });
+
+  it('a sync cut off right after the new version came shows no text of before', async () => {
+    writeFileSync(join(root, 'trade', copy), pdf('annotated'), 'latin1');
+    remote.files[0]!.body = pdf('subsidy');
+    const controller = new AbortController();
+    disk.renamed = () => controller.abort();
+    await expect(run({ signal: controller.signal })).rejects.toThrow();
+    expect(find('tariff')).toEqual([]);
+    disk.renamed = () => {};
+    await run();
+    expect(find('annotated')).toEqual([copy]);
+    expect(find('subsidy')).toHaveLength(1);
   });
 
   it('an old version without changes is not left in the list', async () => {

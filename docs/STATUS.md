@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **98 / 208**
+Готово: **99 / 208**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -108,7 +108,7 @@
 | LESSON-11 | Tutor language | learning-engine | M2 | S | LESSON-07, CONTRACT-15 | done | tuitor#51 |
 | LESSON-12 | Pet character and teaching approaches | learning-engine | M2 | M | LESSON-11, CONTRACT-19 | todo |  |
 | INGEST-06 | Folder, file and link sources | data-ingest | M2 | M | INGEST-01, CONTRACT-11, SHELL-13 | todo |  |
-| INGEST-07 | Text of synced files | data-ingest | M2 | S | INGEST-01, INGEST-03 | review | tuitor#79, повторне ревʼю |
+| INGEST-07 | Text of synced files | data-ingest | M2 | S | INGEST-01, INGEST-03 | done | tuitor#79 |
 | INGEST-08 | Links inside Moodle texts | data-ingest | M2 | S | INGEST-03 | review | tuitor#81, після #79 |
 | INGEST-09 | Student copies and hidden files survive a sync | data-ingest | M2 | S | INGEST-07 | in-progress |  |
 | DATA-01 | External data: World Bank, FRED, NBU, Wikimedia | data-ingest | M2 | M | STORE-01 | done | tuitor#46 |

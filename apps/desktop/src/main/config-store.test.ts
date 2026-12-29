@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ConfigError,
   ConfigStore,
+  loadConfigFile,
   createFsPathVerifier,
   toConfigLoadErrorState,
   type ConfigLoadErrorCode,
@@ -491,6 +492,28 @@ describe('ConfigStore look settings (CONTRACT-17)', () => {
     expect(readFileSync(file, 'utf8')).toBe(text);
   });
 
+  it.each(['https:///student:s3cret@moodle.test', 'https://student:s3cret@moodle.test'])(
+    'a login in moodleUrl (%s) costs only the address, and the log does not repeat it',
+    (moodleUrl) => {
+      const file = makeConfigPath();
+      const libraryPath = join(tempDir, 'library');
+      const courses = [{ id: 'macro', title: 'Macro' }];
+      const text = JSON.stringify({ moodleUrl, libraryPath, courses, theme: 'dark' });
+      writeFileSync(file, text);
+      const { config, error, warning } = loadConfigFile(file);
+      expect(error).toBeNull();
+      expect(config).toMatchObject({ libraryPath, courses, theme: 'dark' });
+      expect(config.moodleUrl).toBeUndefined();
+      expect(warning).toContain('moodleUrl is not used');
+
+      const logError = vi.fn();
+      new ConfigStore(file, { logError }).load();
+      expect(logError.mock.calls).toEqual([[`[config] ${warning}`]]);
+      expect(warning).not.toMatch(/student|s3cret|moodle\.test/);
+      expect(readFileSync(file, 'utf8')).toBe(text);
+    },
+  );
+
   it('reports a second mistake that shows only after the first one is set aside', () => {
     const file = makeConfigPath();
     const course = { id: 'c1', title: 'One' };
@@ -506,6 +529,7 @@ describe('ConfigStore look settings (CONTRACT-17)', () => {
     { hotkeys: { check: '7', hint: 'Ctrl+J' } },
     { hotkeys: { check: 5 } },
     { externalTools: { libreOfficePath: 'lo/soffice' } },
+    { moodleUrl: 'http://moodle.test' },
     { externalTools: { libreOfficePath: '~/lo/soffice' } },
     { themeSchedule: { lightFrom: '20:00' } },
   ])('copies the file once before %o is written over', (mistake) => {

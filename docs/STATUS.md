@@ -108,9 +108,9 @@
 | LESSON-11 | Tutor language | learning-engine | M2 | S | LESSON-07, CONTRACT-15 | done | tuitor#51 |
 | LESSON-12 | Pet character and teaching approaches | learning-engine | M2 | M | LESSON-11, CONTRACT-19 | todo |  |
 | INGEST-06 | Folder, file and link sources | data-ingest | M2 | M | INGEST-01, CONTRACT-11, SHELL-13 | todo |  |
-| INGEST-07 | Text of synced files | data-ingest | M2 | S | INGEST-01, INGEST-03 | in-progress | tuitor#79: правки після ревʼю |
-| INGEST-08 | Links inside Moodle texts | data-ingest | M2 | S | INGEST-03 | in-progress | після INGEST-07 |
-| INGEST-09 | Student copies and hidden files survive a sync | data-ingest | M2 | S | INGEST-07 | todo |  |
+| INGEST-07 | Text of synced files | data-ingest | M2 | S | INGEST-01, INGEST-03 | review | tuitor#79, повторне ревʼю |
+| INGEST-08 | Links inside Moodle texts | data-ingest | M2 | S | INGEST-03 | review | tuitor#81, після #79 |
+| INGEST-09 | Student copies and hidden files survive a sync | data-ingest | M2 | S | INGEST-07 | in-progress |  |
 | DATA-01 | External data: World Bank, FRED, NBU, Wikimedia | data-ingest | M2 | M | STORE-01 | done | tuitor#46 |
 | DATA-02 | External data follow-ups | data-ingest | M2 | S | DATA-01 | done | tuitor#52 |
 | DATA-03 | Cache rows and licence words | data-ingest | M2 | S | DATA-02 | done | tuitor#59 |

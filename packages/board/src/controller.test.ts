@@ -4262,6 +4262,100 @@ describe('room for the verdict below an answer (BOARD-29)', () => {
   });
 });
 
+describe('a stroke being drawn while the scene changes (BOARD-31)', () => {
+  /** A lesson step with an answer, and an unfinished element Excalidraw goes on writing to. */
+  const setup = (type: 'freedraw' | 'arrow' | 'line') => {
+    const fake = createFakeHost();
+    const controller = new BoardController(fake.host, { answerTitle: 'Твоя відповідь' });
+    const step = controller.doc.add({ element: { frame: 'Крок 1' } }).id;
+    const answer = controller.doc.add({
+      frameId: step,
+      element: { answer: 'mt-1', check: 'freehand' },
+    }).id;
+    controller.sync();
+    const finished = studentStroke('finished', 0, 900, [[0, 0]]);
+    const drawn = { ...studentStroke('drawn', 0, 950, [[0, 0]]), type } as ExcalidrawElement;
+    fake.host.updateScene({ elements: [...fake.elements(), finished, drawn] as never });
+    fake.setNewElement(drawn);
+    controller.setPointerDown(true);
+    const grow = (n: number) => {
+      const points = Array.from({ length: n }, (_, i) => [i * 8, i]);
+      Object.assign(drawn, { points, version: n });
+    };
+    return { fake, controller, step, answer, drawn, finished, grow };
+  };
+  type Setup = ReturnType<typeof setup>;
+
+  const changes: [string, (t: Setup) => void][] = [
+    [
+      'a new frame',
+      ({ controller }) => {
+        controller.doc.add({ element: { frame: 'Крок 2' } });
+        controller.sync();
+      },
+    ],
+    [
+      'a new answer frame',
+      ({ controller }) => {
+        const frameId = controller.doc.add({ element: { frame: 'Крок 2' } }).id;
+        controller.doc.add({ frameId, element: { answer: 'mt-2', check: 'freehand' } });
+        controller.sync();
+      },
+    ],
+    [
+      'text in a frame that is there',
+      ({ controller, step }) => {
+        controller.doc.add({ frameId: step, element: { text: 'Підказка' } });
+        controller.sync();
+      },
+    ],
+    [
+      'a verdict and the next step',
+      ({ controller, answer }) => {
+        controller.showVerdict({
+          taskId: 'mt-1',
+          frameId: answer,
+          status: 'partial',
+          summary: 'Перевір знак.',
+          checkedBy: 'model',
+        });
+        controller.verdictPanelRendered(answer, { width: 440, height: 600 });
+        controller.doc.add({ element: { frame: 'Крок 2' } });
+        controller.sync();
+      },
+    ],
+    ['another interface language', ({ controller }) => controller.setAnswerTitle('Your answer')],
+    [
+      'a tutor element put back by the guard',
+      ({ controller, fake, step }) => {
+        const elements = fake.elements().map((e) => (e.id === step ? { ...e, x: 5000 } : e));
+        fake.host.updateScene({ elements: elements });
+        expect(controller.guard()).toEqual([step]);
+      },
+    ],
+  ];
+
+  it.each(
+    changes.flatMap(([name, change]) =>
+      (['freedraw', 'arrow', 'line'] as const).map((type) => [name, type, change] as const),
+    ),
+  )('%s keeps every point of a %s', (_, type, change) => {
+    const t = setup(type);
+    t.grow(10);
+    change(t);
+    t.grow(22);
+    expect(t.fake.byId('drawn')?.id).toBe('drawn');
+    expect((t.fake.byId('drawn') as ExcalidrawLinearElement).points).toHaveLength(22);
+    // The very object, not a copy that happens to be equal: Excalidraw holds on to it.
+    expect(t.fake.byId('drawn')).toBe(t.drawn);
+    expect(t.fake.byId('finished')).toBe(t.finished);
+    // Nothing of the tutor is lost, and the student's work stays on top of it.
+    const ids = t.fake.elements().map((e) => e.id);
+    for (const { id } of t.controller.scene().skeletons) expect(ids).toContain(id);
+    expect(ids.slice(-2)).toEqual(['finished', 'drawn']);
+  });
+});
+
 describe('title of the answer frames (BOARD-19)', () => {
   it('comes from the host and changes with the language without moving anything', () => {
     const fake = createFakeHost();

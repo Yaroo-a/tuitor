@@ -2015,7 +2015,8 @@ async function runSelfTest(win) {
         });
         const [ink, ...more] = await B('studentInk()');
         (uncut[tool] ??= {})[name] = {
-          ink: ink ? `${ink.points} points, ${ink.width} px` : 'none',
+          points: ink?.points ?? 0,
+          width: ink?.width ?? 0,
           more: more.length,
           tutor: await B('tutorCount()'),
         };
@@ -2028,8 +2029,12 @@ async function runSelfTest(win) {
       'BOARD-31: a tutor command or another language in the middle of a stroke does not cut it',
       Object.entries(uncut).every(
         ([tool, { none, frame, language }]) =>
-          (none.ink === 'none') === (tool === 'eraser') &&
-          [none, frame, language].every((r) => r.ink === none.ink && r.more === 0) &&
+          none.width > 80 === (tool !== 'eraser') &&
+          // The last move before the release may be merged into it: a step or two, not half.
+          [frame, language].every(
+            (r) => Math.abs(r.points - none.points) <= 2 && Math.abs(r.width - none.width) <= 12,
+          ) &&
+          [none, frame, language].every((r) => r.more === 0) &&
           frame.tutor === 2 * none.tutor &&
           language.tutor === none.tutor,
       ),

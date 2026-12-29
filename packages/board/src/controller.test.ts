@@ -4329,7 +4329,7 @@ describe('a stroke being drawn while the scene changes (BOARD-31)', () => {
       'a tutor element put back by the guard',
       ({ controller, fake, step }) => {
         const elements = fake.elements().map((e) => (e.id === step ? { ...e, x: 5000 } : e));
-        fake.host.updateScene({ elements: elements as never });
+        fake.host.updateScene({ elements: elements });
         expect(controller.guard()).toEqual([step]);
       },
     ],

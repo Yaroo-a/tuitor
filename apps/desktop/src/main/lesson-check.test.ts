@@ -197,9 +197,11 @@ describe('lesson:check by code', () => {
 
 describe('lesson:check by the model', () => {
   it('sends one text and one PNG of the frame; the verdict comes before the turn ends', async () => {
-    const { check, submit, session, board, events, host, logger } = await readyLesson('freehand');
+    const { check, submit, session, board, events, host, logger, states } =
+      await readyLesson('freehand');
     const pending = check({ confidence: 'guessing' });
     await prompted(session, 3);
+    expect(states.at(-1)).toMatchObject({ now: 'checking', controls: [] });
     expect(board.snapshot.mock.calls).toEqual([['t1']]);
     const [text, image, ...rest] = session.blocks[2]!;
     expect(rest).toEqual([]);
@@ -215,6 +217,7 @@ describe('lesson:check by the model', () => {
     await expect(pending).resolves.toMatchObject({
       verdict: { frameId: 't1', status: 'wrong', checkedBy: 'model', comments: [{ region }] },
     });
+    expect(states.at(-1)).toMatchObject({ now: 'fix_answer', task: { frameId: 't1' } });
     expect(host.currentTurn()?.kind).toBe('check');
     expect(events).toMatchObject([
       { type: 'task_wrong', checkedBy: 'model', confidence: 'guessing', attempt: 1 },

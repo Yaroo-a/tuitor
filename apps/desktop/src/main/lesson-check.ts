@@ -43,8 +43,9 @@ export interface LessonChecksDeps {
   readonly sessionId: string;
   readonly runner: LessonRunner;
   readonly prompts: TutorPromptTexts;
-  /** Settles when the stage turn is over; an answer cannot be submitted earlier. Never rejects. */
+  /** Settles when the stage turn of the current step is over; an answer cannot be submitted earlier. Never rejects. */
   readonly stageEnded: () => Promise<void>;
+  /** The model starts to check, or the check is over. */
   readonly pushState: () => void;
   /** Aborted when the lesson ends, with the `LessonHostError` for the student as its reason. */
   readonly lessonEnded: AbortSignal;
@@ -200,8 +201,8 @@ export class LessonChecks {
   ): Promise<Verdict> {
     const { runner, prompts, host, sessionId } = this.#deps;
     const pending = runner.submitAnswer(null);
-    this.#deps.pushState();
     if (pending.kind !== 'needs_model') throw new Error('a freehand check needs the model');
+    this.#deps.pushState();
     const { rubric } = pending;
     const text = buildCheckPrompt(prompts, {
       ...{ taskId, frameId, confidence, taskPrompt: task.prompt },

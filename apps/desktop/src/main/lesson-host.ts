@@ -8,7 +8,8 @@
 // - After drawing the model always gets success, even if the runner rejects the report.
 // - Tasks and answer frames are accepted only while a `stage` turn runs. The runner enters
 //   `agent_turn` before its turn leaves the queue, so its phase alone is not enough. A report is
-//   dropped when the turn that asked for the drawing is over.
+//   dropped when the turn that asked for the drawing is over. A call that waited until a later turn
+//   does not count for that turn: after "Next" it would end up in the wrong step.
 // - A call has one deadline from its arrival, waiting included, below the wait of the MCP side.
 //   With almost no time left nothing is drawn: the board would time out in an unknown state.
 //
@@ -87,6 +88,7 @@ export interface LessonHostDeps {
   readonly promptsDir: string;
   /** Draws on the board (in production: broker -> renderer). */
   readonly drawOnBoard: BoardCommandHandler;
+  /** `lesson:state` to the window: at the start and the end of a stage turn and around a check. */
   readonly pushState: (state: LessonViewState) => void;
   /** The event bus. */
   readonly emitEvent: (event: AppEvent) => void;
@@ -103,8 +105,11 @@ interface RunningLesson {
   readonly sessionId: string;
   readonly runner: LessonRunner;
   readonly checks: LessonChecks;
+  /** End of the latest stage turn; never rejects. */
   stageEnded: Promise<void>;
 }
+
+type CurrentTurn = ReturnType<ServiceHost['currentTurn']>;
 
 interface Lesson {
   readonly id: string;
@@ -195,7 +200,6 @@ export class LessonHost {
       });
       const running: RunningLesson = { sessionId, runner, checks, stageEnded: Promise.resolve() };
       lesson.running = running;
-      this.#trackTurn(lesson, running, runner.start());
       this.#deps.onStarted?.({
         id: lesson.id,
         courseId: course.id,
@@ -206,6 +210,7 @@ export class LessonHost {
         startedAt: new Date().toISOString(),
       });
       lesson.end.signal.addEventListener('abort', () => this.#deps.onEnded?.(lesson.id));
+      this.#trackTurn(lesson, running, runner.start());
       return {
         lessonId: lesson.id,
         sessionId,
@@ -221,7 +226,10 @@ export class LessonHost {
     }
   }
 
-  /** Accepted synchronously. The turn stays in main and reports progress through lesson:state. */
+  /**
+   * `lesson:next`: at most one turn per call, and never one that waits for a second click. Answers at
+   * once; how the turn goes is in `lesson:state`.
+   */
   next({ lessonId, stageId, step }: LessonNextRequest): LessonNextResponse {
     const lesson = this.#lesson;
     if (!lesson?.running || lesson.id !== lessonId) return { moved: false, reason: 'no_lesson' };
@@ -290,8 +298,9 @@ export class LessonHost {
 
   /** A board command from the MCP process. */
   handleBoardCommand(command: BoardCommand): Promise<BoardCommandResult> {
+    const turn = this.#deps.host.currentTurn();
     return this.#enqueue<BoardCommandResult>(
-      (lesson, remainingMs) => this.#draw(lesson, command, remainingMs),
+      (lesson, remainingMs) => this.#draw(lesson, command, remainingMs, this.#stillStage(turn)),
       (refusal) => boardRefusal(refusal),
       { ok: false, error: { code: 'timeout', message: BOARD_TIMEOUT_TEXT } },
       MIN_DRAW_TIME_SHARE,
@@ -301,8 +310,9 @@ export class LessonHost {
   /** A host tool call from the MCP process; `input` is not validated yet. */
   handleTool(toolName: HostToolName, input: unknown): Promise<HostToolResult> {
     if (toolName === 'submit_verdict') return Promise.resolve(this.#submitVerdict(input));
+    const turn = this.#deps.host.currentTurn();
     return this.#enqueue<HostToolResult>(
-      (lesson) => this.#setMicroTask(lesson, input),
+      (lesson) => this.#setMicroTask(lesson, input, this.#stillStage(turn) !== null),
       (refusal) => toolRefusal(refusal),
       toolRefusal({ code: 'timeout', message: 'The app did not run the call in time.' }),
     );
@@ -404,6 +414,7 @@ export class LessonHost {
     }
   }
 
+  /** Follows a stage turn the runner has just started. */
   #trackTurn(
     lesson: Lesson,
     running: RunningLesson,
@@ -470,14 +481,20 @@ export class LessonHost {
     return result;
   }
 
+  /** The turn a call arrived in, if it is a stage turn that still runs. */
+  #stillStage(turn: CurrentTurn): CurrentTurn {
+    if (turn?.kind !== 'stage') return null;
+    return this.#deps.host.currentTurn()?.turnId === turn.turnId ? turn : null;
+  }
+
   async #draw(
     { runner }: RunningLesson,
     command: BoardCommand,
     remainingMs: number,
+    stageTurn: CurrentTurn,
   ): Promise<BoardCommandResult> {
-    const turn = this.#deps.host.currentTurn();
     const report = reportFor(command);
-    if (turn?.kind === 'stage' && report?.toolName === 'board_add_text') {
+    if (stageTurn && report?.toolName === 'board_add_text') {
       const refusal = refusalOf(runner.preflightToolCall(report.toolName, report.input));
       if (refusal) {
         this.#logRefusal(report.toolName, refusal);
@@ -489,7 +506,7 @@ export class LessonHost {
       const parsed = parseToolInput(toolName, command.input);
       let refusal: Refusal | null;
       if (!parsed.ok) refusal = invalidInput(toolName);
-      else if (turn?.kind !== 'stage') refusal = NO_STAGE_TURN;
+      else if (!stageTurn) refusal = NO_STAGE_TURN;
       else refusal = refusalOf(runner.preflightToolCall(toolName, parsed.data));
       if (refusal) {
         this.#logRefusal(toolName, refusal);
@@ -500,8 +517,8 @@ export class LessonHost {
     const result = await this.#deps.drawOnBoard(command, { timeoutMs: remainingMs });
 
     // From here on the element is on the board: nothing below may turn success into an error.
-    if (report && result.ok && result.data.method === 'add' && turn?.kind === 'stage') {
-      if (this.#deps.host.currentTurn()?.turnId === turn.turnId) {
+    if (report && result.ok && result.data.method === 'add' && stageTurn) {
+      if (this.#stillStage(stageTurn)) {
         this.#report(runner, { ...report, output: result.data.output });
       } else {
         this.#deps.logger.warn(LOG, `${report.toolName}: drawn after its turn, not reported`);
@@ -520,13 +537,13 @@ export class LessonHost {
     }
   }
 
-  #setMicroTask({ runner }: RunningLesson, input: unknown): HostToolResult {
+  #setMicroTask({ runner }: RunningLesson, input: unknown, inStageTurn: boolean): HostToolResult {
     const toolName = 'lesson_set_micro_task';
     const parsed = parseToolInput(toolName, input);
     let refusal: Refusal | null;
     if (!parsed.ok) {
       refusal = invalidInput(toolName);
-    } else if (this.#deps.host.currentTurn()?.kind !== 'stage') {
+    } else if (!inStageTurn) {
       refusal = NO_STAGE_TURN;
     } else {
       refusal = refusalOf(runner.preflightToolCall(toolName, parsed.data));

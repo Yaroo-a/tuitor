@@ -1119,7 +1119,7 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
 
     // The turn fails with an error that quotes the prompt.
     const waitForStage = () =>
-      expect(pushed.filter((p) => p.channel === 'agent:turn')).toHaveLength(2);
+      expect(pushed.filter((p) => p.channel === 'agent:turn')).toHaveLength(4);
     await vi.waitFor(waitForStage);
     session.prompt.mockRejectedValueOnce(new Error(`failed: ${LEAKY_TEXT}`));
     const failed = await check();

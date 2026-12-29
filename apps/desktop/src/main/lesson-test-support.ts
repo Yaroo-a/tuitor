@@ -95,6 +95,7 @@ export function createLessons(dir: string, overrides: Partial<LessonHostDeps> = 
   const lessons = new LessonHost({
     host,
     getConfig: () => config,
+    getTutorLanguage: () => 'uk',
     templatesDir: DEFAULT_TEMPLATES_DIR,
     promptsDir: DEFAULT_PROMPTS_DIR,
     drawOnBoard: (command, options) => {

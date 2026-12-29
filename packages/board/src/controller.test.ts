@@ -159,8 +159,13 @@ import {
 import { curveElementIds } from './curves';
 import { BoardApiError } from './errors';
 import { TutorDocument } from './tutor/document';
-import { buildTutorScene } from './tutor/scene';
-import { VERDICT_PANEL_GAP_PX } from './verdict/geometry';
+import { ANSWER_TITLE, buildTutorScene } from './tutor/scene';
+import {
+  VERDICT_PANEL_EXPECTED_HEIGHT_PX,
+  VERDICT_PANEL_GAP_PX,
+  verdictSpaceBelow,
+} from './verdict/geometry';
+import { DEFAULT_LAYOUT_OPTIONS } from './layout';
 
 class FakeClock {
   time = 0;
@@ -1531,7 +1536,9 @@ describe('BoardController old strokes after question change (BOARD-06 follow-up)
       frameId: pf1,
       element: { text: 'Додаткова умова\n'.repeat(18) },
     });
-    const shiftedFrames = buildTutorScene(probeDoc.list()).frames;
+    // Between the two steps there is room for a verdict card.
+    const spaceBelow = new Map([[pa1, verdictSpaceBelow(VERDICT_PANEL_EXPECTED_HEIGHT_PX, 1)]]);
+    const shiftedFrames = buildTutorScene(probeDoc.list(), { spaceBelow }).frames;
     const shiftedRect = shiftedFrames[pa1]!;
     const r2New = shiftedFrames[pa2]!;
     // Sanity check: the new rectangle bottom actually moved below the old rectangle bottom.
@@ -4164,5 +4171,114 @@ describe('BOARD-15 host check, answerStatus stability, and menu handle actions',
     controller.setCanvasBackground(null);
     expect(fake.background()).toBe(DEFAULT_CANVAS_BACKGROUND);
     expect(fake.calls.at(-1)?.captureUpdate).toBe('NEVER');
+  });
+});
+
+describe('room for the verdict below an answer (BOARD-29)', () => {
+  const verdictOf = (frameId: string, summary = 'Перевір знак.'): Verdict => ({
+    taskId: 'mt-1',
+    frameId,
+    status: 'partial',
+    summary,
+    checkedBy: 'model',
+  });
+  const setup = (width = 1280) => {
+    const fake = createFakeHost();
+    const controller = new BoardController(fake.host, {
+      getContainerSize: () => ({ width, height: 800 }),
+    });
+    const step = controller.doc.add({ element: { frame: 'Крок 1' } }).id;
+    const answer = (task: string, frameId = step) =>
+      controller.doc.add({ frameId, element: { answer: task, check: 'freehand' } }).id;
+    const next = (title = 'Крок 2') => controller.doc.add({ element: { frame: title } }).id;
+    const frames = () => controller.scene().frames;
+    const gap = (a: string, b: string) => frames()[b]!.y - (frames()[a]!.y + frames()[a]!.h);
+    return { fake, controller, step, answer, next, frames, gap };
+  };
+
+  it.each([1280, 700])('the next step stands below a verdict already shown (%s px)', (width) => {
+    const t = setup(width);
+    const a = t.answer('mt-1');
+    t.controller.sync();
+    const before = t.frames()[a];
+    t.controller.showVerdict(verdictOf(a));
+    t.controller.verdictPanelRendered(a, { width: 440, height: 600 });
+    const b = t.next();
+    t.controller.sync();
+    expect(t.gap(a, b)).toBeGreaterThanOrEqual(600 + VERDICT_PANEL_GAP_PX);
+    expect(t.frames()[a]).toEqual(before);
+  });
+
+  it('keeps room before the verdict comes, and then nothing moves', () => {
+    const t = setup();
+    const a = t.answer('mt-1');
+    const b = t.next();
+    t.controller.sync();
+    expect(t.gap(a, b)).toBeGreaterThanOrEqual(
+      VERDICT_PANEL_EXPECTED_HEIGHT_PX + VERDICT_PANEL_GAP_PX,
+    );
+    const before = t.frames();
+    t.fake.host.updateScene({
+      elements: [
+        ...t.fake.elements(),
+        studentStroke('ink', before[b]!.x, before[b]!.y, [
+          [0, 0],
+          [30, 10],
+        ]),
+      ] as never,
+    });
+    // Longer than its place, then a second check with an even longer one.
+    for (const height of [400, 900]) {
+      t.controller.showVerdict(verdictOf(a));
+      t.controller.verdictPanelRendered(a, { width: 440, height });
+      t.next('Ще крок');
+      t.controller.sync();
+      expect(t.frames()).toMatchObject(before);
+    }
+    expect(t.fake.byId('ink')).toMatchObject({ x: before[b]!.x, y: before[b]!.y });
+  });
+
+  it('a verdict and a next step that are gone leave no room behind', () => {
+    const t = setup();
+    const a = t.answer('mt-1');
+    t.controller.sync();
+    t.controller.showVerdict(verdictOf(a));
+    t.controller.verdictPanelRendered(a, { width: 440, height: 600 });
+    const added = t.controller.doc.add({ element: { frame: 'Крок 2' } });
+    t.controller.sync();
+    t.controller.doc.revert({ added });
+    t.controller.sync();
+    t.controller.clearVerdict(a);
+    const c = t.next();
+    t.controller.sync();
+    expect(t.gap(a, c)).toBe(verdictSpaceBelow(VERDICT_PANEL_EXPECTED_HEIGHT_PX, 1));
+  });
+
+  it('a frame without answers keeps the usual gap', () => {
+    const t = setup();
+    const b = t.next();
+    t.controller.sync();
+    expect(t.gap(t.step, b)).toBe(DEFAULT_LAYOUT_OPTIONS.frameGap);
+  });
+});
+
+describe('title of the answer frames (BOARD-19)', () => {
+  it('comes from the host and changes with the language without moving anything', () => {
+    const fake = createFakeHost();
+    const controller = new BoardController(fake.host, { answerTitle: 'Your answer' });
+    const step = controller.doc.add({ element: { frame: 'Demand' } }).id;
+    const a = controller.doc.add({
+      frameId: step,
+      element: { answer: 'mt-1', check: 'freehand' },
+    }).id;
+    controller.sync();
+    const names = () => [fake.byId(step), fake.byId(a)].map((e) => (e as { name?: string }).name);
+    expect(names()).toEqual(['Demand', 'Your answer']);
+    const frames = controller.scene().frames;
+    controller.setAnswerTitle('Твоя відповідь');
+    expect(names()).toEqual(['Demand', 'Твоя відповідь']);
+    expect(controller.scene().frames).toEqual(frames);
+    controller.setAnswerTitle(undefined);
+    expect(names()[1]).toBe(ANSWER_TITLE);
   });
 });

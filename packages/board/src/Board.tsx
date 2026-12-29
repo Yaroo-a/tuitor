@@ -6,7 +6,7 @@ import '@excalidraw/excalidraw/index.css';
 import './board.css';
 import { CaptureUpdateAction, Excalidraw, MainMenu } from '@excalidraw/excalidraw';
 import type { AppState, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
-import type { Verdict } from '@tutor/contracts';
+import type { PenColor, Verdict } from '@tutor/contracts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AnswerFramesOverlay,
@@ -19,11 +19,14 @@ import {
 } from './answer';
 import { createBoardApi, type ExtendedBoardApi } from './api';
 import { BoardController, type BoardSave } from './controller';
-import { INITIAL_BOARD_DATA } from './initial-data';
+import { initialBoardData } from './initial-data';
+import { panelKind, type PanelKind } from './panel-kind';
+import { DEFAULT_PEN_COLOR, PEN_PALETTE, publishColorNames } from './pen-colors';
 import { measureInsets } from './panel-inset';
 import { installPenAddon, type PenAddon } from './pen/addon';
 import { installArrowDrag } from './arrow-drag';
 import { createPointerTracker } from './pointer-tracker';
+import { ShapeBackground } from './shape-background';
 import { publishStrokeWidths, StrokeWidths } from './stroke-width';
 import { installToolWatch, type ToolWatch } from './tool-keys';
 import { verdictFoldLabels, VerdictOverlay, type PartialVerdictLabels } from './verdict';
@@ -111,6 +114,11 @@ export interface BoardProps {
    * strokes are thinner by as much, so they look the same. The page cannot find it out itself.
    */
   textScale?: number | undefined;
+  /**
+   * Pen colour from the settings (`penColor` of the config, blue by default). A change applies to
+   * new strokes at once; what is drawn keeps its colour. The student may still pick another one.
+   */
+  penColor?: PenColor | undefined;
   /** Called when the student submits an answer frame (button or `handle.submitCheck`). */
   onCheck?: OnCheckCallback | undefined;
   /** Host-controlled pending state while a check request is in flight (prevents double submit). */
@@ -174,6 +182,7 @@ export function Board({
   renderTopLeft,
   checkControls = 'frame',
   textScale = 1,
+  penColor = DEFAULT_PEN_COLOR,
   onCheck,
   pending = false,
   labels,
@@ -210,6 +219,28 @@ export function Board({
   const toolWatch = useRef<ToolWatch | null>(null);
   const [strokeWidths] = useState(() => new StrokeWidths());
   strokeWidths.textScale = textScale;
+
+  publishColorNames(langCode);
+  const [shapeBackground] = useState(() => new ShapeBackground());
+  const [panel, setPanel] = useState<PanelKind>('pen');
+  const [initialData] = useState(() => initialBoardData(penColor));
+  const penColorRef = useRef(penColor);
+  penColorRef.current = penColor;
+  const appliedPenColor = useRef(penColor);
+  const syncPenColor = (api: ExcalidrawImperativeAPI) => {
+    const color = penColorRef.current;
+    // Until it has started, Excalidraw would put the colour of `initialData` back.
+    if (appliedPenColor.current === color || api.getAppState().isLoading) return;
+    appliedPenColor.current = color;
+    api.updateScene({
+      appState: { currentItemStrokeColor: PEN_PALETTE[color] },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+  };
+
+  useEffect(() => {
+    if (excalidraw) syncPenColor(excalidraw);
+  }, [excalidraw, penColor]);
 
   const syncStrokeWidth = (api: ExcalidrawImperativeAPI) => {
     const st = api.getAppState();
@@ -402,7 +433,18 @@ export function Board({
     // A restored scene is written here, and this hook runs again for it.
     if (controller.current?.flushPendingRestore()) return;
     toolWatch.current?.toolIs(appState.activeTool.type);
-    if (excalidraw) syncStrokeWidth(excalidraw);
+    if (excalidraw) {
+      syncStrokeWidth(excalidraw);
+      syncPenColor(excalidraw);
+      const background = shapeBackground.update(excalidraw.getAppState());
+      if (background !== null) {
+        excalidraw.updateScene({
+          appState: { currentItemBackgroundColor: background },
+          captureUpdate: CaptureUpdateAction.NEVER,
+        });
+      }
+    }
+    setPanel(panelKind(appState));
     controller.current?.guard();
     controller.current?.deselectTutor(appState);
     controller.current?.notifyIfAnswerMarksChanged();
@@ -432,10 +474,11 @@ export function Board({
       data-theme={effectiveTheme}
       data-has-top-left={hasTopLeft ? 'true' : 'false'}
       data-check-controls={checkControls}
+      data-panel={panel}
     >
       <Excalidraw
         excalidrawAPI={setExcalidraw}
-        initialData={INITIAL_BOARD_DATA}
+        initialData={initialData}
         theme={effectiveTheme}
         langCode={langCode}
         aiEnabled={false}

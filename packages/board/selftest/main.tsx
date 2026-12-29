@@ -14,7 +14,7 @@ import type {
   ExcalidrawTextElement,
 } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFiles } from '@excalidraw/excalidraw/types';
-import type { AnswerFramePrimitive, Verdict } from '@tutor/contracts';
+import type { AnswerFramePrimitive, PenColor, Verdict } from '@tutor/contracts';
 import { Activity, StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
@@ -85,6 +85,7 @@ const ids: Record<string, string> = {};
 const checkPayloads: AnswerCheckPayload[] = [];
 let setPendingFn: (v: boolean) => void = () => {};
 let setHostModeFn: (v: boolean) => void = () => {};
+let setPenColorFn: (v: PenColor) => void = () => {};
 
 function stats(xs: readonly number[]) {
   if (!xs.length) return { n: 0, distinct: 0, min: null, max: null, first: null, last: null };
@@ -1204,6 +1205,45 @@ const rt = {
   },
   addCurveTo: async (frameId: string, curve: string, shift?: { from: number; to: number }) =>
     (await H().api.add({ frameId, element: { curve, ...(shift ? { shift } : {}) } })).id,
+  setPenColor: (v: PenColor) => setPenColorFn(v),
+  /** Stroke colours of the student's elements, in drawing order. */
+  studentColors: () =>
+    H()
+      .excalidraw.getSceneElements()
+      .filter((e) => !e.locked && e.type !== 'frame')
+      .map((e) => e.strokeColor),
+  /** Backgrounds of the student's elements, in drawing order. */
+  studentBackgrounds: () =>
+    H()
+      .excalidraw.getSceneElements()
+      .filter((e) => !e.locked && e.type !== 'frame')
+      .map((e) => [e.type, e.backgroundColor]),
+  /** Excalidraw's properties panel as the student sees it (BOARD-18). */
+  penPanel: () => {
+    const panel = document.querySelector<HTMLElement>('.App-menu__left');
+    const column = panel?.querySelector('.panelColumn');
+    if (!panel || !column) return null;
+    const box = panel.getBoundingClientRect();
+    const picks = [...column.querySelectorAll<HTMLElement>('[data-testid^="color-top-pick-"]')];
+    const shown = picks.filter(visible);
+    return {
+      picks: shown.map((e) => (e.dataset.testid ?? '').slice('color-top-pick-'.length)),
+      active: shown
+        .filter((e) => e.classList.contains('active'))
+        .map((e) => (e.dataset.testid ?? '').slice('color-top-pick-'.length)),
+      names: shown.map((e) => e.title),
+      background: shown.some((e) => e.dataset.testid === 'color-top-pick-transparent'),
+      layers: [...column.querySelectorAll('.zIndexButton')].some(visible),
+      opacity: [...column.querySelectorAll('input[type="range"]')].some(visible),
+      scrolls: panel.scrollHeight > panel.clientHeight || panel.scrollWidth > panel.clientWidth,
+      cut: shown.some((e) => {
+        const r = e.getBoundingClientRect();
+        return r.left < box.left || r.right > box.right || r.width < 20;
+      }),
+      height: box.height,
+      inWindow: box.bottom <= innerHeight && box.right <= innerWidth,
+    };
+  },
   currentStrokeColor: () => H().excalidraw.getAppState().currentItemStrokeColor,
   setStrokeColor: (color: string) =>
     H().excalidraw.updateScene({ appState: { currentItemStrokeColor: color } }),
@@ -1777,11 +1817,14 @@ function SelfTestApp() {
   const [hostMode, setHostMode] = useState(false);
   setPendingFn = setPending;
   setHostModeFn = setHostMode;
+  const [penColor, setPenColor] = useState<PenColor>('blue');
+  setPenColorFn = setPenColor;
   return (
     <Board
       onReady={(h) => void setup(h)}
       {...(english ? ENGLISH : {})}
       pending={pending}
+      penColor={penColor}
       checkControls={hostMode ? 'host' : 'frame'}
       renderTopLeft={
         hostMode

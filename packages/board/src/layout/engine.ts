@@ -167,8 +167,9 @@ function layoutRow(
       const ansH = Math.max(baseMinH, contentH);
       frames[ans.id] = { x: ansX, y: ay, w: ansW, h: ansH };
       answerPlacements[ans.id] = widthPlan.placement;
-      rowBottom = Math.max(rowBottom, ay + ansH);
-      ay += ansH + opts.answerGapY;
+      const space = Math.max(0, ans.spaceBelow ?? 0);
+      rowBottom = Math.max(rowBottom, ay + ansH + Math.max(0, space - opts.frameGap));
+      ay += ansH + Math.max(opts.answerGapY, space);
     }
   }
 
@@ -448,10 +449,8 @@ export function relayout(prev: LayoutResult, change: LayoutChange): LayoutResult
 
     case 'add-frame': {
       assertNewIdsUnique(prev.rects, collectFrameIds(change.frame));
-      const y =
-        prev.rows.length === 0
-          ? prev.options.origin.y
-          : prev.options.origin.y + prev.totalHeight + prev.options.frameGap;
+      const last = prev.rows[prev.rows.length - 1];
+      const y = last ? last.y + last.height + prev.options.frameGap : prev.options.origin.y;
       const laid = layoutRow(change.frame, y, prev.options, prev.baseMeasure, prev.sizeOverrides);
       const nextInput = [...prev.input, change.frame];
       const frames: Record<string, Rect> = { ...prev.frames, ...laid.frames };
@@ -553,7 +552,10 @@ interface MutableFrameBucket {
  *   `items` instead of being silently dropped (regardless of input array order).
  * - Annotations are skipped because they attach to target elements instead of taking flow space.
  */
-export function groupBoardElements(elements: readonly BoardElement[]): LayoutFrameInput[] {
+export function groupBoardElements(
+  elements: readonly BoardElement[],
+  spaceBelow?: ReadonlyMap<string, number>,
+): LayoutFrameInput[] {
   const buckets: MutableFrameBucket[] = [];
   const byFrame = new Map<string, MutableFrameBucket>();
   const byAnswer = new Map<string, MutableAnswerBucket>();
@@ -594,7 +596,10 @@ export function groupBoardElements(elements: readonly BoardElement[]): LayoutFra
     id: b.id,
     element: b.element,
     items: b.items,
-    answers: b.answers,
+    answers: b.answers.map((a) => {
+      const space = spaceBelow?.get(a.id);
+      return space === undefined ? a : { ...a, spaceBelow: space };
+    }),
   }));
 }
 
@@ -602,6 +607,7 @@ export function groupBoardElements(elements: readonly BoardElement[]): LayoutFra
 export function layoutFromBoardElements(
   elements: readonly BoardElement[],
   options?: LayoutOptions,
+  spaceBelow?: ReadonlyMap<string, number>,
 ): LayoutResult {
-  return layout(groupBoardElements(elements), options);
+  return layout(groupBoardElements(elements, spaceBelow), options);
 }

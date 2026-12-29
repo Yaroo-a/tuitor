@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFiles } from '@excalidraw/excalidraw/types';
-import type { Verdict } from '@tutor/contracts';
+import type { BoardElement, Verdict } from '@tutor/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 let seed = 1;
@@ -38,6 +38,7 @@ import { createBoardApi } from '../api';
 import { BoardController, type ExcalidrawHost } from '../controller';
 import type { AnimationScheduler } from '../curves';
 import { semanticKey } from '../tutor/guard';
+import { buildTutorScene } from '../tutor/scene';
 import { isBoardSaveError, parseSavedBoard, type SavedBoard } from './index';
 
 const extent = (values: number[]) => Math.max(...values) - Math.min(...values);
@@ -386,8 +387,21 @@ describe('board save and restore', () => {
     expect(third).toBe(second);
   });
 
-  it('keeps reading the committed version 1 save', async () => {
+  it('reads a version 1 save: everything stays where it was, no room is added', async () => {
     const text = readFileSync(new URL('./fixtures/board-v1.json', import.meta.url), 'utf8');
+    const old = JSON.parse(text) as { tutor: { elements: BoardElement[]; layoutWidth: number } };
+    const board = await reopened(text);
+    expect(JSON.parse(toDisk(board))).toEqual({ ...old, version: 2 });
+    const { frames } = board.controller.scene();
+    const asDrawn = buildTutorScene(old.tutor.elements, { viewportWidth: old.tutor.layoutWidth });
+    expect(frames).toEqual(asDrawn.frames);
+    // The next step does get its room, the old ones still do not move.
+    await board.api.add({ element: { frame: 'Крок 3' } });
+    expect(board.controller.scene().frames).toMatchObject(frames);
+  });
+
+  it('keeps reading the committed version 2 save', async () => {
+    const text = readFileSync(new URL('./fixtures/board-v2.json', import.meta.url), 'utf8');
     // A failure here means the format changed: bump the version, add a migration and a new file.
     expect(JSON.parse(toDisk(await lesson()))).toEqual(JSON.parse(text));
     expect(JSON.parse(toDisk(await reopened(text)))).toEqual(JSON.parse(text));
@@ -520,7 +534,7 @@ describe('unusable saves', () => {
   type Json = Record<string, unknown>;
 
   it.each<[string, string, (save: SavedBoard) => void]>([
-    ['a newer version', 'unsupported_version', (s) => ((s as unknown as Json).version = 2)],
+    ['a newer version', 'unsupported_version', (s) => ((s as unknown as Json).version = 3)],
     ['another format', 'corrupt', (s) => ((s as unknown as Json).format = 'excalidraw')],
     ['a missing layer', 'corrupt', (s) => delete (s as unknown as Json).student],
     [

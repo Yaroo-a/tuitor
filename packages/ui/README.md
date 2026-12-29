@@ -135,6 +135,10 @@ Behaviour to review in UI-03:
 - A message main refuses stays at the head of the queue with "Повторити".
 - Without a `sessionId` prop the panel follows the session of the incoming `agent:event`s; a new
   session clears the history and the queue.
+- Tools of the tutor leave no rows. While a turn runs, one line above the composer says what the
+  tutor does (`tool-activity.ts`: draws, searches the materials, otherwise just works); a tool the
+  app does not know is never named. A tool that failed and did not succeed later in the same turn
+  is explained in words when the turn ends, if the lesson lost something by it.
 - Thoughts and usage events are not shown; links do not open and images are not loaded.
 - `$...$` is math by the pandoc rule (no space inside, closing `$` not followed by a digit), so
   prices stay text; `$$...$$` is always math.

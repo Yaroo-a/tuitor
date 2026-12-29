@@ -106,7 +106,24 @@ export class Library {
     if (!isInside(courseDir, abs)) {
       throw new LibraryPathError(`path escapes the course directory: ${JSON.stringify(relPath)}`);
     }
-    return this.contain(abs);
+    this.contain(abs);
+    // Another course of the same library is outside too.
+    if (!isInside(this.realCourseDir(courseId), realpathOfExistingPart(abs))) {
+      throw new LibraryPathError('path resolves outside the course directory (symlink)');
+    }
+    return abs;
+  }
+
+  /** Where the course directory really is; a symlink in its place is not followed. */
+  private realCourseDir(courseId: string): string {
+    const real = realpathOfExistingPart(this.courseDir(courseId));
+    const root = realpathOfExistingPart(this.root);
+    // Until the directory exists, its nearest existing parent stands for it.
+    if (!existsSync(this.courseDir(courseId))) return real;
+    if (real !== join(root, courseId)) {
+      throw new LibraryPathError('the course directory is a symlink');
+    }
+    return real;
   }
 
   /** The canonical `materials.rel_path` of a file inside the course. */

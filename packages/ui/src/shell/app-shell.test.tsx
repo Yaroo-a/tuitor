@@ -463,7 +463,7 @@ describe('AppShell', () => {
     expect(within(list()!).getAllByRole('button')).toHaveLength(1);
     await user.type(search, '00');
     expect(list()).toBeNull();
-    expect(screen.getByRole('status').textContent).toBe('Немає курсу з такою назвою.');
+    expect(screen.getByText('Немає курсу з такою назвою.').getAttribute('role')).toBe('status');
   });
 
   it('the backdrop and the evening sky are chosen in the settings', async () => {

@@ -2,6 +2,7 @@
 // back to the pen. The one way found to reproduce that is a stuck "7", the pen's shortcut:
 // Excalidraw switches the tool on every auto-repeat, wherever the focus is. So:
 // - auto-repeat of a character key no longer reaches Excalidraw (a held key picks a tool once);
+// - the shortcut that wipes the board does not reach it either (BOARD-29);
 // - tool changes that did not come from the toolbar are written to the console, without anything
 //   from the board, so that the next occurrence names its source.
 import type { AppState } from '@excalidraw/excalidraw/types';
@@ -16,6 +17,10 @@ export function isRepeatedShortcut(e: KeyLike): boolean {
   if (!e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return false;
   return e.key.length === 1 && e.key !== ' ';
 }
+
+/** Ctrl+Delete and Ctrl+Backspace: Excalidraw offers to wipe the board, without a way to turn it off. */
+export const isClearCanvas = (e: Pick<KeyLike, 'key' | 'ctrlKey' | 'metaKey'>): boolean =>
+  (e.ctrlKey || e.metaKey) && (e.key === 'Delete' || e.key === 'Backspace');
 
 const isWritable = (target: EventTarget | null): boolean =>
   target instanceof Element &&
@@ -51,6 +56,11 @@ export function installToolWatch(options: ToolWatchOptions = {}): ToolWatch {
   const onKeyDown = (e: KeyboardEvent) => {
     // Typing is neither a shortcut nor anybody's business.
     if (isWritable(e.target)) return;
+    if (isClearCanvas(e)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
     if (isRepeatedShortcut(e)) {
       e.stopImmediatePropagation();
       if (heldKey !== e.key) {

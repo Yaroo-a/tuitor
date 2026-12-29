@@ -1,10 +1,11 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LessonStartResponse, type BoardCommandResult } from '@tutor/contracts';
+import { LessonStartResponse, type BoardCommandResult, type Language } from '@tutor/contracts';
 import { DEFAULT_TEMPLATES_DIR, loadLessonTemplate } from '@tutor/lesson';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardCommandHandler } from './board-ipc-server.js';
+import { ConfigStore } from './config-store.js';
 import type { LessonHostDeps } from './lesson-host.js';
 import {
   added,
@@ -186,6 +187,126 @@ describe('LessonHost: start and stop', () => {
     await expect(lessons.stopLesson(lesson.lessonId)).resolves.toEqual({ saved: false });
     await expect(next).resolves.toMatchObject({ sessionId: 's2' });
     expect(host.activeSessionId()).toBe('s2');
+  });
+});
+
+describe('LessonHost: language of the tutor (SHELL-15)', () => {
+  const DIRECTIVE = { uk: 'Відповідай українською мовою.', en: 'Always reply in English.' };
+  const store = (
+    languages: { appLanguage?: Language; tutorLanguage?: Language },
+    locale: string,
+  ) => {
+    const file = join(dir, 'config.json');
+    writeFileSync(file, JSON.stringify({ schemaVersion: 1, courses: [COURSE], ...languages }));
+    const configStore = new ConfigStore(file, { systemLocale: () => locale });
+    expect(configStore.load().error).toBeNull();
+    return configStore;
+  };
+  const fromStore = (configStore: ConfigStore) => ({
+    getTutorLanguage: () => configStore.getLanguages().tutor,
+  });
+
+  /** The template, the system prompt with the stage, and the directive of one language only. */
+  async function expectLanguage(prompt: string, stageId: string, language: Language) {
+    const other = language === 'uk' ? 'en' : 'uk';
+    const goal = async (lang: Language) =>
+      (await loadLessonTemplate(DEFAULT_TEMPLATES_DIR, 'default', lang)).stages.find(
+        (stage) => stage.id === stageId,
+      )!.goal;
+    expect(prompt).toContain(DIRECTIVE[language]);
+    expect(prompt).not.toContain(DIRECTIVE[other]);
+    expect(prompt).toContain(await goal(language));
+    expect(prompt).not.toContain(await goal(other));
+    // Only the tutor changes: the title of the course is the student's own text.
+    expect(prompt).toContain(COURSE.title);
+  }
+
+  it.each([
+    ['uk-UA', {}, 'uk'],
+    ['en-US', {}, 'en'],
+    ['de-DE', {}, 'en'],
+    ['uk-UA', { appLanguage: 'en' }, 'en'],
+    ['en-US', { appLanguage: 'uk' }, 'uk'],
+    ['de-DE', { appLanguage: 'uk' }, 'uk'],
+    ['uk-UA', { tutorLanguage: 'en' }, 'en'],
+    ['en-US', { tutorLanguage: 'uk' }, 'uk'],
+    ['de-DE', { tutorLanguage: 'uk' }, 'uk'],
+    ['uk-UA', { appLanguage: 'uk', tutorLanguage: 'en' }, 'en'],
+    ['en-US', { appLanguage: 'en', tutorLanguage: 'uk' }, 'uk'],
+    ['de-DE', { appLanguage: 'en', tutorLanguage: 'uk' }, 'uk'],
+  ] as const)('system %s, chosen %o: the tutor speaks %s', async (locale, chosen, language) => {
+    const { session, lesson } = await startedLesson(fromStore(store(chosen, locale)));
+    await expectLanguage(session.prompts[0]!, lesson.stageId, language);
+  });
+
+  it('a change during the lesson reaches its check and verdict only in the next lesson', async () => {
+    const configStore = store({}, 'en-US');
+    const made = await startedLesson(fromStore(configStore));
+    const { lessons, lesson, session, sessions } = made;
+    configStore.update({ appLanguage: 'uk' });
+
+    await lessons.handleBoardCommand(frame);
+    await setTask(lessons);
+    await lessons.handleBoardCommand(answerFrame());
+    session.end();
+    const check = (optionId: string, lessonId: string, frameId: string) =>
+      lessons.check({
+        ...{ lessonId, taskId: 'task-1', frameId, confidence: 'unsure' },
+        answer: { check: 'choice', optionId },
+      });
+    const first = (await check('b', lesson.lessonId, 't2')).verdict.summary;
+    expect(first).not.toMatch(/[а-яіїєґ]/i);
+
+    await lessons.stopLesson(lesson.lessonId);
+    const next = await lessons.start({ courseId: COURSE.id });
+    await expectLanguage(sessions[1]!.prompts[0]!, next.stageId, 'uk');
+    await lessons.handleBoardCommand(frame);
+    await setTask(lessons);
+    await lessons.handleBoardCommand(answerFrame());
+    sessions[1]!.end();
+    expect((await check('b', next.lessonId, 't4')).verdict.summary).toMatch(/[а-яіїєґ]/i);
+  });
+
+  it('the prompt of a freehand check is in the language of the lesson too', async () => {
+    const configStore = store({}, 'en-US');
+    const { lessons, lesson, session } = await startedLesson({
+      ...fromStore(configStore),
+      drawOnBoard: (command) =>
+        Promise.resolve(
+          command.method === 'snapshotFrame'
+            ? {
+                ok: true,
+                data: {
+                  method: 'snapshotFrame',
+                  output: {
+                    frameId: 'elem-1',
+                    image: { mimeType: 'image/png', data: 'iVBORw0KGgo=' },
+                    answer: null,
+                  },
+                },
+              }
+            : added('elem-1'),
+        ),
+    });
+    configStore.update({ tutorLanguage: 'uk' });
+    const task = { id: 'task-1', conceptId: 'demand', prompt: 'Sketch it.', check: 'freehand' };
+    await lessons.handleTool('lesson_set_micro_task', { task });
+    await lessons.handleBoardCommand({
+      method: 'add',
+      input: { frameId: 't1', element: { answer: 'task-1', check: 'freehand' } },
+    });
+    session.end();
+    const checked = failure(
+      lessons.check({
+        ...{ lessonId: lesson.lessonId, taskId: 'task-1', frameId: 'elem-1' },
+        ...{ confidence: 'unsure', answer: null },
+      }),
+    );
+    await vi.waitFor(() => expect(session.prompts).toHaveLength(2));
+    expect(session.prompts[1]).toContain(DIRECTIVE.en);
+    expect(session.prompts[1]).not.toContain(DIRECTIVE.uk);
+    session.end();
+    await checked;
   });
 });
 

@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { text } from 'node:stream/consumers';
 import { MoodleClient } from './client.js';
-import type { MoodleLimits } from './transport.js';
+import type { FetchLike, MoodleLimits } from './transport.js';
 
 export const ORIGIN = 'https://moodle.example.test';
 export const BASE = `${ORIGIN}/learn`;
@@ -45,6 +45,7 @@ export interface FakeMoodle {
   readonly seen: Seen[];
   /** Addresses the client asked for, before they were carried to the local server. */
   readonly urls: string[];
+  readonly fetch: FetchLike;
   readonly client: (limits?: Partial<MoodleLimits>) => MoodleClient;
   readonly close: () => Promise<void>;
 }
@@ -66,20 +67,22 @@ export async function fakeMoodle(handler: Handler): Promise<FakeMoodle> {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const local = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const carry: FetchLike = (address, init) => {
+    urls.push(address);
+    const { origin, pathname, search } = new URL(address);
+    if (origin !== ORIGIN) throw new Error(`the client left the site: ${origin}`);
+    return fetch(`${local}${pathname}${search}`, init);
+  };
   return {
     seen,
     urls,
+    fetch: carry,
     client: (limits = {}) =>
       new MoodleClient({
         baseUrl: BASE,
         token: TOKEN,
         limits: { pauseMs: 0, retryDelayMs: 1, ...limits },
-        fetch: (address, init) => {
-          urls.push(address);
-          const { origin, pathname, search } = new URL(address);
-          if (origin !== ORIGIN) throw new Error(`the client left the site: ${origin}`);
-          return fetch(`${local}${pathname}${search}`, init);
-        },
+        fetch: carry,
       }),
     close: () =>
       new Promise((resolve) => {

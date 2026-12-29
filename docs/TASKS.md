@@ -1023,6 +1023,12 @@ Main виконує `lesson:next` і надсилає `lesson:state`; части
 - [ ] слово `click` у підписі після `;` чи нового рядка не відхиляє схему, а справжня дія `click` далі заборонена
 - [ ] `tutor.pictures` має верхню межу розміру; числа приросту збірки в ADR 0005 оновлено
 
+**BOARD-33 · Arrows inside groups and frames** — board-engine · M2 · S · BOARD-27
+(ревʼю #88) `boundLineAt` в `arrow-drag.ts`.
+- [ ] у згрупованій невиділеній схемі перетягування за середину стрілки рухає всю групу, як до #88
+- [ ] невиділена стрілка з підписом або всередині рамки гнеться й не відвʼязується
+- [ ] виправлення запису згину в історію або покрито тестом, що без нього падає, або прибрано
+
 **CONTRACT-22 · Input mode and new hotkeys** — architect · M2 · S · SHELL-04
 (п.43) `penless` → `inputMode: pen | touch | keyboard`; у `hotkeys` нові `switchFocus` і `showShortcuts`. Окремий `contract-change`.
 - [ ] старий конфіг читається: `penless: true` → `keyboard`, `false` → «ще не вибрано»

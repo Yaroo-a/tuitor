@@ -143,48 +143,60 @@ function generateScenario(rng: () => number, caseIndex: number) {
   return { frames, options, sizes };
 }
 
+/**
+ * The matchers of `expect` for tens of thousands of checks: vitest is asked only when one fails.
+ * Building an assertion each time made this test time out on a busy machine.
+ */
+const check = <T>(actual: T) => ({
+  toBe: (e: T) => void (Object.is(actual, e) || expect(actual).toBe(e)),
+  toBeGreaterThanOrEqual: (e: number) =>
+    void (Number(actual) >= e || expect(actual).toBeGreaterThanOrEqual(e)),
+  toBeLessThanOrEqual: (e: number) =>
+    void (Number(actual) <= e || expect(actual).toBeLessThanOrEqual(e)),
+});
+
 function assertInvariants(frames: readonly LayoutFrameInput[], res: ReturnType<typeof layout>) {
   const opts = res.options;
 
   // 1. No overlaps between any two top-level sibling rects (tutor frames + answer frames),
   // and every generated rect/total stays finite and non-negative.
-  expect(Number.isFinite(res.totalWidth)).toBe(true);
-  expect(Number.isFinite(res.totalHeight)).toBe(true);
+  check(Number.isFinite(res.totalWidth)).toBe(true);
+  check(Number.isFinite(res.totalHeight)).toBe(true);
   const topRects: [string, Rect][] = Object.entries(res.frames);
   for (let i = 0; i < topRects.length; i++) {
     const [, a] = topRects[i]!;
-    expect(Number.isFinite(a.x)).toBe(true);
-    expect(Number.isFinite(a.y)).toBe(true);
-    expect(Number.isFinite(a.w)).toBe(true);
-    expect(Number.isFinite(a.h)).toBe(true);
-    expect(a.w).toBeGreaterThanOrEqual(0);
-    expect(a.h).toBeGreaterThanOrEqual(0);
+    check(Number.isFinite(a.x)).toBe(true);
+    check(Number.isFinite(a.y)).toBe(true);
+    check(Number.isFinite(a.w)).toBe(true);
+    check(Number.isFinite(a.h)).toBe(true);
+    check(a.w).toBeGreaterThanOrEqual(0);
+    check(a.h).toBeGreaterThanOrEqual(0);
     for (let j = i + 1; j < topRects.length; j++) {
       const [, b] = topRects[j]!;
-      expect(overlaps(a, b)).toBe(false);
+      check(overlaps(a, b)).toBe(false);
     }
   }
   for (const r of Object.values(res.items)) {
-    expect(Number.isFinite(r.x)).toBe(true);
-    expect(Number.isFinite(r.y)).toBe(true);
-    expect(Number.isFinite(r.w)).toBe(true);
-    expect(Number.isFinite(r.h)).toBe(true);
-    expect(r.w).toBeGreaterThanOrEqual(0);
-    expect(r.h).toBeGreaterThanOrEqual(0);
+    check(Number.isFinite(r.x)).toBe(true);
+    check(Number.isFinite(r.y)).toBe(true);
+    check(Number.isFinite(r.w)).toBe(true);
+    check(Number.isFinite(r.h)).toBe(true);
+    check(r.w).toBeGreaterThanOrEqual(0);
+    check(r.h).toBeGreaterThanOrEqual(0);
   }
 
   // 2. Top-to-bottom frame order, horizontal bounds, containment, and child non-overlap.
   let prevRowBottom: number | null = null;
   for (const frame of frames) {
     const fRect = res.frames[frame.id]!;
-    expect(fRect.x).toBe(opts.origin.x);
-    expect(fRect.w).toBeGreaterThanOrEqual(opts.minFrameWidth);
-    expect(fRect.w).toBeLessThanOrEqual(opts.maxFrameWidth);
+    check(fRect.x).toBe(opts.origin.x);
+    check(fRect.w).toBeGreaterThanOrEqual(opts.minFrameWidth);
+    check(fRect.w).toBeLessThanOrEqual(opts.maxFrameWidth);
     if (opts.viewportWidth >= opts.minFrameWidth) {
-      expect(fRect.x + fRect.w).toBeLessThanOrEqual(opts.origin.x + opts.viewportWidth);
+      check(fRect.x + fRect.w).toBeLessThanOrEqual(opts.origin.x + opts.viewportWidth);
     }
     if (prevRowBottom !== null) {
-      expect(fRect.y).toBeGreaterThanOrEqual(prevRowBottom + opts.frameGap);
+      check(fRect.y).toBeGreaterThanOrEqual(prevRowBottom + opts.frameGap);
     }
 
     // Tutor frame children: strictly inside with padding, ordered top-to-bottom, no overlaps.
@@ -198,10 +210,10 @@ function assertInvariants(frames: readonly LayoutFrameInput[], res: ReturnType<t
     let prevChildBottom: number | null = null;
     for (const item of frame.items) {
       const iRect = res.items[item.id]!;
-      expect(contains(fRect, iRect)).toBe(true);
-      expect(contains(paddedInner, iRect)).toBe(true);
+      check(contains(fRect, iRect)).toBe(true);
+      check(contains(paddedInner, iRect)).toBe(true);
       if (prevChildBottom !== null) {
-        expect(iRect.y).toBeGreaterThanOrEqual(prevChildBottom + opts.childGap);
+        check(iRect.y).toBeGreaterThanOrEqual(prevChildBottom + opts.childGap);
       }
       prevChildBottom = iRect.y + iRect.h;
     }
@@ -215,18 +227,18 @@ function assertInvariants(frames: readonly LayoutFrameInput[], res: ReturnType<t
       const placement = res.answerPlacements[ans.id];
       expect(placement).toBeDefined();
       if (placement === 'side') {
-        expect(aRect.x).toBeGreaterThanOrEqual(fRect.x + fRect.w + opts.answerGapX);
-        expect(aRect.y).toBeGreaterThanOrEqual(fRect.y);
-        expect(aRect.x + aRect.w).toBeLessThanOrEqual(opts.origin.x + opts.viewportWidth);
+        check(aRect.x).toBeGreaterThanOrEqual(fRect.x + fRect.w + opts.answerGapX);
+        check(aRect.y).toBeGreaterThanOrEqual(fRect.y);
+        check(aRect.x + aRect.w).toBeLessThanOrEqual(opts.origin.x + opts.viewportWidth);
       } else {
-        expect(aRect.x).toBe(fRect.x);
-        expect(aRect.y).toBeGreaterThanOrEqual(fRect.y + fRect.h + opts.answerGapY);
+        check(aRect.x).toBe(fRect.x);
+        check(aRect.y).toBeGreaterThanOrEqual(fRect.y + fRect.h + opts.answerGapY);
         if (opts.viewportWidth >= opts.minFrameWidth) {
-          expect(aRect.x + aRect.w).toBeLessThanOrEqual(opts.origin.x + opts.viewportWidth);
+          check(aRect.x + aRect.w).toBeLessThanOrEqual(opts.origin.x + opts.viewportWidth);
         }
       }
       if (prevAnsBottom !== null) {
-        expect(aRect.y).toBeGreaterThanOrEqual(prevAnsBottom + opts.answerGapY);
+        check(aRect.y).toBeGreaterThanOrEqual(prevAnsBottom + opts.answerGapY);
       }
       prevAnsBottom = aRect.y + aRect.h;
       rowBottom = Math.max(rowBottom, aRect.y + aRect.h);
@@ -234,9 +246,9 @@ function assertInvariants(frames: readonly LayoutFrameInput[], res: ReturnType<t
       let prevAnsChildBottom: number | null = null;
       for (const item of ans.items ?? []) {
         const iRect = res.items[item.id]!;
-        expect(contains(aRect, iRect)).toBe(true);
+        check(contains(aRect, iRect)).toBe(true);
         if (prevAnsChildBottom !== null) {
-          expect(iRect.y).toBeGreaterThanOrEqual(prevAnsChildBottom + opts.childGap);
+          check(iRect.y).toBeGreaterThanOrEqual(prevAnsChildBottom + opts.childGap);
         }
         prevAnsChildBottom = iRect.y + iRect.h;
       }
@@ -246,14 +258,14 @@ function assertInvariants(frames: readonly LayoutFrameInput[], res: ReturnType<t
 
   // 3. Bounding totals and scrollTarget consistency.
   if (frames.length === 0) {
-    expect(res.totalHeight).toBe(0);
-    expect(res.totalWidth).toBe(0);
+    check(res.totalHeight).toBe(0);
+    check(res.totalWidth).toBe(0);
     expect(res.scrollTarget).toBeNull();
   } else {
     const maxRight = Math.max(...topRects.map(([, r]) => r.x + r.w));
     const maxBottom = Math.max(...topRects.map(([, r]) => r.y + r.h));
-    expect(res.totalWidth).toBe(maxRight - opts.origin.x);
-    expect(res.totalHeight).toBe(maxBottom - opts.origin.y);
+    check(res.totalWidth).toBe(maxRight - opts.origin.x);
+    check(res.totalHeight).toBe(maxBottom - opts.origin.y);
     expect(res.scrollTarget).toEqual(res.frames[frames[frames.length - 1]!.id]!);
   }
 }

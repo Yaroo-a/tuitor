@@ -33,13 +33,6 @@ export function assertSupported(p: BoardPrimitive): PrimitiveKind {
       { kind, supported: SUPPORTED_KINDS },
     );
   }
-  if ('diagram' in p && p.diagram === 'mermaid') {
-    throw new BoardApiError(
-      'unsupported_primitive',
-      'Mermaid diagrams are not supported by the board yet: send {"diagram":"blocks"} instead',
-      { kind, diagram: 'mermaid' },
-    );
-  }
   return kind;
 }
 

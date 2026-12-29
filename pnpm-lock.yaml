@@ -289,6 +289,9 @@ importers:
       '@tutor/contracts':
         specifier: workspace:*
         version: link:../contracts
+      mermaid:
+        specifier: 11.17.2
+        version: 11.17.2
       react:
         specifier: 19.3.1
         version: 19.3.1

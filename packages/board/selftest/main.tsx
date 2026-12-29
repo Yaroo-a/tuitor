@@ -671,6 +671,7 @@ const rt = {
           middle: at(0.5),
           to: at(1),
           strokeWidth: e.strokeWidth,
+          bound: [e.startBinding?.elementId ?? null, e.endBinding?.elementId ?? null],
         };
       });
   },

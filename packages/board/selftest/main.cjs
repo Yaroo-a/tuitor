@@ -3034,6 +3034,71 @@ async function runSelfTest(win) {
       M.eraserButton,
     );
 
+    // BOARD-27: `Escape` on the eraser, also when Excalidraw noted another tool earlier.
+    const pressEscape = async () => {
+      await key(wc, 'Escape', 'Escape', 27);
+      await frames(wc, 3);
+      return B('tool()');
+    };
+    await pickers.toolbar('freedraw');
+    await pickers.keys('eraser');
+    await frames(wc, 3);
+    await pickers.toolbar('arrow');
+    await frames(wc, 3);
+    await pickers.toolbar('eraser');
+    await frames(wc, 3);
+    M.eraserEscape = { arrow: await pressEscape() };
+    await pickers.toolbar('selection');
+    await frames(wc, 3);
+    await pickers.keys('eraser');
+    await frames(wc, 3);
+    M.eraserEscape.selection = await pressEscape();
+    check(
+      'tools: Escape on the eraser gives back the tool used last',
+      Object.entries(M.eraserEscape).every(([want, got]) => want === got),
+      M.eraserEscape,
+    );
+
+    // BOARD-27: a bound arrow, dragged by its middle, stays bound at both ends.
+    const boundArea = await bareCanvas(320, 150);
+    const inArea = (x, y) => ({ x: boundArea.x + x, y: boundArea.y + y });
+    const beforeBound = new Set((await B('arrows()')).map((a) => a.id));
+    await B("setTool('rectangle')");
+    await mouseDrag(wc, line(inArea(10, 20), inArea(70, 80)));
+    await B("setTool('rectangle')");
+    await mouseDrag(wc, line(inArea(240, 20), inArea(300, 80)));
+    await pickers.toolbar('arrow');
+    await mouseDrag(wc, line(inArea(74, 50), inArea(236, 50)));
+    const boundArrow = async () => (await B('arrows()')).find((a) => !beforeBound.has(a.id));
+    await pickers.toolbar('selection');
+    await frames(wc, 3);
+    // First while it is not selected, then, after an undo, while it is.
+    M.boundArrow = { first: await boundArrow() };
+    const dragMiddle = async (arrow) => {
+      if (!arrow) return null;
+      const { middle } = arrow;
+      await mouseDrag(wc, line(middle, { x: middle.x, y: middle.y + 40 }));
+      await frames(wc, 3);
+      return boundArrow();
+    };
+    M.boundArrow.dragged = await dragMiddle(M.boundArrow.first);
+    await key(wc, 'z', 'KeyZ', 90, 2);
+    await frames(wc, 3);
+    M.boundArrow.undone = await boundArrow();
+    if (M.boundArrow.undone) await click(wc, M.boundArrow.undone.middle);
+    await frames(wc, 3);
+    M.boundArrow.draggedSelected = await dragMiddle(await boundArrow());
+    const boundRuns = [M.boundArrow.dragged, M.boundArrow.undone, M.boundArrow.draggedSelected];
+    check(
+      'tools: an arrow between two shapes stays bound when dragged by its middle',
+      M.boundArrow.first?.bound.every(Boolean) === true &&
+        boundRuns.every(
+          (a) => JSON.stringify(a?.bound) === JSON.stringify(M.boundArrow.first.bound),
+        ) &&
+        boundRuns.map((a) => a.points).join() === '3,2,3',
+      M.boundArrow,
+    );
+
     // Stroke widths: Excalidraw's own buttons, with the widths of the board.
     const pickWidth = async (name) => {
       const p = await B(`center('label:has([data-testid="strokeWidth-${name}"])')`);

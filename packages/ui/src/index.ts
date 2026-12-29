@@ -48,4 +48,3 @@ export {
 } from './i18n/use-language';
 export { ChatPanel, type ChatPanelProps, type ChatSlot } from './chat/chat-panel';
 export { getTutorApi, type TutorApi } from './theme/bridge';
-export { isChatHotkey } from './shell/use-chat-open';

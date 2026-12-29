@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **96 / 200**
+Готово: **96 / 207**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -206,3 +206,10 @@
 | UI-10 | Design polish iterations | ui-pet | M4 | M | UI-03, UI-07, UI-08, PET-02 | todo |  |
 | QA-05 | Cross-OS builds & pen checklist | qa | M4 | M | SHELL-01, UI-10 | todo |  |
 | QA-06 | E2E pinned to one interface language | qa | M2 | S | CONTRACT-15 | done | tuitor#58 |
+| SHELL-28 | Voice probe | architect | M4 | S | UI-25, UI-28 | blocked | п.46: відкладено людиною до M4 |
+| CONTRACT-26 | Voice contracts | architect | M4 | S | SHELL-28 | todo |  |
+| SHELL-29 | Local speech recognition in main | architect | M4 | M | CONTRACT-26 | todo |  |
+| UI-43 | Dictate button | ui-pet | M4 | S | SHELL-29 | todo |  |
+| SHELL-30 | Package for Linux | architect | M4 | M | SHELL-03 | blocked | п.46: відкладено людиною до M4 |
+| STORE-03 | Backup before migration | data-ingest | M4 | S | STORE-01 | blocked | п.46: відкладено людиною до M4 |
+| SHELL-31 | Update from the app | architect | M4 | M | SHELL-30, STORE-03, SHELL-27, UI-05 | todo |  |

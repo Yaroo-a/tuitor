@@ -24,6 +24,13 @@ export {
   type MoodleSite,
 } from './moodle/client.js';
 export { MoodleError, type MoodleErrorCode } from './moodle/errors.js';
+export {
+  createMoodleSource,
+  MoodleSyncError,
+  type MoodleSourceOptions,
+  type MoodleSyncChanges,
+  type MoodleSyncContext,
+} from './moodle/sync.js';
 export { safeFileName } from './moodle/file-name.js';
 export {
   DEFAULT_MOODLE_LIMITS,

@@ -78,7 +78,7 @@
 | SHELL-17 | Moodle sign-in | architect | M2 | M | INGEST-02, CONTRACT-14 | todo |  |
 | SHELL-18 | Save and reopen the board | architect | M2 | M | CONTRACT-21, SHELL-14, UI-40, CONTRACT-25 | review | tuitor#83 |
 | SHELL-27 | Restore boards in the window | architect | M2 | M | SHELL-18, UI-42 | todo |  |
-| UI-42 | Texts for past boards in a lesson | ui-pet | M2 | S | UI-40 | review | tuitor#82 |
+| UI-42 | Texts for past boards in a lesson | ui-pet | M2 | S | UI-40 | review | tuitor#82 схвалено, чекає на дозвіл людини |
 | QA-08 | E2E: boards survive a restart | qa | M2 | S | SHELL-27 | todo |  |
 | SHELL-04 | Hotkeys + external tools detection | architect | M2 | S | SHELL-02 | done | tuitor#62 |
 | SHELL-10 | Course and source service | architect | M2 | M | CONTRACT-11, SHELL-03 | done | tuitor#42 |

@@ -11,7 +11,7 @@
     "SHELL-22": [
       "packages/ui/src/app/app.tsx"
     ],
-    "SHELL-18": [
+    "SHELL-27": [
       "packages/ui/src/app/app",
       "packages/ui/src/board-save/",
       "packages/ui/src/board-bridge/",

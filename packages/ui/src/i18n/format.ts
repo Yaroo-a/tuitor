@@ -22,6 +22,11 @@ export function formatDate(
   return new Intl.DateTimeFormat(LOCALES[language], options).format(date);
 }
 
+/** Days from today in words: «сьогодні», «завтра», «через 9 днів» / “today”, “in 9 days”. */
+export function formatDays(language: Language, days: number): string {
+  return new Intl.RelativeTimeFormat(LOCALES[language], { numeric: 'auto' }).format(days, 'day');
+}
+
 /** Forms by CLDR category: Ukrainian has `one`, `few`, `many`, English has `one`. */
 export type PluralForms = Partial<Record<Intl.LDMLPluralRule, string>> & { other: string };
 

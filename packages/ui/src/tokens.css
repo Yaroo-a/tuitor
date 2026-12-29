@@ -47,7 +47,7 @@
   --tt-bubble-max-w: 86%;
   --tt-bubble-tutor-max-w: 92%;
   --tt-settings-w: 47.5rem;
-  --tt-hero-max-w: 56%;
+  --tt-hero-max-w: min(100%, max(56%, 22rem));
   --tt-hero-top: 1.25rem;
   --tt-search-w: 12.5rem;
 

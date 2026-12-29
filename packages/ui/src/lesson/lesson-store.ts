@@ -21,9 +21,13 @@ export type LessonPhase = 'idle' | 'starting' | 'active' | 'stopping';
 
 export interface LessonState {
   phase: LessonPhase;
+  /** Without the finished ones, which are in `archived`. */
   courses: readonly CourseConfig[];
+  archived: readonly CourseConfig[];
   selectedCourseId: string | null;
   coursesLoaded: boolean;
+  /** The config was not read: that there are no courses is not known. */
+  configFailed: boolean;
   checkHotkey: string;
   lessonId: string | null;
   sessionId: string | null;
@@ -55,8 +59,10 @@ export class LessonStore {
   #state: LessonState = {
     phase: 'idle',
     courses: [],
+    archived: [],
     selectedCourseId: null,
     coursesLoaded: false,
+    configFailed: false,
     checkHotkey: DEFAULT_HOTKEYS.check,
     lessonId: null,
     sessionId: null,
@@ -109,24 +115,29 @@ export class LessonStore {
     try {
       const config = await this.#api.invoke('config:get', {});
       if (mountToken !== this.#mountToken) return;
-      const courses = config.courses;
+      const courses = config.courses.filter((course) => !course.archived);
       const currentSelected = this.#state.selectedCourseId;
       const keepSelected =
         currentSelected !== null && courses.some((course) => course.id === currentSelected);
       const selectedCourseId = keepSelected ? currentSelected : (courses[0]?.id ?? null);
       this.#set({
         courses,
+        archived: config.courses.filter((course) => course.archived),
         selectedCourseId,
         coursesLoaded: true,
+        configFailed: false,
         checkHotkey: config.hotkeys.check,
       });
-      if (courses.length === 0 && !this.#noCoursesNoticeShown) {
+      if (config.courses.length === 0 && !this.#noCoursesNoticeShown) {
         this.#noCoursesNoticeShown = true;
         this.#options.onNotice?.(NO_COURSES);
       }
     } catch {
       if (mountToken !== this.#mountToken) return;
-      this.#set({ courses: [], selectedCourseId: null, coursesLoaded: true });
+      this.#set({
+        ...{ courses: [], archived: [], selectedCourseId: null },
+        ...{ coursesLoaded: true, configFailed: true },
+      });
       this.#options.onNotice?.((t) => t.lesson.configFailed);
     }
   }

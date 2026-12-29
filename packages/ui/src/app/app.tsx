@@ -5,6 +5,7 @@ import { useBoardBridge } from '../board-bridge/use-board-bridge';
 import { LanguageProvider, useLanguage, useSettledLanguage } from '../i18n/use-language';
 import { ChatPanel } from '../chat/chat-panel';
 import { ChatStore } from '../chat/chat-store';
+import { CoursesStore } from '../courses/courses-store';
 import { LessonToolbar } from '../lesson/LessonToolbar';
 import { useCheckHotkey } from '../lesson/hotkey';
 import { LessonStore } from '../lesson/lesson-store';
@@ -62,12 +63,15 @@ function Lesson({ api }: { api: TutorApi | undefined }) {
         onNotice: (text) => chatStore.addNotice(text),
       }),
   );
+  const [coursesStore] = useState(() => new CoursesStore(api, () => void lessonStore.loadConfig()));
+  const courseViews = useSyncExternalStore(coursesStore.subscribe, coursesStore.getState);
   const lessonState = useSyncExternalStore(lessonStore.subscribe, lessonStore.getState);
 
   useEffect(() => lessonStore.connect(), [lessonStore]);
   useEffect(() => connectionStore.connect(), [connectionStore]);
+  useEffect(() => coursesStore.connect(), [coursesStore]);
   // The check hotkey works only where the answer frame is in front of the student.
-  const screen = useRef<Screen['name']>('lesson');
+  const screen = useRef<Screen['name']>('home');
   const onScreenChange = useCallback((name: Screen['name']) => {
     screen.current = name;
   }, []);
@@ -94,6 +98,8 @@ function Lesson({ api }: { api: TutorApi | undefined }) {
     <AppShell
       lessonStore={lessonStore}
       connectionStore={connectionStore}
+      courseViews={courseViews}
+      onRestoreCourse={coursesStore.restore}
       onScreenChange={onScreenChange}
       lessonControls={<LessonToolbar store={lessonStore} />}
       chat={(slot) => <ChatPanel api={api} store={chatStore} {...slot} />}

@@ -8,7 +8,7 @@ import type {
   ThemeMode,
   VerdictStatus,
 } from '@tutor/contracts';
-import { formatNumber } from './format';
+import { formatNumber, plural } from './format';
 
 export const uk = {
   app: {
@@ -74,6 +74,24 @@ export const uk = {
     notFound: 'Немає курсу з такою назвою.',
     title: 'Мої курси',
     list: 'Курси',
+    retry: 'Спробувати ще раз',
+    archive: 'Архів',
+    archived: (count: number) =>
+      `${count} ${plural('uk', count, { one: 'завершений курс', few: 'завершені курси', other: 'завершених курсів' })}`,
+    archiveEmpty: 'В архіві порожньо.',
+    allArchived: 'Усі курси в архіві.',
+    restore: 'Повернути',
+    restoreCourse: (title: string) => `Повернути «${title}»`,
+    restored: (title: string) => `«${title}» знову в «Моїх курсах».`,
+    restoreFailed: (title: string) => `Не вдалося повернути «${title}».`,
+    /** Followed by when: «Мідтерм через 9 днів». */
+    due: { midterm: 'Мідтерм', final: 'Іспит', quiz: 'Тест' },
+    sync: {
+      syncing: 'Оновлюю матеріали…',
+      needs_login: 'Потрібен вхід у Moodle',
+      failed: 'Матеріали не оновилися',
+      synced: (when: string) => `Оновлено ${when}`,
+    },
   },
   lesson: {
     title: 'Урок',

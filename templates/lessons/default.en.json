@@ -15,7 +15,7 @@
         {
           "id": "recap-tasks",
           "kind": "recap_tasks",
-          "instruction": "Give 2–3 micro-tasks on fading concepts (chosen by code).",
+          "instruction": "Give a micro-task on a fading concept (chosen by code).",
           "repeat": {
             "min": 2,
             "max": 3
@@ -71,7 +71,11 @@
         {
           "id": "case-theory",
           "kind": "present_theory",
-          "instruction": "Explain the theory of the current step on the board (text, formula or diagram)."
+          "instruction": "Explain the theory of the current step on the board (text, formula or diagram).",
+          "repeat": {
+            "min": 4,
+            "max": 4
+          }
         },
         {
           "id": "case-example",
@@ -88,7 +92,7 @@
         {
           "id": "case-check",
           "trigger": "after_nuances",
-          "promptHint": "Give one micro-task right after the step and add an answer frame next to the frame of the step.",
+          "promptHint": "Give one micro-task right after the step and add an answer frame next to its text.",
           "checkTypes": ["number", "direction", "choice", "freehand"],
           "count": {
             "min": 1,
@@ -101,8 +105,13 @@
       "id": "live_graphs",
       "title": "Live graphs",
       "shortTitle": "Graphs",
-      "goal": "Reinforce the intuition with real data and animated curve shifts.",
+      "goal": "Reinforce the intuition with graphs: the student predicts a change, then sees it.",
       "actions": [
+        {
+          "id": "graphs-curve",
+          "kind": "show_example",
+          "instruction": "Show the curve in question on the board in its initial state, without the shift."
+        },
         {
           "id": "graphs-data",
           "kind": "show_live_data",
@@ -111,7 +120,7 @@
         {
           "id": "graphs-animate",
           "kind": "animate_curve",
-          "instruction": "Play an animated curve shift to illustrate a shock or a parameter change."
+          "instruction": "Play the animated curve shift you asked about and briefly explain why the curve moved that way."
         }
       ],
       "questionMoments": [
@@ -119,11 +128,11 @@
           "id": "graphs-predict",
           "trigger": "after_action",
           "afterActionId": "graphs-data",
-          "promptHint": "Ask the student to predict the direction of the change before the animation.",
+          "promptHint": "Ask the student to predict the direction of the change. Do not show the shift itself: it comes after the answer.",
           "checkTypes": ["direction", "choice"],
           "count": {
             "min": 1,
-            "max": 2
+            "max": 1
           }
         }
       ]
@@ -137,12 +146,12 @@
         {
           "id": "summary-points",
           "kind": "summarize",
-          "instruction": "Write a short summary (“this, this and this”) and save it."
+          "instruction": "Write a short summary (“this, this and this”) on the board."
         },
         {
           "id": "summary-preview",
           "kind": "preview_next",
-          "instruction": "Give a short preview of the next lesson from the course plan."
+          "instruction": "Give a short preview of what makes sense to learn next."
         }
       ],
       "questionMoments": [

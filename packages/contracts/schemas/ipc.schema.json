@@ -5290,6 +5290,7 @@
               "type": "string",
               "enum": [
                 "no_lesson",
+                "lesson_paused",
                 "no_task",
                 "task_mismatch",
                 "frame_mismatch",
@@ -5373,6 +5374,7 @@
               "type": "string",
               "enum": [
                 "no_lesson",
+                "lesson_paused",
                 "step_mismatch",
                 "task_open",
                 "tutor_busy"
@@ -5453,9 +5455,11 @@
               "type": "string",
               "enum": [
                 "no_lesson",
+                "lesson_paused",
                 "step_mismatch",
                 "task_open",
-                "no_task_ahead"
+                "no_task_ahead",
+                "tutor_busy"
               ]
             }
           },

@@ -20,14 +20,14 @@
 
 **Канали.** Кожен запит називає те, що бачив студент. Відмова є у відповіді, а не кодом помилки IPC.
 
-| Канал               | Запит                           | Успіх                        | Відмови                                                                                                                  |
-| ------------------- | ------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `lesson:leave-task` | `lessonId`, `taskId`, `frameId` | `left`, `taskId`, `solution` | `no_lesson`, `no_task`, `task_mismatch`, `frame_mismatch`, `no_attempt_yet`, `check_in_progress`, `task_already_correct` |
-| `lesson:next`       | `lessonId`, `stageId`, `step`   | `moved`                      | `no_lesson`, `step_mismatch`, `task_open`, `tutor_busy`                                                                  |
-| `lesson:skip-known` | `lessonId`, `stageId`, `step`   | `skipped`                    | `no_lesson`, `step_mismatch`, `task_open`, `no_task_ahead`                                                               |
-| `lesson:finish`     | `lessonId`                      | `finishing`                  | `no_lesson`, `already_finishing`                                                                                         |
-| `lesson:resume`     | `lessonId`                      | `resumed`, `lesson`          | `unknown_lesson`, `lesson_active`, `already_finished`, `not_resumable`, `session_failed`                                 |
-| `lesson:continue`   | `lessonId`                      | `continued`, `sessionId`     | `no_lesson`, `not_paused`, `session_failed`                                                                              |
+| Канал               | Запит                           | Успіх                        | Відмови                                                                                                                                   |
+| ------------------- | ------------------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `lesson:leave-task` | `lessonId`, `taskId`, `frameId` | `left`, `taskId`, `solution` | `no_lesson`, `lesson_paused`, `no_task`, `task_mismatch`, `frame_mismatch`, `no_attempt_yet`, `check_in_progress`, `task_already_correct` |
+| `lesson:next`       | `lessonId`, `stageId`, `step`   | `moved`                      | `no_lesson`, `lesson_paused`, `step_mismatch`, `task_open`, `tutor_busy`                                                                  |
+| `lesson:skip-known` | `lessonId`, `stageId`, `step`   | `skipped`                    | `no_lesson`, `lesson_paused`, `step_mismatch`, `task_open`, `no_task_ahead`, `tutor_busy`                                                 |
+| `lesson:finish`     | `lessonId`                      | `finishing`                  | `no_lesson`, `already_finishing`                                                                                                          |
+| `lesson:resume`     | `lessonId`                      | `resumed`, `lesson`          | `unknown_lesson`, `lesson_active`, `already_finished`, `not_resumable`, `session_failed`                                                  |
+| `lesson:continue`   | `lessonId`                      | `continued`, `sessionId`     | `no_lesson`, `not_paused`, `session_failed`                                                                                               |
 
 **`lesson:state`.** Нові поля необовʼязкові:
 
@@ -37,6 +37,10 @@
 - `controls` — доступні дії: `next`, `leave_task`, `skip_known`, `finish`;
 - `pause` — тютор чекає на `lesson:continue`: `reopened` або `connection_lost`;
 - `task.hints.waitsForAttempt` — наступна підказка відкриється після нової спроби. Запит раніше дістає наявну відмову `hint_out_of_order`.
+
+**Після виходу із задачі.** `lesson:state.task` стає `null`, `now` — `read_solution`, серед дій є `next`. Тому «Перевір», підказка й повторний вихід дістають наявну відмову `no_task`. У записі уроку задача має `left: true`, а `current` порожній.
+
+**Пауза.** Стосується етапу, а не чату. `lesson:next`, `lesson:skip-known` і `lesson:leave-task` дістають `lesson_paused`. `agent:prompt` — теж дія студента: якщо сесія жива, повідомлення йде звичайним ходом чату, а пауза лишається, бо етапу це не продовжує. Якщо сесії немає, відповідь — наявний код `invalid_session`; нової сесії заради чату main не відкриває, текст лишається в полі. Перевірка кодом працює і під час паузи. Паузу знімає лише `lesson:continue`.
 
 **Історія.** `LessonSummary` каже, де урок перервано (`currentStage.title`, `step`) і чи можна його продовжити (`canResume`).
 
@@ -59,6 +63,6 @@
 - **AGENT-11:** `board_correct_step` виконує main, бо він знає елементи цього уроку і спроби. До неї інструмент відповідає `not_implemented`, а модель його не бачить (немає в `M1_TOOL_NAMES`).
 - До SHELL-23 і SHELL-24 нові канали відповідають `not_implemented`.
 
-Старі дані читаються без змін: усі нові поля необовʼязкові, версії форматів ті самі. Навпаки не діє: дошку з позначкою «виправлено» старий застосунок не відкриє. Уроки, збережені без запису, мають `canResume: false`.
+Старі дані читаються без змін: усі нові поля необовʼязкові, версії форматів ті самі. Навпаки не діє: дошку з `corrected` чи `whyNot` старий застосунок не прочитає. Обидва поля входять у версію 2 формату дошки, яку вводить BOARD-29, тож застосунок із версією 1 скаже «новіша версія», а не «пошкоджено». Окремої версії 3 не треба: дошки ще ніхто не пише на диск (SHELL-18), а отже файлу версії 2 без цих полів у схемі не існує. Уроки, збережені без запису, мають `canResume: false`.
 
 **Місце для «Не згоден» (CONTRACT-23):** окремий канал і ще одне значення в `LESSON_CONTROLS`. Вердикт моделі після розгляду замінює вердикт коду через наявний `lesson:verdict`.

@@ -64,6 +64,8 @@ export type LessonSolution = z.infer<typeof LessonSolution>;
 
 export const LEAVE_TASK_REFUSALS = [
   'no_lesson',
+  /** `lesson:state.pause` is set: the student answers it with `lesson:continue` first. */
+  'lesson_paused',
   'no_task',
   'task_mismatch',
   'frame_mismatch',
@@ -102,6 +104,8 @@ export type LessonNextRequest = z.infer<typeof LessonNextRequest>;
 
 export const NEXT_REFUSALS = [
   'no_lesson',
+  /** `lesson:state.pause` is set: the student answers it with `lesson:continue` first. */
+  'lesson_paused',
   /** The lesson has moved to another stage or step since the click. */
   'step_mismatch',
   /** A task is open: it is solved or left first. */
@@ -124,12 +128,16 @@ export type LessonSkipKnownRequest = z.infer<typeof LessonSkipKnownRequest>;
 
 export const SKIP_KNOWN_REFUSALS = [
   'no_lesson',
+  /** `lesson:state.pause` is set: the student answers it with `lesson:continue` first. */
+  'lesson_paused',
   /** The lesson has moved to another stage or step since the click. */
   'step_mismatch',
   /** The task is already there. */
   'task_open',
   /** This stage has no task to go to. */
   'no_task_ahead',
+  /** The tutor is still writing this step. */
+  'tutor_busy',
 ] as const;
 export const SkipKnownRefusal = z.enum(SKIP_KNOWN_REFUSALS);
 export type SkipKnownRefusal = z.infer<typeof SkipKnownRefusal>;

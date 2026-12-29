@@ -192,6 +192,19 @@ describe('control channels', () => {
     expect(parseIpcResponse(channel, { ...(refused as object), reason: 'other' }).ok).toBe(false);
   });
 
+  it('a click that comes after the connection was lost is refused as paused', () => {
+    const reason = 'lesson_paused';
+    for (const [channel, response] of [
+      ['lesson:leave-task', { left: false, reason }],
+      ['lesson:next', { moved: false, reason }],
+      ['lesson:skip-known', { skipped: false, reason }],
+    ] as const) {
+      expect(parseIpcResponse(channel, response).ok, channel).toBe(true);
+    }
+    const busy = { skipped: false, reason: 'tutor_busy' };
+    expect(parseIpcResponse('lesson:skip-known', busy).ok).toBe(true);
+  });
+
   it('a request names what the student saw', () => {
     expect(parseIpcRequest('lesson:leave-task', { lessonId: 'lesson-1' }).ok).toBe(false);
     expect(parseIpcRequest('lesson:skip-known', { lessonId: 'lesson-1' }).ok).toBe(false);
@@ -254,6 +267,11 @@ describe('a skipped stage and a corrected step', () => {
     expect(BoardElement.safeParse({ ...step, author: 'student', corrected: true }).success).toBe(
       false,
     );
+    const note = { annotate: 't2', kind: 'arrow' };
+    expect(BoardElement.safeParse({ ...step, primitive: note }).success).toBe(true);
+    expect(BoardElement.safeParse({ ...step, primitive: note, corrected: true }).success).toBe(
+      false,
+    );
     const answer = { answer: 'task-1', check: 'freehand' };
     expect(BoardElement.safeParse({ ...step, primitive: answer, corrected: true }).success).toBe(
       false,
@@ -314,6 +332,8 @@ describe('LessonResumeRecord', () => {
   it('keeps the task, its hints and attempts', () => {
     expect(LessonResumeRecord.parse(record)).toEqual(record);
     expect(LessonResumeRecord.safeParse({ ...record, tasks: [] }).success).toBe(false);
+    const twice = [...record.tasks, { taskId: 'task-0', attempts: 1 }];
+    expect(LessonResumeRecord.safeParse({ ...record, tasks: twice }).success).toBe(false);
   });
 
   it('is not part of any channel or tool', () => {

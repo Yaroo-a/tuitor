@@ -102,7 +102,7 @@ describe('lesson:next', () => {
       const frameId = await giveTask(taskId);
       expect(state()).toMatchObject({
         task: { taskId, frameId },
-        step: i <= 4 ? { current: i, total: 4 } : null,
+        step: i <= 4 ? { current: i, total: 4 } : { current: 1, total: 2 },
         controls: [],
       });
       await expect(answer(taskId, frameId, 'a')).resolves.toMatchObject({
@@ -164,6 +164,31 @@ describe('lesson:next', () => {
 
     await lessons.stopLesson(lessonId);
     expect(next()).toEqual(refused('no_lesson'));
+  });
+
+  it('opens after three failed attempts; the task stays open until the click', async () => {
+    const { lesson, lessons, session, state, next, giveTask, answer, events } = await inCase();
+    const frameId = await giveTask('task-1');
+    for (const attempt of [1, 2, 3]) {
+      expect(next()).toEqual({ moved: false, reason: 'task_open' });
+      await expect(answer('task-1', frameId, 'b')).resolves.toMatchObject({
+        verdict: { status: 'wrong' },
+      });
+      expect(state()).toMatchObject({
+        ...{ now: 'fix_answer', task: { taskId: 'task-1' }, step: { current: 1 } },
+        controls: attempt < 3 ? [] : ['next'],
+      });
+    }
+    // Failing starts nothing by itself.
+    expect(session.prompts).toHaveLength(2);
+    expect(next()).toEqual({ moved: true });
+    expect(state()).toMatchObject({ now: 'tutor_works', task: null, step: { current: 2 } });
+    expect(session.prompts).toHaveLength(3);
+    await expect(answer('task-1', frameId, 'a')).rejects.toMatchObject({ code: 'no_task' });
+    await giveTask('task-2');
+    expect(events.filter((e) => e.type === 'task_wrong')).toHaveLength(3);
+    expect(events.filter((e) => e.type === 'task_correct')).toEqual([]);
+    await lessons.stopLesson(lesson.lessonId);
   });
 
   it('is refused when the agent is gone', async () => {

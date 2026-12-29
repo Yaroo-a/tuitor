@@ -1054,7 +1054,11 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
       expect(Boolean(result.isError), `${name} ${JSON.stringify(result)}`).toBe(expectError);
       expectNoLeak(`MCP result for ${name}`, result);
     }
-    expect(pushed.filter((p) => p.channel === 'board:command')).toHaveLength(1);
+    // The text of the overview and the one accepted answer frame.
+    expect(pushed.filter((p) => p.channel === 'board:command')).toMatchObject([
+      { payload: { command: { input: { element: { text: 'Overview' } } } } },
+      { payload: { command: { input: { element: { answer: 'task-num-1' } } } } },
+    ]);
 
     endTurn();
     await vi.waitFor(() =>

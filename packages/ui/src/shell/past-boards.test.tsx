@@ -65,26 +65,27 @@ async function setup(initial: Partial<PastBoardsView> | null, language: 'uk' | '
   boardMounted.mockClear();
   boardKey.mockClear();
   const listeners = new Map<string, (payload: unknown) => void>();
+  const started = vi.fn<(request: unknown) => Promise<unknown>>(() =>
+    Promise.resolve({ lessonId: 'l9', sessionId: 's1' }),
+  );
   const api = {
     on: (channel: string, listener: (payload: unknown) => void) => {
       listeners.set(channel, listener);
       return () => listeners.delete(channel);
     },
-    invoke: (channel: string) =>
-      Promise.resolve(
-        channel === 'lesson:start'
-          ? { lessonId: 'l9', sessionId: 's1' }
-          : {
-              ...DEFAULT_APP_CONFIG,
-              courses: [
-                { id: 'c1', title: 'Мікроекономіка', manualDeadlines: [] },
-                { id: 'c2', title: 'Фінанси', manualDeadlines: [] },
-              ],
-              providers: {},
-              dataSources: { hasFredApiKey: false },
-              effectiveLanguages: { app: language, tutor: language },
-            },
-      ),
+    invoke: (channel: string, request: unknown) =>
+      channel === 'lesson:start'
+        ? started(request)
+        : Promise.resolve({
+            ...DEFAULT_APP_CONFIG,
+            courses: [
+              { id: 'c1', title: 'Мікроекономіка', manualDeadlines: [] },
+              { id: 'c2', title: 'Фінанси', manualDeadlines: [] },
+            ],
+            providers: {},
+            dataSources: { hasFredApiKey: false },
+            effectiveLanguages: { app: language, tutor: language },
+          }),
   } as unknown as TutorApi;
   const calls = {
     onShowCourse: vi.fn(),
@@ -149,7 +150,7 @@ async function setup(initial: Partial<PastBoardsView> | null, language: 'uk' | '
   );
   await waitFor(() => expect(lessonStore.getState().coursesLoaded).toBe(true));
   await act(async () => {});
-  return { ...calls, set, lessonStore, chatStore, user: userEvent.setup() };
+  return { ...calls, started, set, lessonStore, chatStore, user: userEvent.setup() };
 }
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
@@ -356,6 +357,52 @@ describe('every way out of a past board closes it first', () => {
     set({ unsaved: false });
     set({ open: null });
     expect(screen.getByTestId('settings-screen')).toBeTruthy();
+  });
+});
+
+describe('the topic of a lesson and a past board', () => {
+  const open = { lesson: lesson('l1'), problem: null };
+  const field = () => screen.getByRole<HTMLInputElement>('textbox', { name: /Про що урок/ });
+
+  it('the topic waits while a past board is looked at, then the lesson starts with it', async () => {
+    const { user, set, started, onOpen } = await setup({ list: ready(open.lesson) });
+    await toCourse(user);
+    await user.type(field(), 'Монополія');
+    await user.click(within(list()!).getByRole('button'));
+    expect(onOpen).toHaveBeenCalledOnce();
+    set({ open });
+    // No field and no start over a past board.
+    expect(screen.queryByRole('textbox', { name: /Про що урок/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Почати урок' })).toBeNull();
+    expect(started).not.toHaveBeenCalled();
+
+    await toCourse(user);
+    set({ open: null });
+    expect(field().value).toBe('Монополія');
+    await user.type(field(), '{Enter}');
+    expect(started).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ courseId: 'c1', title: 'Монополія' }),
+    );
+    expect(button('Стоп')).toBeTruthy();
+    expect(screen.queryByText('Минула дошка')).toBeNull();
+  });
+
+  it('a failed start leads back to the field, and the list still opens a board', async () => {
+    const { user, set, started, onOpen, onClose } = await setup({ list: ready(open.lesson) });
+    started.mockRejectedValueOnce(new Error('no'));
+    await toCourse(user);
+    await user.type(field(), 'Монополія{Enter}');
+    await waitFor(() => expect(document.activeElement).toBe(field()));
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(within(list()!).getByRole('button'));
+    expect(onOpen).toHaveBeenCalledOnce();
+    set({ open });
+    expect(path().getByText('Минула дошка')).toBeTruthy();
+    // The way back is an ordinary one: to the heading, not to the field.
+    await toCourse(user);
+    set({ open: null });
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+    expect(field().value).toBe('Монополія');
   });
 });
 

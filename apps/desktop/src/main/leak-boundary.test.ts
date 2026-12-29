@@ -939,6 +939,7 @@ describe('desktop leak boundary (SHELL-06, ADR 0014)', () => {
         ...DEFAULT_APP_CONFIG,
         courses: [{ id: 'macro-1', title: 'Macro', manualDeadlines: [] }],
       }),
+      getTutorLanguage: () => 'uk',
       templatesDir: DEFAULT_TEMPLATES_DIR,
       promptsDir: DEFAULT_PROMPTS_DIR,
       drawOnBoard: createBrokerCommandHandler(broker, () => target, env.logger),

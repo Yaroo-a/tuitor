@@ -1,9 +1,11 @@
 // What a Moodle course holds, as a flat list of things to keep in the library. Pure: no network,
 // no disk. Every name here comes from Moodle and is untrusted.
 import { createHash } from 'node:crypto';
-import { SourceLinkUrl, toMaterialPath, type MaterialKind } from '@tutor/contracts';
+import { toMaterialPath, type MaterialKind } from '@tutor/contracts';
 import type { MoodleFile, MoodleLink, MoodleModule, MoodleSection } from './client.js';
 import { safeFileName } from './file-name.js';
+import { htmlLinks } from './html-links.js';
+import { cleanUrl, isInside, pageKey } from './link-url.js';
 
 interface ItemBase {
   /** Stable for the same thing in Moodle, whatever its version. Unique within the course. */
@@ -49,10 +51,10 @@ const MEDIA_RE = /\.(?:mp4|m4v|mov|avi|mkv|webm|wmv|mpe?g|mp3|m4a|wav|ogg|oga|og
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 
-/** The module part of a key: module ids are unique in a Moodle site. */
+/** The module part of a key: module ids are unique in a Moodle site. A section is `section-<id>`. */
 export const moduleOfKey = (key: string): string => key.slice(0, key.indexOf('/'));
 
-function itemKey(moduleId: number, rest: string, taken: ReadonlySet<string>): string {
+function itemKey(moduleId: number | string, rest: string, taken: ReadonlySet<string>): string {
   // As SQLite gives it back: no NUL, no broken characters.
   const clean = `${moduleId}/${rest}`
     .replaceAll('\0', '')
@@ -114,16 +116,54 @@ function linkItem(link: MoodleLink, url: string, key: string): LinkItem {
   };
 }
 
+/** Where a text of the course stands. */
+interface CourseText {
+  /** The module part of its keys. */
+  readonly owner: string;
+  /** Folder and, for a link without a text of its own, title. */
+  readonly name: string;
+  readonly html: string;
+}
+
+function* courseTexts(sections: readonly MoodleSection[]): Generator<CourseText, void> {
+  for (const section of sections) {
+    yield { owner: `section-${section.id}`, name: section.name, html: section.summaryHtml };
+    for (const { id, type, name, descriptionHtml: html } of section.modules) {
+      // The name of a label is the beginning of its own text.
+      yield { owner: String(id), name: type === 'label' ? section.name : name, html };
+    }
+  }
+}
+
+function textLinkItem(text: CourseText, url: string, title: string, key: string): LinkItem {
+  const { hostname } = new URL(url);
+  // An address as the text of a link says nothing, and may carry what was cut from the link.
+  const name = /^$|:\/\/|^www\./i.test(title) ? `${text.name} (${hostname})`.trim() : title;
+  return {
+    type: 'moodle_link',
+    key,
+    kind: 'other',
+    ...placed('slides', [safeFileName(text.name), safeFileName(`${name}.url`)]),
+    fingerprint: sha256(`${url}\n${name}`),
+    timeModified: null,
+    url,
+    title: name,
+  };
+}
+
 /** `pause` is awaited between the modules and files of a course. */
 export async function courseItems(
   sections: readonly MoodleSection[],
+  moodleUrl: string,
   pause: () => Promise<void>,
 ): Promise<CourseItems> {
   const items: SyncItem[] = [];
   const unsupported: string[] = [];
   const keys = new Set<string>();
   const closedModules = new Set<string>();
+  const pages = new Set<string>();
   for (const section of sections) {
+    if (!section.available) closedModules.add(`section-${section.id}`);
     for (const module of section.modules) {
       await pause();
       if (!section.available || !module.available) closedModules.add(String(module.id));
@@ -140,10 +180,26 @@ export async function courseItems(
       module.links.forEach((link, index) => {
         const key = itemKey(module.id, `link:${index}`, keys);
         keys.add(key);
-        const url = SourceLinkUrl.safeParse(link.url);
-        if (url.success) items.push(linkItem(link, url.data, key));
-        else unsupported.push(safeFileName(link.name));
+        const url = cleanUrl(link.url);
+        if (url !== undefined) {
+          items.push(linkItem(link, url, key));
+          pages.add(pageKey(url));
+        } else unsupported.push(safeFileName(link.name));
       });
+    }
+  }
+  // After all modules: a link that has its own module is not taken from a text as well.
+  for (const text of courseTexts(sections)) {
+    for (const link of htmlLinks(text.html)) {
+      await pause();
+      const url = link && cleanUrl(link.href);
+      if (url === undefined || isInside(url, moodleUrl)) continue;
+      const page = pageKey(url);
+      if (pages.has(page)) continue;
+      pages.add(page);
+      const key = itemKey(text.owner, `text:${sha256(page).slice(0, 32)}`, keys);
+      keys.add(key);
+      items.push(textLinkItem(text, url, link!.title, key));
     }
   }
   return { items, unsupported, keys, closedModules };

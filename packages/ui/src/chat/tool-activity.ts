@@ -16,6 +16,7 @@ const TOOLS: Record<McpToolName, { activity?: Activity; loss?: Loss }> = {
   board_add_image: { activity: 'board', loss: 'board' },
   board_add_diagram: { activity: 'board', loss: 'board' },
   board_annotate: { activity: 'board', loss: 'board' },
+  board_correct_step: { activity: 'board', loss: 'board' },
   board_add_answer_frame: { activity: 'board' },
   search_materials: { activity: 'materials', loss: 'materials' },
   read_material: { activity: 'materials', loss: 'materials' },

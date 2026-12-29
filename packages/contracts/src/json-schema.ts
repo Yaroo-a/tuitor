@@ -98,10 +98,14 @@ import {
   VerdictComment,
   VerdictRegion,
 } from './lesson.js';
+import { LessonResumeRecord } from './lesson-control.js';
 import { LessonHistoryState, LessonSummary, LessonSummaryStage } from './lesson-history.js';
 import {
+  LessonControl,
   LessonCurrentTask,
   LessonHintProgress,
+  LessonNow,
+  LessonPause,
   LessonPlanStage,
   LessonStageStatus,
   LessonStepProgress,
@@ -189,9 +193,13 @@ export const lessonSchemas = {
   LessonStepProgress,
   LessonCurrentTask,
   LessonHintProgress,
+  LessonControl,
+  LessonNow,
+  LessonPause,
   LessonHistoryState,
   LessonSummaryStage,
   LessonSummary,
+  LessonResumeRecord,
 } satisfies Record<string, z.ZodType>;
 
 export function lessonJsonSchemas(): Record<keyof typeof lessonSchemas, JsonSchema> {

@@ -56,6 +56,7 @@ export {
   type BoardProps,
   type BoardTheme,
 } from './Board';
+export { PEN_PALETTE, penColorOnScreen } from './pen-colors';
 export { STROKE_WIDTHS, strokeWidthOf, type StrokeKind, type StrokeLevel } from './stroke-width';
 export {
   createBoardApi,

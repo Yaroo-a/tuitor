@@ -185,23 +185,34 @@
 }
 
 /*
- * Hide Excalidraw's hamburger menu trigger and its immediate empty wrapper in both desktop and
- * narrow/mobile layouts when `showMenu={false}` (BOARD-15). `<BoardMainMenu />` stays mounted so
- * Excalidraw never falls back to its built-in default items with external links.
+ * No hamburger menu (BOARD-29): it lay over the pen panel, and its "reset the canvas" wiped the
+ * student's work in the middle of a lesson. An empty `<MainMenu>` stays mounted, otherwise
+ * Excalidraw shows its own items with external links.
  */
-.tutor-board[data-show-menu='false'] .main-menu-trigger,
-.tutor-board[data-show-menu='false'] [data-testid='main-menu-trigger'],
-.tutor-board[data-show-menu='false'] .dropdown-menu-container:has(> .main-menu-trigger),
-.tutor-board[data-show-menu='false']
-  .dropdown-menu-container:has(> [data-testid='main-menu-trigger']),
-.tutor-board[data-show-menu='false'] .App-menu_top__left .Stack > div:has(> .main-menu-trigger),
-.tutor-board[data-show-menu='false']
-  .App-menu_top__left
-  .Stack
-  > div:has(> .dropdown-menu-container > .main-menu-trigger),
-.tutor-board[data-show-menu='false'] .App-bottom-bar .main-menu-trigger,
-.tutor-board[data-show-menu='false'] .App-bottom-bar [data-testid='main-menu-trigger'] {
+.tutor-board .main-menu-trigger,
+.tutor-board .dropdown-menu-container:has(> .main-menu-trigger),
+.tutor-board .App-menu_top__left .Stack > div:has(> .main-menu-trigger),
+.tutor-board .App-menu_top__left .Stack > div:has(> .dropdown-menu-container > .main-menu-trigger) {
   display: none !important;
+}
+
+/*
+ * The panel shows what the tool needs (BOARD-18): for the pen colour, width and opacity. A
+ * background is for shapes, layers are for something selected. `data-panel` is set by `Board`.
+ */
+.tutor-board[data-panel='pen'] .panelColumn > div:has([data-testid='color-top-pick-transparent']),
+.tutor-board:not([data-panel='selection']) .panelColumn > fieldset:has(.zIndexButton) {
+  display: none;
+}
+
+/* Six colours in a row made for five. */
+.tutor-board .panelColumn .color-picker-container {
+  grid-template-columns: 1fr 10px 1.625rem;
+}
+
+.tutor-board .panelColumn .color-picker__top-picks .color-picker__button {
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
 /*
@@ -226,15 +237,8 @@
   pointer-events: auto;
 }
 
-/*
- * Keep the expanded pen properties panel below the ~44 px slot. Excalidraw's column starts with
- * the menu wrapper and a 24 px gap, so without the menu less padding is needed.
- */
+/* Keep the expanded pen properties panel below the ~44 px slot. */
 .tutor-board[data-has-top-left='true'] .App-menu_top__left {
-  padding-top: var(--tutor-top-left-clearance, 56px);
-}
-
-.tutor-board[data-has-top-left='true'][data-show-menu='false'] .App-menu_top__left {
   padding-top: var(--tutor-top-left-clearance, 40px);
 }
 
@@ -484,7 +488,7 @@
 /*
  * Verdict overlay (BOARD-07, BOARD-15, QUESTIONS п.18 and п.20).
  * Uses ok (`--tutor-ok*`) and "not yet" (`--tutor-not-yet*`) colours — never red (red is reserved
- * for field errors). Strictly `pointer-events: none` throughout so pen strokes pass directly
+ * for field errors). `pointer-events: none` except for the fold button, so pen strokes pass directly
  * through to Excalidraw, and `overflow: clip` prevents focus scroll.
  * Status is distinguished by label text, symbol, and border style — never color alone.
  */
@@ -565,7 +569,6 @@
   flex-direction: column;
   gap: var(--tutor-answer-gap-xs, 4px);
   box-sizing: border-box;
-  max-height: var(--tutor-verdict-panel-max-height, 220px);
   overflow: clip;
   padding: var(--tutor-answer-padding, 6px 8px);
   pointer-events: none;
@@ -608,6 +611,48 @@
   pointer-events: none;
 }
 
+.tutor-verdict-body {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  gap: var(--tutor-answer-gap-xs, 4px);
+  min-height: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+
+/* More text than room: it fades out instead of ending with half a line. */
+.tutor-verdict-panel[data-verdict-cut='true'] .tutor-verdict-body {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+}
+
+.tutor-verdict-panel[data-verdict-open='true'] {
+  z-index: 1;
+  box-shadow: var(--tutor-shadow-island, 0 1px 4px rgba(27, 42, 40, 0.2));
+}
+
+.tutor-verdict-fold {
+  margin: -3px -2px -3px auto;
+  padding: 3px 8px;
+  pointer-events: auto;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: var(--tutor-answer-surface, #ffffff);
+  border: 1px solid var(--tutor-answer-border, #d0dac1);
+  border-radius: var(--tutor-answer-radius, 4px);
+}
+
+.tutor-verdict-fold:hover {
+  background: var(--tutor-island-hover, #eef2e6);
+}
+
+.tutor-verdict-fold:focus-visible {
+  outline: 2px solid var(--tutor-answer-focus, #2f6f9f);
+  outline-offset: 1px;
+}
+
 .tutor-verdict-symbol {
   font-weight: 700;
   pointer-events: none;
@@ -640,10 +685,6 @@
 .tutor-verdict-summary {
   margin: 0;
   flex-shrink: 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -690,10 +731,6 @@
 .tutor-verdict-comment-text {
   flex: 1 1 auto;
   min-width: 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;

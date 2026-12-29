@@ -11,6 +11,6 @@
     { "path": "../contracts/tsconfig.src.json" },
     { "path": "../checkers/tsconfig.src.json" }
   ],
-  "include": ["src"],
+  "include": ["src", "src/pen-palette.json"],
   "exclude": ["src/**/*.test.ts"]
 }

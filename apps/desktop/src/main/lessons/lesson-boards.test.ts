@@ -151,6 +151,31 @@ describe('saving and reopening', () => {
 });
 
 describe('a file the page has not opened', () => {
+  it('checks both locations even before the first save of a running lesson', async () => {
+    const { start, save, load } = app();
+    start();
+    expect(await load()).toEqual({ state: 'none' });
+    mkdirSync(fallbackDir(), { recursive: true });
+    writeFileSync(join(fallbackDir(), 'l1.board.json'), 'restored');
+    expect(await save('blank')).toEqual({ saved: false, reason: 'not_opened' });
+    expect(await load()).toMatchObject({ state: 'loaded', json: 'restored' });
+    expect(await save('edited')).toEqual(SAVED);
+    expect(names(libraryDir())).toEqual([]);
+    expect(text(fallbackDir(), 'l1.board.json')).toBe('edited');
+  });
+
+  it('a failed reopen revokes the earlier permission to overwrite the file', async () => {
+    await savedTwice();
+    const { save, load } = app();
+    expect(await load()).toMatchObject({ state: 'loaded' });
+    writeFileSync(join(libraryDir(), 'l1.board.json'), '');
+    expect(await load()).toEqual({ state: 'damaged', hasPrevious: true });
+    expect(await save('blank')).toEqual({ saved: false, reason: 'not_opened' });
+    expect(text(libraryDir(), 'l1.board.previous.json')).toBe('1');
+    expect(await load('previous')).toMatchObject({ state: 'loaded', json: '1' });
+    expect(await save('recovered')).toEqual(SAVED);
+  });
+
   it('is not overwritten until the page loads it, and again after a reload', async () => {
     await savedTwice();
     const { save, load, boards } = app();
@@ -491,6 +516,19 @@ describe('the lesson table', () => {
     expect([status('l1'), status('l2')]).toEqual(['paused', 'active']);
     boards.appStarted();
     expect(status('l2')).toBe('paused');
+  });
+
+  it('records the saved file when the database returns at stop, before a restart', async () => {
+    const { start, save, boards, state } = app({ db: false });
+    start();
+    expect(await save('1')).toEqual(SAVED);
+    state.db = true;
+    boards.lessonEnded('l1');
+    renameSync(library, join(root, 'away'));
+    const restarted = app();
+    expect(await restarted.load()).toEqual({ state: 'read_failed', hasPrevious: false });
+    expect(await restarted.save('blank')).toEqual({ saved: false, reason: 'not_opened' });
+    expect(names(fallbackDir())).toEqual([]);
   });
 
   it('a database that is away does not stop a save; the row comes later', async () => {

@@ -87,8 +87,8 @@
 | SHELL-12 | Lesson state push | architect | M2 | S | CONTRACT-10, LESSON-02, LESSON-03 | todo |  |
 | BOARD-15 | Board chrome for the lesson mockup | board-engine | M2 | M | BOARD-14, CONTRACT-10 | done | tuitor#47 |
 | BOARD-08 | Real data series primitive | board-engine | M2 | M | BOARD-03, DATA-03, CONTRACT-14 | todo |  |
-| BOARD-09 | Slide with annotations | board-engine | M2 | M | BOARD-03, INGEST-01 | todo |  |
-| BOARD-10 | Image + Annotation primitives | board-engine | M2 | M | BOARD-03, DATA-01 | todo |  |
+| BOARD-09 | Slide with annotations | board-engine | M2 | M | BOARD-03, INGEST-01 | in-progress | у черзі агента дошки |
+| BOARD-10 | Image + Annotation primitives | board-engine | M2 | M | BOARD-03, DATA-01 | in-progress | у черзі агента дошки |
 | BOARD-11 | Diagram (blocks/arrows + Mermaid) | board-engine | M2 | M | BOARD-03 | review | tuitor#70, повторне ревʼю |
 | BOARD-12 | Board persistence | board-engine | M2 | S | BOARD-01 | done | tuitor#55 |
 | BOARD-19 | Answer frame title in both languages | board-engine | M2 | S | UI-21 | done | tuitor#74 |
@@ -138,9 +138,9 @@
 | UI-41 | Board errors reach the tutor | ui-pet | M2 | S | BOARD-11 | todo |  |
 | BOARD-26 | Undo from outside | board-engine | M2 | S | SHELL-04, BOARD-20 | todo |  |
 | SHELL-22 | Board diagnostics and text scale | architect | M1 | S | BOARD-20, SHELL-14 | done | tuitor#63, tuitor#66 |
-| BOARD-27 | Remaining tool resets | board-engine | M2 | S | BOARD-20 | todo |  |
+| BOARD-27 | Remaining tool resets | board-engine | M2 | S | BOARD-20 | in-progress |  |
 | BOARD-29 | Verdict does not cover the next step | board-engine | M2 | S | BOARD-11 | done | tuitor#74 |
-| BOARD-30 | Curve names in the lesson language | board-engine | M2 | S | BOARD-29 | todo |  |
+| BOARD-30 | Curve names in the lesson language | board-engine | M2 | S | BOARD-29 | in-progress | у черзі агента дошки |
 | BOARD-31 | Tutor drawing does not cut a stroke | board-engine | M2 | S | BOARD-29 | review | tuitor#80 |
 | CONTRACT-22 | Input mode and new hotkeys | architect | M2 | S | SHELL-04 | todo |  |
 | CONTRACT-23 | Answer forms | architect | M2 | M | CONTRACT-17 | todo |  |

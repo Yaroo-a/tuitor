@@ -12,10 +12,12 @@ import {
   type BoardApi,
   type BoardElement,
   type BoardElementWarning,
+  type BoardPrimitive,
 } from '@tutor/contracts';
 import type { z } from 'zod';
 import type { CurveCatalog } from './curves';
 import { BoardApiError, isBoardApiError } from './errors';
+import { mermaidSource } from './mermaid';
 import { assertSupported, type TutorDocument } from './tutor/document';
 import type { SceneWarning } from './tutor/scene';
 
@@ -29,6 +31,8 @@ export interface BoardEngine {
   readonly doc: TutorDocument;
   /** Optional curve catalogue for early `unknown_curve` validation before mutating the document. */
   readonly catalog?: CurveCatalog | undefined;
+  /** Draw what cannot be drawn synchronously (Mermaid). Rejects if the content is bad. */
+  prepare?(element: BoardPrimitive): Promise<void>;
   /** Re-derive and write the tutor layer. Throws on content that cannot be rendered. */
   sync(): BoardSyncResult;
   /** base64 PNG of exactly one frame (tutor or answer frame). */
@@ -89,7 +93,7 @@ function syncOrRevert(engine: BoardEngine, revert: () => void): BoardSyncResult 
 }
 
 /** Run a synchronous step as a promise: a throw becomes a rejection, never a sync throw. */
-const run = <T>(f: () => T): Promise<T> => new Promise<T>((resolve) => resolve(f()));
+const run = <T>(f: () => T | Promise<T>): Promise<T> => new Promise<T>((resolve) => resolve(f()));
 
 function assertKnownCurve(engine: BoardEngine, element: unknown): void {
   if (!engine.catalog || typeof element !== 'object' || element === null || !('curve' in element)) {
@@ -106,29 +110,51 @@ function assertKnownCurve(engine: BoardEngine, element: unknown): void {
 
 export function createBoardApi(engine: BoardEngine): ExtendedBoardApi {
   const { doc } = engine;
+  // A Mermaid picture is drawn before its element is added. Commands sent meanwhile wait, so the
+  // board shows them in the order the tutor sent them.
+  let queue: Promise<unknown> | null = null;
+  const inOrder = <T>(f: () => T, prepare?: () => Promise<void>): Promise<T> => {
+    if (!queue && !prepare) return run(f);
+    const result = (queue ?? Promise.resolve()).then(prepare).then(f);
+    const done = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    queue = done;
+    void done.then(() => {
+      if (queue === done) queue = null;
+    });
+    return result;
+  };
+  const drawing = (element: BoardPrimitive) =>
+    engine.prepare && mermaidSource(element) !== null ? () => engine.prepare!(element) : undefined;
   return {
     add: (input) =>
       run(() => {
         const data = parse(boardApiSchemas.add.input, input, 'add');
         assertKnownCurve(engine, data.element);
-        const added: BoardElement = doc.add(data);
-        const syncResult = syncOrRevert(engine, () => doc.revert({ added }));
-        const warning = elementWarning(syncResult, added.id);
-        return boardApiSchemas.add.output.parse(
-          warning ? { id: added.id, warning } : { id: added.id },
-        );
+        return inOrder(() => {
+          const added: BoardElement = doc.add(data);
+          const syncResult = syncOrRevert(engine, () => doc.revert({ added }));
+          const warning = elementWarning(syncResult, added.id);
+          return boardApiSchemas.add.output.parse(
+            warning ? { id: added.id, warning } : { id: added.id },
+          );
+        }, drawing(data.element));
       }),
 
     update: (input) =>
       run(() => {
         const data = parse(boardApiSchemas.update.input, input, 'update');
         assertKnownCurve(engine, data.element);
-        const { before } = doc.update(data);
-        const syncResult = syncOrRevert(engine, () => doc.revert({ before }));
-        const warning = elementWarning(syncResult, data.id);
-        return boardApiSchemas.update.output.parse(
-          warning ? { id: data.id, warning } : { id: data.id },
-        );
+        return inOrder(() => {
+          const { before } = doc.update(data);
+          const syncResult = syncOrRevert(engine, () => doc.revert({ before }));
+          const warning = elementWarning(syncResult, data.id);
+          return boardApiSchemas.update.output.parse(
+            warning ? { id: data.id, warning } : { id: data.id },
+          );
+        }, drawing(data.element));
       }),
 
     annotate: (input) =>
@@ -144,6 +170,7 @@ export function createBoardApi(engine: BoardEngine): ExtendedBoardApi {
 
     snapshotFrame: async (input) => {
       const { frameId } = parse(boardApiSchemas.snapshotFrame.input, input, 'snapshotFrame');
+      if (queue) await queue;
       const kind = doc.kindOf(frameId);
       if (kind !== 'frame' && kind !== 'answer') {
         throw new BoardApiError('not_found', `"${frameId}" is not a frame`, { frameId, kind });

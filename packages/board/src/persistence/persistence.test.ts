@@ -38,6 +38,8 @@ import { createBoardApi } from '../api';
 import { BoardController, type ExcalidrawHost } from '../controller';
 import type { AnimationScheduler } from '../curves';
 import { semanticKey } from '../tutor/guard';
+import { MermaidPictures } from '../mermaid';
+import { mermaidError } from '../mermaid/source';
 import { buildTutorScene } from '../tutor/scene';
 import { isBoardSaveError, parseSavedBoard, type SavedBoard } from './index';
 
@@ -192,12 +194,13 @@ function createClock() {
   };
 }
 
-function mount() {
+function mount(mermaid?: MermaidPictures) {
   const fake = createHost();
   const clock = createClock();
   const controller = new BoardController(fake.host, {
     scheduler: clock.scheduler,
     animationDurationMs: 100,
+    mermaid,
   });
   controller.sync();
   return { ...fake, clock, controller, api: createBoardApi(controller) };
@@ -218,8 +221,8 @@ const verdict = (frameId: string, taskId: string): Verdict => ({
 });
 
 /** A lesson with everything a save has to carry. */
-async function lesson() {
-  const b = mount();
+async function lesson(mermaid?: MermaidPictures) {
+  const b = mount(mermaid);
   const { api, controller: c } = b;
   const step1 = (await api.add({ element: { frame: 'Крок 1' } })).id;
   await api.add({ frameId: step1, element: { text: 'P = a - bQ', latex: true } });
@@ -391,7 +394,7 @@ describe('board save and restore', () => {
     const text = readFileSync(new URL('./fixtures/board-v1.json', import.meta.url), 'utf8');
     const old = JSON.parse(text) as { tutor: { elements: BoardElement[]; layoutWidth: number } };
     const board = await reopened(text);
-    expect(JSON.parse(toDisk(board))).toEqual({ ...old, version: 2 });
+    expect(JSON.parse(toDisk(board))).toEqual({ ...old, version: 3 });
     const { frames } = board.controller.scene();
     const asDrawn = buildTutorScene(old.tutor.elements, { viewportWidth: old.tutor.layoutWidth });
     expect(frames).toEqual(asDrawn.frames);
@@ -400,11 +403,29 @@ describe('board save and restore', () => {
     expect(board.controller.scene().frames).toMatchObject(frames);
   });
 
-  it('keeps reading the committed version 2 save', async () => {
+  it('reads a version 2 save: the room for the verdicts and every place stay', async () => {
     const text = readFileSync(new URL('./fixtures/board-v2.json', import.meta.url), 'utf8');
+    const old = JSON.parse(text) as { tutor: { spaceBelow?: object } };
+    expect(old.tutor.spaceBelow).toBeDefined();
+    const board = await reopened(text);
+    expect(JSON.parse(toDisk(board))).toEqual({ ...old, version: 3 });
+    expect(board.controller.scene().frames).toEqual((await lesson()).controller.scene().frames);
+  });
+
+  it('keeps reading the committed version 3 save', async () => {
+    const pictures = () =>
+      new MermaidPictures(() => Promise.resolve({ svg: '<svg/>', width: 300, height: 180 }));
+    const b = await lesson(pictures());
+    const { id: frameId } = await b.api.add({ element: { frame: 'Схема' } });
+    const src = 'flowchart TD\n  A[Ціна зросла] --> B[Попит менший]';
+    await b.api.add({ frameId, element: { diagram: 'mermaid', src } });
+    const file = new URL('./fixtures/board-v3.json', import.meta.url);
+    const text = readFileSync(file, 'utf8');
     // A failure here means the format changed: bump the version, add a migration and a new file.
-    expect(JSON.parse(toDisk(await lesson()))).toEqual(JSON.parse(text));
-    expect(JSON.parse(toDisk(await reopened(text)))).toEqual(JSON.parse(text));
+    expect(JSON.parse(toDisk(b))).toEqual(JSON.parse(text));
+    const c = mount(pictures());
+    await c.controller.restore(text);
+    expect(JSON.parse(toDisk(c))).toEqual(JSON.parse(text));
   });
 
   it('does not store what is rebuilt: no tutor scene elements or formula files', async () => {
@@ -534,7 +555,7 @@ describe('unusable saves', () => {
   type Json = Record<string, unknown>;
 
   it.each<[string, string, (save: SavedBoard) => void]>([
-    ['a newer version', 'unsupported_version', (s) => ((s as unknown as Json).version = 3)],
+    ['a newer version', 'unsupported_version', (s) => ((s as unknown as Json).version = 4)],
     ['another format', 'corrupt', (s) => ((s as unknown as Json).format = 'excalidraw')],
     ['a missing layer', 'corrupt', (s) => delete (s as unknown as Json).student],
     [
@@ -663,6 +684,77 @@ describe('unusable saves', () => {
     expect(JSON.parse(toDisk(b))).toEqual(JSON.parse(save));
   });
 
+  it('Mermaid pictures are drawn again before the board is replaced', async () => {
+    const drawing = () => Promise.resolve({ svg: '<svg/>', width: 100, height: 50 });
+    const element = { diagram: 'mermaid' as const, src: 'pie\n"а": 1' };
+    const a = mount(new MermaidPictures(drawing));
+    const f = await a.api.add({ element: { frame: 'Схема' } });
+    const { id } = await a.api.add({ frameId: f.id, element });
+    const save = toDisk(a);
+    // Only the text is saved.
+    expect(save).not.toContain('<svg');
+
+    let release = () => {};
+    const b = mount(
+      new MermaidPictures(async () => {
+        await new Promise<void>((resolve) => (release = resolve));
+        return drawing();
+      }),
+    );
+    await b.api.add({ element: { frame: 'Попередній урок' } });
+    const restored = b.controller.restore(save);
+    await expect(b.api.add({ element: { frame: 'Зарано' } })).rejects.toMatchObject({
+      code: 'not_ready',
+    });
+    expect(() => b.controller.serialize()).toThrow();
+    release();
+    await restored;
+    expect(JSON.parse(toDisk(b))).toEqual(JSON.parse(save));
+    expect(b.controller.tutorElements().some((e) => e.id === id)).toBe(true);
+  });
+
+  describe('a saved diagram that does not draw any more', () => {
+    const src = 'pie\n"а": 1';
+    const drawing = () => Promise.resolve({ svg: '<svg/>', width: 300, height: 700 });
+    const failing = () =>
+      new MermaidPictures(() => Promise.reject(mermaidError('relative_date', 'no.')));
+    async function saved() {
+      const b = mount(new MermaidPictures(drawing));
+      const f = await b.api.add({ element: { frame: 'Схема' } });
+      const diagram = await b.api.add({ frameId: f.id, element: { diagram: 'mermaid', src } });
+      const next = await b.api.add({ element: { frame: 'Далі' } });
+      const answer = await b.api.add({
+        frameId: next.id,
+        element: { answer: 'mt-1', check: 'freehand' },
+      });
+      const rect = b.controller.scene().frames[answer.id]!;
+      b.draw(stroke('ink', { x: rect.x + 20, y: rect.y + 80, frameId: answer.id }));
+      return { b, save: toDisk(b), id: diagram.id, answer: answer.id };
+    }
+
+    it('becomes a note; ink, frames and the text of the diagram stay', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { b, save, id, answer } = await saved();
+      const c = mount(failing());
+      await c.controller.restore(save);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]![0]).not.toContain(src);
+      warn.mockRestore();
+
+      expect(c.scene().find((e) => e.id === id)).toMatchObject({ type: 'text' });
+      expect(c.controller.scene().frames).toEqual(b.controller.scene().frames);
+      expect(c.controller.countStudentAnswerMarksInFrame(answer)).toBe(1);
+      // Neither this save nor one after the lesson went on loses the diagram.
+      expect(JSON.parse(toDisk(c))).toEqual(JSON.parse(save));
+      await c.api.add({ element: { frame: 'Ще крок' } });
+      const later = toDisk(c);
+      const d = mount(new MermaidPictures(drawing));
+      await d.controller.restore(later);
+      expect(d.scene().find((e) => e.id === id)).toMatchObject({ type: 'image' });
+      expect(d.controller.scene().frames).toMatchObject(b.controller.scene().frames);
+    });
+  });
+
   it('a stroke still being drawn on the board that is replaced does not get into the restored one', async () => {
     const json = toDisk(await lesson());
     const b = mount();
@@ -788,6 +880,37 @@ describe('a board React takes away and gives back', () => {
     b.setAppState({ isLoading: false, scrollX: 0, scrollY: 0, zoom: { value: 1 } });
     b.setScene([]);
   };
+
+  it('a board removed while its diagrams are drawn is not restored later', async () => {
+    const drawing = () => Promise.resolve({ svg: '<svg/>', width: 300, height: 700 });
+    const source = mount(new MermaidPictures(drawing));
+    const f = await source.api.add({ element: { frame: 'Схема' } });
+    const element = { diagram: 'mermaid' as const, src: 'pie\n"а": 1' };
+    await source.api.add({ frameId: f.id, element });
+    const save = toDisk(source);
+    let release: (() => void) | undefined;
+    const c = mount(
+      new MermaidPictures(async () => {
+        await new Promise<void>((resolve) => (release = resolve));
+        return drawing();
+      }),
+    );
+    await c.api.add({ element: { frame: 'Мій урок' } });
+    c.draw(stroke('mine'));
+    const before = toDisk(c);
+    const result = rejection(c.controller.restore(save));
+    await vi.waitFor(() => expect(release).toBeDefined());
+    c.controller.detach();
+    expect(await result).toBe('not_ready');
+    // The drawing ends when Excalidraw has started again but has not got its scene back yet.
+    wipe(c);
+    c.controller.attach();
+    start(c);
+    release!();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    while (c.controller.flushPendingRestore());
+    expect(toDisk(c)).toBe(before);
+  });
 
   it('a remount at once does not give up the waiting restore', async () => {
     const json = toDisk(await lesson());

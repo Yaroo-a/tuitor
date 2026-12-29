@@ -11,7 +11,7 @@ import { BoardSaveError } from './errors';
 
 export const SAVED_BOARD_FORMAT = 'tutor-board';
 /** Bump on any incompatible change and add the step to `MIGRATIONS`. */
-export const SAVED_BOARD_VERSION = 2;
+export const SAVED_BOARD_VERSION = 3;
 
 // Limits. They only stop damaged or made-up files: a long lesson is about 12 MB, and what
 // `serialize` writes always stays within them (it refuses with `too_large` rather than write a
@@ -160,6 +160,13 @@ export const SavedBoard = z
       seq: z.int().min(0).max(MAX_SEQ),
       /** Width the layout was frozen at: the same width gives the same places. */
       layoutWidth: Size.positive().nullable(),
+      /**
+       * Sizes of the Mermaid pictures by element id. If one cannot be drawn again, a note of this
+       * size takes its place and the ink further down stays on its frames.
+       */
+      pictures: z
+        .record(BoardElementId, z.strictObject({ w: Size.positive(), h: Size.positive() }))
+        .optional(),
       /** Room kept for verdict cards (BOARD-29): answer frame id → scene px. Absent if none. */
       spaceBelow: z.record(BoardElementId, z.number().min(0).max(MAX_SPACE_BELOW)).optional(),
     }),
@@ -243,6 +250,8 @@ export type SavedBoard = z.infer<typeof SavedBoard>;
 const MIGRATIONS: Readonly<Record<number, (save: unknown) => unknown>> = {
   // 2 adds `tutor.spaceBelow`. Without it nothing is kept free, as version 1 did.
   1: (save) => ({ ...(save as object), version: 2 }),
+  // 3 adds Mermaid diagrams and `tutor.pictures`. Neither can be in an older save.
+  2: (save) => ({ ...(save as object), version: 3 }),
 };
 
 const Header = z.looseObject({ format: z.literal(SAVED_BOARD_FORMAT), version: z.int().min(1) });

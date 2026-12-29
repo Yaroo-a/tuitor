@@ -92,7 +92,7 @@
         {
           "id": "case-check",
           "trigger": "after_nuances",
-          "promptHint": "Give one micro-task right after the step and add an answer frame next to the frame of the step.",
+          "promptHint": "Give one micro-task right after the step and add an answer frame next to its text.",
           "checkTypes": ["number", "direction", "choice", "freehand"],
           "count": {
             "min": 1,

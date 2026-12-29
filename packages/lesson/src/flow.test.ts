@@ -4,8 +4,8 @@ import type { LessonTemplateStage, MicroTask, ToolResultReport } from '@tutor/co
 import { fakeSession } from '@tutor/testkit';
 import type { ScenarioInput, StepInput } from '@tutor/testkit';
 import { describe, expect, it } from 'vitest';
-import { buildLessonFlow, DEFAULT_TUTOR_TOOLS, nextTurnIndex } from './flow.js';
-import { buildSystemPrompt, loadTutorPrompts } from './prompts.js';
+import { buildLessonFlow, DEFAULT_TUTOR_TOOLS, isOptionalStage, nextTurnIndex } from './flow.js';
+import { buildSystemPrompt, loadTutorPrompts, MAX_THEORY_LINE_CHARS } from './prompts.js';
 import { LessonRunner } from './runner.js';
 import type { LessonRunnerState } from './runner.js';
 import { DEFAULT_TEMPLATES_DIR, loadLessonTemplate } from './template-loader.js';
@@ -361,29 +361,6 @@ describe('a plan adapted to the topic', () => {
     status: 'active',
   } as const;
 
-  it('honours a reason from the course plan without scheduling an extra model turn', async () => {
-    const session = fakeSession({ turns: [{ steps: [frame] }] });
-    const runner = new LessonRunner({
-      session,
-      template,
-      prompts: await loadTutorPrompts(),
-      context: { topic: 'Кейс', skippedStages: [omitted] },
-      mcpServerName: SERVER,
-    });
-    expect(valid(runner).stages[3]).toMatchObject({
-      status: 'skipped',
-      skipReason: omitted.reason,
-    });
-    await runner.start();
-    expect(session.prompts).toHaveLength(1);
-    expect(() =>
-      buildLessonFlow(template, 'uk', DEFAULT_TUTOR_TOOLS, [omitted, omitted]),
-    ).toThrow();
-    expect(() =>
-      buildLessonFlow(template, 'uk', DEFAULT_TUTOR_TOOLS, [{ ...omitted, stageId: 'unknown' }]),
-    ).toThrow();
-  });
-
   it('skips a future stage only after a validated report, without skipping the current question', async () => {
     const h = await lesson([
       { steps: pair('t1') },
@@ -427,6 +404,25 @@ describe('a plan adapted to the topic', () => {
     expect(h.runner.getState()).toMatchObject({ stageId: 'summary', phase: 'finished' });
     expect(h.session.prompts).toHaveLength(5);
   });
+
+  it('keeps the theory and the summary', async () => {
+    const h = await lesson([{ steps: [] }]);
+    const turn = h.runner.start();
+    const refuse = (stageId: string, ids: string[]) =>
+      h.runner.preflightToolCall('lesson_set_stage', {
+        lessonId: 'l',
+        stageId,
+        skipped: ids.map((id) => ({ stageId: id, reason: 'Ні.' })),
+      });
+    expect(refuse('live_graphs', ['case'])).toMatchObject({ code: 'stage_required' });
+    expect(refuse('summary', ['case', 'live_graphs'])).toMatchObject({ code: 'stage_required' });
+    await turn;
+    expect(template.stages.filter(isOptionalStage).map((stage) => stage.id)).toEqual([
+      'recap',
+      'overview',
+      'live_graphs',
+    ]);
+  });
 });
 
 it('counts short lines per frame across tool calls without charging failed writes or previews', async () => {
@@ -451,4 +447,19 @@ it('counts short lines per frame across tool calls without charging failed write
   await turn;
   expect(h.session.promptTexts[0]).toContain('не більше 3 коротких рядків');
   expect(h.session.promptTexts[0]).toContain('Теорію пояснюй на дошці');
+});
+
+it('counts a long line as several; blank lines and formulas are free', async () => {
+  const h = await lesson([{ steps: [] }]);
+  const turn = h.runner.start();
+  const accepted = (text: string, latex = false): boolean =>
+    h.runner.preflightToolCall('board_add_text', {
+      frameId: 'f',
+      element: { text, ...(latex && { latex }) },
+    }).accepted;
+  expect(accepted('а'.repeat(3 * MAX_THEORY_LINE_CHARS))).toBe(true);
+  expect(accepted('а'.repeat(3 * MAX_THEORY_LINE_CHARS + 1))).toBe(false);
+  expect(accepted('1\n\n2\n\n3')).toBe(true);
+  expect(accepted('a \\\\\n b \\\\\n c \\\\\n d', true)).toBe(true);
+  await turn;
 });

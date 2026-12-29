@@ -58,9 +58,14 @@ import type {
   StageId,
   ToolResultReport,
 } from '@tutor/contracts';
-import { buildLessonFlow, nextTurnIndex } from './flow.js';
+import { buildLessonFlow, isOptionalStage, nextTurnIndex } from './flow.js';
 import type { LessonFlow, LessonTurn } from './flow.js';
-import { buildStagePrompt, buildSystemPrompt, MAX_THEORY_LINES } from './prompts.js';
+import {
+  buildStagePrompt,
+  buildSystemPrompt,
+  MAX_THEORY_LINE_CHARS,
+  MAX_THEORY_LINES,
+} from './prompts.js';
 import type { LessonPromptContext, TutorPromptTexts } from './prompts.js';
 
 export type LessonPhase =
@@ -86,6 +91,7 @@ export type PreflightToolName =
 export type ToolPreflightRejectionCode =
   | 'invalid_input'
   | 'theory_too_long'
+  | 'stage_required'
   | 'no_active_turn'
   | 'lesson_mismatch'
   | 'task_already_submitted'
@@ -499,7 +505,6 @@ export class LessonRunner {
       options.template,
       options.prompts.language,
       options.context.availableTools,
-      options.context.skippedStages,
     );
   }
 
@@ -645,7 +650,7 @@ export class LessonRunner {
       if (this.#lineCount(parsed.data) > MAX_THEORY_LINES) {
         return preflightReject(
           'theory_too_long',
-          `Use at most ${MAX_THEORY_LINES} short lines per frame. Split the explanation across new frames with board_add_frame.`,
+          `Use at most ${MAX_THEORY_LINES} lines of up to ${MAX_THEORY_LINE_CHARS} characters per frame. Split the explanation across new frames with board_add_frame.`,
         );
       }
       return PREFLIGHT_ACCEPTED;
@@ -673,6 +678,9 @@ export class LessonRunner {
           'invalid_input',
           'Give a reason for each stage between the current and the next applicable stage.',
         );
+      }
+      if (skipped.some((entry) => !isOptionalStage(this.#findStage(entry.stageId)))) {
+        return preflightReject('stage_required', 'A stage with theory or the summary stays.');
       }
       return PREFLIGHT_ACCEPTED;
     }
@@ -748,8 +756,12 @@ export class LessonRunner {
   }
 
   #lineCount({ frameId, element }: McpToolInput<'board_add_text'>): number {
-    const lines = element.text.split(/\r\n|[\r\n\u0085\u2028\u2029]/u);
-    return (this.#linesByFrame.get(frameId) ?? 0) + lines.length;
+    let lines = this.#linesByFrame.get(frameId) ?? 0;
+    if (element.latex) return lines;
+    for (const line of element.text.split(/[\r\n\u0085\u2028\u2029]/u)) {
+      lines += Math.ceil(line.trim().length / MAX_THEORY_LINE_CHARS);
+    }
+    return lines;
   }
 
   /**

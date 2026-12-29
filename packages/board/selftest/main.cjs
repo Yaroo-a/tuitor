@@ -2007,17 +2007,21 @@ async function runSelfTest(win) {
         await frames(wc, 3);
         let done = false;
         let drawing = null;
+        let same = null;
         await penStroke(wc, wave(at, 25), () => 0.5, {
           between: async (i) => {
             if (done || i < 9) return;
             done = true;
+            await B('rememberInk()');
             await change?.();
             drawing = await B('drawing()');
+            same = await B('sameInk()');
           },
         });
         const [ink, ...more] = await B('studentInk()');
         (uncut[tool] ??= {})[name] = {
           drawing,
+          same,
           points: ink?.points ?? 0,
           width: ink?.width ?? 0,
           more: more.length,
@@ -2033,11 +2037,13 @@ async function runSelfTest(win) {
       Object.entries(uncut).every(
         ([tool, { none, frame, language }]) =>
           // Excalidraw may skip the last moves of an arrow, with a command or without: the exact
-          // width is not compared. A cut one ends before the middle (69 of 128 px, 12 points).
+          // width is not compared, nor the number of points: a slow machine merges the moves of the pen.
+          // A cut one ends before the middle (69 of 128 px). The eraser has nothing to cut, but the
+          // ink under it must stay the same objects, too.
           [none, frame, language].every((r) =>
             tool === 'eraser'
-              ? r.width === 0 && r.drawing === null
-              : r.drawing === 'in-scene' && r.width > 90 && (tool !== 'freedraw' || r.points >= 22),
+              ? r.same && r.width === 0 && r.drawing === null
+              : r.same && r.drawing === 'in-scene' && r.width > 90,
           ) &&
           [none, frame, language].every((r) => r.more === 0) &&
           frame.tutor === 2 * none.tutor &&

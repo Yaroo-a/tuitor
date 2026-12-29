@@ -71,6 +71,11 @@ interface Known {
   readonly courseId: string;
   /** Its board was written once, so a missing file is not "no board yet". */
   readonly hadFile: boolean;
+  /**
+   * Started in this run and not saved yet. Its id is new, so there is no file to look for, and a
+   * library that does not answer must not keep the board from going under `userData`.
+   */
+  readonly isNew: boolean;
 }
 
 interface Place {
@@ -118,7 +123,7 @@ export class LessonBoards {
 
   lessonEnded(lessonId: string): void {
     this.#addMissingRow(lessonId);
-    // The database may have been unavailable when the last save reached the disk.
+    // The database may have been away when the board was saved.
     if (this.#places.has(lessonId)) this.#recordFile(lessonId);
     this.#withRows((rows) => rows.pause(lessonId));
   }
@@ -233,7 +238,7 @@ export class LessonBoards {
     try {
       const known = this.#known(lessonId);
       if (known === null) return refuse('unknown_lesson');
-      const found = await this.#find(lessonId, known);
+      const found = known.isNew ? null : await this.#find(lessonId, known);
       const loaded = page.get(lessonId);
       if (loaded === undefined && (known.hadFile || found !== null)) return refuse('not_opened');
       const place = this.#places.get(lessonId) ?? found;
@@ -253,13 +258,13 @@ export class LessonBoards {
   }
 
   async #load(page: Page, lessonId: string, copy: BoardCopy): Promise<LessonBoardLoadResponse> {
-    // Reopening replaces the previous permission to save, even if this read fails.
+    // The page is about to replace what it shows. If this fails, it has nothing it may save here.
     page.delete(lessonId);
     let hasPrevious = false;
     try {
       const known = this.#known(lessonId);
       if (known === null) return { state: 'unknown_lesson' };
-      const found = await this.#find(lessonId, known);
+      const found = known.isNew ? null : await this.#find(lessonId, known);
       if (found === null) {
         if (!known.hadFile) return { state: 'none' };
         this.#deps.logger.error(LOG, `lesson ${lessonId}: the saved board is not in its place`);
@@ -355,7 +360,7 @@ export class LessonBoards {
     const started = this.#started.get(lessonId);
     if (started) {
       const hadFile = this.#places.has(lessonId);
-      return { courseId: started.courseId, hadFile };
+      return { courseId: started.courseId, hadFile, isNew: !hadFile };
     }
     const row = this.#rowsOrThrow().get(lessonId);
     return row && this.#knownRow(row);
@@ -363,7 +368,7 @@ export class LessonBoards {
 
   #knownRow(row: LessonRow): Known {
     const hadFile = row.lesson_rel_path !== null || this.#places.has(row.id);
-    return { courseId: row.course_id, hadFile };
+    return { courseId: row.course_id, hadFile, isNew: false };
   }
 
   #rowsOrThrow(): LessonRows {

@@ -151,19 +151,6 @@ describe('saving and reopening', () => {
 });
 
 describe('a file the page has not opened', () => {
-  it('checks both locations even before the first save of a running lesson', async () => {
-    const { start, save, load } = app();
-    start();
-    expect(await load()).toEqual({ state: 'none' });
-    mkdirSync(fallbackDir(), { recursive: true });
-    writeFileSync(join(fallbackDir(), 'l1.board.json'), 'restored');
-    expect(await save('blank')).toEqual({ saved: false, reason: 'not_opened' });
-    expect(await load()).toMatchObject({ state: 'loaded', json: 'restored' });
-    expect(await save('edited')).toEqual(SAVED);
-    expect(names(libraryDir())).toEqual([]);
-    expect(text(fallbackDir(), 'l1.board.json')).toBe('edited');
-  });
-
   it('a failed reopen revokes the earlier permission to overwrite the file', async () => {
     await savedTwice();
     const { save, load } = app();
@@ -387,6 +374,23 @@ describe('two places', () => {
     expect(await save('2')).toEqual(SAVED);
     expect(text(libraryDir(), 'l1.board.json')).toBe('2');
   });
+
+  it.each(['EACCES', 'EIO'])(
+    'a new board is saved although the library fails with %s',
+    async (code) => {
+      const { start, save, load } = app({
+        ops: {
+          stat: ((path: string) =>
+            path.startsWith(library) ? failing(code) : diskOps.stat(path)) as DiskOps['stat'],
+        },
+      });
+      start();
+      expect(await load()).toEqual({ state: 'none' });
+      expect(await save('1')).toEqual(SAVED);
+      expect(await save('2')).toEqual(SAVED);
+      expect(text(fallbackDir(), 'l1.board.json')).toBe('2');
+    },
+  );
 
   it('a new board goes under userData when the library is away', async () => {
     const { start, save, load } = app();

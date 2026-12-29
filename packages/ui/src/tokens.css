@@ -40,6 +40,8 @@
   --tt-composer-line: 1.375rem;
   --tt-composer-max-h: min(8.25rem, 30vh);
   --tt-composer-gap: 0.4375rem;
+  /* waiting messages over the board: one row in a low window, then they scroll */
+  --tt-queue-max-h: max(var(--tt-control-h-sm), min(8.25rem, 12vh));
   --tt-crumbs-min-w: 16rem;
   --tt-select-max-w: 9rem;
   --tt-menu-w: 15rem;

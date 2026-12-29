@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {
   DEFAULT_APP_CONFIG,
+  parseIpcRequest,
   type IpcInvokeChannelName,
   type RedactedAppConfig,
 } from '@tutor/contracts';
@@ -17,7 +18,6 @@ import { CLOUD_STEP_MS } from '../pixel/art';
 import { ThemeProvider } from '../theme/use-theme';
 import { AppShell, type AppShellProps } from './app-shell';
 import { ConnectionStore } from './connection-store';
-import { isChatHotkey } from './use-chat-open';
 
 afterEach(() => {
   cleanup();
@@ -32,7 +32,7 @@ const COURSES = [
 
 function createApi(
   courses: RedactedAppConfig['courses'] = COURSES,
-  startError?: string,
+  startError?: string | Promise<never>,
   config: Partial<RedactedAppConfig> = {},
 ) {
   const calls: { channel: string; request: unknown }[] = [];
@@ -55,6 +55,7 @@ function createApi(
         });
       }
       if (channel === 'lesson:start') {
+        if (startError instanceof Promise) return startError;
         if (startError !== undefined) return Promise.reject(new Error(startError));
         return Promise.resolve({ lessonId: 'l1', sessionId: 's1' });
       }
@@ -89,7 +90,8 @@ async function setup(
   options: {
     courses?: RedactedAppConfig['courses'];
     props?: Partial<AppShellProps>;
-    startError?: string;
+    /** A promise fails when the test wants it to. */
+    startError?: string | Promise<never>;
     config?: Partial<RedactedAppConfig>;
   } = {},
 ) {
@@ -199,6 +201,101 @@ describe('AppShell', () => {
     ]);
     expect(boardArea().hasAttribute('inert')).toBe(false);
     expect(crumbs().getByRole('button', { name: 'Другий курс' })).toBeTruthy();
+  });
+
+  describe('the topic of a lesson', () => {
+    const starts = (calls: { channel: string; request: unknown }[]) =>
+      calls.filter((c) => c.channel === 'lesson:start').map((c) => c.request);
+    const field = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Про що урок?' });
+
+    it('starts with Enter; then the field is empty for the next lesson', async () => {
+      const { user, calls } = await setup();
+      await goHome(user);
+      await user.type(field(), '  Хто платить податок {Enter}');
+      expect(starts(calls)).toEqual([{ courseId: 'c1', title: 'Хто платить податок' }]);
+      expect(boardArea().hasAttribute('inert')).toBe(false);
+      await user.click(button('Стоп'));
+      await goHome(user);
+      expect(field().value).toBe('');
+    });
+
+    it.each(['', '   '])('may be left out: "%s"', async (text) => {
+      const { user, calls } = await setup();
+      await goHome(user);
+      field().focus();
+      await user.keyboard(`${text}{Enter}`);
+      expect(starts(calls)).toEqual([{ courseId: 'c1' }]);
+    });
+
+    it('a failed start leads back to the field with the topic; the next word hides the note', async () => {
+      const { user } = await setup({ startError: 'Error: [session_failed] no session' });
+      await goHome(user);
+      await user.click(button('Другий курс'));
+      await user.type(field(), 'Облігації{Enter}');
+      expect(screen.getByRole('heading', { name: 'Другий курс' })).toBeTruthy();
+      expect(field().value).toBe('Облігації');
+      expect(document.activeElement).toBe(field());
+      const note = screen.getByText('Не вдалося почати урок. Тема лишилась у полі.');
+      expect(note.getAttribute('role')).toBe('alert');
+      expect(field().getAttribute('aria-describedby')).toBe(note.id);
+      await user.type(field(), '!');
+      expect(screen.queryByText(/Не вдалося почати урок/)).toBeNull();
+    });
+
+    it('is no longer than `lesson:start` takes', async () => {
+      const { user, calls } = await setup();
+      await goHome(user);
+      await user.click(field());
+      await user.paste('я'.repeat(500));
+      expect(field().value).toHaveLength(300);
+      await user.keyboard('{Enter}');
+      expect(starts(calls)).toEqual([{ courseId: 'c1', title: 'я'.repeat(300) }]);
+      expect(parseIpcRequest('lesson:start', starts(calls)[0]).ok).toBe(true);
+    });
+
+    it('a start that fails late does not take back a student who has left the board', async () => {
+      let fail = (_: Error) => {};
+      const startError = new Promise<never>((_, reject) => (fail = reject));
+      const { user } = await setup({ startError });
+      await goHome(user);
+      await user.type(field(), 'Попит{Enter}');
+      await user.click(button('Я'));
+      await user.click(screen.getByRole('menuitem', { name: 'Налаштування' }));
+      await act(() => {
+        fail(new Error('Error: [session_failed] no session'));
+        return Promise.resolve();
+      });
+      expect(screen.getByTestId('settings-screen')).toBeTruthy();
+      await user.click(button('Головна'));
+      expect(field().value).toBe('Попит');
+    });
+
+    it('without a topic the note does not speak of one', async () => {
+      const { user } = await setup({ startError: 'Error: [session_failed] no session' });
+      await goHome(user);
+      await user.click(button('Почати урок'));
+      expect(screen.getByText('Не вдалося почати урок.')).toBeTruthy();
+    });
+
+    it('every course keeps its own; the button of the board uses it too', async () => {
+      const { user, calls } = await setup();
+      await goHome(user);
+      await user.type(field(), 'Попит');
+      await user.click(button('Другий курс'));
+      expect(field().value).toBe('');
+      await user.click(button('Мої курси'));
+      expect(field().value).toBe('Попит');
+      await user.click(button('Відкрити дошку'));
+      await user.click(button('Почати урок'));
+      expect(starts(calls)).toEqual([{ courseId: 'c1', title: 'Попит' }]);
+    });
+
+    it('a failed start from the board stays on the board', async () => {
+      const { user } = await setup({ startError: 'Error: [session_failed] no session' });
+      await user.click(button('Почати урок'));
+      expect(screen.queryByTestId('home-screen')).toBeNull();
+      expect(boardArea().hasAttribute('inert')).toBe(false);
+    });
   });
 
   it('the board can be reopened without starting a lesson; no courses, no start', async () => {
@@ -538,13 +635,5 @@ describe('AppShell', () => {
     expect(screen.getByRole('combobox', { name: 'Курс' }).getAttribute('title')).toBe(title);
     await user.click(crumb);
     expect(screen.getByRole('heading', { name: title })).toBeTruthy();
-  });
-
-  it('isChatHotkey', () => {
-    const base = { key: '\\', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false };
-    expect(isChatHotkey({ ...base, ctrlKey: true })).toBe(true);
-    expect(isChatHotkey({ ...base, metaKey: true })).toBe(true);
-    expect(isChatHotkey(base)).toBe(false);
-    expect(isChatHotkey({ ...base, ctrlKey: true, altKey: true })).toBe(false);
   });
 });

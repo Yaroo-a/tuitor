@@ -72,6 +72,10 @@ export const en: Messages = {
     running: 'Lesson in progress',
     otherRunning: 'A lesson for another course is running.',
     start: 'Start lesson',
+    topic: 'What is the lesson about?',
+    topicPlaceholder: 'What is the lesson about? Optional',
+    startFailed: 'Couldn’t start the lesson.',
+    startFailedTopic: 'Couldn’t start the lesson. Your topic is still in the field.',
     stop: 'Stop',
     continue: 'Continue',
     openBoard: 'Open the board',
@@ -88,7 +92,8 @@ export const en: Messages = {
     more: 'Show older ones',
     locked: 'You can open a past board once you finish the lesson.',
     mark: 'Past board',
-    chat: 'This is a past board, the tutor is not here. You can still write on it.',
+    chat: 'This is a past board, the tutor is not here. You can still write on it, but not have an answer checked.',
+    noCheck: 'An answer can be checked only during a lesson.',
     problem: {
       opening: 'Opening the board…',
       back: 'Back to the course',
@@ -123,6 +128,8 @@ export const en: Messages = {
       write_failed: 'The last changes on the board are not saved. The disk may be full.',
       too_large: 'The board is too large, new changes are not saved. Remove a few images from it.',
       refused: 'Changes on this board are not saved. Close it and open it again.',
+      refusedInLesson:
+        'New work on the board is not saved and will be gone after the lesson. Keep what matters in a screenshot.',
     },
     unsaved: {
       title: 'Changes are not saved',

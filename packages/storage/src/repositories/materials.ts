@@ -61,7 +61,7 @@ interface StoredRow {
 
 const SEARCHABLE = /[\p{L}\p{N}]/u;
 
-const COLUMNS = `course_id, kind, rel_path, page_number, title, content_text, source_url,
+export const MATERIAL_COLUMNS = `course_id, kind, rel_path, page_number, title, content_text, source_url,
   sha256, transcript_status, metadata_json, created_at, updated_at`;
 
 function pageNumbers(numbers: readonly (number | null)[]): string {
@@ -85,6 +85,16 @@ const UPSERT_TAIL = `DO UPDATE SET
 
 export class MaterialRepository {
   constructor(private readonly db: Db) {}
+
+  /** What `LocalIndexRepository` recorded about a file no longer holds. */
+  private forgetIndex(courseId: string, relPath: string): void {
+    this.db
+      .prepare(
+        `DELETE FROM sync_state WHERE course_id = ? AND source_id = ''
+           AND source_kind = 'local_index' AND external_key = ?`,
+      )
+      .run(courseId, relPath);
+  }
 
   /**
    * Replace every row of one file (all its pages) in one transaction, so that a shorter version
@@ -116,6 +126,7 @@ export class MaterialRepository {
     const empty = common.status !== 'missing' && !pages.some((page) => SEARCHABLE.test(page.text));
 
     const replace = this.db.transaction((): ReplaceResult => {
+      this.forgetIndex(common.courseId, relPath);
       if (common.sha256 !== null) {
         const files = new MaterialFileRepository(this.db);
         const file = files.get(common.courseId, relPath);
@@ -152,7 +163,7 @@ export class MaterialRepository {
       if (empty) return { status: 'no_text', relPath };
 
       const insert = this.db.prepare(
-        `INSERT INTO materials (${COLUMNS})
+        `INSERT INTO materials (${MATERIAL_COLUMNS})
          VALUES (@courseId, @kind, @relPath, @page, @title, @content, @sourceUrl,
                  @sha256, @status, @metadata, @created, @ts)`,
       );
@@ -177,9 +188,10 @@ export class MaterialRepository {
       page === null
         ? 'ON CONFLICT (course_id, rel_path) WHERE page_number IS NULL'
         : 'ON CONFLICT (course_id, rel_path, page_number) WHERE page_number IS NOT NULL';
+    this.forgetIndex(input.courseId, relPath);
     this.db
       .prepare(
-        `INSERT INTO materials (${COLUMNS})
+        `INSERT INTO materials (${MATERIAL_COLUMNS})
          VALUES (@courseId, @kind, @relPath, @page, @title, @content, @sourceUrl,
                  @sha256, @status, @metadata, @ts, @ts)
          ${target} ${UPSERT_TAIL}`,
@@ -242,6 +254,7 @@ export class MaterialRepository {
   deleteByPath(courseId: string, relPath: string): number {
     const path = toMaterialPath(relPath);
     if (path === null) return 0;
+    this.forgetIndex(courseId, path);
     return this.db
       .prepare('DELETE FROM materials WHERE course_id = ? AND rel_path = ?')
       .run(courseId, path).changes;

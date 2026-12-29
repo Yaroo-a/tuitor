@@ -29,6 +29,7 @@ import { useTheme } from '../theme/use-theme';
 import type { ConnectionStore } from './connection-store';
 import {
   BoardProblem,
+  NoCheckLine,
   PastBoardMark,
   PastBoards,
   SaveTroubleLine,
@@ -37,9 +38,17 @@ import {
   type PastBoardsView,
 } from './past-boards';
 import { BackLink, Header, Path } from './header';
-import { NARROW_WIDTH, PET_SINK, seedlingPlace, shellLayout, useWindowSize } from './layout';
+import {
+  NO_PLANT_HEIGHT,
+  NARROW_WIDTH,
+  PET_SINK,
+  seedlingPlace,
+  shellLayout,
+  useWindowSize,
+} from './layout';
 import { APP_TITLE, type Screen } from './screen';
 import { CourseScreen, FirstScreen, HomeScreen, SettingsScreen } from './screens';
+import { hotkeyLabel, useHotkeys } from './hotkeys';
 import { CHROME_ATTRIBUTE, useBoardKeys } from './use-board-keys';
 import { useChatOpen } from './use-chat-open';
 
@@ -54,8 +63,6 @@ export interface AppShellProps {
   /** Level of the pet (UI-23) and course trail (M3); hidden while there is nothing to show. */
   progress?: ReactNode;
   trail?: ReactNode;
-  /** Told which screen is shown, e.g. to switch lesson hotkeys off elsewhere. */
-  onScreenChange?: (screen: Screen['name']) => void;
   /** Without it there is no list and no word about saving. */
   past?: PastBoardsView | undefined;
 }
@@ -73,7 +80,6 @@ export function AppShell({
   lessonControls,
   progress,
   trail,
-  onScreenChange,
   past,
 }: AppShellProps) {
   const pastName = usePastBoardName();
@@ -102,51 +108,60 @@ export function AppShell({
       ? Boolean(focused?.closest('[data-conversation], main'))
       : (column.current?.contains(focused) ?? false);
   }, [narrow]);
-  const { open, setOpen } = useChatOpen(
-    narrow,
-    // In a narrow window there is nothing to open over a past board.
-    screen.name !== 'settings' && !(narrow && onPast),
-    rememberFocus,
-  );
+  const first = screen.name === 'home' && lesson.coursesLoaded && lesson.courses.length === 0;
+  // In a narrow window there is nothing to open over a past board.
+  const hasChat = screen.name !== 'settings' && !first && !(narrow && onPast);
+  const { open, setOpen } = useChatOpen(narrow, hasChat, rememberFocus);
   useLayoutEffect(() => {
     if (!refocus.current) return;
     refocus.current = false;
     toggleButton.current?.focus();
   }, [open]);
-  // Another layout can hide or remove what had the focus. The resize is heard before React.
-  const focusedBefore = useRef<Element | null>(null);
-  useEffect(() => {
-    const remember = () => {
-      focusedBefore.current = document.activeElement;
-    };
-    window.addEventListener('resize', remember, true);
-    return () => window.removeEventListener('resize', remember, true);
-  }, []);
+  // Another layout can hide or remove what had the focus. It is read while the old layout still
+  // stands: a render can see the new width before the window tells of it with `resize`.
+  const narrowBefore = useRef(narrow);
+  const focusedBefore = narrowBefore.current === narrow ? null : document.activeElement;
   useLayoutEffect(() => {
-    const element = focusedBefore.current;
-    if (!element || element === document.body) return;
-    if (!element.isConnected || element.closest('[inert]')) toggleButton.current?.focus();
-  }, [narrow]);
+    if (narrowBefore.current === narrow) return;
+    narrowBefore.current = narrow;
+    if (!focusedBefore || focusedBefore === document.body) return;
+    if (!focusedBefore.isConnected || focusedBefore.closest('[inert]')) {
+      toggleButton.current?.focus();
+    }
+  }, [narrow, focusedBefore]);
   const chatId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
+  const topicField = useRef<HTMLInputElement>(null);
+  /** A failed start brought the student back: on to the field, not to the top of the screen. */
+  const startFailed = useRef(false);
   const lessonLayer = useRef<HTMLDivElement>(null);
   const shown = useRef(screen);
   const inSettings = screen.name === 'settings';
-  const first = screen.name === 'home' && lesson.coursesLoaded && lesson.courses.length === 0;
 
   /** The conversation of a narrow window stands over the board and the screens. */
   const covered = narrow && open;
   // A board under an explanation or a question must not change unseen.
   useBoardKeys(onLesson && !covered && problem === null && !past?.unsaved);
-
-  useEffect(() => onScreenChange?.(screen.name), [screen.name, onScreenChange]);
+  useHotkeys(lesson.hotkeys, () => {
+    // Only the answer in front of the student is checked.
+    const board = onLesson && !covered && problem === null ? lessonStore.getBoard() : null;
+    return {
+      ...(board && { check: () => void board.submitCheck() }),
+      ...(hasChat && { toggleChat: () => setOpen(!open) }),
+    };
+  });
+  const chatKey = hotkeyLabel(lesson.hotkeys.toggleChat);
 
   // A new screen is announced by moving the focus to it (not when the app opens).
   useEffect(() => {
     if (shown.current === screen) return;
     shown.current = screen;
+    const toField = startFailed.current;
+    startFailed.current = false;
     if (screen.name === 'lesson') lessonLayer.current?.focus();
-    else heading.current?.focus();
+    else if (toField && topicField.current) topicField.current.focus();
+    // The start of a lesson stands above the heading of the home screen.
+    else heading.current?.focus({ preventScroll: true });
   }, [screen]);
 
   /** Where to go when the past board has closed. */
@@ -172,9 +187,24 @@ export function AppShell({
   const startLesson = (courseId: string) => {
     lessonStore.selectCourse(courseId);
     openBoard();
-    void lessonStore.start();
+    void lessonStore.start().then(() => {
+      if (lessonStore.getState().startFailedFor !== courseId) return;
+      // Back to the field with the topic, unless the student has already gone elsewhere.
+      setScreen((now) => {
+        if (now.name !== 'lesson') return now;
+        startFailed.current = true;
+        return screen;
+      });
+    });
   };
-  const actions = { lesson, onStart: startLesson, onOpenBoard: openFreeBoard };
+  const onTopic = (courseId: string, topic: string) => lessonStore.setTopic(courseId, topic);
+  const actions = {
+    lesson,
+    topicRef: topicField,
+    onTopic,
+    onStart: startLesson,
+    onOpenBoard: openFreeBoard,
+  };
   const plants = useMemo(
     () => plantsForCourses(lesson.courses.map((course) => course.id)),
     [lesson.courses],
@@ -248,7 +278,7 @@ export function AppShell({
     inactiveReason: chatInactive,
     away: onPast,
     beside: layout.pet === 'strip' && !folded && <PetStill stage={PET_STAGE} px={petPixel} />,
-    over: narrow ? { open, setOpen, toggleRef: toggleButton } : undefined,
+    over: narrow ? { open, setOpen, toggleRef: toggleButton, hotkey: chatKey } : undefined,
   };
 
   return (
@@ -287,7 +317,7 @@ export function AppShell({
                   aria-label={toggleLabel}
                   aria-expanded={open}
                   aria-controls={chatId}
-                  title={`${toggleLabel} (Ctrl+\\)`}
+                  title={`${toggleLabel} (${chatKey})`}
                   onClick={() => setOpen(!open)}
                   className="text-scene hover:bg-glass hover:text-scene"
                 >
@@ -372,7 +402,17 @@ export function AppShell({
               <div className="isolate min-h-0 flex-1" inert={problem !== null}>
                 {board}
               </div>
-              {past && <SaveTroubleLine trouble={past.trouble} onRetry={past.onRetrySave} />}
+              {past && (
+                <SaveTroubleLine
+                  trouble={past.trouble}
+                  inLesson={lesson.phase !== 'idle'}
+                  onRetry={past.onRetrySave}
+                />
+              )}
+              {/* One line at a time: two would leave no board in a low window. */}
+              {onPast && (
+                <NoCheckLine shown={past!.checkAsked && !problem && past!.trouble === null} />
+              )}
               {past && problem && (
                 <BoardProblem
                   {...problem}
@@ -391,7 +431,7 @@ export function AppShell({
                   <CourseScreen
                     headingRef={heading}
                     course={course}
-                    plant={plants.get(course.id)!}
+                    plant={height < NO_PLANT_HEIGHT ? null : plants.get(course.id)!}
                     heroHeight={heroHeight}
                     past={
                       past?.list?.courseId === course.id && (
@@ -461,7 +501,7 @@ export function AppShell({
                 variant="subtle"
                 aria-expanded={false}
                 aria-controls={chatId}
-                title={`${t.shell.showChat} (Ctrl+\\)`}
+                title={`${t.shell.showChat} (${chatKey})`}
                 onClick={() => setOpen(true)}
                 className="mx-pad-x mt-section h-auto flex-col gap-pad-xs py-pad text-small"
               >

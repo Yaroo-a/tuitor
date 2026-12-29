@@ -493,7 +493,7 @@ e2e за критерієм M1 + чекліст ручного прогону з
 (другий урок 2026-12-28) Смуга «File Edit View Window» зайва й лише англійською.
 - [ ] на Linux і Windows смуги немає, на macOS лишається системне меню; копіювання, вставлення й скасування працюють із клавіатури
 
-**SHELL-26 · Moodle source in the app** — architect · M2 · S · INGEST-03, SHELL-17, INGEST-07, INGEST-09
+**SHELL-26 · Moodle source in the app** — architect · M2 · S · INGEST-03, SHELL-17, INGEST-07, INGEST-09, SHELL-34
 (INGEST-03) Main реєструє джерело Moodle з `@tutor/ingest`, один екземпляр на застосунок; токен дає SHELL-17.
 - [ ] `MoodleSyncError.code` перетворюється на `SourceSyncError`; наскрізний тест: недійсний токен → `needs_login` → `moodle_relogin_required`
 - [ ] `progress` є в `SourceSyncContext` і доходить до `source:state`
@@ -507,6 +507,7 @@ e2e за критерієм M1 + чекліст ручного прогону з
 (INGEST-09) «Видалити джерело разом із файлами» не стирає файл, який студент поклав сам, навіть якщо вміст збігається з файлом Moodle.
 - [ ] тест: файл студента з тим самим вмістом і копія з нотатками лишаються після видалення джерела
 - [ ] файли, що належать лише джерелу, видаляються, як і раніше
+- [ ] (ревʼю #90, підтверджено тестом) зроблено до реєстрації першого адаптера в `sourceAdapters`: пропускаються шляхи, для яких `isProtection` знаходить звʼязок у `libraryFiles`
 
 **SHELL-32 · Data sources in main** — architect · M2 · S · CONTRACT-14, DATA-01
 (CONTRACT-14) Main відповідає на канали `data:series`, `data:image-search`, `data:image` через `@tutor/data-sources`.

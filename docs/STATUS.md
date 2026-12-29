@@ -70,7 +70,7 @@
 | SHELL-14 | Window size with enlarged text | architect | M1 | S | SHELL-13 | done | tuitor#54 |
 | SHELL-15 | Tutor language in lessons | architect | M2 | S | LESSON-11, SHELL-14 | done | tuitor#75 |
 | SHELL-25 | No system menu bar | architect | M2 | S | SHELL-04 | done | tuitor#75 |
-| SHELL-26 | Moodle source in the app | architect | M2 | S | INGEST-03, SHELL-17, INGEST-07, INGEST-09 | todo |  |
+| SHELL-26 | Moodle source in the app | architect | M2 | S | INGEST-03, SHELL-17, INGEST-07, INGEST-09, SHELL-34 | todo |  |
 | SHELL-34 | Keep the student's file when a source is removed | architect | M2 | S | INGEST-09 | todo |  |
 | SHELL-32 | Data sources in main | architect | M2 | S | CONTRACT-14, DATA-01 | todo |  |
 | CONTRACT-17 | Contracts for the approved design | architect | M2 | M | CONTRACT-15, SHELL-13 | done | tuitor#57 |
@@ -114,7 +114,7 @@
 | INGEST-06 | Folder, file and link sources | data-ingest | M2 | M | INGEST-01, CONTRACT-11, SHELL-13 | in-progress | Claude · у черзі агента даних після INGEST-04 |
 | INGEST-07 | Text of synced files | data-ingest | M2 | S | INGEST-01, INGEST-03 | done | tuitor#79 |
 | INGEST-08 | Links inside Moodle texts | data-ingest | M2 | S | INGEST-03 | done | tuitor#81 |
-| INGEST-09 | Student copies and hidden files survive a sync | data-ingest | M2 | S | INGEST-07 | review | Claude · tuitor#90, після #81 |
+| INGEST-09 | Student copies and hidden files survive a sync | data-ingest | M2 | S | INGEST-07 | in-progress | Claude · tuitor#90: правка після ревʼю |
 | DATA-01 | External data: World Bank, FRED, NBU, Wikimedia | data-ingest | M2 | M | STORE-01 | done | tuitor#46 |
 | DATA-02 | External data follow-ups | data-ingest | M2 | S | DATA-01 | done | tuitor#52 |
 | DATA-03 | Cache rows and licence words | data-ingest | M2 | S | DATA-02 | done | tuitor#59 |

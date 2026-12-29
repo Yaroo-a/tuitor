@@ -1,6 +1,6 @@
 // The `courses` rows mirror the config (SHELL-10, ADR 0017): the tables of sources and materials
 // refer to them, so a course needs its row as soon as it exists, with or without a library.
-import { statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { courseSources, type AppConfig, type CourseConfig } from '@tutor/contracts';
 import { CourseRepository, Library, type Db } from '@tutor/storage';
 import { errorSummary, type Logger } from '../logger.js';
@@ -30,6 +30,13 @@ export function openCourseLibrary({
 function libraryOf(config: AppConfig, logger: Logger): Library | null {
   if (config.libraryPath === undefined) return null;
   try {
+    if (!existsSync(config.libraryPath)) {
+      logger.error(
+        LOG,
+        'library sync skipped: the library folder is not there and is not created; boards of new lessons go to the app data folder',
+      );
+      return null;
+    }
     return openCourseLibrary(config);
   } catch (error) {
     logger.error(LOG, `library sync skipped: ${errorSummary(error)}`);

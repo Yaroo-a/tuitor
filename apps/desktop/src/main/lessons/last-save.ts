@@ -23,6 +23,8 @@ export class LastSave {
   /** The student has already been kept once for the changes that are not on disk now. */
   #held = false;
   #asking: Promise<boolean> | null = null;
+  /** Page loads so far. */
+  #pages = 0;
 
   constructor(deps: LastSaveDeps) {
     this.#deps = deps;
@@ -45,7 +47,13 @@ export class LastSave {
   }
 
   async #ask(): Promise<boolean> {
-    if ((await this.#flush()) !== 'unsaved' || this.#held) return true;
+    // As it was when the student asked: a page that saves something during every flush and still
+    // reports unsaved changes must not hold the app for ever.
+    const heldBefore = this.#held;
+    const page = this.#pages;
+    const result = await this.#flush();
+    // The page that answered is gone, and what it had not saved with it.
+    if (result !== 'unsaved' || heldBefore || page !== this.#pages) return true;
     this.#held = true;
     return false;
   }
@@ -62,13 +70,18 @@ export class LastSave {
     return result;
   }
 
-  /** A board is on disk, so changes that fail after this are new ones and hold the app again. */
+  /**
+   * A board is on disk, so changes that fail after this are new ones and hold the app again. A save
+   * during a flush is a part of that attempt to leave.
+   */
   boardSaved(): void {
+    if (this.#asking !== null) return;
     this.#held = false;
   }
 
   /** A new page, or the old one is gone. */
   pageChanged(): void {
+    this.#pages += 1;
     this.#held = false;
     this.#deps.flush.pageGone();
     this.#deps.boards.pageLoaded();

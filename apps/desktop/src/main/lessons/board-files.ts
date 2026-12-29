@@ -98,7 +98,12 @@ export class BoardFiles {
           await this.#ops.rename(this.#current, name);
           aside = name;
         } else {
-          await this.#ops.copyFile(this.#current, nextPrevious, constants.COPYFILE_FICLONE);
+          await this.#ops.rm(nextPrevious, { force: true });
+          await this.#ops.copyFile(
+            this.#current,
+            nextPrevious,
+            constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE,
+          );
           await this.#sync(nextPrevious);
           await this.#ops.rename(nextPrevious, this.#previous);
         }

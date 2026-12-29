@@ -91,6 +91,58 @@ describe('closing the window', () => {
     expect(await closeUnsaved()).toBe(true);
   });
 
+  it('lets go the second time although the page saves something during every flush', async () => {
+    const t = setup();
+    for (const closed of [false, true]) {
+      t.win.close();
+      t.lastSave.boardSaved();
+      t.answer(true);
+      await t.settle();
+      expect(t.isClosed()).toBe(closed);
+    }
+  });
+
+  // Whatever happens while main waits, closing twice in a row closes. All sequences of up to three
+  // events during each of the two flushes.
+  it('never holds twice in a row', async () => {
+    const events = {
+      saved: (t: ReturnType<typeof setup>) => t.lastSave.boardSaved(),
+      unsaved: (t: ReturnType<typeof setup>) => t.answer(true),
+      done: (t: ReturnType<typeof setup>) => t.answer(false),
+      reload: (t: ReturnType<typeof setup>) => t.lastSave.pageChanged(),
+      close: (t: ReturnType<typeof setup>) => t.win.close(),
+      time: (t: ReturnType<typeof setup>) => t.settle(),
+    };
+    const names = Object.keys(events) as (keyof typeof events)[];
+    let sequences: (keyof typeof events)[][] = [[]];
+    const all = [...sequences];
+    for (let length = 1; length <= 3; length++) {
+      sequences = sequences.flatMap((s) => names.map((name) => [...s, name]));
+      all.push(...sequences);
+    }
+    const ends = [
+      ['saved', 'unsaved'],
+      ['unsaved', 'saved'],
+      ['unsaved', 'reload'],
+    ] as const;
+    for (const first of all) {
+      for (const second of ends) {
+        const t = setup();
+        for (const during of [first, second]) {
+          if (t.isClosed()) break;
+          // The disk is slow, so events also come between the answer and the end of the flush.
+          let written = () => {};
+          t.boards.idle.mockReturnValue(new Promise((resolve) => (written = resolve)));
+          t.win.close();
+          for (const name of during) await events[name](t);
+          written();
+          await vi.advanceTimersByTimeAsync(2000);
+        }
+        expect(t.isClosed(), `${first.join()} / ${second.join()}`).toBe(true);
+      }
+    }
+  });
+
   it('stays open again on a new page', async () => {
     const t = setup();
     t.win.close();

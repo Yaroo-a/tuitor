@@ -378,8 +378,11 @@ describe('a library folder that has disappeared', () => {
   it('is not created again at start, so a new board goes under userData', async () => {
     await savedTwice();
     renameSync(library, `${library}-away`);
-    const { start, save, load } = app();
+    const { start, save, load, logger } = app();
     expect(existsSync(library)).toBe(false);
+    const line = logger.lines.find((l) => l.includes('the library folder is not there'));
+    expect(line).toContain('boards of new lessons go to the app data folder');
+    expect(line).not.toContain(root);
     expect(await load()).toEqual({ state: 'read_failed', hasPrevious: false });
     expect(await save('blank')).toEqual({ saved: false, reason: 'not_opened' });
     start('l2');
@@ -405,21 +408,26 @@ describe('a library folder that has disappeared', () => {
   });
 });
 
-it('a leftover link in place of the temporary file is replaced, not followed', async () => {
-  await savedTwice();
-  const other = join(root, 'other.txt');
-  writeFileSync(other, 'mine');
-  try {
-    symlinkSync(other, join(libraryDir(), 'l1.board.json.tmp'));
-  } catch {
-    return; // Windows without the right to make links.
-  }
-  const { save, load } = app();
-  await load();
-  expect(await save('3')).toEqual(SAVED);
-  expect(readFileSync(other, 'utf8')).toBe('mine');
-  expect(text(libraryDir(), 'l1.board.json')).toBe('3');
-});
+it.each(['l1.board.json.tmp', 'l1.board.previous.json.tmp'])(
+  'a leftover link in place of %s is replaced, not followed',
+  async (name) => {
+    await savedTwice();
+    const other = join(root, 'other.txt');
+    writeFileSync(other, 'mine');
+    try {
+      symlinkSync(other, join(libraryDir(), name));
+    } catch {
+      return; // Windows without the right to make links.
+    }
+    const { save, load } = app();
+    await load();
+    expect(await save('3')).toEqual(SAVED);
+    expect(readFileSync(other, 'utf8')).toBe('mine');
+    expect(text(libraryDir(), 'l1.board.json')).toBe('3');
+    expect(text(libraryDir(), 'l1.board.previous.json')).toBe('2');
+    expect(names(libraryDir())).toEqual(['l1.board.json', 'l1.board.previous.json']);
+  },
+);
 
 it('the new text is on disk before it takes the place of the old one', async () => {
   await savedTwice();

@@ -373,8 +373,9 @@ export async function runSmoke(
   checks.push({ name: 'board channel listening', ok: status.boardChannel });
   checks.push({ name: 'no agent session at start', ok: status.sessionId === null });
 
-  checks.push(...(await boardChecks(wc, board)));
+  // The board checks reload the page and leave a caption open, so they come last.
   checks.push(...(await menuChecks(wc)));
+  checks.push(...(await boardChecks(wc, board)));
 
   await wait(holdMs);
   checks.push({

@@ -37,6 +37,7 @@ function Heading({
 
 export interface LessonActions {
   lesson: LessonState;
+  topicRef: Ref<HTMLInputElement>;
   /** Starts a lesson of the course and shows the board. */
   onStart: (courseId: string) => void;
   onTopic: (courseId: string, topic: string) => void;
@@ -54,10 +55,11 @@ const MAX_TOPIC = 300;
 function StartForm({
   lesson,
   courseId,
+  topicRef,
   onStart,
   onTopic,
   children,
-}: Pick<LessonActions, 'lesson' | 'onStart' | 'onTopic'> & {
+}: Pick<LessonActions, 'lesson' | 'topicRef' | 'onStart' | 'onTopic'> & {
   courseId: string;
   children: ReactNode;
 }) {
@@ -67,15 +69,16 @@ function StartForm({
   const failed = lesson.startFailedFor === courseId;
   return (
     <form
-      className="flex w-full max-w-pane flex-col gap-pad-xs"
+      className="w-full max-w-pane"
       onSubmit={(event) => {
         event.preventDefault();
         onStart(courseId);
       }}
     >
-      <div className="flex flex-wrap items-center gap-gap">
-        <div className="flex min-w-0 flex-1 items-center rounded-dialog bg-surface p-pad-xs shadow-field has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-ring max-wide:w-full max-wide:flex-none">
+      <div className="grid items-center justify-items-start gap-x-gap gap-y-pad-xs wide:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="flex w-full min-w-0 items-center rounded-dialog bg-surface p-pad-xs shadow-field has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-ring">
           <input
+            ref={topicRef}
             type="text"
             aria-label={t.lesson.topic}
             aria-describedby={failed ? noteId : undefined}
@@ -84,24 +87,25 @@ function StartForm({
             autoComplete="off"
             value={topic}
             onChange={(event) => onTopic(courseId, event.target.value)}
-            className="h-control min-w-0 flex-1 bg-transparent px-pad-x text-chat text-fg outline-none placeholder:text-fg-muted"
+            className="h-control min-w-0 flex-1 scroll-mb-field bg-transparent px-pad-x text-chat text-fg outline-none placeholder:text-fg-muted"
           />
           <Button type="submit" variant="primary" className="rounded-card">
             {t.lesson.start}
           </Button>
         </div>
+        {/* Right under the field, also where the other button is on a row of its own. */}
+        {failed && (
+          <p
+            id={noteId}
+            role="alert"
+            className="flex items-center gap-gap rounded-tt bg-warn-soft px-pad-x py-pad-xs text-small text-fg wide:order-1 wide:col-span-2"
+          >
+            <Icon name="triangle-alert" size="sm" className="text-warn" />
+            {topic.trim() === '' ? t.lesson.startFailed : t.lesson.startFailedTopic}
+          </p>
+        )}
         {children}
       </div>
-      {failed && (
-        <p
-          id={noteId}
-          role="alert"
-          className="flex items-center gap-gap self-start rounded-tt bg-warn-soft px-pad-x py-pad-xs text-small text-fg"
-        >
-          <Icon name="triangle-alert" size="sm" className="text-warn" />
-          {topic.trim() === '' ? t.lesson.startFailed : t.lesson.startFailedTopic}
-        </p>
-      )}
     </form>
   );
 }
@@ -110,6 +114,7 @@ function StartForm({
 function LessonButtons({
   lesson,
   courseId,
+  topicRef,
   onStart,
   onTopic,
   onOpenBoard,
@@ -128,7 +133,7 @@ function LessonButtons({
     </Button>
   );
   if (courseId === null) return openBoard;
-  return <StartForm {...{ lesson, courseId, onStart, onTopic }}>{openBoard}</StartForm>;
+  return <StartForm {...{ lesson, courseId, topicRef, onStart, onTopic }}>{openBoard}</StartForm>;
 }
 
 /** From this number on the courses are rows with a search field. */

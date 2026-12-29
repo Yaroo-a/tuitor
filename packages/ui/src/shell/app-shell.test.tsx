@@ -232,6 +232,7 @@ describe('AppShell', () => {
       await user.type(field(), 'Облігації{Enter}');
       expect(screen.getByRole('heading', { name: 'Другий курс' })).toBeTruthy();
       expect(field().value).toBe('Облігації');
+      expect(document.activeElement).toBe(field());
       const note = screen.getByText('Не вдалося почати урок. Тема лишилась у полі.');
       expect(note.getAttribute('role')).toBe('alert');
       expect(field().getAttribute('aria-describedby')).toBe(note.id);

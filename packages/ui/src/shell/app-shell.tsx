@@ -112,6 +112,9 @@ export function AppShell({
   }, [narrow]);
   const chatId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
+  const topicField = useRef<HTMLInputElement>(null);
+  /** A failed start brought the student back: on to the field, not to the top of the screen. */
+  const startFailed = useRef(false);
   const lessonLayer = useRef<HTMLDivElement>(null);
   const shown = useRef(screen);
   const onLesson = screen.name === 'lesson';
@@ -128,7 +131,10 @@ export function AppShell({
   useEffect(() => {
     if (shown.current === screen) return;
     shown.current = screen;
+    const toField = startFailed.current;
+    startFailed.current = false;
     if (screen.name === 'lesson') lessonLayer.current?.focus();
+    else if (toField && topicField.current) topicField.current.focus();
     // The start of a lesson stands above the heading of the home screen.
     else heading.current?.focus({ preventScroll: true });
   }, [screen]);
@@ -148,11 +154,21 @@ export function AppShell({
     void lessonStore.start().then(() => {
       if (lessonStore.getState().startFailedFor !== courseId) return;
       // Back to the field with the topic, unless the student has already gone elsewhere.
-      setScreen((now) => (now.name === 'lesson' ? screen : now));
+      setScreen((now) => {
+        if (now.name !== 'lesson') return now;
+        startFailed.current = true;
+        return screen;
+      });
     });
   };
   const onTopic = (courseId: string, topic: string) => lessonStore.setTopic(courseId, topic);
-  const actions = { lesson, onTopic, onStart: startLesson, onOpenBoard: openBoard };
+  const actions = {
+    lesson,
+    topicRef: topicField,
+    onTopic,
+    onStart: startLesson,
+    onOpenBoard: openBoard,
+  };
   const plants = useMemo(
     () => plantsForCourses(lesson.courses.map((course) => course.id)),
     [lesson.courses],

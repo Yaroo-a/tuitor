@@ -94,7 +94,8 @@ describe('prompts for every pair of material and tutor language', () => {
     const rules = system.slice(system.indexOf('## Мова'));
     for (const rule of [
       'мовою оригіналу',
-      'термін при першому вживанні',
+      'термін при першому вживанні в кожному новому кроці',
+      'знову додай оригінал у дужках',
       'на дошці',
       'підказки',
       '`summary`',
@@ -270,7 +271,7 @@ describe('the language is fixed for the lesson', () => {
     setting = 'en';
     const second = await startLesson(setting);
     await second.runner.runStage('case');
-    await first.runner.runStage('summary');
+    await first.runner.runStage('live_graphs');
 
     expect(first.session.promptTexts).toHaveLength(2);
     for (const text of first.session.promptTexts) {

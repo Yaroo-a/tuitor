@@ -1,4 +1,11 @@
-// Lesson runner (LESSON-01, updated for CONTRACT-08 in LESSON-07, check lifecycle in LESSON-08).
+// Lesson runner (LESSON-01, updated for CONTRACT-08 in LESSON-07, check lifecycle in LESSON-08, the
+// whole lesson in LESSON-02).
+//
+// The lesson is a list of turns (`flow.ts`). `start()` sends the first one, `next()` the one after
+// the step on the screen. Both are called for an action of the student only: nothing here starts a
+// turn by itself, not even a correct answer. A turn that did not finish is sent again by the next
+// `next()`, so a lost connection never costs a step. Chat turns do not go through the runner and
+// leave its state alone.
 //
 // Flow: runStage() sends the stage prompt (system prompt only on the first turn) to the agent
 // session; before drawing an answer frame or registering a task, main asks preflightToolCall()
@@ -41,34 +48,51 @@ import type {
   LessonId,
   LessonTemplate,
   LessonTemplateStage,
+  LessonViewState,
   McpToolInput,
   MicroTask,
   MicroTaskId,
+  NextRefusal,
   PromptResult,
   PublicMicroTask,
   StageId,
   ToolResultReport,
 } from '@tutor/contracts';
-import { buildStagePrompt, buildSystemPrompt } from './prompts.js';
+import { buildLessonFlow, nextTurnIndex } from './flow.js';
+import type { LessonFlow, LessonTurn } from './flow.js';
+import { buildStagePrompt, buildSystemPrompt, MAX_THEORY_LINES } from './prompts.js';
 import type { LessonPromptContext, TutorPromptTexts } from './prompts.js';
 
 export type LessonPhase =
-  'idle' | 'agent_turn' | 'awaiting_answer' | 'checked' | 'needs_model' | 'stalled' | 'failed';
+  | 'idle'
+  | 'agent_turn'
+  | 'awaiting_answer'
+  | 'checked'
+  | 'needs_model'
+  /** A turn without a task is over: the student reads. */
+  | 'read_step'
+  | 'stalled'
+  | 'failed'
+  /** The last turn of the lesson is over. */
+  | 'finished';
 
 export type StallReason = 'no_answer_frame' | 'task_not_registered' | 'task_frame_mismatch';
 
-/** Tools checked by `preflightToolCall()` before main registers a task or draws an answer frame. */
-export type PreflightToolName = 'lesson_set_micro_task' | 'board_add_answer_frame';
+/** Main checks these tools before committing the change. */
+export type PreflightToolName =
+  'lesson_set_micro_task' | 'board_add_answer_frame' | 'board_add_text' | 'lesson_set_stage';
 
 /** Typed refusal codes returned by `preflightToolCall()` without mutating runner state. */
 export type ToolPreflightRejectionCode =
   | 'invalid_input'
+  | 'theory_too_long'
   | 'no_active_turn'
   | 'lesson_mismatch'
   | 'task_already_submitted'
   | 'stage_task_already_set'
   | 'task_not_registered'
-  | 'task_frame_mismatch';
+  | 'task_frame_mismatch'
+  | 'no_task_in_turn';
 
 export type ToolPreflightOutcome =
   | { readonly accepted: true }
@@ -88,7 +112,8 @@ export type ToolReportRejectionCode =
   | 'lesson_mismatch'
   | 'task_already_submitted'
   | 'stage_task_already_set'
-  | 'task_frame_mismatch';
+  | 'task_frame_mismatch'
+  | 'no_task_in_turn';
 
 /**
  * Outcome returned by `reportToolResult()`.
@@ -168,6 +193,10 @@ export interface AnswerFrameRef {
 export interface LessonRunnerState {
   readonly phase: LessonPhase;
   readonly stageId: StageId | null;
+  /** "Step N of M" of the current stage; `null` when it has no steps. */
+  readonly step: LessonViewState['step'];
+  /** Whether the current turn must end with a task. A turn that only explains is no failure. */
+  readonly expectsTask: boolean;
   readonly activeFrameId: BoardElementId | null;
   readonly answerFrame: AnswerFrameRef | null;
   readonly activeTask: PublicMicroTask | null;
@@ -182,6 +211,26 @@ export interface LessonRunnerState {
   readonly foreignToolCalls: number;
   readonly lastCheck: PublicCheckResult | null;
 }
+
+/** What the lesson screen shows (`lesson:state`): no task text, no answer, no hint text. */
+export type LessonRunnerView = Pick<
+  LessonViewState,
+  'stages' | 'step' | 'task' | 'now' | 'controls'
+>;
+
+/** What the student saw when clicking "Next" (`lesson:next`). */
+export interface LessonPosition {
+  readonly stageId: StageId;
+  readonly step: number | null;
+}
+
+/** `turn` settles like `runStage()`: it rejects if the agent did not take the prompt. */
+export type NextOutcome =
+  | { readonly moved: true; readonly turn: Promise<LessonRunnerState> }
+  | {
+      readonly moved: false;
+      readonly reason: Extract<NextRefusal, 'step_mismatch' | 'task_open' | 'tutor_busy'>;
+    };
 
 export interface LessonRunnerOptions {
   readonly session: AgentSession;
@@ -218,6 +267,9 @@ const HINT_RANK: Readonly<Record<HintLevel, number>> = {
 
 const STAGE_TASK_ALREADY_SET_MESSAGE =
   'This stage already has a registered micro-task and answer frame. Stop now and wait for the student to answer; do not register another task or add another answer frame.';
+
+const NO_TASK_IN_TURN_MESSAGE =
+  'This turn has no micro-task. Finish the actions of the turn and stop; the student opens the next step.';
 
 const MISMATCH_MESSAGES: Readonly<Record<TaskFrameMismatchField, string>> = {
   check: 'Answer frame field "check" does not match the registered micro-task.',
@@ -402,6 +454,13 @@ export function toPublicCheckResult(result: CheckResult): PublicCheckResult {
 
 export class LessonRunner {
   readonly #opts: LessonRunnerOptions;
+  #flow: LessonFlow;
+  /** Count successful writes only. A retry may keep drawing into the same frame. */
+  readonly #linesByFrame = new Map<BoardElementId, number>();
+  /** Index of the current turn in the flow; -1 before the lesson starts. */
+  #turnIndex = -1;
+  /** The task solved right before the current turn; the tutor is told about it. */
+  #solved: { readonly taskId: MicroTaskId; readonly attempts: number } | null = null;
   /** Private tasks for the current stage (keeps expectedAnswer, tolerance, hints, rubric private). */
   readonly #stageTasks = new Map<string, MicroTask>();
   /** Task ids whose answer has already been submitted in this lesson (cannot be re-registered). */
@@ -420,6 +479,8 @@ export class LessonRunner {
   #state: LessonRunnerState = {
     phase: 'idle',
     stageId: null,
+    step: null,
+    expectsTask: false,
     activeFrameId: null,
     answerFrame: null,
     activeTask: null,
@@ -434,10 +495,104 @@ export class LessonRunner {
 
   constructor(options: LessonRunnerOptions) {
     this.#opts = options;
+    this.#flow = buildLessonFlow(
+      options.template,
+      options.prompts.language,
+      options.context.availableTools,
+      options.context.skippedStages,
+    );
   }
 
   getState(): LessonRunnerState {
     return this.#state;
+  }
+
+  /** Snapshot for `lesson:state`; it is current as soon as `start()` or `next()` has returned. */
+  getView(): LessonRunnerView {
+    const { phase, stageId, step } = this.#state;
+    const finished = phase === 'finished';
+    const currentIndex = this.#opts.template.stages.findIndex((stage) => stage.id === stageId);
+    const stages = this.#opts.template.stages.map((stage, i) => {
+      const { id, title, shortTitle } = stage;
+      const base = { id, title, ...(shortTitle === undefined ? {} : { shortTitle }) };
+      if (id === stageId && !finished) return { ...base, status: 'current' as const };
+      const skipped = this.#flow.skipped.find((entry) => entry.stageId === id);
+      if (skipped) return { ...base, status: 'skipped' as const, skipReason: skipped.reason };
+      const done = finished || i < currentIndex;
+      return { ...base, status: done ? ('done' as const) : ('upcoming' as const) };
+    });
+    const now = this.#now();
+    return {
+      stages,
+      step: finished ? null : step,
+      task: this.#viewTask(),
+      ...(now === undefined ? {} : { now }),
+      controls: this.#nextRefusal() === null ? ['next'] : [],
+    };
+  }
+
+  /** `null` once the task is solved: "Check" and hints have nothing left to act on. */
+  #viewTask(): LessonRunnerView['task'] {
+    const { activeTask, answerFrame, hintLevel } = this.#state;
+    const task = activeTask ? this.#stageTasks.get(activeTask.id) : undefined;
+    if (!task || !answerFrame || this.#isSolved()) return null;
+    const levels = (task.hints ?? [])
+      .map((hint) => hint.level)
+      .sort((a, b) => HINT_RANK[a] - HINT_RANK[b]);
+    const opened = levels.filter((level) => HINT_RANK[level] <= HINT_RANK[hintLevel]).length;
+    return {
+      ...{ taskId: task.id, frameId: answerFrame.frameId, check: task.check },
+      hints: { levels, opened },
+    };
+  }
+
+  #now(): LessonRunnerView['now'] {
+    switch (this.#state.phase) {
+      case 'agent_turn':
+        return 'tutor_works';
+      case 'needs_model':
+        return 'checking';
+      case 'awaiting_answer':
+        return this.#state.attempt > 0 ? 'fix_answer' : 'solve_task';
+      case 'checked':
+        return this.#isSolved() ? undefined : 'fix_answer';
+      case 'read_step':
+        return 'read_step';
+      case 'finished':
+        return 'lesson_ending';
+      case 'idle':
+      case 'stalled':
+      case 'failed':
+        return undefined;
+    }
+  }
+
+  #isSolved(): boolean {
+    const { phase, lastCheck } = this.#state;
+    return (
+      phase === 'checked' && lastCheck?.kind === 'verdict' && lastCheck.verdict.status === 'correct'
+    );
+  }
+
+  /** Why the lesson cannot go on from where it is; `null` when it can. */
+  #nextRefusal(): 'step_mismatch' | 'task_open' | 'tutor_busy' | null {
+    switch (this.#state.phase) {
+      case 'agent_turn':
+        return 'tutor_busy';
+      case 'awaiting_answer':
+      case 'needs_model':
+        return 'task_open';
+      case 'checked':
+        return this.#isSolved() ? null : 'task_open';
+      case 'read_step':
+      case 'stalled':
+      case 'failed':
+        return null;
+      // There is no step on the screen to go on from.
+      case 'idle':
+      case 'finished':
+        return 'step_mismatch';
+    }
   }
 
   #patch(patch: Partial<LessonRunnerState>): void {
@@ -472,9 +627,55 @@ export class LessonRunner {
     input: McpToolInput<'board_add_answer_frame'>,
   ): ToolPreflightOutcome;
   preflightToolCall(
+    toolName: 'board_add_text',
+    input: McpToolInput<'board_add_text'>,
+  ): ToolPreflightOutcome;
+  preflightToolCall(
+    toolName: 'lesson_set_stage',
+    input: McpToolInput<'lesson_set_stage'>,
+  ): ToolPreflightOutcome;
+  preflightToolCall(
     toolName: PreflightToolName,
-    input: McpToolInput<'lesson_set_micro_task'> | McpToolInput<'board_add_answer_frame'>,
+    input: McpToolInput<PreflightToolName>,
   ): ToolPreflightOutcome {
+    if (toolName === 'board_add_text') {
+      const parsed = parseToolInput(toolName, input);
+      if (!parsed.ok) return preflightReject('invalid_input', 'Invalid input for board_add_text.');
+      if (this.#state.phase !== 'agent_turn') return PREFLIGHT_ACCEPTED;
+      if (this.#lineCount(parsed.data) > MAX_THEORY_LINES) {
+        return preflightReject(
+          'theory_too_long',
+          `Use at most ${MAX_THEORY_LINES} short lines per frame. Split the explanation across new frames with board_add_frame.`,
+        );
+      }
+      return PREFLIGHT_ACCEPTED;
+    }
+    if (toolName === 'lesson_set_stage') {
+      const parsed = parseToolInput(toolName, input);
+      if (!parsed.ok)
+        return preflightReject('invalid_input', 'Invalid input for lesson_set_stage.');
+      const { lessonId, stageId, skipped = [] } = parsed.data;
+      if (this.#state.phase !== 'agent_turn')
+        return preflightReject('no_active_turn', 'No stage turn is active.');
+      if (this.#opts.lessonId !== undefined && lessonId !== this.#opts.lessonId) {
+        return preflightReject('lesson_mismatch', 'Stage targets a different lesson.');
+      }
+      // Record a plan only. A tool call may never advance the current turn or skip an open task.
+      const stages = this.getView().stages.filter((stage) => stage.status === 'upcoming');
+      const target = stages.findIndex((stage) => stage.id === stageId);
+      if (
+        target !== skipped.length ||
+        skipped.some(
+          (entry) => !stages.slice(0, target).some((stage) => stage.id === entry.stageId),
+        )
+      ) {
+        return preflightReject(
+          'invalid_input',
+          'Give a reason for each stage between the current and the next applicable stage.',
+        );
+      }
+      return PREFLIGHT_ACCEPTED;
+    }
     if (toolName === SET_MICRO_TASK) {
       const parsed = parseToolInput(SET_MICRO_TASK, input);
       if (!parsed.ok) {
@@ -496,6 +697,9 @@ export class LessonRunner {
       }
       if (this.#state.phase !== 'agent_turn') {
         return preflightReject('no_active_turn', 'No stage turn is active.');
+      }
+      if (!this.#state.expectsTask) {
+        return preflightReject('no_task_in_turn', NO_TASK_IN_TURN_MESSAGE);
       }
       if (this.#hasCompletePair()) {
         return preflightReject('stage_task_already_set', STAGE_TASK_ALREADY_SET_MESSAGE);
@@ -523,6 +727,9 @@ export class LessonRunner {
     if (this.#state.phase !== 'agent_turn') {
       return preflightReject('no_active_turn', 'No stage turn is active.');
     }
+    if (!this.#state.expectsTask) {
+      return preflightReject('no_task_in_turn', NO_TASK_IN_TURN_MESSAGE);
+    }
     if (this.#hasCompletePair()) {
       return preflightReject('stage_task_already_set', STAGE_TASK_ALREADY_SET_MESSAGE);
     }
@@ -540,6 +747,11 @@ export class LessonRunner {
     return PREFLIGHT_ACCEPTED;
   }
 
+  #lineCount({ frameId, element }: McpToolInput<'board_add_text'>): number {
+    const lines = element.text.split(/\r\n|[\r\n\u0085\u2028\u2029]/u);
+    return (this.#linesByFrame.get(frameId) ?? 0) + lines.length;
+  }
+
   /**
    * Records a validated result from our own MCP server and returns a typed outcome.
    *
@@ -554,7 +766,7 @@ export class LessonRunner {
    *   rejected with `lesson_mismatch`.
    * - Re-registering a task id whose answer was already submitted is rejected with
    *   `task_already_submitted`.
-   * - Only `lesson_set_micro_task`, `board_add_frame`, and `board_add_answer_frame` are tracked.
+   * - The runner tracks task registration, stage plans, frames, text and answer frames.
    *   Reports for all other valid catalog tools (e.g. `submit_verdict`, chat, other board tools)
    *   are accepted as a no-op in every phase.
    * - `lesson_set_micro_task` and `board_add_answer_frame` outside an active stage turn
@@ -576,6 +788,34 @@ export class LessonRunner {
     }
 
     const report = parsed.data;
+    if (report.toolName === 'board_add_text') {
+      if (this.#state.phase === 'agent_turn') {
+        this.#linesByFrame.set(report.input.frameId, this.#lineCount(report.input));
+      }
+      return ACCEPTED;
+    }
+    if (report.toolName === 'lesson_set_stage') {
+      const { input, output } = report;
+      const check = this.preflightToolCall(report.toolName, input);
+      if (!check.accepted)
+        return reject(
+          check.code === 'lesson_mismatch' || check.code === 'no_active_turn'
+            ? check.code
+            : 'invalid_report',
+          check.message,
+        );
+      if (
+        output.lessonId !== input.lessonId ||
+        output.previousStage !== this.#state.stageId ||
+        output.currentStage !== input.stageId ||
+        output.status !== 'active'
+      ) {
+        return reject('invalid_report', 'Invalid stage transition report.');
+      }
+      if (input.skipped)
+        this.#flow = { ...this.#flow, skipped: [...this.#flow.skipped, ...input.skipped] };
+      return ACCEPTED;
+    }
     if (report.toolName === SET_MICRO_TASK) {
       if (
         report.output.taskId !== report.input.task.id ||
@@ -595,6 +835,9 @@ export class LessonRunner {
       }
       if (this.#state.phase !== 'agent_turn') {
         return reject('no_active_turn', 'No stage turn is active.');
+      }
+      if (!this.#state.expectsTask) {
+        return reject('no_task_in_turn', NO_TASK_IN_TURN_MESSAGE);
       }
       if (this.#hasCompletePair()) {
         return reject('stage_task_already_set', STAGE_TASK_ALREADY_SET_MESSAGE);
@@ -616,6 +859,9 @@ export class LessonRunner {
     if (report.toolName === ADD_ANSWER_FRAME) {
       if (this.#state.phase !== 'agent_turn') {
         return reject('no_active_turn', 'No stage turn is active.');
+      }
+      if (!this.#state.expectsTask) {
+        return reject('no_task_in_turn', NO_TASK_IN_TURN_MESSAGE);
       }
       if (this.#hasCompletePair()) {
         return reject('stage_task_already_set', STAGE_TASK_ALREADY_SET_MESSAGE);
@@ -654,10 +900,58 @@ export class LessonRunner {
     return ACCEPTED;
   }
 
-  /** Sends the stage prompt to the agent and waits for the turn to end. */
+  /** Starts the lesson with the first stage that is not skipped. */
+  async start(): Promise<LessonRunnerState> {
+    if (this.#turnIndex !== -1) throw new Error('The lesson has already started.');
+    const first = nextTurnIndex(this.#flow, -1);
+    if (first === null) throw new Error('The lesson has no turns.');
+    return this.#runTurn(first);
+  }
+
+  /**
+   * Goes on from the step the student saw. Decides at once and never queues a second turn: after
+   * `moved: true` another call is refused with `tutor_busy` until the turn ends. A turn that failed
+   * or stalled is sent again instead of being passed over.
+   */
+  next({ stageId, step }: LessonPosition): NextOutcome {
+    const state = this.#state;
+    if (state.stageId !== stageId || (state.step?.current ?? null) !== step) {
+      return { moved: false, reason: 'step_mismatch' };
+    }
+    const reason = this.#nextRefusal();
+    if (reason !== null) return { moved: false, reason };
+    if (state.phase === 'stalled' || state.phase === 'failed') {
+      return { moved: true, turn: this.#runTurn(this.#turnIndex, true) };
+    }
+    const index = nextTurnIndex(this.#flow, this.#turnIndex);
+    // The last turn ends as `finished` or `checked`.
+    if (index === null) {
+      this.#patch({ phase: 'finished' });
+      return { moved: true, turn: Promise.resolve(this.#state) };
+    }
+    const solvedId = this.#isSolved() ? state.activeTask?.id : undefined;
+    this.#solved = solvedId === undefined ? null : { taskId: solvedId, attempts: state.attempt };
+    return { moved: true, turn: this.#runTurn(index) };
+  }
+
+  /**
+   * Runs the first turn of a stage, whatever came before it. For a lesson of one stage (M1);
+   * `start()` and `next()` follow the order of the template.
+   */
   async runStage(stageId: string): Promise<LessonRunnerState> {
     if (this.#state.phase === 'agent_turn') throw new Error('A stage turn is already running.');
     const stage = this.#findStage(stageId);
+    const index = this.#flow.turns.findIndex((turn) => turn.stageId === stage.id);
+    if (index === -1) throw new Error(`Stage "${stage.id}" has nothing to do.`);
+    this.#solved = null;
+    return this.#runTurn(index);
+  }
+
+  /** Sends the prompt of a turn to the agent and waits for the turn to end. */
+  async #runTurn(index: number, retry = false): Promise<LessonRunnerState> {
+    const turn = this.#flow.turns[index] as LessonTurn;
+    const stage = this.#findStage(turn.stageId);
+    this.#turnIndex = index;
     this.#stageTasks.clear();
     this.#answerFrameElement = null;
     this.#activeCheck = null;
@@ -666,6 +960,8 @@ export class LessonRunner {
     this.#patch({
       phase: 'agent_turn',
       stageId: stage.id,
+      step: turn.step,
+      expectsTask: turn.task !== null,
       activeFrameId: null,
       answerFrame: null,
       activeTask: null,
@@ -690,7 +986,12 @@ export class LessonRunner {
 
     let result: PromptResult;
     try {
-      const stageText = buildStagePrompt(this.#opts.prompts, this.#opts.template, stage);
+      const stageText = buildStagePrompt(this.#opts.prompts, this.#opts.template, stage, {
+        turn,
+        solved: this.#solved,
+        // A turn the agent never received is not a repeated one.
+        retry: retry && this.#systemSent,
+      });
       const text = this.#systemSent
         ? stageText
         : `${buildSystemPrompt(this.#opts.prompts, this.#opts.template, this.#opts.context)}\n\n${stageText}`;
@@ -705,6 +1006,13 @@ export class LessonRunner {
 
     const taskReady = this.#hasCompletePair();
     this.#patch({ stopReason: result.stopReason });
+    if (turn.task === null) {
+      // `max_tokens`: the explanation is on the board, sending it again would end the same way.
+      const over = result.stopReason === 'end_turn' || result.stopReason === 'max_tokens';
+      const last = nextTurnIndex(this.#flow, index) === null;
+      this.#patch({ phase: !over ? 'failed' : last ? 'finished' : 'read_step' });
+      return this.#state;
+    }
     if (result.stopReason === 'end_turn') {
       if (!this.#state.answerFrame) {
         this.#patch({ phase: 'stalled', stallReason: 'no_answer_frame' });

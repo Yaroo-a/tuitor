@@ -63,7 +63,7 @@
 | CONTRACT-11 | Courses and sources | architect | M2 | M | CONTRACT-09 | done | tuitor#36 |
 | CONTRACT-12 | Chat outside a lesson | architect | M2 | S | CONTRACT-10 | done | tuitor#37 |
 | CONTRACT-13 | Hint request | architect | M2 | S | CONTRACT-10 | done | tuitor#38 |
-| CONTRACT-14 | Moodle connection channels | architect | M2 | S | CONTRACT-11, INGEST-02 | todo |  |
+| CONTRACT-14 | Moodle connection channels | architect | M2 | S | CONTRACT-11, INGEST-02 | in-progress |  |
 | CONTRACT-21 | Board save channels | architect | M2 | S | BOARD-12, CONTRACT-17 | done | tuitor#67 |
 | CONTRACT-15 | Language settings | architect | M2 | S | CONTRACT-10 | done | tuitor#44 |
 | CONTRACT-16 | Tool identity of agy 1.6 | architect | M1 | S | CONTRACT-15 | done | tuitor#53 |

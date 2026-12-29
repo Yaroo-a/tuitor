@@ -84,6 +84,14 @@ describe('CourseIndexer', () => {
     expect(index.problem('trade', 'slides/broken.pdf')).toBeNull();
   });
 
+  it('a new version that cannot be read leaves nothing of the old text', async () => {
+    put('slides/a.pdf', makePdf([['quota']]));
+    await indexer().indexAll();
+    put('slides/a.pdf', 'broken', 'v2');
+    expect(await indexer().index('slides/a.pdf')).toMatchObject({ status: 'failed' });
+    expect(find('quota')).toEqual([]);
+  });
+
   it('tries again when the reader itself was missing', async () => {
     put('slides/a.pdf', makePdf([['quota']]));
     const broken = { limits: { maxPages: -1 } };

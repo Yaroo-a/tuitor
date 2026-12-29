@@ -2,11 +2,13 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { PEN_PALETTE } from './pen-colors';
 import {
   EXCLUDED_FONTS,
   REMOTE_FONT_ORIGIN,
   excalidrawAssets,
   excalidrawFontsDir,
+  patchStrokePicks,
   patchStrokeWidths,
   stripRemoteFontFallback,
 } from '../vite/assets.mjs';
@@ -85,6 +87,26 @@ describe('stripRemoteFontFallback (no esm.sh font loads, UI-01)', () => {
     expect(plugin.config().optimizeDeps.rolldownOptions.plugins.map((p) => p.name)).toContain(
       'tutor-board-excalidraw-offline-fonts',
     );
+  });
+});
+
+describe('patchStrokePicks (BOARD-18)', () => {
+  const dist = dirname(dirname(excalidrawFontsDir()));
+  const ours = JSON.stringify(Object.values(PEN_PALETTE));
+
+  it.each(['prod', 'dev'])('replaces the five colours of the installed Excalidraw (%s)', (sub) => {
+    const patched = readdirSync(join(dist, sub))
+      .filter((f) => f.endsWith('.js'))
+      .map((f) => patchStrokePicks(readFileSync(join(dist, sub, f), 'utf8')))
+      .filter((code) => code !== null);
+    expect(patched).toHaveLength(1);
+    expect(patched[0]!.split(ours)).toHaveLength(2);
+  });
+
+  it('leaves the background colours alone', () => {
+    const code = 'a=[P.black,P.red[i],P.green[i],P.blue[i],P.yellow[i]],b=[P.transparent,P.red[j]]';
+    expect(patchStrokePicks(code)).toBe(`a=${ours},b=[P.transparent,P.red[j]]`);
+    expect(patchStrokePicks('b=[P.transparent,P.red[j]]')).toBeNull();
   });
 });
 

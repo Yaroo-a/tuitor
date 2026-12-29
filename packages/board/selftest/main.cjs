@@ -2363,6 +2363,57 @@ async function runSelfTest(win) {
       M.board15Colour,
     );
 
+    // BOARD-18: our six colours, the pen colour of the settings, a panel with only what is needed.
+    const b18 = { pen: await B('penPanel()') };
+    const b18Stroke = async (dy) => {
+      await penStroke(
+        wc,
+        wave({ x: b15Area.x, y: b15Area.y + dy, w: Math.min(120, b15Area.w), h: 12 }, 16),
+        () => 0.5,
+      );
+      await frames(wc, 4);
+      return await B('lastStudentStrokeColor()');
+    };
+    b18.before = await B('studentColors()');
+    await B("setPenColor('purple')");
+    await frames(wc, 4);
+    b18.afterSetting = await b18Stroke(20);
+    b18.active = (await B('penPanel()')).active;
+    await click(wc, await B(`center('[data-testid="color-top-pick-#d32020"]')`));
+    await frames(wc, 4);
+    b18.afterClick = await b18Stroke(36);
+    b18.after = await B('studentColors()');
+    await B("setTool('rectangle')");
+    await frames(wc, 4);
+    b18.rectangle = await B('penPanel()');
+    check(
+      'BOARD-18: the pen has six colours, width and opacity; background only for shapes',
+      b18.pen.picks.length === 6 &&
+        b18.pen.active.length === 1 &&
+        !b18.pen.background &&
+        !b18.pen.layers &&
+        b18.pen.opacity &&
+        !b18.pen.scrolls &&
+        !b18.pen.cut &&
+        b18.rectangle.background &&
+        !b18.rectangle.layers,
+      b18,
+    );
+    check(
+      'BOARD-18: the setting and a click colour new strokes at once, old ones keep theirs',
+      b18.afterSetting === '#8a2fc9' &&
+        b18.active[0] === '#8a2fc9' &&
+        b18.afterClick === '#d32020' &&
+        b18.before.length > 0 &&
+        b18.after.length === b18.before.length + 2 &&
+        b18.before.every((c, i) => b18.after[i] === c),
+      b18,
+    );
+    M.board18 = b18;
+    await B("setPenColor('blue')");
+    await B("setTool('freedraw')");
+    await frames(wc, 4);
+
     // The model's PNG does not depend on the theme (the «Твоя відповідь» label is HTML).
     const snapExpr = `window.boardTest.snapshot(${JSON.stringify(b15Demo.answerId)})`;
     const snapLight = await js(wc, snapExpr);

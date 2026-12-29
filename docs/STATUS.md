@@ -89,7 +89,7 @@
 | BOARD-11 | Diagram (blocks/arrows + Mermaid) | board-engine | M2 | M | BOARD-03 | review | tuitor#70: повторне ревʼю після мерджу #74 |
 | BOARD-12 | Board persistence | board-engine | M2 | S | BOARD-01 | done | tuitor#55 |
 | BOARD-19 | Answer frame title in both languages | board-engine | M2 | S | UI-21 | done | tuitor#74 |
-| BOARD-18 | Student pen colour | board-engine | M2 | S | CONTRACT-17 | review | tuitor#77 |
+| BOARD-18 | Student pen colour | board-engine | M2 | S | CONTRACT-17 | in-progress | tuitor#77 схвалено; злиття з main і дрібні правки |
 | BOARD-20 | Tools stay selected, thinner strokes | board-engine | M1 | M | BOARD-15 | done | tuitor#61 |
 | AGENT-06 | MCP tools (M2): board rest + materials | agent-bridge | M2 | M | AGENT-03, BOARD-08, BOARD-09, BOARD-10, BOARD-11, STORE-02, UI-41 | todo |  |
 | AGENT-07 | Context economy | agent-bridge | M2 | M | AGENT-01, LESSON-02 | todo |  |
@@ -137,7 +137,7 @@
 | BOARD-27 | Remaining tool resets | board-engine | M2 | S | BOARD-20 | todo |  |
 | BOARD-29 | Verdict does not cover the next step | board-engine | M2 | S | BOARD-11 | done | tuitor#74 |
 | BOARD-30 | Curve names in the lesson language | board-engine | M2 | S | BOARD-29 | todo |  |
-| BOARD-31 | Tutor drawing does not cut a stroke | board-engine | M2 | S | BOARD-29 | todo |  |
+| BOARD-31 | Tutor drawing does not cut a stroke | board-engine | M2 | S | BOARD-29 | in-progress | після #77 |
 | CONTRACT-22 | Input mode and new hotkeys | architect | M2 | S | SHELL-04 | todo |  |
 | CONTRACT-23 | Answer forms | architect | M2 | M | CONTRACT-17 | todo |  |
 | LESSON-13 | Typed formulas | learning-engine | M2 | S | CONTRACT-23 | todo |  |

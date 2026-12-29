@@ -118,7 +118,7 @@
 | DATA-01 | External data: World Bank, FRED, NBU, Wikimedia | data-ingest | M2 | M | STORE-01 | done | tuitor#46 |
 | DATA-02 | External data follow-ups | data-ingest | M2 | S | DATA-01 | done | tuitor#52 |
 | DATA-03 | Cache rows and licence words | data-ingest | M2 | S | DATA-02 | done | tuitor#59 |
-| LESSON-02 | Full default template runner | learning-engine | M2 | M | LESSON-01, AGENT-05 | review | Claude · tuitor#87, повторне ревʼю |
+| LESSON-02 | Full default template runner | learning-engine | M2 | M | LESSON-01, AGENT-05 | in-progress | Claude · tuitor#87: повтор після обриву, правка після ревʼю |
 | UI-44 | Next button in the lesson | ui-pet | M2 | S | UI-35, UI-36, CONTRACT-25 | done | tuitor#89 |
 | SHELL-33 | Move the lesson forward | architect | M2 | S | LESSON-02, UI-44 | in-progress | Claude · task/SHELL-33-lesson-next · sh33git · чекає мерджу #83, #87, #89 |
 | AGENT-12 | Skip a stage tool | agent-bridge | M2 | S | LESSON-02, SHELL-33 | todo |  |

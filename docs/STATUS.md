@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **106 / 217**
+Готово: **107 / 217**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -119,7 +119,7 @@
 | DATA-02 | External data follow-ups | data-ingest | M2 | S | DATA-01 | done | tuitor#52 |
 | DATA-03 | Cache rows and licence words | data-ingest | M2 | S | DATA-02 | done | tuitor#59 |
 | LESSON-02 | Full default template runner | learning-engine | M2 | M | LESSON-01, AGENT-05 | review | Claude · tuitor#87, повторне ревʼю |
-| UI-44 | Next button in the lesson | ui-pet | M2 | S | UI-35, UI-36, CONTRACT-25 | review | Claude · tuitor#89 |
+| UI-44 | Next button in the lesson | ui-pet | M2 | S | UI-35, UI-36, CONTRACT-25 | done | tuitor#89 |
 | SHELL-33 | Move the lesson forward | architect | M2 | S | LESSON-02, UI-44 | in-progress | Claude · task/SHELL-33-lesson-next · sh33git · чекає мерджу #83, #87, #89 |
 | AGENT-12 | Skip a stage tool | agent-bridge | M2 | S | LESSON-02, SHELL-33 | todo |  |
 | LESSON-03 | Hint ladder | learning-engine | M2 | S | LESSON-02, SHELL-09, CONTRACT-13 | todo |  |

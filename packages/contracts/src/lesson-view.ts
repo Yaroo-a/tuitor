@@ -9,20 +9,26 @@
 // - Every push is the full snapshot and replaces the previous one.
 import { z } from 'zod';
 import { BoardElementId, CheckType, MicroTaskId } from './board.js';
-import { HintStepLevel, LessonId, StageId, StageShortTitle } from './lesson.js';
+import { HintStepLevel, LessonId, SkippedStage, StageId, StageShortTitle } from './lesson.js';
 import { CourseId } from './mcp.js';
 
-export const LESSON_STAGE_STATUSES = ['done', 'current', 'upcoming'] as const;
+export const LESSON_STAGE_STATUSES = ['done', 'current', 'upcoming', 'skipped'] as const;
 export const LessonStageStatus = z.enum(LESSON_STAGE_STATUSES);
 export type LessonStageStatus = z.infer<typeof LessonStageStatus>;
 
 /** One row of the expanded lesson plan. */
-export const LessonPlanStage = z.strictObject({
-  id: StageId,
-  title: z.string().trim().min(1).max(200),
-  shortTitle: StageShortTitle.optional(),
-  status: LessonStageStatus,
-});
+export const LessonPlanStage = z
+  .strictObject({
+    id: StageId,
+    title: z.string().trim().min(1).max(200),
+    shortTitle: StageShortTitle.optional(),
+    status: LessonStageStatus,
+    skipReason: SkippedStage.shape.reason.optional(),
+  })
+  .refine((stage) => (stage.status === 'skipped') === (stage.skipReason !== undefined), {
+    message: 'skipReason belongs to a skipped stage, and only to it',
+    path: ['skipReason'],
+  });
 export type LessonPlanStage = z.infer<typeof LessonPlanStage>;
 
 /** "Step N of M" inside the current stage (`current` is 1-based). */
@@ -42,6 +48,10 @@ export const LessonHintProgress = z
       .max(3)
       .describe('Levels this task has, in ladder order. Empty when it has no hints.'),
     opened: z.int().min(0).max(3).describe('How many of `levels` the student has opened.'),
+    waitsForAttempt: z
+      .literal(true)
+      .optional()
+      .describe('The next level opens after one more attempt; the button says so.'),
   })
   .superRefine((hints, ctx) => {
     const ranks = hints.levels.map((level) => HintStepLevel.options.indexOf(level));
@@ -75,6 +85,23 @@ export const LessonCurrentTask = z.strictObject({
 });
 export type LessonCurrentTask = z.infer<typeof LessonCurrentTask>;
 
+/**
+ * Actions the student can take right now; main decides, the renderer only shows them.
+ * `leave_task` -> `lesson:leave-task`, `skip_known` -> `lesson:skip-known`, `finish` ->
+ * `lesson:finish`.
+ */
+export const LESSON_CONTROLS = ['leave_task', 'skip_known', 'finish'] as const;
+export const LessonControl = z.enum(LESSON_CONTROLS);
+export type LessonControl = z.infer<typeof LessonControl>;
+
+/**
+ * The tutor waits for `lesson:continue`: `reopened` after `lesson:resume`, `connection_lost` after
+ * sleep, lost network or a dead agent process.
+ */
+export const LESSON_PAUSES = ['reopened', 'connection_lost'] as const;
+export const LessonPause = z.enum(LESSON_PAUSES);
+export type LessonPause = z.infer<typeof LessonPause>;
+
 /** Full payload of the `lesson:state` push channel. */
 export const LessonViewState = z
   .strictObject({
@@ -85,6 +112,17 @@ export const LessonViewState = z
       'Step of the current stage; null when the stage has no steps.',
     ),
     task: LessonCurrentTask.nullable(),
+    now: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .optional()
+      .describe(
+        'The "Now" line: what happens at this moment. Built by code from what the student already sees (stage title, title of the current board step), never from the private task.',
+      ),
+    controls: z.array(LessonControl).max(LESSON_CONTROLS.length).optional(),
+    pause: LessonPause.optional(),
   })
   .superRefine((state, ctx) => {
     const ids = new Set<string>();
@@ -109,6 +147,17 @@ export const LessonViewState = z
     }
     if (state.step !== null && currentCount === 0) {
       ctx.addIssue({ code: 'custom', message: 'step needs a current stage', path: ['step'] });
+    }
+    const controls = state.controls ?? [];
+    if (new Set(controls).size !== controls.length) {
+      ctx.addIssue({ code: 'custom', message: 'controls must be unique', path: ['controls'] });
+    }
+    if (controls.includes(state.task ? 'skip_known' : 'leave_task')) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'leave_task needs a task, skip_known needs none',
+        path: ['controls'],
+      });
     }
   });
 export type LessonViewState = z.infer<typeof LessonViewState>;

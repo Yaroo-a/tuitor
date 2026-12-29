@@ -62,6 +62,10 @@ export const LessonSummary = z
     currentStage: LessonSummaryStage.optional(),
     solvedTasksCount: z.int().min(0).optional(),
     hasSavedBoard: z.boolean().optional(),
+    canResume: z
+      .boolean()
+      .optional()
+      .describe('`lesson:resume` can continue it. Absent or false for lessons without a record.'),
   })
   .superRefine((summary, ctx) => {
     if (summary.state !== 'unfinished' && summary.currentStage !== undefined) {
@@ -69,6 +73,13 @@ export const LessonSummary = z
         code: 'custom',
         message: 'currentStage is allowed only when state is "unfinished"',
         path: ['currentStage'],
+      });
+    }
+    if (summary.state !== 'unfinished' && summary.canResume) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'only an unfinished lesson can be resumed',
+        path: ['canResume'],
       });
     }
   });

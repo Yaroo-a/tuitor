@@ -618,6 +618,30 @@
               "value"
             ],
             "additionalProperties": false
+          },
+          "wrongAnswers": {
+            "description": "Private: a short \"why not yet\" text for every wrong answer; it must not reveal the right one. The app shows only the text for the answer the student gave. Leave out unless your instructions ask for it.",
+            "minItems": 1,
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "description": "A typical wrong number; exactly one entry has none: any other number.",
+                  "type": "number"
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -718,6 +742,37 @@
               "value"
             ],
             "additionalProperties": false
+          },
+          "wrongAnswers": {
+            "description": "Private: a short \"why not yet\" text for every wrong answer; it must not reveal the right one. The app shows only the text for the answer the student gave. Leave out unless your instructions ask for it.",
+            "minItems": 1,
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "enum": [
+                    "left",
+                    "right",
+                    "up",
+                    "down",
+                    "none"
+                  ]
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                }
+              },
+              "required": [
+                "value",
+                "text"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -823,6 +878,31 @@
               "optionId"
             ],
             "additionalProperties": false
+          },
+          "wrongAnswers": {
+            "description": "Private: a short \"why not yet\" text for every wrong answer; it must not reveal the right one. The app shows only the text for the answer the student gave. Leave out unless your instructions ask for it.",
+            "minItems": 1,
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "optionId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                }
+              },
+              "required": [
+                "optionId",
+                "text"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -1179,6 +1259,12 @@
       },
       "nextHintAvailable": {
         "type": "boolean"
+      },
+      "whyNot": {
+        "description": "Why the answer the student gave is not right yet: the one text of the task written for it. Never the texts for other answers.",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
       }
     },
     "required": [
@@ -1337,8 +1423,15 @@
               "enum": [
                 "done",
                 "current",
-                "upcoming"
+                "upcoming",
+                "skipped"
               ]
+            },
+            "skipReason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Shown to the student in the lesson plan."
             }
           },
           "required": [
@@ -1422,6 +1515,11 @@
                     "minimum": 0,
                     "maximum": 3,
                     "description": "How many of `levels` the student has opened."
+                  },
+                  "waitsForAttempt": {
+                    "description": "The next level opens after one more attempt; the button says so.",
+                    "type": "boolean",
+                    "const": true
                   }
                 },
                 "required": [
@@ -1442,6 +1540,31 @@
           {
             "type": "null"
           }
+        ]
+      },
+      "now": {
+        "description": "The \"Now\" line: what happens at this moment. Built by code from what the student already sees (stage title, title of the current board step), never from the private task.",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "controls": {
+        "maxItems": 3,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "leave_task",
+            "skip_known",
+            "finish"
+          ]
+        }
+      },
+      "pause": {
+        "type": "string",
+        "enum": [
+          "reopened",
+          "connection_lost"
         ]
       }
     },
@@ -1478,8 +1601,15 @@
         "enum": [
           "done",
           "current",
-          "upcoming"
+          "upcoming",
+          "skipped"
         ]
+      },
+      "skipReason": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "Shown to the student in the lesson plan."
       }
     },
     "required": [
@@ -1495,7 +1625,8 @@
     "enum": [
       "done",
       "current",
-      "upcoming"
+      "upcoming",
+      "skipped"
     ]
   },
   "LessonStepProgress": {
@@ -1563,6 +1694,11 @@
             "minimum": 0,
             "maximum": 3,
             "description": "How many of `levels` the student has opened."
+          },
+          "waitsForAttempt": {
+            "description": "The next level opens after one more attempt; the button says so.",
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -1602,6 +1738,11 @@
         "minimum": 0,
         "maximum": 3,
         "description": "How many of `levels` the student has opened."
+      },
+      "waitsForAttempt": {
+        "description": "The next level opens after one more attempt; the button says so.",
+        "type": "boolean",
+        "const": true
       }
     },
     "required": [
@@ -1609,6 +1750,23 @@
       "opened"
     ],
     "additionalProperties": false
+  },
+  "LessonControl": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": [
+      "leave_task",
+      "skip_known",
+      "finish"
+    ]
+  },
+  "LessonPause": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "string",
+    "enum": [
+      "reopened",
+      "connection_lost"
+    ]
   },
   "LessonHistoryState": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1719,6 +1877,10 @@
       },
       "hasSavedBoard": {
         "type": "boolean"
+      },
+      "canResume": {
+        "description": "`lesson:resume` can continue it. Absent or false for lessons without a record.",
+        "type": "boolean"
       }
     },
     "required": [
@@ -1728,6 +1890,770 @@
       "startedAt",
       "endedAt",
       "state"
+    ],
+    "additionalProperties": false
+  },
+  "LessonResumeRecord": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "schemaVersion": {
+        "type": "number",
+        "const": 1
+      },
+      "savedAt": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$",
+        "description": "ISO-8601 UTC timestamp with milliseconds, e.g. \"2026-12-21T08:30:00.000Z\"."
+      },
+      "lessonId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+        "description": "Id of a lesson instance."
+      },
+      "courseId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "description": "Course id from the user configuration."
+      },
+      "templateId": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,127}$",
+        "description": "Identifier of a lesson template file, e.g. \"default\" or \"exam-prep\"."
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "standard",
+          "exam_prep"
+        ]
+      },
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      },
+      "stageId": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+        "description": "Stage id from the active lesson template, e.g. \"recap\", \"overview\", \"case\"."
+      },
+      "step": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "current": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50
+              }
+            },
+            "required": [
+              "current",
+              "total"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "skippedStages": {
+        "maxItems": 20,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "stageId": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "description": "Stage id from the active lesson template, e.g. \"recap\", \"overview\", \"case\"."
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Shown to the student in the lesson plan."
+            }
+          },
+          "required": [
+            "stageId",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "stageSummaries": {
+        "maxItems": 20,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "stageId": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "description": "Stage id from the active lesson template, e.g. \"recap\", \"overview\", \"case\"."
+            },
+            "summary": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            }
+          },
+          "required": [
+            "stageId",
+            "summary"
+          ],
+          "additionalProperties": false
+        },
+        "description": "Given to the tutor when a new session is opened."
+      },
+      "tasks": {
+        "maxItems": 500,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "taskId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "description": "Id of the micro-task this answer frame belongs to."
+            },
+            "attempts": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "left": {
+              "description": "The student took the solution: never passed.",
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": [
+            "taskId",
+            "attempts"
+          ],
+          "additionalProperties": false
+        },
+        "description": "Tasks of this lesson the student has met."
+      },
+      "current": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "task": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                        "description": "Id of the micro-task this answer frame belongs to."
+                      },
+                      "conceptId": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+                        "description": "Stable id of the course concept practiced by this task."
+                      },
+                      "prompt": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "description": "Task statement shown to the student."
+                      },
+                      "hints": {
+                        "description": "Optional ordered hint ladder (hint -> direction -> solved_step).",
+                        "maxItems": 3,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "level": {
+                              "type": "string",
+                              "enum": [
+                                "hint",
+                                "direction",
+                                "solved_step"
+                              ]
+                            },
+                            "text": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2000
+                            }
+                          },
+                          "required": [
+                            "level",
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "check": {
+                        "type": "string",
+                        "const": "number"
+                      },
+                      "unit": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32,
+                        "description": "Unit label (1–32 trimmed chars). Normalization and comparison live in @tutor/checkers."
+                      },
+                      "tolerance": {
+                        "type": "number",
+                        "minimum": 0,
+                        "description": "Allowed absolute tolerance for numeric check (inclusive, finite, >= 0). When omitted, @tutor/checkers applies its documented default."
+                      },
+                      "expectedAnswer": {
+                        "type": "object",
+                        "properties": {
+                          "check": {
+                            "type": "string",
+                            "const": "number"
+                          },
+                          "value": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "check",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "wrongAnswers": {
+                        "description": "Private: a short \"why not yet\" text for every wrong answer; it must not reveal the right one. The app shows only the text for the answer the student gave. Leave out unless your instructions ask for it.",
+                        "minItems": 1,
+                        "maxItems": 8,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "description": "A typical wrong number; exactly one entry has none: any other number.",
+                              "type": "number"
+                            },
+                            "text": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 300
+                            }
+                          },
+                          "required": [
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "conceptId",
+                      "prompt",
+                      "check",
+                      "expectedAnswer"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                        "description": "Id of the micro-task this answer frame belongs to."
+                      },
+                      "conceptId": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+                        "description": "Stable id of the course concept practiced by this task."
+                      },
+                      "prompt": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "description": "Task statement shown to the student."
+                      },
+                      "hints": {
+                        "description": "Optional ordered hint ladder (hint -> direction -> solved_step).",
+                        "maxItems": 3,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "level": {
+                              "type": "string",
+                              "enum": [
+                                "hint",
+                                "direction",
+                                "solved_step"
+                              ]
+                            },
+                            "text": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2000
+                            }
+                          },
+                          "required": [
+                            "level",
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "check": {
+                        "type": "string",
+                        "const": "direction"
+                      },
+                      "directions": {
+                        "minItems": 2,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "left",
+                            "right",
+                            "up",
+                            "down",
+                            "none"
+                          ]
+                        },
+                        "description": "Direction buttons offered to the student."
+                      },
+                      "expectedAnswer": {
+                        "type": "object",
+                        "properties": {
+                          "check": {
+                            "type": "string",
+                            "const": "direction"
+                          },
+                          "value": {
+                            "type": "string",
+                            "enum": [
+                              "left",
+                              "right",
+                              "up",
+                              "down",
+                              "none"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "check",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "wrongAnswers": {
+                        "description": "Private: a short \"why not yet\" text for every wrong answer; it must not reveal the right one. The app shows only the text for the answer the student gave. Leave out unless your instructions ask for it.",
+                        "minItems": 1,
+                        "maxItems": 8,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "enum": [
+                                "left",
+                                "right",
+                                "up",
+                                "down",
+                                "none"
+                              ]
+                            },
+                            "text": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 300
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "conceptId",
+                      "prompt",
+                      "check",
+                      "directions",
+                      "expectedAnswer"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                        "description": "Id of the micro-task this answer frame belongs to."
+                      },
+                      "conceptId": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+                        "description": "Stable id of the course concept practiced by this task."
+                      },
+                      "prompt": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "description": "Task statement shown to the student."
+                      },
+                      "hints": {
+                        "description": "Optional ordered hint ladder (hint -> direction -> solved_step).",
+                        "maxItems": 3,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "level": {
+                              "type": "string",
+                              "enum": [
+                                "hint",
+                                "direction",
+                                "solved_step"
+                              ]
+                            },
+                            "text": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2000
+                            }
+                          },
+                          "required": [
+                            "level",
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "check": {
+                        "type": "string",
+                        "const": "choice"
+                      },
+                      "options": {
+                        "minItems": 2,
+                        "maxItems": 8,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "description": "Options offered to the student."
+                      },
+                      "expectedAnswer": {
+                        "type": "object",
+                        "properties": {
+                          "check": {
+                            "type": "string",
+                            "const": "choice"
+                          },
+                          "optionId": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                          }
+                        },
+                        "required": [
+                          "check",
+                          "optionId"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "wrongAnswers": {
+                        "description": "Private: a short \"why not yet\" text for every wrong answer; it must not reveal the right one. The app shows only the text for the answer the student gave. Leave out unless your instructions ask for it.",
+                        "minItems": 1,
+                        "maxItems": 8,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "optionId": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_-]{1,32}$"
+                            },
+                            "text": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 300
+                            }
+                          },
+                          "required": [
+                            "optionId",
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "conceptId",
+                      "prompt",
+                      "check",
+                      "options",
+                      "expectedAnswer"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                        "description": "Id of the micro-task this answer frame belongs to."
+                      },
+                      "conceptId": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9_.:-]{0,127}$",
+                        "description": "Stable id of the course concept practiced by this task."
+                      },
+                      "prompt": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000,
+                        "description": "Task statement shown to the student."
+                      },
+                      "hints": {
+                        "description": "Optional ordered hint ladder (hint -> direction -> solved_step).",
+                        "maxItems": 3,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "level": {
+                              "type": "string",
+                              "enum": [
+                                "hint",
+                                "direction",
+                                "solved_step"
+                              ]
+                            },
+                            "text": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2000
+                            }
+                          },
+                          "required": [
+                            "level",
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "check": {
+                        "type": "string",
+                        "const": "freehand"
+                      },
+                      "rubric": {
+                        "description": "Optional grading guidance used by the model when checking the snapshot.",
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "conceptId",
+                      "prompt",
+                      "check"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "frameId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                "description": "Id of a board element, as returned by the board when it was added."
+              },
+              "hintLevel": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "hint",
+                  "direction",
+                  "solved_step"
+                ]
+              },
+              "lastVerdict": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "taskId": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                        "description": "Id of the micro-task this answer frame belongs to."
+                      },
+                      "frameId": {
+                        "description": "Answer frame id being graded, if present.",
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "correct",
+                          "partial",
+                          "wrong"
+                        ]
+                      },
+                      "summary": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1000,
+                        "description": "Short feedback shown to the student."
+                      },
+                      "comments": {
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "text": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 1000,
+                              "description": "Short feedback comment."
+                            },
+                            "targetId": {
+                              "description": "Optional element id inside the answer frame.",
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+                            },
+                            "region": {
+                              "description": "Optional normalized [0..1] rectangle on the answer-frame snapshot image the model received (allowed only for verdict comments; never used to place board elements). If omitted, the comment applies to the whole frame.",
+                              "type": "object",
+                              "properties": {
+                                "x": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1
+                                },
+                                "y": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1
+                                },
+                                "width": {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 1
+                                },
+                                "height": {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 1
+                                }
+                              },
+                              "required": [
+                                "x",
+                                "y",
+                                "width",
+                                "height"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "checkedBy": {
+                        "type": "string",
+                        "enum": [
+                          "code",
+                          "model"
+                        ]
+                      },
+                      "nextHintAvailable": {
+                        "type": "boolean"
+                      },
+                      "whyNot": {
+                        "description": "Why the answer the student gave is not right yet: the one text of the task written for it. Never the texts for other answers.",
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      }
+                    },
+                    "required": [
+                      "taskId",
+                      "status",
+                      "summary",
+                      "checkedBy"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "task",
+              "frameId",
+              "hintLevel",
+              "lastVerdict"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "schemaVersion",
+      "savedAt",
+      "lessonId",
+      "courseId",
+      "templateId",
+      "mode",
+      "stageId",
+      "step",
+      "skippedStages",
+      "stageSummaries",
+      "tasks",
+      "current"
     ],
     "additionalProperties": false
   }

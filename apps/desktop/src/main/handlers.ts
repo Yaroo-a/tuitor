@@ -15,6 +15,7 @@ import { unimplementedChatHandlers } from './chat-handlers.js';
 import type { CourseHandlers } from './course-handlers.js';
 import { IpcError, type InvokeHandlers } from './ipc.js';
 import { LessonHostError } from './lesson-errors.js';
+import { unimplementedLessonControlHandlers } from './lesson-control-handlers.js';
 import { unimplementedLessonHistoryHandlers } from './lesson-history-handlers.js';
 import type { LessonHost } from './lesson-host.js';
 import { ServiceHostError, type ServiceHost } from './service-host.js';
@@ -96,6 +97,7 @@ export function createAppHandlers(deps: AppHandlerDeps): InvokeHandlers {
     'lesson:stop': (request) => deps.lessonStop(request),
     'lesson:check': (request) => deps.lessonCheck(request),
     ...unimplementedHintHandlers(),
+    ...unimplementedLessonControlHandlers(),
     ...unimplementedLessonHistoryHandlers(),
     ...unimplementedBoardSaveHandlers(),
     ...deps.tools,

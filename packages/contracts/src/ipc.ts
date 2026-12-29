@@ -76,7 +76,20 @@ import {
   LessonOpenResponse,
 } from './lesson-history.js';
 import { Confidence } from './learning.js';
-import { LessonId, LessonMode, LessonTemplateId, StageId, Verdict } from './lesson.js';
+import { LessonId, LessonMode, LessonTemplateId, Verdict } from './lesson.js';
+import {
+  LessonContinueRequest,
+  LessonContinueResponse,
+  LessonFinishRequest,
+  LessonFinishResponse,
+  LessonLeaveTaskRequest,
+  LessonLeaveTaskResponse,
+  LessonResumeRequest,
+  LessonResumeResponse,
+  LessonSkipKnownRequest,
+  LessonSkipKnownResponse,
+} from './lesson-control.js';
+import { IpcCorrelationId, LessonStartResponse } from './lesson-session.js';
 import { LessonViewState } from './lesson-view.js';
 import { CourseId } from './mcp.js';
 import { AgentSessionEvent, PromptResult, StopReason } from './provider.js';
@@ -89,13 +102,6 @@ import { WindowTextScaleRequest, WindowTextScaleResponse } from './window.js';
 
 /** Maximum characters allowed in a single text prompt block from the renderer. */
 export const MAX_RENDERER_PROMPT_TEXT_CHARS = 32_000;
-
-/** Opaque correlation id for IPC requests and ACP sessions. */
-export const IpcCorrelationId = z
-  .string()
-  .min(1)
-  .max(128)
-  .describe('Opaque correlation id (session id or board command request id).');
 
 // ---------------------------------------------------------------------------
 // Agent channels (AGENT-01): push `agent:event`, invoke `agent:prompt` / `agent:cancel`
@@ -282,18 +288,6 @@ export const LessonStartRequest = z.strictObject({
 });
 export type LessonStartRequest = z.infer<typeof LessonStartRequest>;
 
-export const LessonStartResponse = z.strictObject({
-  lessonId: LessonId,
-  sessionId: IpcCorrelationId,
-  courseId: CourseId,
-  templateId: LessonTemplateId,
-  mode: LessonMode,
-  stageId: StageId,
-  stageIndex: z.int().min(0),
-  stageCount: z.int().min(1),
-});
-export type LessonStartResponse = z.infer<typeof LessonStartResponse>;
-
 export const LessonStopRequest = z.strictObject({
   lessonId: LessonId,
 });
@@ -465,6 +459,40 @@ export const ipcChannels = {
       'Open the next hint of the current task. Levels open one by one; no reference answer or rubric.',
     request: LessonHintRequest,
     response: LessonHintResponse,
+  },
+  'lesson:leave-task': {
+    kind: 'invoke',
+    description:
+      'Give up the current task after an attempt: returns its solution, and the task is never passed.',
+    request: LessonLeaveTaskRequest,
+    response: LessonLeaveTaskResponse,
+  },
+  'lesson:skip-known': {
+    kind: 'invoke',
+    description: 'Skip the explanation of the current step and go straight to its task.',
+    request: LessonSkipKnownRequest,
+    response: LessonSkipKnownResponse,
+  },
+  'lesson:finish': {
+    kind: 'invoke',
+    description:
+      'Finish the lesson early with a short summary; what was done is counted. lesson:stop only interrupts it.',
+    request: LessonFinishRequest,
+    response: LessonFinishResponse,
+  },
+  'lesson:resume': {
+    kind: 'invoke',
+    description:
+      'Open an interrupted lesson at the same stage and task. Starts no model turn by itself.',
+    request: LessonResumeRequest,
+    response: LessonResumeResponse,
+  },
+  'lesson:continue': {
+    kind: 'invoke',
+    description:
+      'The student lets the paused tutor go on, or tries again after a lost connection. Never sent automatically.',
+    request: LessonContinueRequest,
+    response: LessonContinueResponse,
   },
   'lesson:list': {
     kind: 'invoke',

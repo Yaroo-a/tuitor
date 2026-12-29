@@ -2,7 +2,7 @@
 
 Генерується `node scripts/tasks.mjs`. Редагує лише оркестратор (головна сесія). Статуси: todo · in-progress · review · done · blocked.
 
-Готово: **105 / 215**
+Готово: **107 / 217**
 
 | ID | Назва | Роль | M | Розмір | Залежності | Статус | Примітка (гілка, PR, блокер) |
 |---|---|---|---|---|---|---|---|
@@ -63,14 +63,14 @@
 | CONTRACT-11 | Courses and sources | architect | M2 | M | CONTRACT-09 | done | tuitor#36 |
 | CONTRACT-12 | Chat outside a lesson | architect | M2 | S | CONTRACT-10 | done | tuitor#37 |
 | CONTRACT-13 | Hint request | architect | M2 | S | CONTRACT-10 | done | tuitor#38 |
-| CONTRACT-14 | Moodle connection channels | architect | M2 | S | CONTRACT-11, INGEST-02 | review | Claude · tuitor#85, повторне ревʼю |
+| CONTRACT-14 | Moodle connection channels | architect | M2 | S | CONTRACT-11, INGEST-02 | in-progress | Claude · tuitor#85: APPROVE, конфлікт із #83 |
 | CONTRACT-21 | Board save channels | architect | M2 | S | BOARD-12, CONTRACT-17 | done | tuitor#67 |
 | CONTRACT-15 | Language settings | architect | M2 | S | CONTRACT-10 | done | tuitor#44 |
 | CONTRACT-16 | Tool identity of agy 1.6 | architect | M1 | S | CONTRACT-15 | done | tuitor#53 |
 | SHELL-14 | Window size with enlarged text | architect | M1 | S | SHELL-13 | done | tuitor#54 |
 | SHELL-15 | Tutor language in lessons | architect | M2 | S | LESSON-11, SHELL-14 | done | tuitor#75 |
 | SHELL-25 | No system menu bar | architect | M2 | S | SHELL-04 | done | tuitor#75 |
-| SHELL-26 | Moodle source in the app | architect | M2 | S | INGEST-03, SHELL-17, INGEST-07, INGEST-09 | todo |  |
+| SHELL-26 | Moodle source in the app | architect | M2 | S | INGEST-03, SHELL-17, INGEST-07, INGEST-09, SHELL-34 | todo |  |
 | SHELL-34 | Keep the student's file when a source is removed | architect | M2 | S | INGEST-09 | todo |  |
 | SHELL-32 | Data sources in main | architect | M2 | S | CONTRACT-14, DATA-01 | todo |  |
 | CONTRACT-17 | Contracts for the approved design | architect | M2 | M | CONTRACT-15, SHELL-13 | done | tuitor#57 |
@@ -89,8 +89,10 @@
 | SHELL-12 | Lesson state push | architect | M2 | S | CONTRACT-10, LESSON-02, LESSON-03 | todo |  |
 | BOARD-15 | Board chrome for the lesson mockup | board-engine | M2 | M | BOARD-14, CONTRACT-10 | done | tuitor#47 |
 | BOARD-08 | Real data series primitive | board-engine | M2 | M | BOARD-03, DATA-03, CONTRACT-14, SHELL-32 | todo |  |
-| BOARD-09 | Slide with annotations | board-engine | M2 | M | BOARD-03, INGEST-01 | in-progress | у черзі агента дошки |
-| BOARD-10 | Image + Annotation primitives | board-engine | M2 | M | BOARD-03, DATA-01, SHELL-32 | todo | у черзі агента дошки |
+| BOARD-09 | Slide with annotations | board-engine | M2 | M | BOARD-03, INGEST-01, SHELL-35, BOARD-34 | todo | чекає SHELL-35: зображення сторінки PDF |
+| BOARD-10 | Image primitive | board-engine | M2 | M | BOARD-03, DATA-01, SHELL-32 | todo | у черзі агента дошки |
+| BOARD-34 | Annotation primitive | board-engine | M2 | S | BOARD-03 | in-progress | Claude · у черзі агента дошки після BOARD-33 |
+| SHELL-35 | Page image of a PDF | architect | M2 | M | INGEST-01 | todo |  |
 | BOARD-11 | Diagram (blocks/arrows + Mermaid) | board-engine | M2 | M | BOARD-03 | done | tuitor#70 |
 | BOARD-12 | Board persistence | board-engine | M2 | S | BOARD-01 | done | tuitor#55 |
 | BOARD-19 | Answer frame title in both languages | board-engine | M2 | S | UI-21 | done | tuitor#74 |
@@ -111,19 +113,19 @@
 | LESSON-12 | Pet character and teaching approaches | learning-engine | M2 | M | LESSON-11, CONTRACT-19 | todo |  |
 | INGEST-06 | Folder, file and link sources | data-ingest | M2 | M | INGEST-01, CONTRACT-11, SHELL-13 | in-progress | Claude · у черзі агента даних після INGEST-04 |
 | INGEST-07 | Text of synced files | data-ingest | M2 | S | INGEST-01, INGEST-03 | done | tuitor#79 |
-| INGEST-08 | Links inside Moodle texts | data-ingest | M2 | S | INGEST-03 | review | Claude · tuitor#81, повторне ревʼю |
-| INGEST-09 | Student copies and hidden files survive a sync | data-ingest | M2 | S | INGEST-07 | review | Claude · tuitor#90, після #81 |
+| INGEST-08 | Links inside Moodle texts | data-ingest | M2 | S | INGEST-03 | done | tuitor#81 |
+| INGEST-09 | Student copies and hidden files survive a sync | data-ingest | M2 | S | INGEST-07 | in-progress | Claude · tuitor#90: правка після ревʼю |
 | DATA-01 | External data: World Bank, FRED, NBU, Wikimedia | data-ingest | M2 | M | STORE-01 | done | tuitor#46 |
 | DATA-02 | External data follow-ups | data-ingest | M2 | S | DATA-01 | done | tuitor#52 |
 | DATA-03 | Cache rows and licence words | data-ingest | M2 | S | DATA-02 | done | tuitor#59 |
 | LESSON-02 | Full default template runner | learning-engine | M2 | M | LESSON-01, AGENT-05 | review | Claude · tuitor#87, повторне ревʼю |
-| UI-44 | Next button in the lesson | ui-pet | M2 | S | UI-35, UI-36, CONTRACT-25 | review | Claude · tuitor#89 |
+| UI-44 | Next button in the lesson | ui-pet | M2 | S | UI-35, UI-36, CONTRACT-25 | done | tuitor#89 |
 | SHELL-33 | Move the lesson forward | architect | M2 | S | LESSON-02, UI-44 | in-progress | Claude · task/SHELL-33-lesson-next · sh33git · чекає мерджу #83, #87, #89 |
 | AGENT-12 | Skip a stage tool | agent-bridge | M2 | S | LESSON-02, SHELL-33 | todo |  |
 | LESSON-03 | Hint ladder | learning-engine | M2 | S | LESSON-02, SHELL-09, CONTRACT-13 | todo |  |
 | LESSON-04 | Lesson summary & save | learning-engine | M2 | S | LESSON-02, SHELL-27 | todo |  |
 | UI-03 | Lesson screen | ui-pet | M2 | M | UI-15, UI-20, LESSON-02, LESSON-03, AGENT-08, CONTRACT-10, BOARD-15, SHELL-12, UI-21, UI-22 | todo |  |
-| UI-04 | Home screen | ui-pet | M2 | M | UI-15, UI-20, INGEST-03, SHELL-10, UI-21, UI-22 | in-progress | після UI-34 |
+| UI-04 | Home screen | ui-pet | M2 | M | UI-15, UI-20, INGEST-03, SHELL-10, UI-21, UI-22 | review | Claude · tuitor#86 |
 | UI-05 | Settings + Moodle relogin + sync | ui-pet | M2 | M | UI-15, UI-20, SHELL-04, SHELL-17, UI-21, CONTRACT-19, LESSON-12 | todo |  |
 | UI-06 | Materials & lesson history | ui-pet | M2 | M | UI-16, STORE-02, LESSON-04 | todo |  |
 | UI-15 | App shell and navigation | ui-pet | M2 | M | UI-14 | done | tuitor#33 |
@@ -145,10 +147,10 @@
 | SHELL-22 | Board diagnostics and text scale | architect | M1 | S | BOARD-20, SHELL-14 | done | tuitor#63, tuitor#66 |
 | BOARD-27 | Remaining tool resets | board-engine | M2 | S | BOARD-20 | done | tuitor#88 |
 | BOARD-29 | Verdict does not cover the next step | board-engine | M2 | S | BOARD-11 | done | tuitor#74 |
-| BOARD-30 | Curve names in the lesson language | board-engine | M2 | S | BOARD-29 | in-progress | у черзі агента дошки |
+| BOARD-30 | Curve names in the lesson language | board-engine | M2 | S | BOARD-29 | review | Claude · tuitor#91 |
 | BOARD-31 | Tutor drawing does not cut a stroke | board-engine | M2 | S | BOARD-29 | done | tuitor#80 |
 | BOARD-32 | Mermaid edge cases | board-engine | M2 | S | BOARD-11 | todo |  |
-| BOARD-33 | Arrows inside groups and frames | board-engine | M2 | S | BOARD-27 | todo |  |
+| BOARD-33 | Arrows inside groups and frames | board-engine | M2 | S | BOARD-27 | in-progress | Claude · агент дошки |
 | CONTRACT-22 | Input mode and new hotkeys | architect | M2 | S | SHELL-04 | todo |  |
 | CONTRACT-23 | Answer forms | architect | M2 | M | CONTRACT-17 | todo |  |
 | LESSON-13 | Typed formulas | learning-engine | M2 | S | CONTRACT-23 | todo |  |

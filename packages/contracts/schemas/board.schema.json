@@ -1260,6 +1260,11 @@
             "description": "Answer frame for a micro-task: input widget by check type plus a free pen area."
           }
         ]
+      },
+      "corrected": {
+        "description": "The tutor replaced its own mistake here; shown as \"corrected\".",
+        "type": "boolean",
+        "const": true
       }
     },
     "required": [
@@ -2110,6 +2115,11 @@
             "description": "Answer frame for a micro-task: input widget by check type plus a free pen area."
           }
         ]
+      },
+      "corrected": {
+        "description": "Mark the element as corrected. The mark stays after later updates; student strokes and the place of every step stay as they are.",
+        "type": "boolean",
+        "const": true
       }
     },
     "required": [

@@ -14,6 +14,7 @@ import { ConfigStore } from './config-store.js';
 import { emitConfigLoadFailed, EventBus } from './event-bus.js';
 import { createAppHandlers, lessonHostDeps, serviceHostAgentDeps } from './handlers.js';
 import { IpcError } from './ipc.js';
+import { unimplementedLessonControlHandlers } from './lesson-control-handlers.js';
 import { unimplementedLessonHistoryHandlers } from './lesson-history-handlers.js';
 import { LessonHostError } from './lesson-errors.js';
 import { ServiceHostError } from './service-host.js';
@@ -142,6 +143,22 @@ describe('board save (CONTRACT-21)', () => {
     expect(() => board['lesson:board-flushed']({ requestId: 'f-1', unsaved: false })).toThrow(
       '[not_implemented]',
     );
+  });
+});
+
+describe('control of the lesson (CONTRACT-25)', () => {
+  it('is refused as not implemented instead of looking done', () => {
+    const control = unimplementedLessonControlHandlers();
+    const lessonId = 'lesson-1';
+    const calls = [
+      () => control['lesson:leave-task']({ lessonId, taskId: 'task-1', frameId: 't3' }),
+      () => control['lesson:next']({ lessonId, stageId: 'case', step: 2 }),
+      () => control['lesson:skip-known']({ lessonId, stageId: 'case', step: null }),
+      () => control['lesson:finish']({ lessonId }),
+      () => control['lesson:resume']({ lessonId }),
+      () => control['lesson:continue']({ lessonId }),
+    ];
+    for (const call of calls) expect(call).toThrow('[not_implemented]');
   });
 });
 

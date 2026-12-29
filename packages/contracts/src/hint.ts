@@ -53,5 +53,6 @@ export function hintRefusal(
   const index = levels.indexOf(request.level);
   if (index !== -1 && index < opened) return 'hint_already_opened';
   if (opened >= levels.length) return 'no_hints_left';
+  if (task.hints.waitsForAttempt) return 'hint_out_of_order';
   return index === opened ? null : 'hint_out_of_order';
 }

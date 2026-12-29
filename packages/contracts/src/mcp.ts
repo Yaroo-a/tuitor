@@ -26,6 +26,7 @@ import {
   CheckType,
   CurvePrimitive,
   DiagramPrimitive,
+  FrameContent,
   FramePrimitive,
   ImagePrimitive,
   MaterialRef,
@@ -33,6 +34,7 @@ import {
   SeriesPrimitive,
   SlidePrimitive,
   TextPrimitive,
+  UpdateElementResult,
 } from './board.js';
 import { EntityId } from './ids.js';
 import {
@@ -50,6 +52,7 @@ import {
   LessonId,
   LessonStatus,
   MicroTask,
+  SkippedStage,
   StageId,
   VerdictComment,
   VerdictStatus,
@@ -228,6 +231,17 @@ export const BoardAddAnswerFrameInput = z.strictObject({
 });
 export type BoardAddAnswerFrameInput = z.infer<typeof BoardAddAnswerFrameInput>;
 
+export const BoardCorrectStepInput = z.strictObject({
+  id: BoardElementId.describe('Id of your own element, returned when you added it in this lesson.'),
+  element: z
+    .union([FramePrimitive, FrameContent])
+    .describe('The whole corrected element, of the same kind as the old one.'),
+  affectedTaskId: MicroTaskId.optional().describe(
+    'The current task, if the mistake could have misled the student in it: wrong answers given so far then cost no attempt.',
+  ),
+});
+export type BoardCorrectStepInput = z.infer<typeof BoardCorrectStepInput>;
+
 // Verdict tool (ONLY for freehand answers; code checks number/direction/choice locally)
 
 export const SubmitVerdictInput = z.strictObject({
@@ -330,6 +344,7 @@ export const LessonStageInfo = z.strictObject({
   id: StageId,
   title: z.string().trim().min(1).max(200),
   completed: z.boolean(),
+  skipped: z.literal(true).optional().describe('Left out with a reason; do not go back to it.'),
 });
 export type LessonStageInfo = z.infer<typeof LessonStageInfo>;
 
@@ -346,17 +361,36 @@ export const LessonGetStateOutput = z.strictObject({
 });
 export type LessonGetStateOutput = z.infer<typeof LessonGetStateOutput>;
 
-export const LessonSetStageInput = z.strictObject({
-  lessonId: LessonId,
-  stageId: StageId,
-  completedStageSummary: z
-    .string()
-    .trim()
-    .min(1)
-    .max(4000)
-    .optional()
-    .describe('Optional compressed summary of the stage being left (context economy).'),
-});
+export const LessonSetStageInput = z
+  .strictObject({
+    lessonId: LessonId,
+    skipped: z
+      .array(SkippedStage)
+      .min(1)
+      .max(20)
+      .optional()
+      .describe(
+        'Stages between the current one and stageId that do not fit the topic, with reasons.',
+      ),
+    stageId: StageId,
+    completedStageSummary: z
+      .string()
+      .trim()
+      .min(1)
+      .max(4000)
+      .optional()
+      .describe('Optional compressed summary of the stage being left (context economy).'),
+  })
+  .superRefine((input, ctx) => {
+    const ids = (input.skipped ?? []).map((stage) => stage.stageId);
+    if (new Set(ids).size !== ids.length || ids.includes(input.stageId)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'skipped stages must be unique and must not include stageId',
+        path: ['skipped'],
+      });
+    }
+  });
 export type LessonSetStageInput = z.infer<typeof LessonSetStageInput>;
 
 export const LessonSetStageOutput = z.strictObject({
@@ -646,6 +680,12 @@ export const mcpTools = {
     inputSchema: BoardAddAnswerFrameInput,
     outputSchema: AddElementResult,
   },
+  board_correct_step: {
+    description:
+      'Correct your own mistake on the board: replaces one of your elements in place and marks it as corrected. Use it whenever something you put on the board is wrong; an apology in chat alone is not enough. The id must be of an element you added in this lesson; answer frames, annotations and student drawings cannot be corrected, and the kind of the element cannot change.',
+    inputSchema: BoardCorrectStepInput,
+    outputSchema: UpdateElementResult,
+  },
   submit_verdict: {
     description:
       'Submit the grading verdict for a student micro-task answer. Use only for freehand answers (explanations or graphs); code checks number, direction, and choice locally without calling you. Optional comment region is a normalized [0..1] rectangle covering the exact answer-frame rectangle without padding on the snapshot image you received (allowed only for verdict comments; never used to place board elements). Omit region to apply the comment to the whole frame.',
@@ -678,7 +718,7 @@ export const mcpTools = {
   },
   lesson_set_stage: {
     description:
-      'Move the active lesson to the given stage. Optionally pass a short compressed summary of the stage you just finished to keep context small.',
+      'Move the active lesson to the given stage. Optionally pass a short compressed summary of the stage you just finished to keep context small. A stage that does not fit the topic is listed in skipped with a short reason for the student.',
     inputSchema: LessonSetStageInput,
     outputSchema: LessonSetStageOutput,
   },

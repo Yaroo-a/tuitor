@@ -483,21 +483,20 @@ async function runSelfTest(win) {
     });
 
     // 8. Offline UI (QUESTIONS п.19): menu, help, library, extra tools.
-    const mainMenu = await B(`center('.main-menu-trigger')`);
-    if (mainMenu) await click(wc, mainMenu);
+    // No menu button at all (BOARD-29), and the shortcut that offers to wipe the board is off.
+    const menuButton = await B(`center('.main-menu-trigger')`);
+    await key(wc, 'Delete', 'Delete', 46, CTRL);
+    await frames(wc, 3);
+    const wipeDialog = await B(`center('.confirm-dialog, .Dialog')`);
     const uiMenu = await B('ui()');
     M.uiMenu = uiMenu;
     check(
-      'main menu: no library, no external links, no export/collaboration/socials',
-      Boolean(mainMenu) &&
-        uiMenu.menuItems.length > 0 &&
-        uiMenu.externalLinks.length === 0 &&
-        !uiMenu.menuItems.some((t) =>
-          /Бібліотек|GitHub|Discord|Excalidraw\+|Експорт|Відкрити|Зберегти|Допомога|Довідка/i.test(
-            t || '',
-          ),
-        ),
-      { items: uiMenu.menuItems, links: uiMenu.externalLinks },
+      'no main menu, no way to wipe the board, no external links',
+      menuButton === null &&
+        wipeDialog === null &&
+        uiMenu.menuItems.length === 0 &&
+        uiMenu.externalLinks.length === 0,
+      { menuButton, wipeDialog, items: uiMenu.menuItems, links: uiMenu.externalLinks },
     );
     await escape(wc);
     await key(wc, '?', 'Slash', 191, SHIFT, '?');
@@ -1920,6 +1919,71 @@ async function runSelfTest(win) {
     await B('setBoardHeight(null)');
     await frames(wc, 6);
 
+    // 11n2. The verdict never covers the next step (BOARD-29).
+    await B('resetTutorDoc()');
+    await B('setZoom(1)');
+    await B('setScroll(0, 0)');
+    await frames(wc, 6);
+    const room = { zooms: [] };
+    const showLong = (id, times) =>
+      B(
+        `showVerdict(${JSON.stringify({
+          taskId: 'mt-freehand',
+          frameId: id,
+          status: 'partial',
+          summary:
+            'Перевір знак біля другого доданка: він змінюється, коли розкриваєш дужки. '.repeat(
+              times,
+            ),
+          comments: [{ text: 'Тут загублено мінус.' }, { text: 'А цей крок правильний.' }],
+          checkedBy: 'model',
+        })})`,
+      );
+    const roomA = await B(`addAnswerDemoFrame('freehand')`);
+    await showLong(roomA.answerId, 2);
+    await frames(wc, 6);
+    const roomB = await B(`addAnswerDemoFrame('freehand')`);
+    await frames(wc, 6);
+    room.before = await B(`verdictFold(${JSON.stringify(roomA.answerId)})`);
+    // The third step comes before the verdict of the second one, which is a long one.
+    await B(`addAnswerDemoFrame('freehand')`);
+    await frames(wc, 6);
+    const roomFrames = JSON.stringify(await B('elementPositions()'));
+    await showLong(roomB.answerId, 12);
+    await B(`focus(${JSON.stringify(roomB.answerId)})`);
+    await frames(wc, 6);
+    for (const zoom of [0.6, 1, 1.5]) {
+      await B(`setZoom(${zoom})`);
+      await frames(wc, 5);
+      room.zooms.push(await B(`verdictFold(${JSON.stringify(roomB.answerId)})`));
+    }
+    await B('setZoom(1)');
+    await B(`focus(${JSON.stringify(roomB.answerId)})`);
+    await frames(wc, 5);
+    room.folded = await B(`verdictFold(${JSON.stringify(roomB.answerId)})`);
+    const foldAt = () =>
+      B(`center('[data-verdict-panel-for="${roomB.answerId}"] .tutor-verdict-fold')`);
+    await click(wc, await foldAt());
+    await frames(wc, 4);
+    room.opened = await B(`verdictFold(${JSON.stringify(roomB.answerId)})`);
+    await click(wc, await foldAt());
+    await frames(wc, 4);
+    room.closed = await B(`verdictFold(${JSON.stringify(roomB.answerId)})`);
+    room.still = JSON.stringify(await B('elementPositions()')) === roomFrames;
+    M.board29 = room;
+    check(
+      'BOARD-29: a verdict never covers the next step, opens in full by its button, moves nothing',
+      room.before.over.length === 0 &&
+        !room.before.cut &&
+        room.zooms.every((z) => z.over.length === 0 && z.cut && z.button) &&
+        room.opened.open &&
+        !room.opened.cut &&
+        room.opened.height > room.folded.height &&
+        room.closed.height === room.folded.height &&
+        room.still,
+      room,
+    );
+
     // 11o. Answers without a pen (BOARD-16): text alone and arrow alone enable «Перевір» and
     //      appear as non-background pixels in the snapshot PNG.
     for (const markKind of ['text', 'arrow']) {
@@ -2362,6 +2426,84 @@ async function runSelfTest(win) {
       b15StrokeColor?.toLowerCase() === '#2b568f' && kept === '#e03131',
       M.board15Colour,
     );
+
+    // BOARD-18: our six colours, the pen colour of the settings, a panel with only what is needed.
+    const b18 = { pen: await B('penPanel()') };
+    const b18Stroke = async (dy) => {
+      await penStroke(
+        wc,
+        wave({ x: b15Area.x, y: b15Area.y + dy, w: Math.min(120, b15Area.w), h: 12 }, 16),
+        () => 0.5,
+      );
+      await frames(wc, 4);
+      return await B('lastStudentStrokeColor()');
+    };
+    b18.before = await B('studentColors()');
+    await B("setPenColor('purple')");
+    await frames(wc, 4);
+    b18.afterSetting = await b18Stroke(20);
+    b18.active = (await B('penPanel()')).active;
+    await click(wc, await B(`center('[data-testid="color-top-pick-#b01515"]')`));
+    await frames(wc, 4);
+    b18.afterClick = await b18Stroke(36);
+    b18.after = await B('studentColors()');
+    await B("setTool('rectangle')");
+    await frames(wc, 4);
+    b18.rectangle = await B('penPanel()');
+    // A background chosen for shapes must not fill a closed stroke of the pen.
+    await click(wc, await B(`center('[data-testid="color-top-pick-#a5d8ff"]')`));
+    await B("setTool('freedraw')");
+    await frames(wc, 4);
+    const ring = { x: b15Area.x + 40, y: b15Area.y - 30 };
+    await penStroke(
+      wc,
+      Array.from({ length: 33 }, (_, i) => ({
+        x: ring.x + 14 * Math.cos((i / 32) * 2 * Math.PI),
+        y: ring.y + 14 * Math.sin((i / 32) * 2 * Math.PI),
+      })),
+      () => 0.5,
+    );
+    await frames(wc, 4);
+    b18.ring = (await B('studentBackgrounds()')).at(-1);
+    await B("setTool('rectangle')");
+    await frames(wc, 4);
+    b18.shapeBackground = (await B('penPanel()')).active;
+    await click(wc, await B(`center('[data-testid="color-top-pick-transparent"]')`));
+    check(
+      'BOARD-18: the pen has six colours, width and opacity; background only for shapes',
+      b18.pen.picks.length === 6 &&
+        b18.pen.active.length === 1 &&
+        !b18.pen.background &&
+        !b18.pen.layers &&
+        b18.pen.opacity &&
+        !b18.pen.scrolls &&
+        !b18.pen.cut &&
+        b18.rectangle.background &&
+        !b18.rectangle.layers,
+      b18,
+    );
+    check(
+      'BOARD-18: the setting and a click colour new strokes at once, old ones keep theirs',
+      b18.afterSetting === '#8a2fc9' &&
+        b18.active[0] === '#8a2fc9' &&
+        b18.afterClick === '#b01515' &&
+        b18.before.length > 0 &&
+        b18.after.length === b18.before.length + 2 &&
+        b18.before.every((c, i) => b18.after[i] === c),
+      b18,
+    );
+    check(
+      'BOARD-18: a closed pen stroke is not filled, shapes keep their background; colours have names',
+      b18.ring?.[0] === 'freedraw' &&
+        b18.ring[1] === 'transparent' &&
+        b18.shapeBackground.includes('#a5d8ff') &&
+        b18.pen.names.join() === 'Чорний,Червоний,Зелений,Синій,Помаранчевий,Фіолетовий',
+      b18,
+    );
+    M.board18 = b18;
+    await B("setPenColor('blue')");
+    await B("setTool('freedraw')");
+    await frames(wc, 4);
 
     // The model's PNG does not depend on the theme (the «Твоя відповідь» label is HTML).
     const snapExpr = `window.boardTest.snapshot(${JSON.stringify(b15Demo.answerId)})`;

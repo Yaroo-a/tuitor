@@ -535,3 +535,31 @@ describe('groupBoardElements and layoutFromBoardElements', () => {
     expect(() => layoutFromBoardElements(elements)).toThrow(/Duplicate element id "f1"/);
   });
 });
+
+describe('space below an answer (BOARD-29)', () => {
+  const frame = (id: string, spaceBelow?: number): LayoutFrameInput => ({
+    id,
+    items: [],
+    answers: [
+      { id: `${id}-a`, spaceBelow },
+      { id: `${id}-b`, spaceBelow },
+    ],
+  });
+
+  it.each([1280, 500])('keeps it under every answer, side by side or below (%s px)', (width) => {
+    const { frames } = layout([frame('f', 200), frame('g')], { viewportWidth: width });
+    const bottom = (id: string) => frames[id]!.y + frames[id]!.h;
+    expect(frames['f-b']!.y - bottom('f-a')).toBe(200);
+    expect(frames.g!.y - bottom('f-b')).toBe(200);
+  });
+
+  it('less than the usual gap changes nothing', () => {
+    const plain = layout([frame('f'), frame('g')]).frames;
+    expect(layout([frame('f', 20), frame('g', 20)]).frames).toEqual(plain);
+  });
+
+  it('a frame added later lands where a full layout puts it', () => {
+    const step = relayout(layout([frame('f', 300)]), { kind: 'add-frame', frame: frame('g') });
+    expect(step.frames).toEqual(layout([frame('f', 300), frame('g')]).frames);
+  });
+});

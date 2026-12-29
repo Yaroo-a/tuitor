@@ -27,7 +27,7 @@ vi.mock('@excalidraw/excalidraw', () => ({
     createElement('div', { className: 'excalidraw' }, children),
 }));
 
-import { Board } from './Board';
+import { Board, UI_OPTIONS } from './Board';
 
 const readBoardCss = () =>
   readFileSync(new URL('./board.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -187,10 +187,7 @@ describe('BOARD-15 board.css palette, contrast, Excalidraw overrides, and layout
   it('includes dashed student-blue answer frame, menu-hidden rules, top-left slot, and container query', () => {
     expect(css).toMatch(/\.tutor-answer-frame\s*\{[^}]*dashed var\(--tutor-student/i);
     expect(css).toContain('.tutor-answer-frame-label');
-    expect(css).toContain(".tutor-board[data-show-menu='false'] .main-menu-trigger");
-    expect(css).toContain(
-      ".tutor-board[data-show-menu='false'] .App-bottom-bar .main-menu-trigger",
-    );
+    expect(css).toMatch(/\.tutor-board \.main-menu-trigger,[^}]*display:\s*none !important/);
     expect(css).toMatch(/\.tutor-board-top-left\s*\{[^}]*pointer-events:\s*none/i);
     expect(css).toMatch(/\.tutor-board-top-left-inner\s*\{[^}]*pointer-events:\s*auto/i);
     expect(css).toMatch(/\.tutor-board\[data-has-top-left='true'\] \.App-menu_top__left/);
@@ -201,23 +198,24 @@ describe('BOARD-15 board.css palette, contrast, Excalidraw overrides, and layout
 describe('BOARD-15 Board props defaults and opt-in flags', () => {
   it('keeps default props backward compatible', () => {
     const html = renderToStaticMarkup(createElement(Board, {}));
-    expect(html).toContain('data-show-menu="true"');
     expect(html).toContain('data-has-top-left="false"');
     expect(html).toContain('data-check-controls="frame"');
     expect(html).not.toContain('tutor-board-top-left');
-    // MainMenu stays mounted so Excalidraw does not fall back to external links.
-    expect(html).toContain('class="main-menu"');
+    // An empty MainMenu stays mounted so Excalidraw does not fall back to external links.
+    expect(html).toContain('<div class="main-menu"></div>');
+    expect(UI_OPTIONS.canvasActions).toMatchObject({
+      clearCanvas: false,
+      changeViewBackgroundColor: false,
+    });
   });
 
-  it('applies showMenu=false, checkControls="host", and renderTopLeft slot', () => {
+  it('applies checkControls="host", and renderTopLeft slot', () => {
     const html = renderToStaticMarkup(
       createElement(Board, {
-        showMenu: false,
         checkControls: 'host',
         renderTopLeft: () => createElement('button', { type: 'button' }, 'Кейс 3/6 ▾'),
       }),
     );
-    expect(html).toContain('data-show-menu="false"');
     expect(html).toContain('data-has-top-left="true"');
     expect(html).toContain('data-check-controls="host"');
     expect(html).toContain('tutor-board-top-left-inner');

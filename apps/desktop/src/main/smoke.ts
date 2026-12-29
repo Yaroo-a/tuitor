@@ -4,7 +4,7 @@
 // (`show: false`, never shown): nothing appears on the desktop. One run, no retries:
 // prints one `TUTOR_SMOKE_RESULT <json>` line and exits 0 (all checks pass) or 1.
 import { readFileSync } from 'node:fs';
-import { BrowserWindow, app, type WebContents } from 'electron';
+import { BrowserWindow, Menu, app, type WebContents } from 'electron';
 import { RedactedAppConfig } from '@tutor/contracts';
 import type { ServiceHostStatus } from './service-host.js';
 
@@ -166,6 +166,83 @@ async function boardChecks(wc: WebContents, board: SmokeBoard): Promise<Check[]>
   ];
 }
 
+/** SHELL-25: nothing but the page handles these keys once the menu is gone. */
+async function menuChecks(wc: WebContents): Promise<Check[]> {
+  if (process.platform === 'darwin') {
+    return [
+      await check('the system menu stays', () =>
+        Promise.resolve(Menu.getApplicationMenu() !== null || 'no menu'),
+      ),
+    ];
+  }
+  const checks = [
+    await check('no menu bar', () =>
+      Promise.resolve(Menu.getApplicationMenu() === null || 'there is an application menu'),
+    ),
+  ];
+  // The other platforms of a test run share the clipboard with the person at the computer.
+  if (app.commandLine.getSwitchValue('ozone-platform') !== 'headless') return checks;
+
+  const js = <T>(code: string) => wc.executeJavaScript(code, true) as Promise<T>;
+  const press = async (keyCode: string, ...modifiers: 'control'[]): Promise<void> => {
+    wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
+    wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
+    await wait(150);
+  };
+  checks.push(
+    await check('Ctrl+A, C, V, X, Z work in a text field without a menu', async () => {
+      await js(`(() => {
+        const field = document.createElement('textarea');
+        field.id = 'smoke-field';
+        field.value = 'ab';
+        document.body.append(field);
+        field.focus();
+      })(); true`);
+      const seen: string[] = [];
+      const step = async (key: string, ...modifiers: 'control'[]) => {
+        await press(key, ...modifiers);
+        seen.push(await js<string>(`document.getElementById('smoke-field').value`));
+      };
+      await step('A', 'control');
+      await step('C', 'control');
+      await step('End');
+      await step('V', 'control');
+      await step('A', 'control');
+      await step('X', 'control');
+      await step('Z', 'control');
+      await js(`document.getElementById('smoke-field').remove(); true`);
+      return seen.join(',') === 'ab,ab,ab,abab,abab,,abab' || `values: ${seen.join(',')}`;
+    }),
+    await check('Ctrl+Z takes back a stroke on the board without a menu', async () => {
+      const can = (name: 'undo' | 'redo') =>
+        js<boolean>(
+          `document.querySelector('.excalidraw [data-testid="button-${name}"]')?.disabled === false`,
+        );
+      await js(`document.activeElement?.blur(); true`);
+      await press('7');
+      const [x = 0, y = 0] = await js<number[]>(`(() => {
+        const r = document.querySelector('.excalidraw canvas.interactive').getBoundingClientRect();
+        return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
+      })()`);
+      const mouse = (type: 'mouseDown' | 'mouseUp' | 'mouseMove', dx: number) =>
+        wc.sendInputEvent({ type, x: x + dx, y: y + dx, button: 'left', clickCount: 1 });
+      mouse('mouseMove', 0);
+      mouse('mouseDown', 0);
+      for (let dx = 10; dx <= 60; dx += 10) {
+        mouse('mouseMove', dx);
+        await wait(20);
+      }
+      mouse('mouseUp', 60);
+      await wait(300);
+      const drawn = (await can('undo')) && !(await can('redo'));
+      await press('Z', 'control');
+      const undone = await can('redo');
+      return (drawn && undone) || `stroke ${drawn ? 'drawn' : 'missing'}, undone: ${undone}`;
+    }),
+  );
+  return checks;
+}
+
 export async function runSmoke(
   win: BrowserWindow,
   watched: { errors: string[] },
@@ -296,6 +373,8 @@ export async function runSmoke(
   checks.push({ name: 'board channel listening', ok: status.boardChannel });
   checks.push({ name: 'no agent session at start', ok: status.sessionId === null });
 
+  // The board checks reload the page and leave a caption open, so they come last.
+  checks.push(...(await menuChecks(wc)));
   checks.push(...(await boardChecks(wc, board)));
 
   await wait(holdMs);

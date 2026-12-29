@@ -348,6 +348,12 @@ importers:
 
   packages/ingest:
     dependencies:
+      '@tutor/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@tutor/storage':
+        specifier: workspace:*
+        version: link:../storage
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438

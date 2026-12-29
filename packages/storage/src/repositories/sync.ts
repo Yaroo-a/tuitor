@@ -116,6 +116,17 @@ export class SyncStateRepository {
     return raw === undefined ? undefined : SyncStateRow.parse(raw);
   }
 
+  /** Everything a source has on record, of one kind. */
+  list(courseId: string, sourceId: string, kind: SyncItemKey['kind']): SyncStateRow[] {
+    return this.db
+      .prepare(
+        `SELECT * FROM sync_state WHERE course_id = ? AND source_id = ? AND source_kind = ?
+         ORDER BY external_key`,
+      )
+      .all(courseId, sourceId, kind)
+      .map((row) => SyncStateRow.parse(row));
+  }
+
   deleteSource(courseId: string, sourceId: string): number {
     return this.db
       .prepare('DELETE FROM sync_state WHERE course_id = ? AND source_id = ?')

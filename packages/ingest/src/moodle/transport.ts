@@ -20,7 +20,10 @@ export interface MoodleLimits {
   readonly retries: number;
   /** Before the first retry; three times longer before each next one. */
   readonly retryDelayMs: number;
-  /** A longer `Retry-After` is not waited for: the call fails with `rate_limited`. */
+  /**
+   * A longer `Retry-After` is not waited for: the call fails, and so does every other call of this
+   * client, without a request, until that time (at most an hour) has passed.
+   */
   readonly maxRetryAfterMs: number;
   /** Between the end of one request and the start of the next. */
   readonly pauseMs: number;
@@ -48,6 +51,8 @@ const REST_PATH = 'webservice/rest/server.php';
 const FILE_PATH = 'webservice/pluginfile.php';
 const MAX_REDIRECTS = 3;
 const MAX_FAILURE_BYTES = 64 * 1024;
+/** A mistaken `Retry-After` of a year must not switch the client off for good. */
+const MAX_CLOSED_MS = 60 * 60_000;
 const TOKEN_RE = /^[A-Za-z0-9]{16,128}$/;
 const RETRYABLE: ReadonlySet<MoodleErrorCode> = new Set([
   'offline',
@@ -59,6 +64,8 @@ const RETRYABLE: ReadonlySet<MoodleErrorCode> = new Set([
 
 const SERVER_CODES: Record<string, MoodleErrorCode> = {
   invalidtoken: 'invalid_token',
+  enablewsdescription: 'services_disabled',
+  servicenotavailable: 'services_disabled',
   sitemaintenance: 'maintenance',
   upgraderunning: 'maintenance',
   invalidrecord: 'not_found',
@@ -155,6 +162,7 @@ export class MoodleTransport {
   readonly #fetch: FetchLike;
   #tail: Promise<unknown> = Promise.resolve();
   #lastFinished = -Infinity;
+  #closedUntil = -Infinity;
 
   constructor(baseUrl: string, token: string, limits: MoodleLimits, fetchLike: FetchLike) {
     this.#base = parseBaseUrl(baseUrl);
@@ -226,8 +234,12 @@ export class MoodleTransport {
       signal,
       allows: (url) => this.#isFileUrl(url),
       read: async (response, touch) => {
-        this.#checkStatus(response);
         const type = response.headers.get('content-type') ?? '';
+        if (response.status !== 200 && /^application\/json\b/i.test(type)) {
+          const failure = await this.#failureBody(response, touch);
+          if (failure) throw failure;
+        }
+        this.#checkStatus(response);
         if (!acceptHtml && /^text\/html\b/i.test(type)) {
           // A sign-in or error page, not the file.
           throw new MoodleError('bad_response');
@@ -302,6 +314,19 @@ export class MoodleTransport {
     );
   }
 
+  /** The error of a reply with an error status. An unreadable body leaves the status to speak. */
+  async #failureBody(response: Response, touch: () => void): Promise<MoodleError | undefined> {
+    // A server that asks to wait says so in the status and headers.
+    if (response.status === 429 || response.status >= 500) return undefined;
+    const parts: Uint8Array[] = [];
+    try {
+      for await (const chunk of chunks(response, MAX_FAILURE_BYTES, touch)) parts.push(chunk);
+    } catch {
+      return undefined;
+    }
+    return this.#failure(parseJson(Buffer.concat(parts).toString('utf8')));
+  }
+
   #failure(json: unknown): MoodleError | undefined {
     const failure = Failure.safeParse(json);
     if (!failure.success) return undefined;
@@ -344,16 +369,17 @@ export class MoodleTransport {
 
   async #withRetries<T>(exchange: Exchange<T>): Promise<T> {
     const { retries, retryDelayMs, maxRetryAfterMs, pauseMs } = this.#limits;
+    const closedMs = this.#closedUntil - performance.now();
+    if (closedMs > 0) throw new MoodleError('rate_limited', { retryAfterMs: closedMs });
     await this.#wait(this.#lastFinished + pauseMs - performance.now(), exchange.signal);
     for (let n = 0; ; n += 1) {
       try {
         return await this.#attempt(exchange);
       } catch (error) {
-        if (!(error instanceof MoodleError) || !RETRYABLE.has(error.code) || n >= retries) {
-          throw error;
-        }
+        if (!(error instanceof MoodleError) || !RETRYABLE.has(error.code)) throw error;
         const asked = error.retryAfterMs ?? 0;
-        if (asked > maxRetryAfterMs) throw error;
+        if (asked > 0) this.#closedUntil = performance.now() + Math.min(asked, MAX_CLOSED_MS);
+        if (asked > maxRetryAfterMs || n >= retries) throw error;
         await this.#wait(Math.max(asked, retryDelayMs * 3 ** n), exchange.signal);
       } finally {
         this.#lastFinished = performance.now();

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAgentProvider, createToolAllowlistHandler } from '@tutor/agent-bridge';
 import { M1_TOOL_NAMES } from '@tutor/mcp-server';
-import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, session } from 'electron';
 import { BoardCommandBroker, DEFAULT_BOARD_COMMAND_TIMEOUT_MS } from './board-command-broker.js';
 import { createBoardLog } from './board-log.js';
 import { BoardIpcServer, createBrokerCommandHandler } from './board-ipc-server.js';
@@ -122,6 +122,7 @@ const host: ServiceHost = new ServiceHost({
 const lessons = new LessonHost({
   host,
   getConfig: () => configStore.getConfig(),
+  getTutorLanguage: () => configStore.getLanguages().tutor,
   templatesDir: join(__dirname, 'lesson', 'templates'),
   promptsDir: join(__dirname, 'lesson', 'prompts'),
   drawOnBoard: createBrokerCommandHandler(boardCommands, rendererTarget, logger),
@@ -169,6 +170,11 @@ for (const [name, value] of chromiumSwitches(
 }
 app.enableSandbox();
 
+// No "File Edit View Window" bar on Linux and Windows (SHELL-25). Its shortcuts go with it (reload,
+// page zoom, developer tools, Ctrl+W); copy, paste and undo are handled by the page itself. On
+// macOS they need the system menu, so Electron's own stays. Before `ready`, or it is built first.
+if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
+
 const paths: ShellPaths = {
   rendererDir: join(__dirname, '../renderer'),
   preload: join(__dirname, '../preload/index.js'),
@@ -208,7 +214,7 @@ if (!app.requestSingleInstanceLock()) {
       void lessons.stop();
       boardCommands.dispose();
     };
-    // A committed page load: Ctrl+R here (navigation elsewhere is blocked before the commit). The
+    // A committed page load: a reload (navigation elsewhere is blocked before the commit). The
     // first load of the window finds no lesson.
     win.webContents.on('did-navigate', endLesson);
     win.webContents.on('render-process-gone', (_e, details) => {

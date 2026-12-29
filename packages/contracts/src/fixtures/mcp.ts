@@ -27,6 +27,11 @@ export const validToolInputs: Record<McpToolName, unknown> = {
     },
   },
   board_annotate: { annotate: 'el-1', kind: 'arrow', label: 'focus here' },
+  board_correct_step: {
+    id: 'text-1',
+    element: { text: 'Y = C + I + G + NX', latex: true },
+    affectedTaskId: 'task-1',
+  },
   board_add_answer_frame: {
     frameId: 'frame-1',
     element: {
@@ -199,6 +204,7 @@ export const validToolOutputs: Record<McpToolName, unknown> = {
   board_add_diagram: { id: 'diag-1' },
   board_annotate: { id: 'ann-1' },
   board_add_answer_frame: { id: 'answer-1' },
+  board_correct_step: { id: 'text-1' },
   submit_verdict: {
     accepted: true,
     taskId: 'task-1',
@@ -331,6 +337,21 @@ export const validToolOutputs: Record<McpToolName, unknown> = {
 };
 
 export const invalidToolInputs: Array<{ tool: McpToolName; caseName: string; input: unknown }> = [
+  {
+    tool: 'board_correct_step',
+    caseName: 'rejects coordinates',
+    input: { id: 'text-1', element: { text: 'Fixed' }, x: 10, y: 20 },
+  },
+  {
+    tool: 'board_correct_step',
+    caseName: 'rejects an answer frame',
+    input: { id: 'answer-1', element: { answer: 'task-1', check: 'freehand' } },
+  },
+  {
+    tool: 'lesson_set_stage',
+    caseName: 'rejects skipping the target stage',
+    input: { lessonId: 'l-1', stageId: 'case', skipped: [{ stageId: 'case', reason: 'x' }] },
+  },
   {
     tool: 'board_add_frame',
     caseName: 'rejects extra coordinates',

@@ -233,6 +233,8 @@ export interface CourseScreenProps extends ScreenHeadingProps, LessonActions {
   course: CourseConfig;
   plant: PlantName;
   heroHeight: number;
+  /** Past boards, under the landscape. */
+  past?: ReactNode;
 }
 
 export function CourseScreen({
@@ -240,29 +242,33 @@ export function CourseScreen({
   course,
   plant,
   heroHeight,
+  past,
   ...actions
 }: CourseScreenProps) {
   const { t } = useLanguage();
   const { phase, selectedCourseId } = actions.lesson;
   const other = phase !== 'idle' && selectedCourseId !== course.id;
   return (
-    <div
-      style={{ minHeight: heroHeight }}
-      className="tt-on-scene flex flex-wrap items-end gap-x-pad-x-lg gap-y-pad px-page"
-    >
-      <Plant name={plant} scale={3} className="-mb-pad" />
-      <div className="min-w-crumbs flex-1 pb-pad-x">
-        <Heading headingRef={headingRef} className="line-clamp-3 text-hero text-balance">
-          {course.title}
-        </Heading>
-        <p className="font-control text-scene-muted">
-          {other ? t.lesson.otherRunning : lessonLabel(t, actions.lesson)}
-        </p>
+    <>
+      <div
+        style={{ minHeight: heroHeight }}
+        className="tt-on-scene flex flex-wrap items-end gap-x-pad-x-lg gap-y-pad px-page"
+      >
+        <Plant name={plant} scale={3} className="-mb-pad" />
+        <div className="min-w-crumbs flex-1 pb-pad-x">
+          <Heading headingRef={headingRef} className="line-clamp-3 text-hero text-balance">
+            {course.title}
+          </Heading>
+          <p className="font-control text-scene-muted">
+            {other ? t.lesson.otherRunning : lessonLabel(t, actions.lesson)}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-gap pb-pad-x-lg">
+          <LessonButtons {...actions} courseId={course.id} />
+        </div>
       </div>
-      <div className="flex flex-wrap gap-gap pb-pad-x-lg">
-        <LessonButtons {...actions} courseId={course.id} />
-      </div>
-    </div>
+      {past}
+    </>
   );
 }
 

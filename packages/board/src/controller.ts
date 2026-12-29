@@ -96,7 +96,7 @@ import {
   type SavedAnswer,
   type SavedBoard,
 } from './persistence';
-import { SAVED_BOARD_FORMAT, SAVED_BOARD_VERSION } from './persistence/format';
+import { MAX_SPACE_BELOW, SAVED_BOARD_FORMAT, SAVED_BOARD_VERSION } from './persistence/format';
 import { TutorDocument, assertSupported } from './tutor/document';
 import { guardTutor, isTutor } from './tutor/guard';
 import { defaultMermaidPictures, mermaidSource, type MermaidPictures } from './mermaid';
@@ -105,7 +105,9 @@ import {
   computeAnswerFingerprint,
   parseVerdictInput,
   reconcileVerdicts,
+  VERDICT_PANEL_EXPECTED_HEIGHT_PX,
   verdictPanelToSceneRect,
+  verdictSpaceBelow,
   type VerdictEntry,
   type VerdictPanelSize,
 } from './verdict';
@@ -230,6 +232,32 @@ export interface BoardControllerOptions {
   readonly getInsets?: (() => Partial<ViewInsets>) | undefined;
   /** Whether the student is typing in a widget outside the canvas (the answer number field). */
   readonly isTextEntryFocused?: (() => boolean) | undefined;
+  /** Name of the answer frames, see `setAnswerTitle`. */
+  readonly answerTitle?: string | undefined;
+}
+
+/** Answer frames with another answer of the same tutor frame or a later tutor frame below them. */
+function answersWithSomethingBelow(docList: readonly BoardElement[]): string[] {
+  const frames = docList.filter((e) => 'frame' in e.primitive && e.parentId === null);
+  const lastFrame = frames[frames.length - 1]?.id;
+  const answers = docList.filter((e) => 'answer' in e.primitive);
+  return answers
+    .filter(
+      (e, i) =>
+        e.parentId !== lastFrame || answers.slice(i + 1).some((a) => a.parentId === e.parentId),
+    )
+    .map((e) => e.id);
+}
+
+/** A save from before BOARD-29 kept no room: its frames, with ink in them, stay where they were. */
+function savedSpaceBelow(board: SavedBoard): ReadonlyMap<string, number> {
+  const saved = board.tutor.spaceBelow ?? {};
+  return new Map(
+    answersWithSomethingBelow(board.tutor.elements).map((id) => [
+      id,
+      Object.hasOwn(saved, id) ? saved[id]! : 0,
+    ]),
+  );
 }
 
 /** Every diagram of a save has a size here: without one of its own it could not get a note. */
@@ -386,6 +414,15 @@ export class BoardController {
   /** Answer frame id → active verdict overlay entry (HTML only, never in Excalidraw scene). */
   private readonly verdicts = new Map<string, VerdictEntry>();
   private readonly verdictListeners = new Set<() => void>();
+  /** Answer frame id → distance its verdict card needs below, at the zoom it was last seen at. */
+  private readonly verdictNeeds = new Map<string, number>();
+  /**
+   * Answer frame id → distance kept free below it (BOARD-29). Decided once, when something first
+   * comes below the frame, and then fixed: what is on the board, with the student's ink in it,
+   * never moves for a verdict.
+   */
+  private spaceBelow: ReadonlyMap<string, number> = new Map();
+  private answerTitle: string | undefined;
   /**
    * Answer frame id → ids of student elements (strokes, text, shapes, arrows, etc., plus any
    * unfinished `appState.newElement`) present when the frame's question was reset. Excluded from
@@ -468,6 +505,7 @@ export class BoardController {
     this.getContainerSize = options?.getContainerSize;
     this.getInsets = options?.getInsets;
     this.isTextEntryFocused = options?.isTextEntryFocused;
+    this.answerTitle = options?.answerTitle;
     this.animator = new CurveAnimator(
       { onFrame: (curveId, shift) => this.setCurveShift(curveId, shift) },
       options?.scheduler,
@@ -532,12 +570,15 @@ export class BoardController {
 
     // Validate and build the scene first so errors (e.g. `unknown_curve`) leave animator state
     // and frozen layout width intact.
+    const spaceBelow = this.planSpaceBelow(docList);
     const spec = buildTutorScene(docList, {
       catalog: this.catalog,
       mermaid: this.mermaid,
       savedPictures: this.savedPictures,
       pictureFailure: this.pictureFailure?.(),
       shifts: nextShifts,
+      answerTitle: this.answerTitle,
+      spaceBelow,
       ...(layoutWidth !== null ? { viewportWidth: layoutWidth } : {}),
     });
     const built = tutorElementsOf(spec);
@@ -559,6 +600,7 @@ export class BoardController {
     const prevFrames = this.last?.frames;
     this.host.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
     this.last = spec;
+    this.spaceBelow = spaceBelow;
 
     if (docList.length === 0) {
       this.frozenLayoutWidth = null;
@@ -618,6 +660,30 @@ export class BoardController {
       this.animator.play(item.id, item.shift.from, item.shift.to, this.animationDurationMs);
     }
     return spec;
+  }
+
+  /** Room for verdict cards: fixed for the answers that already had something below them. */
+  private planSpaceBelow(docList: readonly BoardElement[]): ReadonlyMap<string, number> {
+    const next = new Map<string, number>();
+    for (const id of answersWithSomethingBelow(docList)) {
+      next.set(
+        id,
+        this.spaceBelow.get(id) ??
+          Math.max(
+            verdictSpaceBelow(VERDICT_PANEL_EXPECTED_HEIGHT_PX, 1),
+            this.verdictNeeds.get(id) ?? 0,
+          ),
+      );
+    }
+    return next;
+  }
+
+  /** Rename the answer frames, e.g. when the interface language changes. Nothing moves. */
+  setAnswerTitle(title: string | undefined): void {
+    if (this.answerTitle === title) return;
+    this.answerTitle = title;
+    // A board that is being restored or is not mounted takes the title with its next scene.
+    if (this.last && this.isSettled() && this.answerIds.size > 0) this.syncScene();
   }
 
   private recordExcludedElements(
@@ -723,6 +789,9 @@ export class BoardController {
     this.recordExcludedElements(reset, prevFrames);
     if (reconcileVerdicts(this.verdicts, this.answerIds, reset)) {
       this.notifyVerdicts();
+    }
+    for (const id of [...this.verdictNeeds.keys()]) {
+      if (!this.verdicts.has(id)) this.verdictNeeds.delete(id);
     }
     for (const id of [...this.inFlightChecks.keys()]) {
       if (!this.answerIds.has(id) || reset.includes(id)) this.inFlightChecks.delete(id);
@@ -933,12 +1002,17 @@ export class BoardController {
   }
 
   /**
-   * Report the rendered CSS size of a frame's verdict panel so a pending one-shot verdict scroll
-   * can bring the panel (and its answer frame when both fit) into view. Repeated reports, stale
+   * Report the rendered CSS size of a frame's verdict panel: the next step is placed below it, and
+   * a pending one-shot verdict scroll can bring the panel (and its answer frame when both fit) into view. Repeated reports, stale
    * flips, pan/zoom, and StrictMode double effects do not scroll again.
    */
   verdictPanelRendered(frameId: string, size: VerdictPanelSize): boolean {
     if (this.disposed) return false;
+    if (this.verdicts.has(frameId) && size.height > 0 && Number.isFinite(size.height)) {
+      const zoom = this.host.getAppState().zoom?.value ?? 1;
+      const space = verdictSpaceBelow(size.height, zoom);
+      this.verdictNeeds.set(frameId, Math.min(space, MAX_SPACE_BELOW));
+    }
     const pending = this.pendingVerdictScroll;
     if (!pending || pending.frameId !== frameId) return false;
     if (
@@ -1398,6 +1472,7 @@ export class BoardController {
     if (this.pendingVerdictScroll?.frameId === idResult.data) {
       this.pendingVerdictScroll = null;
     }
+    this.verdictNeeds.delete(idResult.data);
     const deleted = this.verdicts.delete(idResult.data);
     if (deleted) this.notifyVerdicts();
     return deleted;
@@ -1929,6 +2004,7 @@ export class BoardController {
       const size = drawn ? { w: drawn.width, h: drawn.height } : this.savedPictures.get(id);
       return size ? [[id, size]] : [];
     });
+    const kept = [...this.spaceBelow].filter(([, space]) => space > 0);
     const rest: Omit<SavedBoard, 'student'> = {
       format: SAVED_BOARD_FORMAT,
       version: SAVED_BOARD_VERSION,
@@ -1937,6 +2013,7 @@ export class BoardController {
         seq: this.doc.lastSeq,
         layoutWidth: this.frozenLayoutWidth,
         ...(pictures.length > 0 ? { pictures: Object.fromEntries(pictures) } : {}),
+        ...(kept.length > 0 ? { spaceBelow: Object.fromEntries(kept) } : {}),
       },
       order,
       answers: this.savedAnswers().flatMap(({ excluded, ...answer }) => {
@@ -2154,6 +2231,8 @@ export class BoardController {
         savedPictures: savedPicturesOf(board),
         pictureFailure: this.pictureFailure?.(),
         shifts,
+        answerTitle: this.answerTitle,
+        spaceBelow: savedSpaceBelow(board),
         ...(board.tutor.layoutWidth !== null ? { viewportWidth: board.tutor.layoutWidth } : {}),
       });
       const tutor: SceneElement[] = tutorElementsOf(spec);
@@ -2229,6 +2308,8 @@ export class BoardController {
     reconcileAnswerStates(this.answerStates, this.answerKeys, board.tutor.elements);
     this.answerIds = new Set(this.answerKeys.keys());
     this.activeAnswerFrameId = board.activeAnswer;
+    this.verdictNeeds.clear();
+    this.spaceBelow = savedSpaceBelow(board);
     this.verdicts.clear();
     for (const { frameId, verdict, stale } of board.verdicts) {
       this.verdicts.set(frameId, { verdict, stale });

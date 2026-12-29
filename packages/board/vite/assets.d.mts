@@ -15,3 +15,7 @@ export declare const REMOTE_FONT_ORIGIN: string;
 export declare function stripRemoteFontFallback(code: string, id: string): string | null;
 /** Makes Excalidraw read its three stroke widths from the board; `null` if nothing to patch. */
 export declare function patchStrokeWidths(code: string): string | null;
+/** Puts our pen colours into Excalidraw's panel; `null` if nothing to patch. */
+export declare function patchStrokePicks(code: string): string | null;
+/** Gives the colour buttons names from the board; `null` if nothing to patch. */
+export declare function patchColorNames(code: string): string | null;

@@ -190,143 +190,165 @@ describe('ChatPanel', () => {
     expect(prompts()).toEqual(['перше']);
   });
 
-  it('shows tool calls collapsed, without payloads and without secrets', async () => {
-    const { api, push } = bridge();
-    render(<ChatPanel api={api} sessionId="s1" />);
+  describe('tools of the tutor', () => {
+    const turn = (
+      state: 'started' | 'finished',
+      turnId = 't1',
+      stopReason: PromptResult['stopReason'] = 'end_turn',
+    ): AgentTurnPayload =>
+      state === 'started'
+        ? { sessionId: 's1', turnId, kind: 'check', state }
+        : { sessionId: 's1', turnId, kind: 'check', state, stopReason };
+    const setup = () => {
+      const { api, push, pushTurn } = bridge();
+      const { container } = render(<ChatPanel api={api} sessionId="s1" />);
+      let calls = 0;
+      const start = (toolName: string | null) => {
+        const callId = `c${++calls}`;
+        push({
+          sessionId: 's1',
+          event: {
+            type: 'tool_call',
+            callId,
+            identity: toolName === null ? null : { serverName: 'tutor', toolName },
+          },
+        });
+        return callId;
+      };
+      const end = (callId: string, status: 'completed' | 'failed') =>
+        push({ sessionId: 's1', event: { type: 'tool_call_update', callId, status } });
+      const say = (text: string) => push({ sessionId: 's1', event: { type: 'text_delta', text } });
+      return { container, pushTurn, start, end, say };
+    };
+    const log = () => screen.getByRole('log');
+
+    it('one line says what the tutor does, without names, and goes with the turn', () => {
+      const { container, pushTurn, start, end } = setup();
+      pushTurn(turn('started'));
+      expect(screen.getByText('Тютор працює…', { ignore: '.sr-only' })).toBeTruthy();
+      for (const [tool, line] of [
+        ['board_add_frame', 'Тютор малює на дошці…'],
+        ['board_add_text', 'Тютор малює на дошці…'],
+        ['search_materials', 'Тютор шукає в матеріалах…'],
+        ['lesson_get_state', 'Тютор працює…'],
+        ['somebody_elses_tool', 'Тютор працює…'],
+        [null, 'Тютор працює…'],
+      ] as const) {
+        const call = start(tool);
+        expect(screen.getAllByText(/^Тютор/, { ignore: '.sr-only' })).toHaveLength(1);
+        expect(screen.getByText(line, { ignore: '.sr-only' })).toBeTruthy();
+        end(call, 'completed');
+        expect(screen.getByText(line, { ignore: '.sr-only' })).toBeTruthy();
+      }
+      expect(container.innerHTML).not.toMatch(/board_|lesson_|search_|somebody/);
+      expect(log().childElementCount).toBe(0);
+      pushTurn(turn('finished'));
+      expect(screen.queryByText(/^Тютор/)).toBeNull();
+      expect(log().childElementCount).toBe(0);
+    });
+
+    it('is announced once a turn, not with every tool', () => {
+      const { pushTurn, start } = setup();
+      const status = screen.getByRole('status');
+      expect(status.textContent).toBe('');
+      pushTurn(turn('started'));
+      start('board_add_frame');
+      start('search_materials');
+      expect(status.textContent).toBe('Тютор працює…');
+      const line = screen.getByText('Тютор шукає в матеріалах…');
+      expect(line.closest('[aria-hidden="true"]')).toBeTruthy();
+      expect(line.closest('[role="log"], [role="status"]')).toBeNull();
+    });
+
+    it('keeps the place of the line between turns', () => {
+      const { pushTurn } = setup();
+      const form = screen.getByLabelText('Повідомлення').closest('form')!;
+      const rows = form.childElementCount;
+      pushTurn(turn('started'));
+      expect(form.childElementCount).toBe(rows);
+      pushTurn(turn('finished'));
+      expect(form.childElementCount).toBe(rows);
+    });
+
+    it('words before and after a tool are two messages', () => {
+      const { start, say } = setup();
+      say('Ось крок.');
+      start('board_add_frame');
+      say('Тепер задача.');
+      expect([...log().children].map((child) => child.textContent)).toEqual([
+        'Ось крок.',
+        'Тепер задача.',
+      ]);
+    });
+
+    it.each([
+      ['board_add_curve', /Не все вдалося намалювати/],
+      ['read_material', /не зміг прочитати матеріали/],
+      ['lesson_save_summary', /не вдалося зберегти/],
+    ])('says in words what the turn ended without: %s', (tool, words) => {
+      const { pushTurn, start, end } = setup();
+      pushTurn(turn('started'));
+      end(start(tool), 'failed');
+      end(start(tool), 'failed');
+      expect(screen.queryByText(words)).toBeNull();
+      pushTurn(turn('finished'));
+      expect(screen.getAllByText(words)).toHaveLength(1);
+      pushTurn(turn('started', 't2'));
+      pushTurn(turn('finished', 't2'));
+      expect(screen.getAllByText(words)).toHaveLength(1);
+    });
+
+    it('is silent about a failure that did not matter', () => {
+      const { pushTurn, start, end } = setup();
+      // Tried again with success, of an unknown tool, and one the lesson tells about itself.
+      pushTurn(turn('started'));
+      end(start('board_add_curve'), 'failed');
+      end(start('board_add_curve'), 'completed');
+      end(start('somebody_elses_tool'), 'failed');
+      end(start(null), 'failed');
+      end(start('submit_verdict'), 'failed');
+      pushTurn(turn('finished'));
+      expect(log().childElementCount).toBe(0);
+      // Cut off by the student: only that is told.
+      pushTurn(turn('started', 't2'));
+      end(start('board_add_curve'), 'failed');
+      pushTurn(turn('finished', 't2', 'cancelled'));
+      expect([...log().children].map((child) => child.textContent)).toEqual([
+        'Відповідь зупинено.',
+      ]);
+    });
+  });
+
+  it('keeps payloads of tools out of the state and the page', () => {
+    const secret = 'expectedAnswer 73.1945 api_key=abc123';
+    const { api, push, pushTurn } = bridge();
+    const store = new ChatStore(api);
+    const disconnect = store.connect();
+    store.setSessionId('s1');
+    const { container } = render(<ChatPanel api={api} sessionId="s1" />);
+    pushTurn({ sessionId: 's1', turnId: 't1', kind: 'check', state: 'started' });
     push({
       sessionId: 's1',
       event: {
         type: 'tool_call',
         callId: 'c1',
-        identity: { serverName: 'tutor', toolName: 'add_element' },
+        identity: { serverName: 'tutor', toolName: 'board_add_text' },
+        title: secret,
       },
     });
     push({
       sessionId: 's1',
-      event: {
-        type: 'tool_call_update',
-        callId: 'c1',
-        status: 'failed',
-        detail: 'boom api_key=abc123 Authorization: Bearer abcdefgh12345678',
-      },
+      event: { type: 'tool_call_update', callId: 'c1', status: 'failed', detail: secret },
     });
-    const tool = screen.getByTestId<HTMLDetailsElement>('tool-call');
-    expect(tool.open).toBe(false);
-    expect(tool.querySelector('summary')?.textContent).toBe('tutor/add_element · помилка');
-    expect(tool.textContent).not.toContain('boom');
-    expect(tool.textContent).not.toContain('abc123');
-    expect(tool.textContent).not.toContain('abcdefgh12345678');
-    const summary = tool.querySelector('summary');
-    expect(summary).not.toBeNull();
-    if (summary) await userEvent.click(summary);
-    expect(tool.open).toBe(true);
-    expect(tool.textContent).toContain('Без подробиць.');
-    expect(tool.textContent).not.toContain('boom');
-    expect(tool.textContent).not.toContain('abc123');
-    expect(tool.textContent).not.toContain('abcdefgh12345678');
-  });
-
-  it('drops tool title and detail payloads from state and DOM for all tools', async () => {
-    const secrets = ['73.1945', 'secret-opt-7f3', 'Підказка: звір еластичність попиту'] as const;
-    const payload = secrets.join(' | ');
-    const events: IpcRequest<'agent:event'>[] = [
-      {
-        sessionId: 's1',
-        event: {
-          type: 'tool_call',
-          callId: 'with-id',
-          identity: { serverName: 'tutor', toolName: 'lesson_set_micro_task' },
-          title: payload,
-        },
-      },
-      {
-        sessionId: 's1',
-        event: {
-          type: 'tool_call_update',
-          callId: 'with-id',
-          status: 'completed',
-          detail: payload,
-        },
-      },
-      {
-        sessionId: 's1',
-        event: {
-          type: 'tool_call',
-          callId: 'no-id',
-          identity: null,
-          title: payload,
-        },
-      },
-      {
-        sessionId: 's1',
-        event: {
-          type: 'tool_call_update',
-          callId: 'no-id',
-          status: 'failed',
-          detail: payload,
-        },
-      },
-      {
-        sessionId: 's1',
-        event: {
-          type: 'tool_call_update',
-          callId: 'unknown-completed',
-          status: 'completed',
-          detail: payload,
-        },
-      },
-      {
-        sessionId: 's1',
-        event: {
-          type: 'tool_call_update',
-          callId: 'unknown-failed',
-          status: 'failed',
-          detail: payload,
-        },
-      },
-    ];
-
-    const { api, push } = bridge();
-    const store = new ChatStore(api);
-    const disconnect = store.connect();
-    store.setSessionId('s1');
-    const { container } = render(<ChatPanel api={api} sessionId="s1" />);
-
-    for (const event of events) push(event);
-
-    const serializedState = JSON.stringify(store.getState());
-    const toolItems = store.getState().items.filter((item) => item.kind === 'tool');
-    expect(toolItems).toHaveLength(4);
-    for (const item of toolItems) {
-      expect(Object.keys(item).sort()).toEqual(['callId', 'id', 'kind', 'name', 'status']);
-    }
-    for (const secret of secrets) {
-      expect(serializedState).not.toContain(secret);
-      expect(container.innerHTML).not.toContain(secret);
-    }
-
-    const tools = screen.getAllByTestId<HTMLDetailsElement>('tool-call');
-    expect(tools.map((tool) => tool.querySelector('summary')?.textContent)).toEqual([
-      'tutor/lesson_set_micro_task · готово',
-      'інструмент · помилка',
-      'інструмент · готово',
-      'інструмент · помилка',
-    ]);
-    for (const tool of tools) {
-      expect(tool.open).toBe(false);
-    }
-
-    for (const tool of tools) {
-      const summary = tool.querySelector('summary');
-      expect(summary).not.toBeNull();
-      if (summary) await userEvent.click(summary);
-      expect(tool.open).toBe(true);
-      expect(tool.textContent).toContain('Без подробиць.');
-    }
-    for (const secret of secrets) {
-      expect(container.innerHTML).not.toContain(secret);
-    }
-
+    pushTurn({
+      sessionId: 's1',
+      turnId: 't1',
+      kind: 'check',
+      state: 'finished',
+      stopReason: 'end_turn',
+    });
+    expect(JSON.stringify(store.getState())).not.toContain('73.1945');
+    expect(container.innerHTML).not.toContain('73.1945');
     disconnect();
   });
 

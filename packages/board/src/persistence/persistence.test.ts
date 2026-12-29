@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFiles } from '@excalidraw/excalidraw/types';
-import type { Verdict } from '@tutor/contracts';
+import type { BoardElement, Verdict } from '@tutor/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 let seed = 1;
@@ -40,6 +40,7 @@ import type { AnimationScheduler } from '../curves';
 import { semanticKey } from '../tutor/guard';
 import { MermaidPictures } from '../mermaid';
 import { mermaidError } from '../mermaid/source';
+import { buildTutorScene } from '../tutor/scene';
 import { isBoardSaveError, parseSavedBoard, type SavedBoard } from './index';
 
 const extent = (values: number[]) => Math.max(...values) - Math.min(...values);
@@ -220,8 +221,8 @@ const verdict = (frameId: string, taskId: string): Verdict => ({
 });
 
 /** A lesson with everything a save has to carry. */
-async function lesson() {
-  const b = mount();
+async function lesson(mermaid?: MermaidPictures) {
+  const b = mount(mermaid);
   const { api, controller: c } = b;
   const step1 = (await api.add({ element: { frame: 'Крок 1' } })).id;
   await api.add({ frameId: step1, element: { text: 'P = a - bQ', latex: true } });
@@ -389,11 +390,42 @@ describe('board save and restore', () => {
     expect(third).toBe(second);
   });
 
-  it('keeps reading the committed version 1 save', async () => {
+  it('reads a version 1 save: everything stays where it was, no room is added', async () => {
     const text = readFileSync(new URL('./fixtures/board-v1.json', import.meta.url), 'utf8');
+    const old = JSON.parse(text) as { tutor: { elements: BoardElement[]; layoutWidth: number } };
+    const board = await reopened(text);
+    expect(JSON.parse(toDisk(board))).toEqual({ ...old, version: 3 });
+    const { frames } = board.controller.scene();
+    const asDrawn = buildTutorScene(old.tutor.elements, { viewportWidth: old.tutor.layoutWidth });
+    expect(frames).toEqual(asDrawn.frames);
+    // The next step does get its room, the old ones still do not move.
+    await board.api.add({ element: { frame: 'Крок 3' } });
+    expect(board.controller.scene().frames).toMatchObject(frames);
+  });
+
+  it('reads a version 2 save: the room for the verdicts and every place stay', async () => {
+    const text = readFileSync(new URL('./fixtures/board-v2.json', import.meta.url), 'utf8');
+    const old = JSON.parse(text) as { tutor: { spaceBelow?: object } };
+    expect(old.tutor.spaceBelow).toBeDefined();
+    const board = await reopened(text);
+    expect(JSON.parse(toDisk(board))).toEqual({ ...old, version: 3 });
+    expect(board.controller.scene().frames).toEqual((await lesson()).controller.scene().frames);
+  });
+
+  it('keeps reading the committed version 3 save', async () => {
+    const pictures = () =>
+      new MermaidPictures(() => Promise.resolve({ svg: '<svg/>', width: 300, height: 180 }));
+    const b = await lesson(pictures());
+    const { id: frameId } = await b.api.add({ element: { frame: 'Схема' } });
+    const src = 'flowchart TD\n  A[Ціна зросла] --> B[Попит менший]';
+    await b.api.add({ frameId, element: { diagram: 'mermaid', src } });
+    const file = new URL('./fixtures/board-v3.json', import.meta.url);
+    const text = readFileSync(file, 'utf8');
     // A failure here means the format changed: bump the version, add a migration and a new file.
-    expect(JSON.parse(toDisk(await lesson()))).toEqual(JSON.parse(text));
-    expect(JSON.parse(toDisk(await reopened(text)))).toEqual(JSON.parse(text));
+    expect(JSON.parse(toDisk(b))).toEqual(JSON.parse(text));
+    const c = mount(pictures());
+    await c.controller.restore(text);
+    expect(JSON.parse(toDisk(c))).toEqual(JSON.parse(text));
   });
 
   it('does not store what is rebuilt: no tutor scene elements or formula files', async () => {
@@ -523,7 +555,7 @@ describe('unusable saves', () => {
   type Json = Record<string, unknown>;
 
   it.each<[string, string, (save: SavedBoard) => void]>([
-    ['a newer version', 'unsupported_version', (s) => ((s as unknown as Json).version = 2)],
+    ['a newer version', 'unsupported_version', (s) => ((s as unknown as Json).version = 4)],
     ['another format', 'corrupt', (s) => ((s as unknown as Json).format = 'excalidraw')],
     ['a missing layer', 'corrupt', (s) => delete (s as unknown as Json).student],
     [

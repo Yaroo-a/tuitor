@@ -115,7 +115,7 @@
 | DATA-01 | External data: World Bank, FRED, NBU, Wikimedia | data-ingest | M2 | M | STORE-01 | done | tuitor#46 |
 | DATA-02 | External data follow-ups | data-ingest | M2 | S | DATA-01 | done | tuitor#52 |
 | DATA-03 | Cache rows and licence words | data-ingest | M2 | S | DATA-02 | done | tuitor#59 |
-| LESSON-02 | Full default template runner | learning-engine | M2 | M | LESSON-01, AGENT-06 | todo |  |
+| LESSON-02 | Full default template runner | learning-engine | M2 | M | LESSON-01, AGENT-05 | in-progress |  |
 | LESSON-03 | Hint ladder | learning-engine | M2 | S | LESSON-02, SHELL-09, CONTRACT-13 | todo |  |
 | LESSON-04 | Lesson summary & save | learning-engine | M2 | S | LESSON-02, SHELL-27 | todo |  |
 | UI-03 | Lesson screen | ui-pet | M2 | M | UI-15, UI-20, LESSON-02, LESSON-03, AGENT-08, CONTRACT-10, BOARD-15, SHELL-12, UI-21, UI-22 | todo |  |

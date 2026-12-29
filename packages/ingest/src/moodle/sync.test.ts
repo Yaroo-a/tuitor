@@ -48,9 +48,9 @@ import {
 
 /**
  * `left`: bytes the disk still takes; the write after that fails as a full disk does. `rename`: the
- * error code of every rename.
+ * error code of every rename. `renamed`: called after one that went well.
  */
-const disk = vi.hoisted(() => ({ left: Infinity, rename: '' }));
+const disk = vi.hoisted(() => ({ left: Infinity, rename: '', renamed: () => {} }));
 vi.mock('node:fs', async (original) => {
   const fs = await original<typeof Fs>();
   return {
@@ -59,6 +59,7 @@ vi.mock('node:fs', async (original) => {
       const { rename: code } = disk;
       if (code) throw Object.assign(new Error('no'), { code, syscall: 'rename' });
       fs.renameSync(from, to);
+      disk.renamed();
     },
   };
 });
@@ -89,7 +90,11 @@ vi.mock('../documents/process.js', async (original) => {
     processDocument: (path: string, options?: ProcessDocumentOptions) =>
       readFileSync(path, 'latin1').startsWith('%PDF-')
         ? real.processDocument(path, options)
-        : Promise.reject(new DocumentError('corrupted', 'not a PDF')),
+        : Promise.reject(
+            readFileSync(path, 'latin1') === 'slow'
+              ? new DocumentError('timeout', 'too slow')
+              : new DocumentError('corrupted', 'not a PDF'),
+          ),
   };
 });
 
@@ -173,7 +178,7 @@ const courses = [
 ];
 
 beforeEach(async () => {
-  Object.assign(disk, { left: Infinity, rename: '' });
+  Object.assign(disk, { left: Infinity, rename: '', renamed: () => {} });
   token = TOKEN;
   Object.assign(remote, { modules: [], files: [], site: SITE, contents: undefined });
   tmp = mkdtempSync(join(tmpdir(), 'tutor-moodle-sync-'));
@@ -558,6 +563,26 @@ describe('text for search', () => {
     remote.files[0]!.body = 'broken now';
     await run();
     expect(find('subsidy')).toEqual([]);
+  });
+
+  it('a sync cut off right after a new version came does not leave the old text', async () => {
+    await run();
+    remote.files[0]!.body = pdf('subsidy');
+    const controller = new AbortController();
+    disk.renamed = () => controller.abort();
+    await expect(run({ signal: controller.signal })).rejects.toThrow();
+    expect(local('slides/M/a.pdf')).toBe(remote.files[0]!.body);
+    expect(find('tariff')).toEqual([]);
+    disk.renamed = () => {};
+    await run();
+    expect(find('subsidy')).toEqual([['slides/M/a.pdf', 1]]);
+  });
+
+  it('a file that may be read the next time is reported once in every sync', async () => {
+    remote.files = [{ module: 1, name: 'a.pdf', body: 'slow' }];
+    const report = [{ name: 'M/a.pdf', reason: 'unreadable' }];
+    expect((await runWithText()).skipped).toEqual(report);
+    expect((await runWithText()).skipped).toEqual(report);
   });
 
   it('files left unread by an interrupted sync are read by the next one', async () => {

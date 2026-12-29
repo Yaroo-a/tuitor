@@ -22,6 +22,7 @@ import type {
   LessonTemplateStage,
   McpToolName,
   MicroTaskId,
+  VerdictStatus,
 } from '@tutor/contracts';
 import { buildStageTurns, DEFAULT_TUTOR_TOOLS } from './flow.js';
 import type { LessonTurn } from './flow.js';
@@ -47,11 +48,19 @@ export interface LessonPromptContext {
   readonly availableTools?: readonly string[];
 }
 
+/** How the last task ended. No answer here: the tutor set the task and knows it. */
+export interface PreviousTask {
+  readonly taskId: MicroTaskId;
+  readonly attempts: number;
+  /** The last verdict; anything but `correct` means the task is not passed. */
+  readonly status: VerdictStatus;
+}
+
 /** One turn inside a stage, for `buildStagePrompt`. */
 export interface StageTurnContext {
   readonly turn: LessonTurn;
-  /** The task answered correctly just before this turn. */
-  readonly solved?: { readonly taskId: MicroTaskId; readonly attempts: number } | null;
+  /** The task the student had just before this turn, solved or given up. */
+  readonly previous?: PreviousTask | null;
   /** The same turn was sent before and did not finish. */
   readonly retry?: boolean;
 }
@@ -200,7 +209,7 @@ export function buildStagePrompt(
   const turn = context?.turn ?? buildStageTurns(stage)[0];
   if (!turn) throw new Error(`Stage "${stage.id}" has nothing to do.`);
   const { step, task } = turn;
-  const solved = context?.solved ?? null;
+  const previous = context?.previous ?? null;
   const actions = turn.actions.map((a, i) => `${i + 1}. [${a.id}] ${a.instruction}`).join('\n');
   const moments = [...turn.moments, ...(task ? [task] : [])].map((m) => {
     const parts = [`[${m.id}]`];
@@ -214,7 +223,7 @@ export function buildStagePrompt(
     ...(stage.repeatable && step && step.total > 1 && step.current === step.total
       ? ['last_step']
       : []),
-    ...(solved ? ['solved'] : []),
+    ...(previous ? [previous.status === 'correct' ? 'solved' : 'unsolved'] : []),
     ...(context?.retry ? ['retry'] : []),
   ];
   return renderPromptText(keepLines(texts.stage, flags), {
@@ -224,8 +233,9 @@ export function buildStagePrompt(
     stageGoal: stage.goal,
     stepCurrent: String(step?.current ?? ''),
     stepTotal: String(step?.total ?? ''),
-    solvedTaskId: solved?.taskId ?? '',
-    solvedAttempts: String(solved?.attempts ?? ''),
+    previousTaskId: previous?.taskId ?? '',
+    previousAttempts: String(previous?.attempts ?? ''),
+    previousStatus: previous?.status ?? '',
     actions: actions || '- Лише мікрозадача, без нових пояснень.',
     questionMoments:
       moments.join('\n') || '- Немає окремих моментів, відповідай на питання студента за потреби.',

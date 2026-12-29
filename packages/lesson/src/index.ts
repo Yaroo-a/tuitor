@@ -22,10 +22,16 @@ export {
 export type {
   CheckPromptInput,
   LessonPromptContext,
+  PreviousTask,
   StageTurnContext,
   TutorPromptTexts,
 } from './prompts.js';
-export { LessonRunner, LessonRunnerError, toPublicCheckResult } from './runner.js';
+export {
+  FAILED_ATTEMPTS_BEFORE_NEXT,
+  LessonRunner,
+  LessonRunnerError,
+  toPublicCheckResult,
+} from './runner.js';
 export type {
   AnswerFrameRef,
   EndCheckOutcome,

@@ -142,7 +142,7 @@
 | UI-41 | Board errors reach the tutor | ui-pet | M2 | S | BOARD-11 | todo |  |
 | BOARD-26 | Undo from outside | board-engine | M2 | S | SHELL-04, BOARD-20 | todo |  |
 | SHELL-22 | Board diagnostics and text scale | architect | M1 | S | BOARD-20, SHELL-14 | done | tuitor#63, tuitor#66 |
-| BOARD-27 | Remaining tool resets | board-engine | M2 | S | BOARD-20 | in-progress |  |
+| BOARD-27 | Remaining tool resets | board-engine | M2 | S | BOARD-20 | review | Claude · tuitor#88 |
 | BOARD-29 | Verdict does not cover the next step | board-engine | M2 | S | BOARD-11 | done | tuitor#74 |
 | BOARD-30 | Curve names in the lesson language | board-engine | M2 | S | BOARD-29 | in-progress | у черзі агента дошки |
 | BOARD-31 | Tutor drawing does not cut a stroke | board-engine | M2 | S | BOARD-29 | done | tuitor#80 |

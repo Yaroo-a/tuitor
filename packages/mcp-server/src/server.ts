@@ -4,7 +4,12 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { mcpTools, type McpToolName } from '@tutor/contracts';
 import type { BoardBridge } from './bridge.js';
-import { createToolDispatcher, M1_TOOL_NAMES } from './handlers.js';
+import {
+  createToolDispatcher,
+  LEARNING_TOOL_NAMES,
+  M1_TOOL_NAMES,
+  type LearningTools,
+} from './handlers.js';
 import type { HostToolBridge } from './host-tools.js';
 
 export const MCP_SERVER_NAME = 'tutor';
@@ -15,7 +20,8 @@ export interface CreateMcpServerOptions {
   bridge: BoardBridge;
   /** Optional bridge executing host tools (`lesson_set_micro_task`, `submit_verdict`). */
   hostToolBridge?: HostToolBridge;
-  /** Optional subset of catalog tool names to register. Defaults to `M1_TOOL_NAMES`. */
+  learningTools?: LearningTools;
+  /** Defaults to M1 plus the learning handlers supplied for this session. */
   tools?: readonly McpToolName[];
   /** MCP server name announced during `initialize`. Defaults to `'tutor'`. */
   name?: string;
@@ -34,7 +40,11 @@ export function createMcpServer(options: CreateMcpServerOptions): McpServer {
   const dispatcher = createToolDispatcher({
     bridge: options.bridge,
     hostToolBridge: options.hostToolBridge,
-    tools: options.tools ?? M1_TOOL_NAMES,
+    learningTools: options.learningTools,
+    tools: options.tools ?? [
+      ...M1_TOOL_NAMES,
+      ...LEARNING_TOOL_NAMES.filter((name) => options.learningTools?.[name]),
+    ],
     logError: options.logError,
   });
 

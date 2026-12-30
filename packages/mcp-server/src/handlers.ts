@@ -20,7 +20,9 @@ import {
   parseToolOutput,
   type BoardCommand,
   type BoardCommandResult,
+  type McpToolInput,
   type McpToolName,
+  type McpToolOutput,
 } from '@tutor/contracts';
 import { BoardBridgeError, type BoardBridge } from './bridge.js';
 import {
@@ -126,7 +128,29 @@ function resolveToolNames(tools: readonly McpToolName[] | undefined): readonly M
   return [...seen];
 }
 
+export const LEARNING_TOOL_NAMES = [
+  'concepts_save',
+  'plan_save',
+  'learner_get_state',
+  'learner_record_misconception',
+  'review_items_save',
+] as const satisfies readonly McpToolName[];
+
+export type LearningToolName = (typeof LEARNING_TOOL_NAMES)[number];
+
+/** The app supplies only the operations authorized for the student-initiated session. */
+export type LearningTools = {
+  [N in LearningToolName]?: (input: McpToolInput<N>) => Promise<McpToolOutput<N>>;
+};
+
+const learningNames: ReadonlySet<string> = new Set(LEARNING_TOOL_NAMES);
+
+export function isLearningToolName(name: string): name is LearningToolName {
+  return learningNames.has(name);
+}
+
 export interface ToolDispatcherOptions {
+  learningTools?: LearningTools;
   bridge: BoardBridge;
   /** Optional bridge executing host tools (`lesson_set_micro_task`, `submit_verdict`). */
   hostToolBridge?: HostToolBridge;
@@ -255,6 +279,38 @@ export function createToolDispatcher(options: ToolDispatcherOptions): ToolDispat
     return toolSuccessResult(parsedOutput.data);
   }
 
+  async function runLearningTool<N extends LearningToolName>(
+    name: N,
+    input: unknown,
+  ): Promise<ToolCallResult> {
+    const parsed = parseToolInput(name, input);
+    if (!parsed.ok) return toolParseErrorResult(parsed.error);
+    const handler = options.learningTools?.[name];
+    if (!handler) {
+      return toolErrorResult(
+        'not_available',
+        name,
+        'This learning tool is unavailable in this session.',
+      );
+    }
+
+    try {
+      const result = parseToolOutput(name, await handler(parsed.data));
+      if (!result.ok) {
+        logError(`${name}: invalid_output`);
+        return toolErrorResult(
+          'invalid_output',
+          name,
+          'The learning tool returned an unexpected result.',
+        );
+      }
+      return toolSuccessResult(result.data);
+    } catch {
+      logError(`${name}: internal`);
+      return toolErrorResult('internal', name, 'The learning tool call failed.');
+    }
+  }
+
   async function execute(name: McpToolName, input: unknown): Promise<ToolCallResult> {
     if (isBoardToolName(name)) {
       try {
@@ -273,6 +329,7 @@ export function createToolDispatcher(options: ToolDispatcherOptions): ToolDispat
         return toolErrorResult('internal', name, HOST_FAILED_TEXT);
       }
     }
+    if (isLearningToolName(name)) return runLearningTool(name, input);
     return toolErrorResult('not_implemented', name, notImplementedMessage(name));
   }
 

@@ -138,6 +138,51 @@ describe('tutor-mcp as a stdio process', () => {
     expect(stderr).not.toContain(SECRET_HINT);
   }, 30_000);
 
+  it('rejects malformed graphs and plans over MCP before invoking the session handlers', async () => {
+    const script = [
+      `import { createUnconfiguredBoardBridge, startStdioServer } from ${JSON.stringify(INDEX)};`,
+      'let writes = 0;',
+      'startStdioServer({',
+      '  bridge: createUnconfiguredBoardBridge(),',
+      '  learningTools: {',
+      '    concepts_save: async ({ courseId }) => ({ courseId, saved: true, conceptCount: ++writes, edgeCount: 0 }),',
+      '    plan_save: async ({ courseId }) => ({ courseId, saved: true, itemCount: ++writes, lockedCount: 0 }),',
+      '  },',
+      '});',
+    ].join('\n');
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ['--import', HOOK, '--input-type=module', '-e', script],
+      stderr: 'pipe',
+    });
+    const client = new Client({ name: 'learning-test', version: '0.0.0' });
+    await client.connect(transport);
+    try {
+      const course = { courseId: 'course-1', version: 1 };
+      const node = { id: 'concept-a', title: 'Concept A' };
+      const item = { id: 'item-1', topic: 'Topic', conceptIds: [node.id], order: 0 };
+      const invalidGraph = await client.callTool({
+        name: 'concepts_save',
+        arguments: { ...course, concepts: [node, node], edges: [] },
+      });
+      const invalidPlan = await client.callTool({
+        name: 'plan_save',
+        arguments: { ...course, items: [item, { ...item, id: 'item-2' }] },
+      });
+      expect(invalidGraph.isError).toBe(true);
+      expect(JSON.stringify(invalidGraph.content)).toContain('duplicate concept id');
+      expect(invalidPlan.isError).toBe(true);
+      expect(JSON.stringify(invalidPlan.content)).toContain('duplicate plan item order');
+      const valid = await client.callTool({
+        name: 'concepts_save',
+        arguments: { ...course, concepts: [node], edges: [] },
+      });
+      expect(valid.structuredContent).toMatchObject({ saved: true, conceptCount: 1 });
+    } finally {
+      await client.close();
+    }
+  }, 30_000);
+
   it('serves a custom tool list to the SDK client and rejects tools outside it', async () => {
     const script = [
       `import { createUnconfiguredBoardBridge, startStdioServer } from ${JSON.stringify(INDEX)};`,

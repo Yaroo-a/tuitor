@@ -14,6 +14,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BoardBridgeError,
   HostToolBridgeError,
+  LEARNING_TOOL_NAMES,
+  type LearningToolName,
+  type LearningTools,
+  isLearningToolName,
   M1_TOOL_NAMES,
   MAX_HOST_TOOL_ERROR_MESSAGE_CHARS,
   createMcpServer,
@@ -805,6 +809,115 @@ describe('createToolDispatcher: host tools', () => {
   });
 });
 
+describe('learning MCP tools', () => {
+  const outputs = {
+    concepts_save: { saved: true, courseId: 'course-1', conceptCount: 1, edgeCount: 0 },
+    plan_save: { saved: true, courseId: 'course-1', itemCount: 1, lockedCount: 0 },
+    learner_get_state: {
+      courseId: 'course-1',
+      concepts: [],
+      weakConceptIds: ['concept-a'],
+      fadingConceptIds: ['concept-b'],
+      misconceptions: [],
+    },
+    learner_record_misconception: { id: 'm-1', conceptId: 'concept-a', recorded: true },
+    review_items_save: { saved: true, courseId: 'course-1', savedCount: 1, codeCheckedCount: 1 },
+  } satisfies Record<LearningToolName, unknown>;
+
+  it('advertises only configured operations and honors explicit restrictions', () => {
+    const spy = vi.spyOn(McpServer.prototype, 'registerTool');
+    const { bridge } = mockBridge();
+    const learningTools = { plan_save: () => Promise.resolve(outputs.plan_save) };
+    createMcpServer({ bridge, learningTools });
+    expect(spy.mock.calls.map(([name]) => name)).toEqual([...M1_TOOL_NAMES, 'plan_save']);
+    spy.mockClear();
+    createMcpServer({ bridge, learningTools, tools: ['board_add_frame'] });
+    expect(spy.mock.calls.map(([name]) => name)).toEqual(['board_add_frame']);
+  });
+
+  it.each(LEARNING_TOOL_NAMES)('routes %s only to its session handler', async (name) => {
+    const { bridge, request } = mockBridge();
+    const { hostToolBridge, request: hostRequest } = mockHostBridge();
+    const handler = vi.fn(() => Promise.resolve(outputs[name]));
+    const learningTools: LearningTools = { [name]: handler };
+    const dispatcher = createToolDispatcher({ bridge, hostToolBridge, learningTools });
+    const input = VALID_NON_BOARD_INPUTS[name];
+    const result = await dispatcher.call(name, input);
+    expect(result).toMatchObject({ structuredContent: outputs[name] });
+    expect(handler).toHaveBeenCalledExactlyOnceWith(input);
+    expect(hostRequest).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+    const unavailable = await createToolDispatcher({ bridge }).call(name, input);
+    expect(firstText(unavailable)).toContain('[not_available]');
+  });
+
+  it('rejects invalid graphs, plans, confidence and review items before any write', async () => {
+    const { bridge } = mockBridge();
+    const save = vi.fn<() => Promise<never>>();
+    const dispatcher = createToolDispatcher({
+      bridge,
+      learningTools: {
+        concepts_save: save,
+        plan_save: save,
+        learner_record_misconception: save,
+        review_items_save: save,
+      },
+    });
+    const {
+      concepts_save: graph,
+      plan_save: plan,
+      review_items_save: review,
+    } = VALID_NON_BOARD_INPUTS;
+    const cases = [
+      [
+        'concepts_save',
+        { ...graph, concepts: [...graph.concepts, ...graph.concepts] },
+        'duplicate concept id',
+      ],
+      [
+        'plan_save',
+        { ...plan, items: [...plan.items, ...plan.items] },
+        'duplicate plan item order',
+      ],
+      [
+        'learner_record_misconception',
+        { ...VALID_NON_BOARD_INPUTS.learner_record_misconception, confidence: 'confident' },
+        'confidence',
+      ],
+      [
+        'review_items_save',
+        { ...review, items: [...review.items, ...review.items] },
+        'duplicate review item id',
+      ],
+    ] as const;
+    for (const [name, input, issue] of cases) {
+      const result = await dispatcher.call(name, input);
+      expect(result.isError).toBe(true);
+      expect(firstText(result)).toContain('[invalid_input]');
+      expect(firstText(result)).toContain(issue);
+    }
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('keeps unexpected output and exception details out of diagnostics and model replies', async () => {
+    const { bridge } = mockBridge();
+    const logError = vi.fn();
+    const dispatcher = createToolDispatcher({
+      bridge,
+      logError,
+      learningTools: {
+        plan_save: () => Promise.resolve({ ...outputs.plan_save, privateText: 'SECRET' }),
+        concepts_save: () => Promise.reject(new Error('SECRET')),
+      },
+    });
+    const bad = await dispatcher.call('plan_save', VALID_NON_BOARD_INPUTS.plan_save);
+    const failed = await dispatcher.call('concepts_save', VALID_NON_BOARD_INPUTS.concepts_save);
+    expect(firstText(bad)).toContain('[invalid_output]');
+    expect(firstText(failed)).toContain('[internal]');
+    expect(JSON.stringify([bad, failed, logError.mock.calls])).not.toContain('SECRET');
+  });
+});
+
 describe('createToolDispatcher: non-board stubs', () => {
   it('validates input first and returns not_implemented for remaining catalog stubs', async () => {
     const { bridge, request } = mockBridge();
@@ -815,7 +928,7 @@ describe('createToolDispatcher: non-board stubs', () => {
     expect(firstText(invalid)).toContain('[invalid_input]');
 
     for (const [name, args] of Object.entries(VALID_NON_BOARD_INPUTS)) {
-      if (isHostToolName(name)) continue;
+      if (isHostToolName(name) || isLearningToolName(name)) continue;
       const result = await dispatcher.call(name, args);
       expect(result.isError, name).toBe(true);
       expect(firstText(result), name).toContain('[not_implemented]');

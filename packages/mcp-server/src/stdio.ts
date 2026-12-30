@@ -10,6 +10,7 @@ import { createMcpServer, type CreateMcpServerOptions } from './server.js';
 export interface StartStdioServerOptions {
   bridge: BoardBridge;
   hostToolBridge?: HostToolBridge;
+  learningTools?: CreateMcpServerOptions['learningTools'];
   tools?: CreateMcpServerOptions['tools'];
   name?: string;
   version?: string;
@@ -29,6 +30,7 @@ export function startStdioServer(options: StartStdioServerOptions): void {
       createMcpServer({
         bridge: options.bridge,
         hostToolBridge: options.hostToolBridge,
+        learningTools: options.learningTools,
         tools: options.tools,
         name: options.name,
         version: options.version,
